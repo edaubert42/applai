@@ -53,7 +53,8 @@ function tenant(page = STEP, drawnAfterMs: number | null = 30) {
     site.clicked.push(el.id || (el.textContent ?? "").trim());
   }, true);
   for (const [id, labels] of Object.entries(BLOCKS)) {
-    const button = document.getElementById(id)!;
+    const button = document.getElementById(id);
+    if (!button) continue;
     button.addEventListener("click", () => drawnAfterMs !== null && setTimeout(() => {
       const block = document.createElement("div");
       block.setAttribute("role", "group");
@@ -126,6 +127,15 @@ test("fill adds blocks only while the page shows fewer than were captured, then 
   const fewer = tenant(); // captured with one experience and no school: « Formation » stays empty
   await fillForm([{ ...SITE, field: 3 }], {}, document, ["Intitulé du poste", "Entreprise", "Langue", "Site web"]);
   expect([fewer.clicked, fewer.submits]).toEqual([["work-add"], 0]);
+  // « Formation » was never captured and sits empty before the « Langue » add: only that one is clicked
+  const uncaptured = tenant(`<form action="/apply"><div role="group" aria-labelledby="lang">
+    <h3 id="lang">Langues</h3><div role="group"><label>Langue <input name="lang-1"></label></div>
+    <div role="group" aria-labelledby="school"><h3 id="school">Formation</h3>
+    <button id="school-add" type="button">Add</button></div>
+    <button id="lang-add" type="button">Ajouter un autre</button></div>
+    <label>Site web <input name="site"></label></form>`);
+  await fillForm([{ ...SITE, field: 2 }], {}, document, ["Langue", "Langue", "Site web"]);
+  expect([uncaptured.clicked, labels()]).toEqual([["lang-add"], ["Langue", "Langue", "Site web"]]);
   const none = tenant(); // no labels: no block added
   await fillForm([SITE]);
   expect(none.clicked).toEqual([]);

@@ -128,11 +128,12 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
     while (entries.length < wanted.length) {
       const differs = entries.findIndex((entry, i) => entry.label !== wanted[i]);
       const at = differs < 0 ? entries.length : differs;
-      const add = adds().find((b) => {
-        if ((at && !follows(nodeOf(entries[at - 1]), b)) || (entries[at] && !follows(b, nodeOf(entries[at])))) return false;
-        const inSection = entries.filter((entry) => b.closest(SECTION).contains(nodeOf(entry)));
-        return !inSection.length || inSection[0].label === wanted[at];
-      });
+      const between = adds().filter((b) =>
+        !(at && !follows(nodeOf(entries[at - 1]), b)) && !(entries[at] && !follows(b, nodeOf(entries[at]))));
+      const firstOf = (b) => entries.find((entry) => b.closest(SECTION).contains(nodeOf(entry)));
+      // A section whose first field is the missing one first; an empty one, never captured
+      // perhaps, only when none is.
+      const add = between.find((b) => firstOf(b)?.label === wanted[at]) ?? between.find((b) => !firstOf(b));
       const count = entries.length;
       if (!add || !click(add)) break;
       for (let waited = 0; (entries = collect()).length <= count && waited < LOADED_WITHIN_MS; waited += 100) {
