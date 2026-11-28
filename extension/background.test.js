@@ -176,7 +176,6 @@ function chromeWith(calls, { status = "complete", fields = FIELDS, text = "", gr
       executeScript: async ({ target, func, args }) =>
         (func === signInShown && [{ result: false }]) || // no sign-in page: not logged
         fake.overlay(target.tabId, func) ||
-        (func === signInShown && [{ result: false }]) || // no sign-in page here: tested below and in extension-pages.test.ts
         (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: func === readText ? text : fields }]),
     },
   };
@@ -278,12 +277,10 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
       },
       remove: async (id) => calls.push(["close", id]),
     },
-    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, args }) => {
         if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
-        if (func === signInShown) return [{ result: false }]; // no sign-in page here
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
         return [{ result: filled }];
