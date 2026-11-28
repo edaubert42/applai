@@ -175,3 +175,27 @@ def test_a_failing_comment_is_reported_and_the_next_run_posts_the_same_prs(summa
     gh.fail = {}
     assert _run(gh, summary, now=datetime(2026, 11, 4, 7, 0, tzinfo=UTC)) == 0
     assert "[#14]" in gh.comments[9][-1]["body"]
+
+
+def test_a_mention_in_a_title_is_put_in_code_so_that_it_notifies_nobody(summary: Path):
+    gh = _digest(comments=[_last()])
+    gh.prs = [_pr(14, "2026-11-02T12:00:00Z") | {"title": "Fix what @owner-fictional found"}]
+    assert _run(gh, summary) == 0
+    [comment] = gh.written("issue", "comment")
+    assert "Fix what `@owner-fictional` found" in comment[-1]
+
+
+def test_gh_output_that_does_not_parse_is_reported_and_nothing_is_posted(summary: Path):
+    gh = _digest(comments=[_last()])
+    gh.prs = [_pr(14, "2026-11-02T12:00:00Z")]
+
+    def garbled(args: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        if args[1:3] == ["pr", "list"]:
+            return _ok(args, "<html>bad gateway</html>")
+        return gh(args, **kw)
+
+    assert main(run=garbled, env={"GITHUB_STEP_SUMMARY": str(summary)}, now=lambda: NOW) == 1
+    assert gh.written("issue", "comment") == []
+    assert "unreadable gh output" in summary.read_text()
+    assert _run(gh, summary) == 0
+    assert "[#14]" in gh.comments[9][-1]["body"]
