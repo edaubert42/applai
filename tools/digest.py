@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from lesson import Run, _quiet, by_login, gh_json, gh_list
+from lesson import Run, by_login, gh_json, gh_list, quiet
 
 TITLE = "Auto-merge digest"
 BOT = "github-actions[bot]"
@@ -98,7 +98,7 @@ def main(
         if not prs:
             report(f"No PR merged itself since {since or 'the start'}: #{number} unchanged.")
             return 0
-        lines = [f"- [#{pr['number']}]({pr['url']}) {_quiet(pr['title'])}" for pr in prs]
+        lines = [f"- [#{pr['number']}]({pr['url']}) {quiet(pr['title'])}" for pr in prs]
         head = f"PRs github-actions merged since {since or 'the start'}, up to {stamp}:"
         body = "\n".join([head, "", *lines, "", f"<!-- digest-until: {stamp} -->"])
         _gh(run, "issue", "comment", str(number), "--body", body)

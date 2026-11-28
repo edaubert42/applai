@@ -129,7 +129,7 @@ def history(run: Run, owner: str, limit: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _quiet(text: str) -> str:
+def quiet(text: str) -> str:
     """Put @mentions in code, so that an issue notifies nobody."""
     return _MENTION.sub(r"`@\1`", text.strip())
 
@@ -153,14 +153,14 @@ def _lesson(raw: object) -> Lesson:
         raise ValueError("criteria must be a list of texts")
     if not evidence or not all(type(pr) is int for pr in evidence):  # a bool is no PR number
         raise ValueError("evidence must be a list of PR numbers")
-    kind, proposes, title, mistake, build = map(_quiet, cast(list[str], texts))
+    kind, proposes, title, mistake, build = map(quiet, cast(list[str], texts))
     if not _KIND.fullmatch(kind) or len(kind) > 60:
         raise ValueError("kind must be a few lowercase words joined by hyphens")
     if proposes not in ("rule", "check"):
         raise ValueError("proposes must be rule or check")
     if "\n" in title:
         raise ValueError("title must be one line")
-    lines = [_quiet(c) for c in cast(list[str], criteria)]
+    lines = [quiet(c) for c in cast(list[str], criteria)]
     numbers = sorted(set(cast(list[int], evidence)))
     return Lesson(kind, proposes, title, mistake, build, lines, numbers)
 
