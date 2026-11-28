@@ -302,7 +302,9 @@ def test_waiting_fills_are_listed_and_the_filled_form_moves_the_application_to_f
         listed = client.get("/api/browser/fills", headers=EXTENSION)
         sent = client.post(f"/api/browser/fills/{waiting}", json=filled, headers=EXTENSION)
 
-    assert listed.json() == [{"application_id": waiting, "url": FORM, "actions": PLAN}]
+    labels = [field["label"] for field in IDENTITY]  # as captured: the blocks to add
+    assert listed.json() == [{"application_id": waiting, "url": FORM, "actions": PLAN,
+                              "labels": labels}]  # fmt: skip
     assert sent.status_code == 204
     application = _get(engine, waiting)
     assert application.state == "filled"
