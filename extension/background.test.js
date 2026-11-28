@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, fillForms, readForms, readPages, reportTabs, sendForms } from "./background.js";
+import { APPLAI, fillForms, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
 import { fillForm } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
-import { hideOverlay, showOverlay } from "./overlay.js";
-import { turnPage } from "./pages.js";
+import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
+import { signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";
@@ -171,8 +171,10 @@ function chromeWith(calls, { status = "complete", fields = FIELDS, text = "", gr
       remove: async (id) => calls.push(["close", id]),
     },
     tabGroups: fake.tabGroups,
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, args }) =>
+        (func === signInShown && [{ result: false }]) || // no sign-in page: not logged
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: func === readText ? text : fields }]),
     },
@@ -261,6 +263,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
   return {
     runtime: { getManifest: () => manifest },
     tabGroups: noGroups ? undefined : fake.tabGroups, // as a Chrome without the permission
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     tabs: {
       ...fake.tabs,
       create: async (options) => calls.push(["open", options]) && { id: ++opened, windowId: 1, groupId: -1 },
@@ -276,6 +279,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
     },
     scripting: {
       executeScript: async ({ target, func, args }) => {
+        if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
@@ -345,7 +349,8 @@ test("a failed fill closes its tab: a timeout reports not_loaded, a throwing scr
 
 // A form at one URL whose pages a tab turns: turns[page] is what turnPage finds there ("next",
 // "final" or "none"); a page in stuck does not change when its button is clicked.
-function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {} } = {}) {
+// A tab in signIn shows a Workday sign-in page; Workday's progress bar shows the page a tab is at.
+function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [] } = {}) {
   const at = new Map(Object.entries(open).map(([id, page]) => [Number(id), page])); // tab -> page shown
   let opened = 9;
   return {
@@ -369,6 +374,9 @@ function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuc
         const page = at.get(tabId);
         if (func === readForm) return [{ result: [{ label: `Page ${page}`, type: "text", required: true, options: [] }] }];
         if (func === fillForm) return calls.push(["fill", tabId, page]) && [{ result: [{ field: 0, value: "Lyon" }] }];
+        if (func === signInShown) return [{ result: signIn.includes(tabId) }];
+        if (func === workdayStep) return [{ result: page }];
+        if (func === showSignIn) return calls.push(["sign in here", tabId]) && [{ result: null }];
         if (func !== turnPage) return [{ result: null }]; // the frame
         const found = turns[page] ?? "none";
         if (found === "next" && args[0] && !stuck.includes(page)) at.set(tabId, page + 1);
@@ -484,6 +492,56 @@ test("a later page ApplAI refuses is reported as not read, with its number", asy
   assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/forms/4/failure`, { ...SENT, body: JSON.stringify({ reason: "not_read", page: 2 }) }]);
 });
 
+const WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042/apply/applyManually";
+
+test("a Workday sign-in page is reported, read nowhere, and its tab kept with a note; the next read is there", async () => {
+  const stored = {};
+  const asked = [{ application_id: 4, url: WORKDAY }];
+  const signIn = await pagedWith(readForms, asked, { stored, signIn: [10] });
+  const kept = structuredClone(stored);
+  const signedIn = await pagedWith(readForms, asked, { stored, open: { 10: 1 } });
+
+  assert.deepEqual(signIn.slice(1), [
+    ["open", { url: WORKDAY, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/forms/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+  assert.deepEqual(kept, { "page-tab:4": { tabId: 10, page: 1 } });
+  const fields = [{ label: "Page 1", type: "text", required: true, options: [] }];
+  assert.deepEqual(signedIn.slice(1), [ // no new tab: the one the candidate signed in
+    [`${APPLAI}/api/browser/forms/4`, { ...SENT, body: JSON.stringify({ fields, page: 1 }) }],
+  ]);
+});
+
+test("a Workday sign-in page met by a fill fills nothing and keeps its tab, with a note", async () => {
+  const fill = [{ application_id: 4, url: WORKDAY, page: 2, actions: CITY }];
+  const stored = { "page-tab:4": { tabId: 9, page: 2 } };
+  const calls = await pagedWith(fillForms, fill, { open: { 9: 2 }, stored, signIn: [9] });
+  const single = await pagedWith(fillForms, [{ ...fill[0], page: undefined }], { signIn: [10] });
+
+  assert.deepEqual(calls.slice(1), [
+    ["sign in here", 9],
+    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+  assert.deepEqual(single.slice(1), [
+    ["open", { url: WORKDAY, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+});
+
+test("a retry on Workday resumes at its progress bar's step: an earlier one turned, a later one not_turned", async () => {
+  const fill = (page) => [{ application_id: 4, url: WORKDAY, page, actions: CITY }];
+  const stale = () => ({ "page-tab:4": { tabId: 9, page: 1 } }); // before the candidate signed in
+  const earlier = await pagedWith(fillForms, fill(3), { open: { 9: 2 }, stored: stale() });
+  const later = await pagedWith(fillForms, fill(2), { open: { 9: 3 }, stored: stale(), turns: { 3: "next" } });
+
+  assert.deepEqual(earlier.slice(1, -1), [["fill", 9, 3]]); // step 2 turned once, never filled
+  assert.deepEqual(later.slice(1), [
+    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "not_turned" }) }],
+  ]);
+});
+
 function fakeDom({ captcha = false, buttons = [], text = "Formulaire", href = LEVER, onClick } = {}) {
   const loc = { href };
   const doc = {
@@ -549,6 +607,7 @@ async function sendFormsWith(
     },
     scripting: {
       executeScript: async ({ target, func }) =>
+        (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func]) && [{ result: func === isConfirmed ? confirmedAfter : submit }]),
     },
@@ -743,4 +802,53 @@ test("reportTabs posts an empty list when the group has no tab, and nothing when
 test("reportTabs survives a post that fails or is refused", async () => {
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: null });
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: 422 });
+});
+
+test("a sign-in page on any site, not only Workday, is reported and its tab kept, by a read and by a fill", async () => {
+  const read = await pagedWith(readForms, [{ application_id: 4, url: LEVER }], { signIn: [10] });
+  const fill = await pagedWith(fillForms, [{ application_id: 5, url: LEVER, actions: CITY }], { signIn: [10] });
+
+  assert.deepEqual(read.slice(1), [
+    ["open", { url: LEVER, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/forms/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+  assert.deepEqual(fill.slice(1), [
+    ["open", { url: LEVER, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/fills/5/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+});
+
+test("a single-page fill keeps its sign-in tab and the retry reuses it, filling once", async () => {
+  const stored = {};
+  const asked = [{ application_id: 4, url: LEVER, actions: CITY }];
+  const first = await pagedWith(fillForms, asked, { stored, signIn: [10] });
+  const kept = structuredClone(stored);
+  const retry = await pagedWith(fillForms, asked, { stored, open: { 10: 1 } });
+
+  assert.deepEqual(first.filter(([k]) => k === "close"), []);
+  assert.deepEqual(kept, { "page-tab:4": { tabId: 10, page: 1 } });
+  assert.deepEqual(retry.filter(([k]) => k === "open" || k === "close"), []); // no new tab
+  assert.equal(retry.filter(([k]) => k === "fill").length, 1);
+  assert.deepEqual(stored, {}); // the tab is now the filled form
+});
+
+test("a kept tab that finishes loading without a sign-in page reports it and resumes; with one, or loading, not", async () => {
+  const run = async (info, signIn) => {
+    const done = [];
+    const browser = {
+      storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 }, other: 1 }) } },
+      scripting: { executeScript: async () => [{ result: signIn }] },
+    };
+    const fetch = async (url, options) => done.push([url, options.method]) && new Response(null, { status: 204 });
+    await resumeOnLoad(10, info, browser, async () => done.push("resume"), fetch);
+    await resumeOnLoad(11, info, browser, async () => done.push("resume"), fetch); // not a kept tab
+    return done;
+  };
+
+  // ApplAI serves the paused capture or fill again only once told; the round then asks for it.
+  assert.deepEqual(await run({ status: "complete" }, false), [[`${APPLAI}/api/browser/signed-in/4`, "POST"], "resume"]);
+  assert.deepEqual(await run({ status: "complete" }, true), []);
+  assert.deepEqual(await run({ status: "loading" }, false), []);
 });

@@ -186,6 +186,33 @@ def test_a_failed_fill_again_is_shown_keeps_the_state_and_a_second_ask_lists_it_
     assert _get(engine, app_id).state == "reviewed"
 
 
+def test_a_fill_again_at_a_sign_in_page_waits_for_the_extension_to_report_the_candidate_signed_in(
+    data_dir: Path, engine: Engine, client: TestClient
+):
+    app_id = _app(engine, data_dir, "reviewed")
+    assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
+
+    failed = client.post(f"/api/browser/fills/{app_id}/failure",
+                         json={"reason": "sign_in_needed"}, headers=EXTENSION)  # fmt: skip
+    waiting = client.get("/api/browser/fills", headers=EXTENSION).json()
+    review = client.get(f"/api/applications/{app_id}/review").json()
+    resumed = client.post(f"/api/browser/signed-in/{app_id}", headers=EXTENSION)
+    listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert (failed.status_code, waiting) == (204, [])  # no tab opened every minute
+    assert (review["fill_error"], review["fill_again"]) == ("fill_again_sign_in_needed", False)
+    assert resumed.status_code == 204
+    assert listed == [{"application_id": app_id, "url": FORM, "actions": PLAN}]
+    refilled = {"fields": [{"field": 0, "value": "Jeanne"}]}
+    assert client.post(f"/api/browser/fills/{app_id}", json=refilled,
+                       headers=EXTENSION).status_code == 204  # fmt: skip
+    assert client.post(f"/api/browser/signed-in/{app_id}", headers=EXTENSION).status_code == 204
+    assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+    app = _get(engine, app_id)
+    assert (app.state, app.fill_error, app.send_authorized_at) == ("reviewed", None, None)
+    assert _changes(engine, app_id) == []
+
+
 def test_a_fill_again_posted_without_a_screenshot_drops_the_old_one(
     data_dir: Path, engine: Engine, client: TestClient
 ):

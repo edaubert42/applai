@@ -2,8 +2,8 @@
 // with this Chrome's session, blocking every submission in code (ADR 0003). Setup: docs/extension.md.
 import { fillForm } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
-import { hideOverlay, showOverlay } from "./overlay.js";
-import { turnPage } from "./pages.js";
+import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
+import { signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
@@ -11,6 +11,7 @@ const READ = "read-pages";
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
+const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"];
 
 // Ask ApplAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
 // Only JobTeaser's and Google's, as the manifest's host permissions. Google draws its jobs with
@@ -77,7 +78,8 @@ export async function readForms(fetch = globalThis.fetch, browser = globalThis.c
         ? await onPage(application_id, url, page, browser, wait, async (tab) => ({ ...(await fieldsIn(tab, browser, wait)), page }))
         : await readIn(application_id, url, browser, wait);
     } catch (error) {
-      const reason = ["not_allowed", "not_loaded"].includes(error?.message) ? error.message : "not_read";
+      const known = ["not_allowed", "not_loaded", "sign_in_needed"];
+      const reason = known.includes(error?.message) ? error.message : "not_read";
       [path, body] = ["/failure", page ? { reason, page } : { reason }];
     }
     const sent = await send(fetch, `/api/browser/forms/${application_id}${path}`, body);
@@ -90,11 +92,11 @@ export async function readForms(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
-// Open url in an inactive ApplAI tab, run work there once it has loaded, then close the tab,
-// unless work called keep.
-async function inTab(url, browser, wait, work) {
+// Open url in an inactive ApplAI tab, or use the tab given, run work there once it has loaded,
+// then close the tab, unless work called keep.
+async function inTab(url, browser, wait, work, given = null) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
-  const tab = await browser.tabs.create({ url, active: false });
+  const tab = given ?? (await browser.tabs.create({ url, active: false }));
   let kept = false;
   try {
     await groupTab(tab, browser);
@@ -144,12 +146,41 @@ async function onPage(applicationId, url, page, browser, wait, work) {
   await groupTab(tab, browser);
   await loaded(tab, browser, wait);
   return framed(tab, browser, async () => {
+    await stopAtSignIn(tab, browser);
+    if (onHosts(url, WORKDAY)) { // the step Workday shows, wherever the candidate signed in
+      const [step] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: workdayStep });
+      shown = step?.result ?? shown;
+      if (shown > page) throw new Error("not_turned");
+    }
     for (; shown < page; shown++) {
       if ((await turned(tab, browser, wait)) !== "next") throw new Error("not_turned");
       await keepTab(applicationId, tab, shown + 1, browser);
     }
     return work(tab);
   });
+}
+
+// A sign-in or account page, on any site: nothing is read nor typed there. Its tab stays for the
+// candidate to sign in, with a note (framed).
+async function stopAtSignIn(tab, browser) {
+  const [found] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: signInShown });
+  if (found?.result) throw new Error("sign_in_needed");
+}
+
+// A tab a sign-in page kept that finishes loading and shows no sign-in page any more: ApplAI is
+// told, serves the capture or fill it paused at once, and they resume there; nothing else is
+// clicked. A second resume is safe: ApplAI then serves nothing (applai.browser.signed_in).
+export async function resumeOnLoad(tabId, info, browser, resume, fetch = globalThis.fetch) {
+  if (info?.status !== "complete") return;
+  try {
+    const stored = Object.entries(await browser.storage.local.get(null));
+    const [key] = stored.find(([name, kept]) => name.startsWith("page-tab:") && kept?.tabId === tabId) ?? [];
+    if (!key) return;
+    const [found] = await browser.scripting.executeScript({ target: { tabId }, func: signInShown });
+    if (found?.result) return;
+    await send(fetch, `/api/browser/signed-in/${key.slice("page-tab:".length)}`, {});
+    await resume();
+  } catch { /* the tab is gone or not scriptable: it waits for the next scan, or Retry */ }
 }
 
 // Click the page's next button (pages.js) and wait for other fields; "final" clicks nothing.
@@ -175,15 +206,29 @@ async function htmlOf(tab, browser, wait) {
   return read?.result ?? "";
 }
 
+// A form is read in the tab a sign-in page kept, where the candidate signed in, else in a new one.
 async function readIn(applicationId, url, browser, wait) {
+  const key = pageTabKey(applicationId);
+  const kept = (await browser.storage.local.get(key).catch(() => ({})))[key];
+  const given = kept ? await browser.tabs.get(kept.tabId).catch(() => null) : null;
   return inTab(url, browser, wait, async (tab, keep) => {
+    try {
+      await stopAtSignIn(tab, browser);
+    } catch (error) {
+      keep();
+      await keepTab(applicationId, tab, 1, browser);
+      throw error;
+    }
     const read = await fieldsIn(tab, browser, wait);
     const [found] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: turnPage, args: [false] });
-    if (found?.result !== "next") return read;
+    if (found?.result !== "next") {
+      if (kept) await browser.storage.local.remove(key).catch(() => {}); // its tab is closed
+      return read;
+    }
     keep();
     await keepTab(applicationId, tab, 1, browser);
     return { ...read, page: 1 };
-  });
+  }, given);
 }
 
 async function fieldsIn(tab, browser, wait) {
@@ -217,7 +262,7 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
         ? await fillPage(application_id, url, page, actions, fetch, browser, wait)
         : await fillIn(application_id, url, actions, fetch, browser, wait);
     } catch (error) {
-      const known = ["not_allowed", "not_loaded", "not_turned"];
+      const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed"];
       [path, body] = ["/failure", { reason: known.includes(error?.message) ? error.message : "not_filled" }];
     }
     const sent = await send(fetch, `/api/browser/fills/${application_id}${path}`, body);
@@ -230,19 +275,30 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
 async function fillIn(applicationId, url, actions, fetch, browser, wait) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const files = await fetchFiles(applicationId, actions, fetch);
-  const tab = await browser.tabs.create({ url, active: false });
-  let filled = false;
+  const key = pageTabKey(applicationId);
+  const stored = (await browser.storage.local.get(key).catch(() => ({})))[key];
+  const tab = (stored ? await browser.tabs.get(stored.tabId).catch(() => null) : null) ?? (await browser.tabs.create({ url, active: false }));
+  let kept = false;
   try {
     await groupTab(tab, browser);
     await loaded(tab, browser, wait);
     // The frame is gone before the screenshot: it shows only the page.
-    const fields = await framed(tab, browser, () => filledIn(tab, actions, files, browser, wait));
+    const fields = await framed(tab, browser, async () => {
+      await stopAtSignIn(tab, browser);
+      return filledIn(tab, actions, files, browser, wait);
+    });
     const screenshot = await captureTab(tab, browser);
-    filled = true;
+    kept = true;
+    if (stored) await browser.storage.local.remove(key).catch(() => {}); // the tab is the filled form
     return screenshot ? { fields, screenshot } : { fields };
+  } catch (error) {
+    kept = error?.message === "sign_in_needed"; // the candidate signs in there
+    if (kept) await keepTab(applicationId, tab, 1, browser); // the next fill, or the resume, reuses it
+    throw error;
   } finally {
-    // A filled form keeps its tab: Send uses it (ADR 0003). A failed fill leaves nothing open.
-    if (!filled) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
+    // A filled form keeps its tab: Send uses it (ADR 0003). A failed fill leaves nothing open,
+    // but a sign-in page.
+    if (!kept) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
   }
 }
 
@@ -359,7 +415,8 @@ async function groupTab(tab, browser) {
 }
 
 // Run work while the page shows the frame of a tab in use, and remove it when the work ends, success
-// or failure. A frame that cannot be drawn or removed (a page Chrome does not script) is not an error.
+// or failure; a sign-in page then gets its note. A frame that cannot be drawn or removed (a page
+// Chrome does not script) is not an error.
 async function framed(tab, browser, work) {
   const run = async (func) => {
     try {
@@ -367,10 +424,15 @@ async function framed(tab, browser, work) {
     } catch { /* the page is gone or not scriptable */ }
   };
   await run(showOverlay);
+  let signIn = false;
   try {
     return await work();
+  } catch (error) {
+    signIn = error?.message === "sign_in_needed";
+    throw error;
   } finally {
     await run(hideOverlay);
+    if (signIn) await run(showSignIn);
   }
 }
 
@@ -468,17 +530,19 @@ if (globalThis.chrome?.alarms) {
   // Chrome may clear alarms when it restarts: set the minute's one again when it is missing.
   chrome.alarms.get(READ).then((alarm) => alarm ?? chrome.alarms.create(READ, { periodInMinutes: 1 }));
   let reading = false; // a minute may not be enough to read every form: never two rounds at once
-  chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name !== READ || reading) return;
+  const round = async (all) => {
+    if (reading) return;
     reading = true;
     try {
-      await readPages();
+      if (all) await readPages();
       await readForms();
       await fillForms();
-      await sendForms();
-      await reportTabs();
+      if (all) await sendForms();
+      if (all) await reportTabs();
     } finally {
       reading = false;
     }
-  });
+  };
+  chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(true));
+  chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(false)));
 }

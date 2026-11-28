@@ -375,6 +375,80 @@ def test_a_failed_fill_is_kept_on_the_application_and_shown_on_the_dashboard(
     assert row["fill_error"] == "fill_not_loaded"
 
 
+def test_a_sign_in_page_is_kept_as_the_fill_error_and_the_retry_asks_the_extension_at_once(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    path = f"/api/browser/fills/{application_id}"
+
+    with _client(data_dir) as client:
+        failed = client.post(f"{path}/failure", json={"reason": "sign_in_needed"},
+                             headers=EXTENSION)  # fmt: skip
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
+                 if r["id"] == application_id]  # fmt: skip
+        retried = client.post(f"/api/applications/{application_id}/fill")  # signed in
+        again = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert (failed.status_code, row["fill_error"]) == (204, "fill_sign_in_needed")
+    assert listed == []  # the minute's round opens no tab: a closed tab is not opened again
+    assert row["state"] == "answers_checked"
+    assert retried.status_code == 202
+    [fill] = again  # once, planned again by code: nothing filled or sent meanwhile
+    assert (fill["application_id"], fill["url"]) == (application_id, FORM)
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error, application.filled_fields) == (
+        "answers_checked", None, None,
+    )  # fmt: skip
+
+
+def test_the_extension_resumes_a_signed_in_fill_once_and_a_second_resume_changes_nothing(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    path = f"/api/browser/fills/{application_id}"
+    signed_in = f"/api/browser/signed-in/{application_id}"
+    filled = {"fields": [{"field": 0, "value": "Jeanne"}], "screenshot": PNG}
+
+    with _client(data_dir) as client:
+        client.post(f"{path}/failure", json={"reason": "sign_in_needed"}, headers=EXTENSION)
+        foreign = client.post(signed_in, headers={"Origin": "https://evil.example"})
+        resumed = client.post(signed_in, headers=EXTENSION)  # the kept tab shows no sign-in page
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+        sent = client.post(path, json=filled, headers=EXTENSION)
+        resumed_again = client.post(signed_in, headers=EXTENSION)  # the tab loads once more
+        listed_again = client.get("/api/browser/fills", headers=EXTENSION).json()
+        sent_again = client.post(path, json=filled, headers=EXTENSION)
+        missing = client.post("/api/browser/signed-in/999", headers=EXTENSION)
+
+    assert foreign.status_code == 403
+    assert (resumed.status_code, [f["application_id"] for f in listed]) == (204, [application_id])
+    assert sent.status_code == 204
+    assert (resumed_again.status_code, listed_again, sent_again.status_code) == (204, [], 409)
+    assert missing.status_code == 404
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error) == ("filled", None)
+    with Session(engine) as session:
+        changes = session.scalars(select(StateChange).where(
+            StateChange.application_id == application_id)).all()  # fmt: skip
+    assert [(c.from_state, c.to_state) for c in changes] == [("answers_checked", "filled")]
+
+
+def test_a_signed_in_report_does_not_resume_a_fill_that_failed_for_another_reason(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+
+    with _client(data_dir) as client:
+        client.post(f"/api/browser/fills/{application_id}/failure", json={"reason": "not_loaded"},
+                    headers=EXTENSION)  # fmt: skip
+        resumed = client.post(f"/api/browser/signed-in/{application_id}", headers=EXTENSION)
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert (resumed.status_code, listed) == (204, [])  # it waits for the next scan
+    assert _get(engine, application_id).fill_error == "fill_not_loaded"
+
+
 def test_a_failed_plan_is_kept_and_retried_by_hand(data_dir: Path, engine: Engine):
     application_id = _application(engine, [*IDENTITY, CONTRACT], state="drafted")
     invented, chosen = _choices({"6": ["Freelance"]}), _choices({"6": ["CDI"]})
