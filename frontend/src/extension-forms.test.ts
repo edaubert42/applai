@@ -26,10 +26,10 @@ const FORM = `
 
 afterEach(() => vi.restoreAllMocks());
 
-test("it reads each control's label, type, whether it is required, and its options", () => {
+test("it reads each control's label, type, whether it is required, and its options", async () => {
   document.body.innerHTML = FORM;
 
-  expect(readForm(document)).toEqual([
+  expect(await readForm(document)).toEqual([
     { label: "Nom complet", type: "text", required: true, options: [] },
     { label: "E-mail", type: "email", required: true, options: [] },
     { label: "Téléphone", type: "phone", required: false, options: [] },
@@ -41,14 +41,14 @@ test("it reads each control's label, type, whether it is required, and its optio
   ]);
 });
 
-test("it lists only what ApplAI accepts: a label of 1000 characters at most, never empty", () => {
+test("it lists only what ApplAI accepts: a label of 1000 characters at most, never empty", async () => {
   document.body.innerHTML = `<label for="a">*</label><input id="a" name="code">
     <label for="b">${"x".repeat(1200)}</label><input id="b" name="long">`;
 
-  expect(readForm(document).map((field) => field.label.length)).toEqual(["code".length, 1000]);
+  expect((await readForm(document)).map((field) => field.label.length)).toEqual(["code".length, 1000]);
 });
 
-test("it never dispatches an input, click or submit event, and runs alone as Chrome sends it", () => {
+test("on a form with no dropdown, it never dispatches an input, click or submit event, and runs alone as Chrome sends it", async () => {
   document.body.innerHTML = FORM;
   const events: string[] = [];
   for (const type of ["input", "change", "click", "submit", "keydown", "focus", "focusin"]) {
@@ -64,7 +64,7 @@ test("it never dispatches an input, click or submit event, and runs alone as Chr
   // Chrome injects the function's source alone, without its module: no helper outside it.
   const injected = new Function(`return (${readForm.toString()})`)() as typeof readForm;
 
-  expect(injected()).toHaveLength(8); // the page's own document, as in Chrome
+  expect(await injected()).toHaveLength(8); // the page's own document, as in Chrome
   expect(events).toEqual([]);
   for (const act of acts) expect(act).not.toHaveBeenCalled();
   expect((document.querySelector("#name") as HTMLInputElement).value).toBe("");
@@ -81,7 +81,7 @@ const WIDGET = `
     <div role="button">Envoyer</div>
   </div>`;
 
-test("with no control, it reads the page's visible text, its shadow DOM's too, and nothing else", () => {
+test("with no control, it reads the page's visible text, its shadow DOM's too, and nothing else", async () => {
   document.body.innerHTML = WIDGET;
   const host = document.querySelector("pivoine-upload") as HTMLElement;
   host.attachShadow({ mode: "open" }).innerHTML = "<label>CV *</label><span>PDF, 2 Mo maximum</span>";
@@ -96,7 +96,7 @@ test("with no control, it reads the page's visible text, its shadow DOM's too, a
   ];
   const injected = new Function(`return (${readText.toString()})`)() as typeof readText;
 
-  expect(readForm(document)).toEqual([]);
+  expect(await readForm(document)).toEqual([]);
   expect(injected()).toBe(
     "Data engineer chez Pivoine Analytics Nom complet * Votre nom CV * PDF, 2 Mo maximum Envoyer",
   );
@@ -111,15 +111,15 @@ test("it sends at most what ApplAI accepts: 20000 characters", () => {
 });
 
 // The frame the extension draws on a tab it uses (extension/overlay.js).
-test("a page with the overlay gives the same fields and text as without it", () => {
+test("a page with the overlay gives the same fields and text as without it", async () => {
   document.body.innerHTML = FORM;
-  const [fields, text] = [readForm(document), readText(document)];
+  const [fields, text] = [await readForm(document), readText(document)];
 
   showOverlay(document);
 
   expect(document.getElementById("applai-overlay")).not.toBeNull();
-  expect(readForm(document)).toEqual(fields);
-  expect(readForm(document)).toHaveLength(8);
+  expect(await readForm(document)).toEqual(fields);
+  expect(await readForm(document)).toHaveLength(8);
   expect(readText(document)).toBe(text);
   expect(readText(document)).not.toContain("ApplAI");
   hideOverlay(document);

@@ -16,4 +16,4 @@ export function fillForm(
   actions: FillAction[],
   files?: Record<string, FilePayload>,
   root?: Document,
-): FieldFilled[];
+): Promise<FieldFilled[]>;

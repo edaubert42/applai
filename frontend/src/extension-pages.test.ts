@@ -130,7 +130,7 @@ function fakeChrome(render: () => void) {
     },
     tabGroups: { query: async () => [], update: async () => ({}) },
     scripting: {
-      executeScript: async ({ func, args = [] }: { func: (...a: unknown[]) => unknown; args?: unknown[] }) => [{ result: func(...args) }],
+      executeScript: async ({ func, args = [] }: { func: (...a: unknown[]) => unknown; args?: unknown[] }) => [{ result: await func(...args) }], // Chrome awaits a promise
     },
     storage: {
       local: {

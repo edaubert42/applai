@@ -5,5 +5,5 @@ export type Field = {
   required: boolean;
   options: string[];
 };
-export function readForm(root?: Document): Field[];
+export function readForm(root?: Document | null, open?: boolean): Promise<Field[]>;
 export function readText(root?: Document): string;
