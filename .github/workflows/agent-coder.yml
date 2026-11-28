@@ -1,7 +1,8 @@
 # Coder agent: the owner labels an issue `ready-for-agent`, the agent builds it and opens a PR.
 # An issue blocked by open issues waits; agent-unblock.yml starts it when the last one closes.
 # When the coder stops with questions, the answerer answers what the sources settle and starts
-# the coder again once (tools/questions.py); the owner's reply to what is left starts it too.
+# the coder again once (tools/questions.py); the owner's reply to the questions or the answers
+# starts it too.
 name: Agent coder
 
 on:
@@ -52,7 +53,7 @@ jobs:
           ISSUE: ${{ github.event.issue.number || inputs.issue }}
           EVENT: ${{ github.event_name }}
         run: |
-          # A comment starts the coder only when it answers the questions the coder stopped on.
+          # A comment starts the coder only when it replies to the questions the coder stopped on or their answers.
           if [ "$EVENT" = issue_comment ] && [ "$(python3 tools/questions.py next "$ISSUE")" != restart ]; then
             echo "Coder not started: no question waits for the owner"; exit 0
           fi
@@ -62,7 +63,13 @@ jobs:
           case "$reason" in
             ready) echo "go=true" >> "$GITHUB_OUTPUT" ;;
             waiting*) gh issue comment "$ISSUE" --body "Coder: $reason; it starts when they are closed." ;;
-            *) echo "Coder not started: $reason" ;;
+            *)
+              echo "Coder not started: $reason"
+              # A dispatch or the label says why; a reply to every owner comment would be noise.
+              if [ "$EVENT" != issue_comment ]; then
+                gh issue comment "$ISSUE" --body "Coder: not started: $reason"
+              fi
+              ;;
           esac
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         if: steps.ready.outputs.go == 'true'
@@ -167,6 +174,7 @@ jobs:
                - Answered: it has a recommended answer and no source contradicts it. Accept it, source
                  `recommended, no source against it`. The owner sees it in the PR before merging.
                - Owner: anything else. Never answer from what only seems likely.
+               A step only the owner can take (push a file, decide, wait for them) goes under `Owner:`, never in an answer.
             3. Write the comment to a file under /tmp and post it with
                `gh issue comment ${{ steps.ready.outputs.issue }} --body-file <file>`. Exact form, the coder's numbers kept:
                first line `Answers:`, then one line per answered question: `N. <answer> (<source>)`.
