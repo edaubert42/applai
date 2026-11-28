@@ -170,7 +170,7 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
 WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
 
 
-def test_a_sign_in_page_is_shown_keeps_the_url_and_is_not_counted_until_the_form_is_read(
+def test_a_sign_in_page_keeps_the_url_is_served_again_and_is_not_counted_until_the_form_is_read(
     engine: Engine, client: TestClient
 ):
     application_id = _application(engine, form_url=WORKDAY)
@@ -189,7 +189,8 @@ def test_a_sign_in_page_is_shown_keeps_the_url_and_is_not_counted_until_the_form
     second = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)
     [row] = client.get("/api/applications").json()["in_progress"]
 
-    assert (first.status_code, second.status_code, before_scan) == (204, 204, [])
+    assert (first.status_code, second.status_code) == (204, 204)
+    assert before_scan == [{"application_id": application_id, "url": WORKDAY}]  # served at once
     assert (row["state"], row["form_url"], row["form_url_error"]) == (
         "created", WORKDAY, "form_sign_in_needed",
     )  # fmt: skip

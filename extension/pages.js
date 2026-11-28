@@ -40,12 +40,13 @@ export function turnPage(click = false, root = document) {
   return "next";
 }
 
-// Whether a Workday page asks to sign in or create an account: a visible password field, or a
-// button or heading named « Créer un compte », « Connexion », Sign In or Create Account. ApplAI
+// Whether a page, on any site, asks to sign in or create an account: a visible password field, or a
+// button or heading named « Créer un compte », « Connexion », « Se connecter », Sign In, Log In or
+// Create Account. ApplAI
 // never types a password nor creates an account: the candidate signs in (background.js). It
 // only reads, and Chrome injects it alone. Tested on fictional pages: frontend/src/extension-pages.test.ts.
 export function signInShown(root = document) {
-  const SIGN_IN = ["creer un compte", "connexion", "sign in", "create account"];
+  const SIGN_IN = ["creer un compte", "connexion", "se connecter", "sign in", "log in", "create account"];
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
   const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;

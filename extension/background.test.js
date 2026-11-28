@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, fillForms, readForms, readPages, reportTabs, sendForms } from "./background.js";
+import { APPLAI, fillForms, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
 import { fillForm } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -798,4 +798,51 @@ test("reportTabs posts an empty list when the group has no tab, and nothing when
 test("reportTabs survives a post that fails or is refused", async () => {
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: null });
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: 422 });
+});
+
+test("a sign-in page on any site, not only Workday, is reported and its tab kept, by a read and by a fill", async () => {
+  const read = await pagedWith(readForms, [{ application_id: 4, url: LEVER }], { signIn: [10] });
+  const fill = await pagedWith(fillForms, [{ application_id: 5, url: LEVER, actions: CITY }], { signIn: [10] });
+
+  assert.deepEqual(read.slice(1), [
+    ["open", { url: LEVER, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/forms/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+  assert.deepEqual(fill.slice(1), [
+    ["open", { url: LEVER, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/fills/5/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+});
+
+test("a single-page fill keeps its sign-in tab and the retry reuses it, filling once", async () => {
+  const stored = {};
+  const asked = [{ application_id: 4, url: LEVER, actions: CITY }];
+  const first = await pagedWith(fillForms, asked, { stored, signIn: [10] });
+  const kept = structuredClone(stored);
+  const retry = await pagedWith(fillForms, asked, { stored, open: { 10: 1 } });
+
+  assert.deepEqual(first.filter(([k]) => k === "close"), []);
+  assert.deepEqual(kept, { "page-tab:4": { tabId: 10, page: 1 } });
+  assert.deepEqual(retry.filter(([k]) => k === "open" || k === "close"), []); // no new tab
+  assert.equal(retry.filter(([k]) => k === "fill").length, 1);
+  assert.deepEqual(stored, {}); // the tab is now the filled form
+});
+
+test("a kept tab that finishes loading without a sign-in page resumes; with one, or loading, not", async () => {
+  const run = async (info, signIn) => {
+    let resumed = 0;
+    const browser = {
+      storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 }, other: 1 }) } },
+      scripting: { executeScript: async () => [{ result: signIn }] },
+    };
+    await resumeOnLoad(10, info, browser, async () => resumed++);
+    await resumeOnLoad(11, info, browser, async () => resumed++); // not a kept tab
+    return resumed;
+  };
+
+  assert.equal(await run({ status: "complete" }, false), 1);
+  assert.equal(await run({ status: "complete" }, true), 0);
+  assert.equal(await run({ status: "loading" }, false), 0);
 });

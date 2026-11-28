@@ -165,8 +165,9 @@ test("a 3-page form with no open question is filled page by page and never sent"
 const SIGN_IN = `<h2>Connexion</h2><label>Adresse e-mail <input type="email"></label>
   <label>Mot de passe <input type="password"></label><button type="button">Connexion</button>`;
 
-test("a Workday sign-in or account page is told apart from a form step, which shows none of it", () => {
+test("a sign-in or account page is told apart from a form step, which shows none of it", () => {
   const signs = [SIGN_IN, `<h2>Create Account</h2>`, `<button>Sign In</button>`,
+    `<button>Se connecter</button>`, `<a role="button">Log In</a>`,
     `<div role="button">Créer un compte</div>`, `<label>Mot de passe <input type="password"></label>`];
   for (const page of signs) {
     document.body.innerHTML = page;

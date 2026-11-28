@@ -17,8 +17,9 @@ anything and sends them back; the application moves to form_captured, and is dra
 background (applai.drafting). With no control, it sends the page's text, and the form_capture
 agent reads the fields in it (applai.capture.read_fields). A form that fails, or shows no field,
 is asked for again only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the
-candidate pastes one, which counts from zero again. A Workday sign-in page (extension/pages.js)
-is not counted: its tab is kept, the URL stays, and the error asks the candidate to sign in.
+candidate pastes one, which counts from zero again. A sign-in page (extension/pages.js)
+is not counted and is served again at once: its tab is kept, the URL stays, and the error asks the
+candidate to sign in; the extension resumes when the tab shows no sign-in page.
 A form spread over pages at one URL is posted page by page, each field stored with its page;
 indices count across pages. Page 1 moves it to form_captured; while it stays there, a page code
 fills alone (applai.filling.by_code_only) is planned by code and served as a fill, and the next
@@ -122,7 +123,7 @@ class FormSent(BaseModel):
 
 
 class FormFailed(BaseModel):
-    # sign_in_needed: a Workday sign-in page (extension/pages.js); ApplAI never signs in
+    # sign_in_needed: a sign-in page (extension/pages.js); ApplAI never signs in
     reason: Literal["not_allowed", "not_loaded", "not_read", "sign_in_needed"]
     page: int | None = Field(None, ge=1, le=MAX_FIELDS)
 
@@ -307,8 +308,17 @@ def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
         and application.state == ApplicationState.CREATED
         and application.form_url is not None
         and application.form_fields is None
-        and (failed is None or (last_scan is not None and last_scan > failed))
+        and (
+            failed is None
+            or (last_scan is not None and last_scan > failed)
+            or _signing_in(application)
+        )
     )
+
+
+def _signing_in(application: Application) -> bool:
+    """Paused for the candidate to sign in: served again at once, not after the next scan."""
+    return (application.form_url_error or application.fill_error or "").endswith("sign_in_needed")
 
 
 @router.get("/forms", response_model_exclude_none=True)  # a form's first read: no page
@@ -346,7 +356,10 @@ def _turned(application: Application) -> bool:
 def _next_page(application: Application, last_scan: datetime | None) -> int | None:
     """The page after a turned one, unless reading it failed since the last scan started."""
     failed = application.form_failed_at
-    if not _turned(application) or (failed is not None and not (last_scan and last_scan > failed)):
+    scanned = last_scan is not None and failed is not None and last_scan > failed
+    if not _turned(application) or (
+        failed is not None and not scanned and not _signing_in(application)
+    ):
         return None
     page = (_last_page(application.form_fields) or 0) + 1
     return page if _page_waiting(application, page) else None
@@ -554,7 +567,8 @@ def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
     planned and no fill_error but a failure's, not failed since the last scan started and the
     last page not turned; or filled once and asked to fill again."""
     failed = application.fill_failed_at
-    retry = failed is None or (last_scan is not None and last_scan > failed)
+    scanned = failed is not None and last_scan is not None and last_scan > failed
+    retry = failed is None or scanned or _signing_in(application)
     if application.fill_again_at is not None:
         ready = application.state in FILL_AGAIN_STATES
     elif application.state == ApplicationState.FORM_CAPTURED:
@@ -711,7 +725,8 @@ def fill_failed(application_id: int, body: FillFailed, request: Request) -> None
         again = "again_" if application.fill_again_at is not None else ""
         application.fill_error = f"fill_{again}{body.reason}"
         application.fill_failed_at = utc(request.app.state.clock())
-        application.fill_again_at = None
+        if body.reason != "sign_in_needed":  # a sign-in page's fill again resumes by itself
+            application.fill_again_at = None
         session.commit()
 
 

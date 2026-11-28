@@ -390,7 +390,8 @@ def test_a_sign_in_page_is_kept_as_the_fill_error_and_the_retry_asks_the_extensi
         retried = client.post(f"/api/applications/{application_id}/fill")  # signed in
         again = client.get("/api/browser/fills", headers=EXTENSION).json()
 
-    assert (failed.status_code, listed, row["fill_error"]) == (204, [], "fill_sign_in_needed")
+    assert (failed.status_code, row["fill_error"]) == (204, "fill_sign_in_needed")
+    assert [f["application_id"] for f in listed] == [application_id]  # served again at once
     assert row["state"] == "answers_checked"
     assert retried.status_code == 202
     [fill] = again  # once, planned again by code: nothing filled or sent meanwhile
