@@ -7,7 +7,7 @@
 // holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
-// fictional forms: frontend/src/extension-forms.test.ts, frontend/src/extension-lists.test.ts.
+// fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
 export async function readForm(root, open = true) {
   root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
