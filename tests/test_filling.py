@@ -375,6 +375,32 @@ def test_a_failed_fill_is_kept_on_the_application_and_shown_on_the_dashboard(
     assert row["fill_error"] == "fill_not_loaded"
 
 
+def test_a_sign_in_page_is_kept_as_the_fill_error_and_the_retry_asks_the_extension_at_once(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    path = f"/api/browser/fills/{application_id}"
+
+    with _client(data_dir) as client:
+        failed = client.post(f"{path}/failure", json={"reason": "sign_in_needed"},
+                             headers=EXTENSION)  # fmt: skip
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
+                 if r["id"] == application_id]  # fmt: skip
+        retried = client.post(f"/api/applications/{application_id}/fill")  # signed in
+        again = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert (failed.status_code, listed, row["fill_error"]) == (204, [], "fill_sign_in_needed")
+    assert row["state"] == "answers_checked"
+    assert retried.status_code == 202
+    [fill] = again  # once, planned again by code: nothing filled or sent meanwhile
+    assert (fill["application_id"], fill["url"]) == (application_id, FORM)
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error, application.filled_fields) == (
+        "answers_checked", None, None,
+    )  # fmt: skip
+
+
 def test_a_failed_plan_is_kept_and_retried_by_hand(data_dir: Path, engine: Engine):
     application_id = _application(engine, [*IDENTITY, CONTRACT], state="drafted")
     invented, chosen = _choices({"6": ["Freelance"]}), _choices({"6": ["CDI"]})

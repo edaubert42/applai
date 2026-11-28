@@ -167,6 +167,39 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
     assert client.get("/api/browser/forms", headers=EXTENSION).json() == after_scan
 
 
+WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
+
+
+def test_a_sign_in_page_is_shown_keeps_the_url_and_is_not_counted_until_the_form_is_read(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine, form_url=WORKDAY)
+    path = f"/api/browser/forms/{application_id}"
+
+    def scan(minute: int) -> None:  # after the failures, posted at the clock's noon in Paris
+        with Session(engine) as session, session.begin():
+            done = datetime(2026, 11, 20, 11, minute)  # UTC
+            session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done,
+                             errors=[]))  # fmt: skip
+
+    sign_in = {"reason": "sign_in_needed"}
+    first = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)
+    before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+    scan(1)
+    second = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)
+    [row] = client.get("/api/applications").json()["in_progress"]
+
+    assert (first.status_code, second.status_code, before_scan) == (204, 204, [])
+    assert (row["state"], row["form_url"], row["form_url_error"]) == (
+        "created", WORKDAY, "form_sign_in_needed",
+    )  # fmt: skip
+    assert _get(engine, application_id).form_failures == 0  # not counted
+    # The candidate signed in: the next read posts the fields (the clock stays at noon).
+    assert client.post(path, json={"fields": FIELDS}, headers=EXTENSION).status_code == 204
+    application = _get(engine, application_id)
+    assert (application.state, application.form_url_error) == ("form_captured", None)
+
+
 # The fallback: no standard control on the page, so Sonnet reads the fields from its text.
 PAGE_TEXT = ("Pivoine Analytics recrute un data engineer. Nom complet * E-mail * Téléphone "
              "CV * Disponibilité Immédiate Sous 3 mois Pourquoi Pivoine Analytics ? *")  # fmt: skip

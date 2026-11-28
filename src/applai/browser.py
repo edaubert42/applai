@@ -17,7 +17,8 @@ anything and sends them back; the application moves to form_captured, and is dra
 background (applai.drafting). With no control, it sends the page's text, and the form_capture
 agent reads the fields in it (applai.capture.read_fields). A form that fails, or shows no field,
 is asked for again only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the
-candidate pastes one, which counts from zero again.
+candidate pastes one, which counts from zero again. A Workday sign-in page (extension/pages.js)
+is not counted: its tab is kept, the URL stays, and the error asks the candidate to sign in.
 A form spread over pages at one URL is posted page by page, each field stored with its page;
 indices count across pages. Page 1 moves it to form_captured; while it stays there, a page code
 fills alone (applai.filling.by_code_only) is planned by code and served as a fill, and the next
@@ -121,7 +122,8 @@ class FormSent(BaseModel):
 
 
 class FormFailed(BaseModel):
-    reason: Literal["not_allowed", "not_loaded", "not_read"]
+    # sign_in_needed: a Workday sign-in page (extension/pages.js); ApplAI never signs in
+    reason: Literal["not_allowed", "not_loaded", "not_read", "sign_in_needed"]
     page: int | None = Field(None, ge=1, le=MAX_FIELDS)
 
 
@@ -377,8 +379,9 @@ def form_sent(
         refused = None
         if not fields:
             _form_failed(application, reason, state.clock(), page)
-        elif page is None:
+        elif page is None:  # page 1 clears a sign-in page's error below (_store_page)
             application.form_fields = [field.model_dump() for field in fields]
+            application.form_url_error = None
         elif application.state == ApplicationState.ANSWERS_CHECKED:
             # The page after the last (_page_waiting); not served until planned again.
             _clear_page_error(application, page)
@@ -499,6 +502,10 @@ def _form_failed(application: Application, reason: str, now: datetime, page: int
     if application.state != ApplicationState.CREATED:  # form_captured or answers_checked
         application.form_url_error, application.form_failed_page = f"form_{reason}", page
         return
+    if reason == "sign_in_needed":  # the candidate signs in, in the tab kept: not counted
+        application.form_url_error = f"form_{reason}"
+        return
+    application.form_url_error = None  # a sign-in page's: this failure is another
     application.form_failures += 1
     if application.form_failures >= MAX_FORM_FAILURES:
         application.form_url = None
@@ -539,7 +546,7 @@ class FormFilled(BaseModel):
 
 
 class FillFailed(BaseModel):
-    reason: Literal["not_allowed", "not_loaded", "not_filled", "not_turned"]
+    reason: Literal["not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed"]
 
 
 def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
