@@ -175,6 +175,7 @@ function chromeWith(calls, { status = "complete", fields = FIELDS, text = "", gr
     scripting: {
       executeScript: async ({ target, func, args }) =>
         fake.overlay(target.tabId, func) ||
+        (func === signInShown && [{ result: false }]) || // no sign-in page here: tested below and in extension-pages.test.ts
         (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: func === readText ? text : fields }]),
     },
   };
@@ -275,9 +276,11 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
       },
       remove: async (id) => calls.push(["close", id]),
     },
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, args }) => {
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
+        if (func === signInShown) return [{ result: false }]; // no sign-in page here
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
         return [{ result: filled }];
@@ -830,19 +833,21 @@ test("a single-page fill keeps its sign-in tab and the retry reuses it, filling 
   assert.deepEqual(stored, {}); // the tab is now the filled form
 });
 
-test("a kept tab that finishes loading without a sign-in page resumes; with one, or loading, not", async () => {
+test("a kept tab that finishes loading without a sign-in page reports it and resumes; with one, or loading, not", async () => {
   const run = async (info, signIn) => {
-    let resumed = 0;
+    const done = [];
     const browser = {
       storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 }, other: 1 }) } },
       scripting: { executeScript: async () => [{ result: signIn }] },
     };
-    await resumeOnLoad(10, info, browser, async () => resumed++);
-    await resumeOnLoad(11, info, browser, async () => resumed++); // not a kept tab
-    return resumed;
+    const fetch = async (url, options) => done.push([url, options.method]) && new Response(null, { status: 204 });
+    await resumeOnLoad(10, info, browser, async () => done.push("resume"), fetch);
+    await resumeOnLoad(11, info, browser, async () => done.push("resume"), fetch); // not a kept tab
+    return done;
   };
 
-  assert.equal(await run({ status: "complete" }, false), 1);
-  assert.equal(await run({ status: "complete" }, true), 0);
-  assert.equal(await run({ status: "loading" }, false), 0);
+  // ApplAI serves the paused capture or fill again only once told; the round then asks for it.
+  assert.deepEqual(await run({ status: "complete" }, false), [[`${APPLAI}/api/browser/signed-in/4`, "POST"], "resume"]);
+  assert.deepEqual(await run({ status: "complete" }, true), []);
+  assert.deepEqual(await run({ status: "loading" }, false), []);
 });

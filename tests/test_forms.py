@@ -170,11 +170,13 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
 WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
 
 
-def test_a_sign_in_page_keeps_the_url_is_served_again_and_is_not_counted_until_the_form_is_read(
+def test_a_sign_in_page_keeps_the_url_is_served_once_signed_in_and_is_not_counted(
     engine: Engine, client: TestClient
 ):
     application_id = _application(engine, form_url=WORKDAY)
     path = f"/api/browser/forms/{application_id}"
+    signed_in = f"/api/browser/signed-in/{application_id}"
+    served = [{"application_id": application_id, "url": WORKDAY}]
 
     def scan(minute: int) -> None:  # after the failures, posted at the clock's noon in Paris
         with Session(engine) as session, session.begin():
@@ -184,19 +186,28 @@ def test_a_sign_in_page_keeps_the_url_is_served_again_and_is_not_counted_until_t
 
     sign_in = {"reason": "sign_in_needed"}
     first = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)
-    before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
-    scan(1)
-    second = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)
+    before = client.get("/api/browser/forms", headers=EXTENSION).json()
     [row] = client.get("/api/applications").json()["in_progress"]
+    resumed = client.post(signed_in, headers=EXTENSION)  # the kept tab shows no sign-in page
+    after = client.get("/api/browser/forms", headers=EXTENSION).json()
+    second = client.post(f"{path}/failure", json=sign_in, headers=EXTENSION)  # another sign-in step
+    before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+    scan(1)  # as any failure, served again after the next scan
 
-    assert (first.status_code, second.status_code) == (204, 204)
-    assert before_scan == [{"application_id": application_id, "url": WORKDAY}]  # served at once
+    assert (first.status_code, second.status_code, resumed.status_code) == (204, 204, 204)
+    assert before == []  # the minute's round opens no tab: a closed tab is not opened again
+    assert (after, before_scan) == (served, [])
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == served
     assert (row["state"], row["form_url"], row["form_url_error"]) == (
         "created", WORKDAY, "form_sign_in_needed",
     )  # fmt: skip
     assert _get(engine, application_id).form_failures == 0  # not counted
     # The candidate signed in: the next read posts the fields (the clock stays at noon).
     assert client.post(path, json={"fields": FIELDS}, headers=EXTENSION).status_code == 204
+    # The tab loads once more: nothing is read again.
+    assert client.post(signed_in, headers=EXTENSION).status_code == 204
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
+    assert client.post(path, json={"fields": FIELDS}, headers=EXTENSION).status_code == 409
     application = _get(engine, application_id)
     assert (application.state, application.form_url_error) == ("form_captured", None)
 

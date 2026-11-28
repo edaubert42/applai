@@ -18,8 +18,8 @@ background (applai.drafting). With no control, it sends the page's text, and the
 agent reads the fields in it (applai.capture.read_fields). A form that fails, or shows no field,
 is asked for again only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the
 candidate pastes one, which counts from zero again. A sign-in page (extension/pages.js)
-is not counted and is served again at once: its tab is kept, the URL stays, and the error asks the
-candidate to sign in; the extension resumes when the tab shows no sign-in page.
+is not counted: its tab is kept, the URL stays, and the error asks the candidate to sign in. Once
+that tab shows no sign-in page, the extension reports it (signed_in) and the form is served at once.
 A form spread over pages at one URL is posted page by page, each field stored with its page;
 indices count across pages. Page 1 moves it to form_captured; while it stays there, a page code
 fills alone (applai.filling.by_code_only) is planned by code and served as a fill, and the next
@@ -38,7 +38,8 @@ An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are
 Filling: an answers_checked application with a fill plan (applai.filling) is listed with its
 actions; the extension fetches the files they attach, fills the form without sending it,
 then sends back each field's state and a screenshot, and the application moves to filled. A
-fill that fails is kept as its fill_error, and asked for again only after the next scan.
+fill that fails is kept as its fill_error, and asked for again only after the next scan; at a
+sign-in page, also once the extension reports the candidate signed in, or at Retry.
 A form read page by page is served its last page stored; the extension fills it, turns it
 (extension/pages.js) and reports it: the state stays and the next page is listed in the forms,
 from that page's tab. The page it does not turn, its final page, moves it to filled from
@@ -47,7 +48,7 @@ Fill again: a form filled once whose tab the candidate closed is listed again, w
 plan, from their ask (POST /api/applications/{id}/fill-again) until the extension reports it.
 The application keeps its state, and its send authorization is cleared at the ask: the candidate
 authorizes again on the new tab. A fill again that fails is kept as its fill_error, and listed
-again only at the candidate's next ask.
+again only at the candidate's next ask, or, at a sign-in page, once the candidate signed in.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -308,17 +309,8 @@ def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
         and application.state == ApplicationState.CREATED
         and application.form_url is not None
         and application.form_fields is None
-        and (
-            failed is None
-            or (last_scan is not None and last_scan > failed)
-            or _signing_in(application)
-        )
+        and (failed is None or (last_scan is not None and last_scan > failed))
     )
-
-
-def _signing_in(application: Application) -> bool:
-    """Paused for the candidate to sign in: served again at once, not after the next scan."""
-    return (application.form_url_error or application.fill_error or "").endswith("sign_in_needed")
 
 
 @router.get("/forms", response_model_exclude_none=True)  # a form's first read: no page
@@ -356,10 +348,7 @@ def _turned(application: Application) -> bool:
 def _next_page(application: Application, last_scan: datetime | None) -> int | None:
     """The page after a turned one, unless reading it failed since the last scan started."""
     failed = application.form_failed_at
-    scanned = last_scan is not None and failed is not None and last_scan > failed
-    if not _turned(application) or (
-        failed is not None and not scanned and not _signing_in(application)
-    ):
+    if not _turned(application) or (failed is not None and not (last_scan and last_scan > failed)):
         return None
     page = (_last_page(application.form_fields) or 0) + 1
     return page if _page_waiting(application, page) else None
@@ -567,8 +556,7 @@ def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
     planned and no fill_error but a failure's, not failed since the last scan started and the
     last page not turned; or filled once and asked to fill again."""
     failed = application.fill_failed_at
-    scanned = failed is not None and last_scan is not None and last_scan > failed
-    retry = failed is None or scanned or _signing_in(application)
+    retry = failed is None or (last_scan is not None and last_scan > failed)
     if application.fill_again_at is not None:
         ready = application.state in FILL_AGAIN_STATES
     elif application.state == ApplicationState.FORM_CAPTURED:
@@ -725,8 +713,30 @@ def fill_failed(application_id: int, body: FillFailed, request: Request) -> None
         again = "again_" if application.fill_again_at is not None else ""
         application.fill_error = f"fill_{again}{body.reason}"
         application.fill_failed_at = utc(request.app.state.clock())
-        if body.reason != "sign_in_needed":  # a sign-in page's fill again resumes by itself
-            application.fill_again_at = None
+        application.fill_again_at = None
+        session.commit()
+
+
+@router.post("/signed-in/{application_id}", status_code=204)
+def signed_in(application_id: int, request: Request) -> None:
+    """The tab a sign-in page kept shows no sign-in page any more: the capture or the fill it
+    paused is served at once, a fill again as if the candidate asked again. Anything else, or a
+    second report, changes nothing."""
+    with Session(request.app.state.engine) as session:
+        application = session.get(Application, application_id)
+        if application is None or application.user_id != LOCAL_USER_ID:
+            raise HTTPException(404, "no such application")
+        if application.form_url_error == "form_sign_in_needed":
+            application.form_url_error = application.form_failed_page = None
+            application.form_failed_at = None
+        if application.fill_error == "fill_sign_in_needed":
+            application.fill_error = application.fill_failed_at = None  # as Retry does
+        elif (
+            application.fill_error == "fill_again_sign_in_needed"
+            and application.state in FILL_AGAIN_STATES
+        ):  # as the candidate's ask does (applai.app.fill_again)
+            application.fill_again_at = utc(request.app.state.clock())
+            application.fill_error = application.send_authorized_at = None
         session.commit()
 
 

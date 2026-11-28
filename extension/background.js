@@ -167,17 +167,20 @@ async function stopAtSignIn(tab, browser) {
   if (found?.result) throw new Error("sign_in_needed");
 }
 
-// A tab a sign-in page kept that finishes loading and shows no sign-in page any more: capture and
-// fill resume there at once (ApplAI serves a sign-in failure again); nothing else is clicked. A
-// second resume is safe: ApplAI refuses a result for work it no longer waits for.
-export async function resumeOnLoad(tabId, info, browser, resume) {
+// A tab a sign-in page kept that finishes loading and shows no sign-in page any more: ApplAI is
+// told, serves the capture or fill it paused at once, and they resume there; nothing else is
+// clicked. A second resume is safe: ApplAI then serves nothing (applai.browser.signed_in).
+export async function resumeOnLoad(tabId, info, browser, resume, fetch = globalThis.fetch) {
   if (info?.status !== "complete") return;
   try {
     const stored = Object.entries(await browser.storage.local.get(null));
-    if (!stored.some(([key, kept]) => key.startsWith("page-tab:") && kept?.tabId === tabId)) return;
+    const [key] = stored.find(([name, kept]) => name.startsWith("page-tab:") && kept?.tabId === tabId) ?? [];
+    if (!key) return;
     const [found] = await browser.scripting.executeScript({ target: { tabId }, func: signInShown });
-    if (!found?.result) await resume();
-  } catch { /* the tab is gone or not scriptable: the next minute's round serves it */ }
+    if (found?.result) return;
+    await send(fetch, `/api/browser/signed-in/${key.slice("page-tab:".length)}`, {});
+    await resume();
+  } catch { /* the tab is gone or not scriptable: it waits for the next scan, or Retry */ }
 }
 
 // Click the page's next button (pages.js) and wait for other fields; "final" clicks nothing.
