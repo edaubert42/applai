@@ -1,9 +1,10 @@
 // The ApplAI extension turning a fictional form's pages (extension/pages.js), and its loop
 // (extension/background.js) filling a 3-page form against a fake ApplAI.
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { APPLAI, fillForms, readForms } from "../../extension/background.js";
-import { turnPage } from "../../extension/pages.js";
+import { hideOverlay, showOverlay, showSignIn } from "../../extension/overlay.js";
+import { signInShown, turnPage, workdayStep } from "../../extension/pages.js";
 
 function page(buttons: string): HTMLButtonElement[] {
   document.body.innerHTML = `<form action="/apply" method="post">
@@ -158,4 +159,51 @@ test("a 3-page form with no open question is filled page by page and never sent"
   expect(site.values).toEqual(VALUES);
   expect([site.page, site.submits, site.sent]).toEqual([3, 0, 0]);
   expect([...open]).toEqual([9]); // the final page's tab stays open for the candidate
+});
+
+// A fictional Workday tenant's pages: its sign-in page, and a form step under its progress bar.
+const SIGN_IN = `<h2>Connexion</h2><label>Adresse e-mail <input type="email"></label>
+  <label>Mot de passe <input type="password"></label><button type="button">Connexion</button>`;
+
+test("a Workday sign-in or account page is told apart from a form step, which shows none of it", () => {
+  const signs = [SIGN_IN, `<h2>Create Account</h2>`, `<button>Sign In</button>`,
+    `<div role="button">Créer un compte</div>`, `<label>Mot de passe <input type="password"></label>`];
+  for (const page of signs) {
+    document.body.innerHTML = page;
+    expect(signInShown(), page).toBe(true);
+  }
+  for (const page of [`<p>Connexion</p><label>Ville <input name="city"></label>`,
+    `<input type="password" hidden>`, `<button>Connexion avec LinkedIn</button>`]) {
+    document.body.innerHTML = page;
+    expect(signInShown(), page).toBe(false);
+  }
+});
+
+test("Workday's step is its progress bar's current one, counted from 1; no bar, no step", () => {
+  document.body.innerHTML = `<ol data-automation-id="progressBar">
+    <li data-automation-id="progressBarCompletedStep">Mes informations</li>
+    <li data-automation-id="progressBarActiveStep">Mon expérience</li>
+    <li data-automation-id="progressBarInactiveStep">Questions</li></ol>`;
+  expect(workdayStep()).toBe(2);
+  document.body.innerHTML = `<label>Ville <input name="city"></label>`;
+  expect(workdayStep()).toBeNull();
+});
+
+test("the note asks to sign in in the page's language, catches no click, and goes with the next frame", () => {
+  const attach = vi.spyOn(Element.prototype, "attachShadow");
+  for (const [lang, words] of [["fr-FR", /^Connectez-vous/], ["en-US", /^Sign in/], ["", /^Sign in/]] as const) {
+    document.documentElement.lang = lang;
+    document.body.innerHTML = SIGN_IN;
+    showSignIn();
+    hideOverlay(); // the frame goes; the note stays for the candidate
+    const note = document.getElementById("applai-sign-in") as HTMLElement;
+    const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
+    expect(shadow.textContent).toMatch(words);
+    expect([note.style.pointerEvents, (shadow.children[0] as HTMLElement).style.pointerEvents]).toEqual(["none", "none"]);
+    expect(document.body.textContent).not.toContain("ApplAI");
+    showOverlay();
+    expect(document.getElementById("applai-sign-in")).toBeNull();
+    hideOverlay();
+  }
+  document.documentElement.lang = "";
 });

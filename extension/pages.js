@@ -39,3 +39,26 @@ export function turnPage(click = false, root = document) {
   }
   return "next";
 }
+
+// Whether a Workday page asks to sign in or create an account: a visible password field, or a
+// button or heading named « Créer un compte », « Connexion », Sign In or Create Account. ApplAI
+// never types a password nor creates an account: the candidate signs in (background.js). It
+// only reads, and Chrome injects it alone. Tested on fictional pages: frontend/src/extension-pages.test.ts.
+export function signInShown(root = document) {
+  const SIGN_IN = ["creer un compte", "connexion", "sign in", "create account"];
+  const fold = (text) =>
+    (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
+  if ([...root.querySelectorAll('input[type="password"]')].some(shown)) return true;
+  const named = [...root.querySelectorAll('button, [role="button"], h1, h2, h3, [role="heading"]')].filter(shown);
+  return named.some((el) => [el.textContent, el.getAttribute("aria-label")].some((label) => SIGN_IN.includes(fold(label))));
+}
+
+// The step a Workday form shows: its progress bar's current one, counted from 1; null without a
+// bar. ApplAI's page n is Workday's step n (background.js). It only reads, and runs alone.
+export function workdayStep(root = document) {
+  const steps = [...(root.querySelector('[data-automation-id="progressBar"]')?.querySelectorAll("li") ?? [])];
+  const current = steps.findIndex((step) =>
+    step.getAttribute("data-automation-id") === "progressBarActiveStep" || step.getAttribute("aria-current") === "step");
+  return current < 0 ? null : current + 1;
+}
