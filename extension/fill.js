@@ -24,18 +24,26 @@ export function fillForm(actions, files = {}, root = document) {
     named(c.closest('[role="radiogroup"], [role="group"]')) || c.name;
   const isButton = (c) =>
     !c || c.tagName === "BUTTON" || c.getAttribute?.("role") === "button" || SKIPPED.includes(c.type);
-  const kindOf = (c) => (c.tagName === "INPUT" ? (TYPES[c.type] ?? "text") : c.tagName.toLowerCase());
+  // Workday's month/year pair is one "month" field at its month input, as readForm lists it.
+  const yearOf = (c) => c.getAttribute("data-automation-id") === "dateSectionMonth-input"
+    ? c.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null
+    : null;
+  const monthLabelOf = (c) => [...(c.labels ?? [])].map(ownWords).join(" ").trim() ||
+    words(c.closest("fieldset")?.querySelector("legend")) || labelOf(c);
+  const kindOf = (c) => (c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase());
   const keyOf = (c) => `${kindOf(c)} ${c.name}`;
   const clean = (label, c) => (label.replace(MARK, "").trim() || c.name || c.type).slice(0, MAX_LABEL);
 
-  const controls = [...root.querySelectorAll("input, select, textarea")].filter((c) => !c.disabled && !isButton(c));
+  const usable = [...root.querySelectorAll("input, select, textarea")].filter((c) => !c.disabled && !isButton(c));
+  const years = new Set(usable.map(yearOf));
+  const controls = usable.filter((c) => !years.has(c));
   const sharing = new Map();
   for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
   const entries = [], groups = new Map();
   for (const c of controls) {
     const type = kindOf(c), grouped = ["radio", "checkbox"].includes(type) && c.name && sharing.get(keyOf(c)) > 1;
-    const label = clean(grouped ? groupLabelOf(c) : labelOf(c), c);
-    if (!grouped) { entries.push({ label, type, grouped: false, node: c, options: [] }); continue; }
+    const label = clean(grouped ? groupLabelOf(c) : type === "month" ? monthLabelOf(c) : labelOf(c), c);
+    if (!grouped) { entries.push({ label, type, grouped: false, node: c, year: yearOf(c), options: [] }); continue; }
     if (!groups.has(keyOf(c))) {
       const g = { label, type, grouped: true, node: null, options: [] };
       groups.set(keyOf(c), g);
@@ -84,6 +92,10 @@ export function fillForm(actions, files = {}, root = document) {
       }
       if (action.kind === "fill" && ["text", "email", "phone", "textarea"].includes(entry.type)) {
         if (!isButton(entry.node)) setProp(entry.node, "value", String(action.value ?? ""));
+      } else if (action.kind === "fill" && entry.type === "month") {
+        const date = /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(String(action.value ?? ""));
+        if (!date) unfilled.set(action.field, "bad_value");
+        else { setProp(entry.node, "value", date[1]); setProp(entry.year, "value", date[2]); }
       } else if (action.kind === "choose") {
         const wanted = Array.isArray(action.value) ? action.value : [String(action.value ?? "")];
         if (entry.type === "select") {
@@ -121,6 +133,10 @@ export function fillForm(actions, files = {}, root = document) {
         return { field: index, value: entry.type === "radio" ? (checked[0] ?? null) : checked };
       }
       if (entry.type === "checkbox") return { field: index, value: entry.node.checked ? entry.label.slice(0, MAX_TEXT) : null };
+      if (entry.type === "month") {
+        const [month, year] = [String(entry.node.value ?? ""), String(entry.year.value ?? "")];
+        return { field: index, value: month || year ? `${month}/${year}`.slice(0, MAX_TEXT) : "" };
+      }
       return { field: index, value: String(entry.node.value ?? "").slice(0, MAX_TEXT) };
     }),
     ...extraUnfilled,

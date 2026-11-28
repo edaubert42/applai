@@ -25,11 +25,23 @@ export function readForm(root = document) {
     words(control.closest("fieldset")?.querySelector("legend")) ||
     named(control.closest('[role="radiogroup"], [role="group"]')) || control.name;
 
-  const controls = [...root.querySelectorAll("input, select, textarea")].filter(
+  // Workday's month/year pair is one "month" field, at its month input; its year input is none.
+  const yearOf = (control) =>
+    control.getAttribute("data-automation-id") === "dateSectionMonth-input"
+      ? control.closest('[data-automation-id="dateInputWrapper"]')
+        ?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null
+      : null;
+  const monthLabelOf = (control) =>
+    [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
+    words(control.closest("fieldset")?.querySelector("legend")) || labelOf(control);
+
+  const usable = [...root.querySelectorAll("input, select, textarea")].filter(
     (control) => !control.disabled && !SKIPPED.includes(control.type),
   );
+  const years = new Set(usable.map(yearOf));
+  const controls = usable.filter((control) => !years.has(control));
   const kindOf = (control) =>
-    control.tagName === "INPUT" ? (TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
+    control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
   const keyOf = (control) => `${kindOf(control)} ${control.name}`;
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
@@ -41,7 +53,7 @@ export function readForm(root = document) {
   for (const control of controls) {
     const type = kindOf(control);
     const grouped = ["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1;
-    const label = grouped ? groupLabelOf(control) : labelOf(control);
+    const label = grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control) : labelOf(control);
     const required =
       control.required || control.getAttribute("aria-required") === "true" || MARK.test(label);
     if (!grouped) {

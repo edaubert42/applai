@@ -120,6 +120,40 @@ def test_a_page_s_apply_link_is_the_form_and_a_page_without_one_is_an_error(
     assert without.form_url_error == "page_no_form"
 
 
+WORKDAY_JOB = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
+WORKDAY_SITE = "https://wd3.myworkdaysite.com/recruiting/ormeau/careers/job/Lyon/Data_R-0043"
+
+
+@pytest.mark.parametrize(
+    ("url", "form"),
+    [
+        (WORKDAY_JOB, WORKDAY_JOB),
+        (f"{WORKDAY_JOB}/", WORKDAY_JOB),
+        (f"{WORKDAY_JOB}/apply", WORKDAY_JOB),
+        (f"{WORKDAY_JOB}/apply/autofillWithResume?source=LinkedIn#top", WORKDAY_JOB),
+        (f"{WORKDAY_SITE}/apply/applyManually", WORKDAY_SITE),
+    ],
+)
+def test_a_workday_offer_s_form_is_its_apply_manually_url_without_a_request(
+    engine: Engine, client: TestClient, asked: list[str], url: str, form: str
+):
+    application = _application(engine, _accept(engine, client, url))
+
+    # Opened there, the form needs no click on « Postuler », and its tab's URL is this one.
+    assert application.form_url == f"{form}/apply/applyManually"
+    assert (application.form_url_error, asked) == (None, [])
+
+
+def test_a_board_page_linking_to_workday_gives_its_apply_manually_url(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    pages[BOARD] = f'<a href="{WORKDAY_JOB}/apply">Postuler</a>'
+
+    application = _application(engine, _accept(engine, client, BOARD))
+
+    assert application.form_url == f"{WORKDAY_JOB}/apply/applyManually"
+
+
 @pytest.mark.parametrize(
     ("url", "source"),
     [
