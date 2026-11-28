@@ -1,10 +1,16 @@
 // The form filler the extension runs in a form's tab (chrome.scripting.executeScript): applies
 // ApplAI's fill plan, attaches files, blocks every submission in code (ADR 0003), and reads back
-// each field's actual state. Chrome injects this function alone, so every helper lives inside it.
-export function fillForm(actions, files = {}, root = document) {
+// each field's actual state. A dropdown button or a search-select, a select to readForm, is opened
+// as readForm opens it, and the option chosen clicked in the list it controls; code clicks nothing
+// else, never an element whose own label holds a send word, and only while every submit is
+// blocked. Chrome injects this function alone, so every helper lives inside it.
+export async function fillForm(actions, files = {}, root = document) {
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/, MAX_LABEL = 1000, MAX_TEXT = 20000;
+  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
+  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
   const win = root.defaultView ?? globalThis;
   const words = (n) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
   const ownWords = (label) => {
@@ -30,11 +36,57 @@ export function fillForm(actions, files = {}, root = document) {
     : null;
   const monthLabelOf = (c) => [...(c.labels ?? [])].map(ownWords).join(" ").trim() ||
     words(c.closest("fieldset")?.querySelector("legend")) || labelOf(c);
-  const kindOf = (c) => (c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase());
+  // Dropdown buttons and search-selects, found and opened as readForm does (forms.js).
+  const fold = (text) =>
+    (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
+  const widgetOf = (node) => {
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    if ((!input && !node.matches(LISTBOX)) || !shown(node) || node.disabled || input?.disabled) return null;
+    return { node, input };
+  };
+  const widgetLabelOf = ({ node, input }) =>
+    [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() || named(node) ||
+    (input ? named(input) || input.getAttribute("placeholder")?.trim() || input.name : words(node));
+  const listOf = ({ node, input }) =>
+    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
+  const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
+  // Only called while every submit is blocked below, which includes turnPage's cancel (ADR 0003).
+  const click = (el) => {
+    if (!shown(el) || [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
+      return false;
+    }
+    el.click();
+    return true;
+  };
+  // The option labeled label, clicked in the widget's list: null, else why it is not chosen.
+  const pick = async (widget, label) => {
+    if (widget.input) {
+      widget.input.focus();
+      press(widget.input, "ArrowDown");
+    } else if (!click(widget.node)) return "not_clicked";
+    let options = [];
+    for (let waited = 0; !options.length && waited <= LOADED_WITHIN_MS; waited += 100) {
+      if (waited) await new Promise((resolve) => setTimeout(resolve, 100));
+      const list = listOf(widget);
+      options = list && shown(list) ? [...list.querySelectorAll('[role="option"]')].filter(shown) : [];
+    }
+    const option = options.find((o) => words(o) === label);
+    const picked = Boolean(option) && click(option);
+    if (!picked || (listOf(widget) && shown(listOf(widget)))) press(widget.input ?? widget.node, "Escape");
+    return picked ? null : option ? "not_clicked" : "option_missing";
+  };
+  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
+  const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
+
+  const kindOf = (c) => widgets.has(c) ? "select"
+    : c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase();
   const keyOf = (c) => `${kindOf(c)} ${c.name}`;
   const clean = (label, c) => (label.replace(MARK, "").trim() || c.name || c.type).slice(0, MAX_LABEL);
 
-  const usable = [...root.querySelectorAll("input, select, textarea")].filter((c) => !c.disabled && !isButton(c));
+  const usable = found.filter((c) => widgets.has(c) ||
+    (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled && !isButton(c)));
   const years = new Set(usable.map(yearOf));
   const controls = usable.filter((c) => !years.has(c));
   const sharing = new Map();
@@ -42,8 +94,10 @@ export function fillForm(actions, files = {}, root = document) {
   const entries = [], groups = new Map();
   for (const c of controls) {
     const type = kindOf(c), grouped = ["radio", "checkbox"].includes(type) && c.name && sharing.get(keyOf(c)) > 1;
-    const label = clean(grouped ? groupLabelOf(c) : type === "month" ? monthLabelOf(c) : labelOf(c), c);
-    if (!grouped) { entries.push({ label, type, grouped: false, node: c, year: yearOf(c), options: [] }); continue; }
+    const widget = widgets.get(c);
+    const label = clean(widget ? widgetLabelOf(widget)
+      : grouped ? groupLabelOf(c) : type === "month" ? monthLabelOf(c) : labelOf(c), c);
+    if (!grouped) { entries.push({ label, type, grouped: false, node: c, year: yearOf(c), options: [], widget }); continue; }
     if (!groups.has(keyOf(c))) {
       const g = { label, type, grouped: true, node: null, options: [] };
       groups.set(keyOf(c), g);
@@ -81,7 +135,7 @@ export function fillForm(actions, files = {}, root = document) {
   FormProto.submit = () => {};
   FormProto.requestSubmit = () => {};
 
-  const unfilled = new Map(), extraUnfilled = [];
+  const unfilled = new Map(), extraUnfilled = [], chosen = new Map(); // a widget shows no value to read
   try {
     for (const action of actions ?? []) {
       const entry = entries[action.field];
@@ -98,7 +152,10 @@ export function fillForm(actions, files = {}, root = document) {
         else { setProp(entry.node, "value", date[1]); setProp(entry.year, "value", date[2]); }
       } else if (action.kind === "choose") {
         const wanted = Array.isArray(action.value) ? action.value : [String(action.value ?? "")];
-        if (entry.type === "select") {
+        if (entry.widget) {
+          const why = await pick(entry.widget, wanted[0]);
+          if (why) unfilled.set(action.field, why); else chosen.set(action.field, wanted[0]);
+        } else if (entry.type === "select") {
           const opt = [...entry.node.options].find((o) => o.value && words(o) === wanted[0]);
           if (opt) setProp(entry.node, "value", opt.value); else unfilled.set(action.field, "option_missing");
         } else if (entry.grouped) {
@@ -123,6 +180,7 @@ export function fillForm(actions, files = {}, root = document) {
   return [
     ...entries.map((entry, index) => {
       if (unfilled.has(index)) return { field: index, unfilled: unfilled.get(index) };
+      if (entry.widget) return { field: index, value: chosen.get(index)?.slice(0, MAX_TEXT) ?? null };
       if (entry.type === "file") return { field: index, file: entry.node.files?.[0]?.name?.slice(0, MAX_LABEL) ?? null };
       if (entry.type === "select") {
         const opt = entry.node.selectedOptions?.[0] ?? entry.node.options?.[entry.node.selectedIndex];

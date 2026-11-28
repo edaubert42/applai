@@ -1,12 +1,22 @@
 // The form reader the extension runs in a form's tab (chrome.scripting.executeScript): it lists
 // the form's controls, each with its label, type, whether it is required, and its options. It
-// only reads: no typing, no click, no event, no submit. Chrome sends its source alone into the
-// page, so everything it uses is inside it. Tested on a fictional form: frontend/src/extension-forms.test.ts.
-export function readForm(root = document) {
+// types nothing and submits nothing. A dropdown button (button[aria-haspopup="listbox"]) or a
+// search-select (role="combobox") is a select whose options the page draws once opened: when open
+// is true, the button is clicked, the search-select's input focused and given ArrowDown, its
+// list (aria-controls) read as it loads, then closed with Escape; never a button whose own label
+// holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
+// Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
+// fictional forms: frontend/src/extension-forms.test.ts, frontend/src/extension-lists.test.ts.
+export async function readForm(root, open = true) {
+  root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what ApplAI accepts (applai.browser.FormField)
+  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
+  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
+  const win = root.defaultView ?? globalThis;
   const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
   const ownWords = (label) => {
     const copy = label.cloneNode(true); // detached: the page sees nothing
@@ -35,13 +45,65 @@ export function readForm(root = document) {
     [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
     words(control.closest("fieldset")?.querySelector("legend")) || labelOf(control);
 
-  const usable = [...root.querySelectorAll("input, select, textarea")].filter(
-    (control) => !control.disabled && !SKIPPED.includes(control.type),
-  );
+  // A visible dropdown button, or search-select with its input; a widget in another is part of it.
+  const fold = (text) =>
+    (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
+  const widgetOf = (node) => {
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    if ((!input && !node.matches(LISTBOX)) || !shown(node) || node.disabled || input?.disabled) return null;
+    return { node, input };
+  };
+  const widgetLabelOf = ({ node, input }) =>
+    [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() || named(node) ||
+    (input ? named(input) || input.getAttribute("placeholder")?.trim() || input.name : words(node));
+  const listOf = ({ node, input }) =>
+    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
+  const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
+  // A click as turnPage's: never on an element whose own label holds a send word, and any submit
+  // it starts cancelled (ADR 0003).
+  const click = (el) => {
+    if (!shown(el) || [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
+      return false;
+    }
+    const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
+    const cancel = (event) => event.preventDefault();
+    const submit = FormProto.submit;
+    win.addEventListener("submit", cancel, true);
+    FormProto.submit = () => {};
+    try {
+      el.click();
+    } finally {
+      win.removeEventListener("submit", cancel, true);
+      FormProto.submit = submit;
+    }
+    return true;
+  };
+  const optionsRead = async (widget) => {
+    if (widget.input) {
+      widget.input.focus();
+      press(widget.input, "ArrowDown");
+    } else if (!click(widget.node)) return [];
+    let options = [];
+    for (let waited = 0; !options.length && waited <= LOADED_WITHIN_MS; waited += 100) {
+      if (waited) await new Promise((resolve) => setTimeout(resolve, 100));
+      const list = listOf(widget);
+      options = list && shown(list) ? [...list.querySelectorAll('[role="option"]')].filter(shown) : [];
+    }
+    const read = options.map(words).filter(Boolean);
+    press(widget.input ?? widget.node, "Escape");
+    return read;
+  };
+
+  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
+  const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
+  const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
+    !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type)));
   const years = new Set(usable.map(yearOf));
   const controls = usable.filter((control) => !years.has(control));
-  const kindOf = (control) =>
-    control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
+  const kindOf = (control) => widgets.has(control) ? "select"
+    : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
   const keyOf = (control) => `${kindOf(control)} ${control.name}`;
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
@@ -53,11 +115,14 @@ export function readForm(root = document) {
   for (const control of controls) {
     const type = kindOf(control);
     const grouped = ["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1;
-    const label = grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control) : labelOf(control);
-    const required =
-      control.required || control.getAttribute("aria-required") === "true" || MARK.test(label);
+    const widget = widgets.get(control);
+    const label = widget ? widgetLabelOf(widget)
+      : grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control) : labelOf(control);
+    const required = [control, widget?.input].some((c) => c?.required || c?.getAttribute("aria-required") === "true") ||
+      MARK.test(label);
     if (!grouped) {
-      const options = type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
+      const options = widget ? (open ? await optionsRead(widget) : [])
+        : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS) });
       continue;
     }
@@ -73,8 +138,8 @@ export function readForm(root = document) {
 }
 
 // The visible text of a form's page, sent when readForm finds no control (a custom widget, a
-// shadow DOM) so ApplAI's form_capture agent reads the fields in it. It only reads, as readForm,
-// and Chrome sends it alone too. Tested on a fictional page: frontend/src/extension-forms.test.ts.
+// shadow DOM) so ApplAI's form_capture agent reads the fields in it. It only reads: no click, no
+// event. Chrome sends it alone too. Tested on a fictional page: frontend/src/extension-forms.test.ts.
 export function readText(root = document) {
   const MAX_TEXT = 20000; // what ApplAI accepts (applai.browser.MAX_TEXT)
   const SKIPPED = ["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"];

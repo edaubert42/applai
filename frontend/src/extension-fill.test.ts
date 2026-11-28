@@ -31,9 +31,9 @@ const FORM = `
 
 afterEach(() => vi.restoreAllMocks());
 
-test("fillForm fills every control type, lines up with readForm, reports changed labels, and runs alone", () => {
+test("fillForm fills every control type, lines up with readForm, reports changed labels, and runs alone", async () => {
   document.body.innerHTML = FORM;
-  expect(readForm(document).map((f) => f.label)).toEqual([
+  expect((await readForm(document)).map((f) => f.label)).toEqual([
     "Nom complet", "E-mail", "Téléphone", "CV", "Disponibilité",
     "Contrat souhaité", "Langues", "Pourquoi Pivoine Analytics ?",
     "J'accepte la politique de confidentialité",
@@ -55,7 +55,7 @@ test("fillForm fills every control type, lines up with readForm, reports changed
   ];
   const files = { cv: { name: "cv-camille.pdf", type: "application/pdf", base64: btoa("%PDF-1.4\n") } };
   const injected = new Function(`return (${fillForm.toString()})`)() as typeof fillForm;
-  const filled = injected(actions, files);
+  const filled = await injected(actions, files);
 
   expect((document.querySelector('input[type="tel"]') as HTMLInputElement).value).toBe("");
   expect((document.querySelector("#cv") as HTMLInputElement).files?.[0]?.name).toBe("cv-camille.pdf");
@@ -74,7 +74,7 @@ test("fillForm fills every control type, lines up with readForm, reports changed
   ]);
 });
 
-test("fillForm never clicks submit/button controls and cancels every submit attempt during filling", () => {
+test("fillForm never clicks submit/button controls and cancels every submit attempt during filling", async () => {
   document.body.innerHTML = FORM;
   const form = document.querySelector("form") as HTMLFormElement;
   let submitted = 0;
@@ -88,7 +88,7 @@ test("fillForm never clicks submit/button controls and cancels every submit atte
   const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => { submitted += 1; });
   const requestSpy = vi.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(() => { submitted += 1; });
 
-  const filled = fillForm(
+  const filled = await fillForm(
     [
       { field: 0, label: "Nom complet", kind: "fill", value: "Camille Moreau" },
       { field: 9, label: "Postuler maintenant", kind: "fill", value: "click" },
@@ -123,29 +123,29 @@ const WORKDAY = `
     <button type="button" data-automation-id="bottom-navigation-next-button">Enregistrer et continuer</button>
   </div>`;
 
-test("readForm captures a Workday month/year pair as one month field, required by its label's mark", () => {
+test("readForm captures a Workday month/year pair as one month field, required by its label's mark", async () => {
   document.body.innerHTML = WORKDAY;
 
-  expect(readForm(document)).toEqual([
+  expect(await readForm(document)).toEqual([
     { label: "Intitulé du poste", type: "text", required: true, options: [] },
     { label: "De", type: "month", required: true, options: [] },
     { label: "À", type: "month", required: false, options: [] },
   ]);
 });
 
-test("a fill MM/YYYY on a Workday month field fills its month and year inputs; another value fills none", () => {
+test("a fill MM/YYYY on a Workday month field fills its month and year inputs; another value fills none", async () => {
   document.body.innerHTML = WORKDAY;
   const seen: string[] = [];
   document.addEventListener("input", (e) => seen.push((e.target as HTMLInputElement).value), true);
   const inputs = () => [...document.querySelectorAll<HTMLInputElement>('[role="spinbutton"]')].map((i) => i.value);
   const injected = new Function(`return (${fillForm.toString()})`)() as typeof fillForm;
 
-  const filled = injected([
+  const filled = await injected([
     { field: 1, label: "De", kind: "fill", value: "03/2021" },
     { field: 2, label: "À", kind: "fill", value: "13/2024" },
   ]);
 
-  expect(readForm(document).map((f) => [f.label, f.type])).toEqual([
+  expect((await readForm(document)).map((f) => [f.label, f.type])).toEqual([
     ["Intitulé du poste", "text"], ["De", "month"], ["À", "month"],
   ]);
   expect(inputs()).toEqual(["03", "2021", "", ""]);
@@ -155,7 +155,7 @@ test("a fill MM/YYYY on a Workday month field fills its month and year inputs; a
     { field: 1, value: "03/2021" },
     { field: 2, unfilled: "bad_value" },
   ]);
-  expect(injected([{ field: 2, label: "À", kind: "choose", value: ["03/2024"] }])).toEqual([
+  expect(await injected([{ field: 2, label: "À", kind: "choose", value: ["03/2024"] }])).toEqual([
     { field: 0, value: "" },
     { field: 1, value: "03/2021" },
     { field: 2, unfilled: "wrong_type" },

@@ -184,8 +184,11 @@ export async function resumeOnLoad(tabId, info, browser, resume, fetch = globalT
 }
 
 // Click the page's next button (pages.js) and wait for other fields; "final" clicks nothing.
+// Its fields are compared without opening a dropdown (forms.js).
 async function turned(tab, browser, wait) {
-  const read = async () => JSON.stringify((await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readForm }))[0]?.result);
+  const read = async () => JSON.stringify((await browser.scripting.executeScript({
+    target: { tabId: tab.id }, func: readForm, args: [null, false],
+  }))[0]?.result);
   const before = await read();
   const [found] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: turnPage, args: [true] });
   if (found?.result === "final") return "final";
