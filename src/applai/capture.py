@@ -2,7 +2,8 @@
 
 find_form() runs, with no model, right after the candidate accepts an offer. The form's URL
 is the offer's URL when it is on a known ATS host; else the first link of the offer's page to
-one; else the page's own apply link, for boards that host the form themselves. Only pages read
+one; else the page's own apply link, for boards that host the form themselves. A Workday form
+opens at its job's /apply/applyManually URL, so « Postuler » is never clicked. Only pages read
 over HTTP are read (applai.details): an offer read by the extension, the LinkedIn reader or
 from Google gets an error asking the candidate to paste the URL, as does a page with no link.
 The application stays created: it moves when its form's fields are read.
@@ -17,7 +18,7 @@ import json
 import re
 from html.parser import HTMLParser
 from typing import Any, Literal, get_args
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,6 +37,8 @@ ATS_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "workable.com", "teamta
 BOARD_HOSTS = ("hellowork.com", "lesjeudis.com")
 GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.alerts)
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
+WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
+_APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
 
 
 FORM_AGENT = "form_capture"
@@ -43,7 +46,7 @@ FORM_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one fixed vers
 MAX_LABEL, MAX_OPTIONS, MAX_FIELDS = 1000, 500, 500  # as extension/forms.js keeps them
 type FieldType = Literal[
     "text", "email", "phone", "file", "select", "radio", "checkbox", "textarea"
-]
+]  # the form_capture agent's; the extension also reads Workday's month/year pairs as "month"
 
 
 class FormField(BaseModel):
@@ -52,7 +55,7 @@ class FormField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=MAX_LABEL)
-    type: FieldType
+    type: FieldType | Literal["month"]  # month: filled MM/YYYY (extension/fill.js)
     required: bool
     options: list[str] = Field(max_length=MAX_OPTIONS)
 
@@ -161,7 +164,7 @@ def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
 def form_url(offer: Offer, http: httpx2.Client) -> str:
     """The URL of the offer's form; raises FormNotFound."""
     if on_ats(offer.url):
-        return offer.url
+        return _manually(offer.url)
     if on_linkedin(offer.url) or read_by_extension(offer.url) or offer.source == GOOGLE:
         raise FormNotFound("page_not_ours")
     try:
@@ -181,7 +184,17 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     )
     if not found:
         raise FormNotFound("page_no_form")
-    return found[0]
+    return _manually(found[0])
+
+
+def _manually(url: str) -> str:
+    """A Workday job's apply-manually URL, whatever apply page, query or fragment url had."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if not any(host == workday or host.endswith(f".{workday}") for workday in WORKDAY_HOSTS):
+        return url
+    job = _APPLY_TAIL.sub("", parts.path.rstrip("/"))
+    return urlunsplit((parts.scheme, parts.netloc, f"{job}/apply/applyManually", "", ""))
 
 
 def on_ats(url: str) -> bool:

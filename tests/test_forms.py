@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
-from applai.capture import FORM_MODEL
+from applai.capture import FIELDS_SCHEMA, FORM_MODEL, fields_spec
 from applai.database import open_database
 from applai.models import AgentRun, Application, Offer, Scan, StateChange
 from applai.scan import Watch
@@ -107,6 +107,22 @@ def test_fields_posted_are_stored_and_the_application_is_form_captured(
         "created", "form_captured", "form_capture",
     )  # fmt: skip
     assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
+
+
+def test_a_month_field_is_accepted_from_the_extension_but_not_offered_to_the_agent(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine)
+    start = {"label": "De", "type": "month", "required": True, "options": []}
+
+    sent = client.post(f"/api/browser/forms/{application_id}",
+                       json={"fields": [*FIELDS, start]}, headers=EXTENSION)  # fmt: skip
+
+    assert sent.status_code == 204
+    assert _get(engine, application_id).form_fields == [*FIELDS, start]
+    agent_types = FIELDS_SCHEMA["properties"]["fields"]["items"]["properties"]["type"]["enum"]
+    assert "month" not in agent_types
+    assert "month" not in fields_spec("De MM AAAA").system_prompt
 
 
 @pytest.mark.parametrize(

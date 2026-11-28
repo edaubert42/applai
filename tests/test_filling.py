@@ -238,6 +238,17 @@ def test_a_label_that_is_not_the_candidates_own_name_or_phone_is_left_empty(
     }
 
 
+def test_a_month_field_is_left_empty_for_the_candidate(data_dir: Path, engine: Engine):
+    profile = load_profile(data_dir)
+    application_id = _application(engine, [_field("Prénom", "text"), _field("De", "month")])
+    no_run = FakeBackend([])
+
+    plan_fill(AgentRunner(no_run), engine, data_dir, application_id, profile)
+
+    assert _planned(engine, application_id) == {0: ("fill", "Jeanne")}
+    assert no_run.specs == []
+
+
 def test_a_failed_replan_drops_the_old_plan_so_the_extension_is_not_offered_it(
     data_dir: Path, engine: Engine
 ):
