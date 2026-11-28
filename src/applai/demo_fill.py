@@ -128,7 +128,7 @@ def record_fills(data_dir: Path, plans: list[tuple[int, list[dict[str, Any]], Pl
     missing = [(i, fields, plan) for i, fields, plan in plans if not _recorded(plan)]
     if not missing:
         return []
-    script = FILL_JS.read_text(encoding="utf-8").replace("export async function", "async function", 1)
+    script = FILL_JS.read_text(encoding="utf-8").replace("export ", "", 1)  # fillForm, global
     failures: list[str] = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
