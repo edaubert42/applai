@@ -68,9 +68,12 @@ NORMAL_STOP = {"user": {"login": BOT}, "body": "Coder: stopped (run).\n\nEnded: 
 ISSUES[44] = {**_issue("open", "None.", [_labeled(OWNER)]), "comments": [ERROR_STOP, AGAIN]}
 ISSUES[45] = {**ISSUES[44], "prs": [8]}
 ISSUES[46] = {**ISSUES[44], "comments": [ERROR_STOP, NORMAL_STOP]}
+# A start refused since (the label was off) is not the coder's stop.
+REFUSED = {"user": {"login": BOT}, "body": "Coder: not started: not labeled ready-for-agent"}
+ISSUES[47] = {**ISSUES[44], "comments": [ERROR_STOP, REFUSED]}
 BRANCHES = ["agent/issue-40-backup", "agent/issue-300-other", "agent/issue-41-pages",
             "agent/issue-42-pages", "agent/issue-43-pages", "agent/issue-44-pages",
-            "agent/issue-45-pages", "agent/issue-46-pages"]  # fmt: skip
+            "agent/issue-45-pages", "agent/issue-46-pages", "agent/issue-47-pages"]  # fmt: skip
 
 
 class FakeGh:
@@ -186,6 +189,7 @@ def test_a_coder_that_stopped_on_an_error_starts_again_on_its_branch(
     assert _run(capsys, ISSUES, "check", "44") == (0, "ready\n")
     assert _run(capsys, ISSUES, "check", "45") == (0, "already started\n")  # its PR is open
     assert _run(capsys, ISSUES, "check", "46") == (0, "already started\n")  # its last stop
+    assert _run(capsys, ISSUES, "check", "47") == (0, "ready\n")  # a refused start since
 
 
 @pytest.mark.parametrize("number", ["32", "33", "37"])

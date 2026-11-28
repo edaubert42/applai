@@ -4,7 +4,8 @@ The coder asks in a comment starting `Questions:`. The answerer replies `Answers
 `Owner:` line for whatever only the owner can settle. Read from the issue's comments:
 
   answer   the coder asked for the first time: the answerer answers
-  restart  everything is answered, by the answerer or by the owner: the coder starts again
+  restart  everything is answered, by the answerer or by the owner, or the owner replied to
+           the answers: the coder starts again
   owner    a question waits for the owner (one left by the answerer, or a second round)
   none     no question waits
 
@@ -132,8 +133,8 @@ def next_step(comments: list[dict[str, Any]], owner: str) -> str:
         return "restart"
     if last == "for owner":
         return "owner"
-    agent = [k for k in kinds if k != "owner"]
-    return "restart" if agent and agent[-1] in ("questions", "for owner") else "none"
+    # The owner replied after questions or answers: tools/blockers.py refuses once a PR is open.
+    return "restart" if any(k != "owner" for k in kinds) else "none"
 
 
 def _age(comment: dict[str, Any], now: datetime) -> timedelta:
@@ -192,11 +193,14 @@ def _error_stop(comment: dict[str, Any]) -> bool:
 
 
 def stopped_on_error(comments: list[dict[str, Any]]) -> bool:
-    """True when the coder's last word, its own or its stop comment, is a stop on an error."""
+    """True when the coder's last word, its own or its stop comment, is a stop on an error.
+
+    A start refused (`Coder: not started:`) or delayed (`Coder: waiting for`) is not its word.
+    """
     said = [
         c
         for c in comments
-        if _login(c) == AGENT or (_login(c) == BOT and _body(c).startswith("Coder:"))
+        if _login(c) == AGENT or (_login(c) == BOT and _body(c).startswith("Coder: stopped"))
     ]
     return bool(said) and _error_stop(said[-1])
 

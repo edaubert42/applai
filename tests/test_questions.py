@@ -5,8 +5,10 @@ GitHub is faked through `gh` (the network); the workflows are read at the paths 
 """
 
 import json
+import os
 import re
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -111,12 +113,32 @@ def test_a_comment_by_anyone_else_restarts_nothing(capsys: pytest.CaptureFixture
     assert _next(capsys, _comment(AGENT, QUESTIONS), _comment("passer-by", "Go on.")) == "answer"
 
 
-def test_an_owner_comment_with_no_question_waiting_restarts_nothing(
+def test_an_owner_comment_with_no_question_asked_restarts_nothing(
     capsys: pytest.CaptureFixture[str],
 ):
     assert _next(capsys, _comment(OWNER, "Context for the coder.")) == "none"
-    done = [_comment(AGENT, QUESTIONS), _comment(AGENT, ANSWERED), _comment(OWNER, "Thanks.")]
-    assert _next(capsys, *done) == "none"
+
+
+# The answerer answered everything, yet left a step to the owner (#283); the owner replies.
+REPLIED = [_comment(AGENT, QUESTIONS), _comment(AGENT, ANSWERED), _comment(OWNER, "Done. Go on.")]
+
+
+def test_the_owners_reply_after_a_fully_answered_round_restarts_the_coder_on_its_branch(
+    capsys: pytest.CaptureFixture[str], ready_step: "ReadyStep"
+):
+    assert _next(capsys, *REPLIED) == "restart"
+    assert ready_step("issue_comment", REPLIED) == (0, True, [])
+
+
+def test_the_owners_reply_with_a_pr_open_starts_nothing_and_opens_nothing_twice(
+    ready_step: "ReadyStep",
+):
+    assert ready_step("issue_comment", REPLIED, pr=True) == (0, False, [])
+    assert not [c for c in ready_step.calls() if c[:2] in (["pr", "create"], ["workflow", "run"])]
+
+
+def test_new_questions_after_the_owners_reply_go_to_the_owner(capsys: pytest.CaptureFixture[str]):
+    assert _next(capsys, *REPLIED, _comment(AGENT, QUESTIONS)) == "owner"
 
 
 def test_default_answers_for_every_open_question_restart_the_coder(
@@ -438,3 +460,84 @@ def test_only_the_owners_comment_on_a_labeled_issue_starts_the_coder():
     assert "!github.event.issue.pull_request" in job["if"]
     ready = next(s for s in job["steps"] if s.get("id") == "ready")
     assert "tools/questions.py next" in ready["run"]
+
+
+FAKE_GH = Path(__file__).parent / "fixtures/fake_gh.py"
+
+
+class ReadyStep:
+    """Runs the coder's `ready` step as GitHub runs it, against a fake `gh` on PATH.
+
+    Called with the event and the issue's comments, it returns the step's exit code, whether
+    it starts the coder (`go=true`), and the comments it posted.
+    """
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.dir = tmp_path
+        (tmp_path / "bin").mkdir()
+        gh = tmp_path / "bin/gh"
+        gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_GH}" "$@"\n')
+        gh.chmod(0o755)
+        step = next(s for s in _job()["steps"] if s.get("id") == "ready")
+        (tmp_path / "step.sh").write_text(step["run"])
+
+    def __call__(
+        self,
+        event: str,
+        comments: list[dict[str, Any]],
+        pr: bool = False,
+        fail: bool = False,
+    ) -> tuple[int, bool, list[str]]:
+        state = {"issue": 40, "comments": comments, "branch": True, "pr": pr, "fail": fail}
+        (self.dir / "gh.json").write_text(json.dumps({**state, "calls": [], "posted": []}))
+        (self.dir / "output").write_text("")
+        env = {
+            **os.environ,
+            "PATH": f"{self.dir / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_GH": str(self.dir / "gh.json"),
+            "GITHUB_OUTPUT": str(self.dir / "output"),
+            "ISSUE": "40",
+            "EVENT": event,
+        }
+        shell = ["bash", "-e", str(self.dir / "step.sh")]  # a `run:` step with no `shell:`
+        done = subprocess.run(shell, cwd=WORKFLOW.parents[2], env=env, capture_output=True)
+        go = "go=true" in (self.dir / "output").read_text().splitlines()
+        return done.returncode, go, self._state()["posted"]
+
+    def calls(self) -> list[list[str]]:
+        return self._state()["calls"]
+
+    def _state(self) -> dict[str, Any]:
+        return json.loads((self.dir / "gh.json").read_text())
+
+
+@pytest.fixture
+def ready_step(tmp_path: Path) -> ReadyStep:
+    return ReadyStep(tmp_path)
+
+
+ASKED = [_comment(AGENT, QUESTIONS)]  # the coder pushed its branch, then asked
+
+
+def test_a_start_refused_as_already_started_says_so_once_but_never_to_an_owner_comment(
+    ready_step: ReadyStep,
+):
+    refused = ["Coder: not started: already started"]
+    assert ready_step("workflow_dispatch", ASKED) == (0, False, refused)
+    assert ready_step("issues", ASKED) == (0, False, refused)  # the owner added the label
+    assert ready_step("issue_comment", REPLIED, pr=True) == (0, False, [])
+    go_on = [*ASKED, _comment(OWNER, "Go on.")]
+    assert ready_step("issue_comment", go_on, pr=True) == (0, False, [])
+    assert ready_step("workflow_dispatch", REPLIED) == (0, True, [])
+
+
+def test_a_failing_comment_fails_the_step_and_starts_nothing(ready_step: ReadyStep):
+    code, go, posted = ready_step("workflow_dispatch", ASKED, fail=True)
+    assert (code != 0, go, posted) == (True, False, [])
+    refused = ["issue", "comment", "40", "--body", "Coder: not started: already started"]
+    assert refused in ready_step.calls()
+
+
+def test_the_answerer_never_leaves_a_step_to_the_owner_outside_owner():
+    answerer = [s for s in _job()["steps"] if "claude-code-action" in s.get("uses", "")][1]
+    assert "goes under `Owner:`, never in an answer" in answerer["with"]["prompt"]
