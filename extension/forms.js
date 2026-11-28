@@ -5,6 +5,7 @@
 // is true, the button is clicked, the search-select's input focused and given ArrowDown, its
 // list (aria-controls) read as it loads, then closed with Escape; never a button whose own label
 // holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
+// A section's add button is clicked as these are, once, to read one add-another block's fields.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
 // fictional forms: frontend/src/extension-forms.test.ts, frontend/src/extension-lists.test.ts.
 export async function readForm(root, open = true) {
@@ -95,6 +96,30 @@ export async function readForm(root, open = true) {
     press(widget.input ?? widget.node, "Escape");
     return read;
   };
+
+  // A section's add button, a visible one whose every label is an add label, is clicked once when
+  // its section (closest fieldset, section or group) shows no field yet, so one block's fields
+  // are read; then up to 5 s are given for them to show. Never when open is false (a page turn).
+  const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
+  const SECTION = 'fieldset, section, [role="group"], [role="region"]';
+  const labelsOf = (el) =>
+    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+      .map(fold).filter(Boolean);
+  const adds = [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
+    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
+    labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
+  const hasField = (section) => [...section.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
+    .some((c) => c.matches(LISTBOX) || !SKIPPED.includes(c.type));
+  const added = new Set();
+  for (const add of open ? adds : []) {
+    const section = add.closest(SECTION);
+    if (added.has(section) || hasField(section)) continue;
+    added.add(section);
+    if (!click(add)) continue;
+    for (let waited = 0; !hasField(section) && waited < LOADED_WITHIN_MS; waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 
   const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));

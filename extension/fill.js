@@ -3,8 +3,10 @@
 // each field's actual state. A dropdown button or a search-select, a select to readForm, is opened
 // as readForm opens it, and the option chosen clicked in the list it controls; code clicks nothing
 // else, never an element whose own label holds a send word, and only while every submit is
-// blocked. Chrome injects this function alone, so every helper lives inside it.
-export async function fillForm(actions, files = {}, root = document) {
+// blocked; with an add button, the add-another blocks the page lacks of those captured, labels
+// (addBlocks). Chrome injects this function alone, so every helper lives inside it.
+export async function fillForm(actions, files = {}, root = document, labels = null) {
+  root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/, MAX_LABEL = 1000, MAX_TEXT = 20000;
@@ -77,34 +79,69 @@ export async function fillForm(actions, files = {}, root = document) {
     if (!picked || (listOf(widget) && shown(listOf(widget)))) press(widget.input ?? widget.node, "Escape");
     return picked ? null : option ? "not_clicked" : "option_missing";
   };
-  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
-  const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
-
-  const kindOf = (c) => widgets.has(c) ? "select"
-    : c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase();
-  const keyOf = (c) => `${kindOf(c)} ${c.name}`;
   const clean = (label, c) => (label.replace(MARK, "").trim() || c.name || c.type).slice(0, MAX_LABEL);
-
-  const usable = found.filter((c) => widgets.has(c) ||
-    (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled && !isButton(c)));
-  const years = new Set(usable.map(yearOf));
-  const controls = usable.filter((c) => !years.has(c));
-  const sharing = new Map();
-  for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
-  const entries = [], groups = new Map();
-  for (const c of controls) {
-    const type = kindOf(c), grouped = ["radio", "checkbox"].includes(type) && c.name && sharing.get(keyOf(c)) > 1;
-    const widget = widgets.get(c);
-    const label = clean(widget ? widgetLabelOf(widget)
-      : grouped ? groupLabelOf(c) : type === "month" ? monthLabelOf(c) : labelOf(c), c);
-    if (!grouped) { entries.push({ label, type, grouped: false, node: c, year: yearOf(c), options: [], widget }); continue; }
-    if (!groups.has(keyOf(c))) {
-      const g = { label, type, grouped: true, node: null, options: [] };
-      groups.set(keyOf(c), g);
-      entries.push(g);
+  const collect = () => { // the page's fields, as readForm lists them
+    const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
+    const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
+    const kindOf = (c) => widgets.has(c) ? "select"
+      : c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase();
+    const keyOf = (c) => `${kindOf(c)} ${c.name}`;
+    const usable = found.filter((c) => widgets.has(c) ||
+      (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled && !isButton(c)));
+    const years = new Set(usable.map(yearOf));
+    const controls = usable.filter((c) => !years.has(c));
+    const sharing = new Map();
+    for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
+    const entries = [], groups = new Map();
+    for (const c of controls) {
+      const type = kindOf(c), grouped = ["radio", "checkbox"].includes(type) && c.name && sharing.get(keyOf(c)) > 1;
+      const widget = widgets.get(c);
+      const label = clean(widget ? widgetLabelOf(widget)
+        : grouped ? groupLabelOf(c) : type === "month" ? monthLabelOf(c) : labelOf(c), c);
+      if (!grouped) { entries.push({ label, type, grouped: false, node: c, year: yearOf(c), options: [], widget }); continue; }
+      if (!groups.has(keyOf(c))) {
+        const g = { label, type, grouped: true, node: null, options: [] };
+        groups.set(keyOf(c), g);
+        entries.push(g);
+      }
+      groups.get(keyOf(c)).options.push({ label: clean(labelOf(c), c), node: c });
     }
-    groups.get(keyOf(c)).options.push({ label: clean(labelOf(c), c), node: c });
-  }
+    return entries;
+  };
+
+  // Add buttons as readForm's: a visible one whose every label is an add label, in a section. One
+  // is clicked only while the page shows fewer fields than were captured (labels): where the first
+  // field differs, the first add there whose section shows no field, or whose first field's label
+  // is the one missing. Nothing adds more: a click that adds nothing, or not that field, stops it.
+  const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
+  const SECTION = 'fieldset, section, [role="group"], [role="region"]';
+  const labelsOf = (el) =>
+    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+      .map(fold).filter(Boolean);
+  const adds = () => [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
+    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
+    labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
+  const nodeOf = (entry) => entry.node ?? entry.options[0].node;
+  const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); // DOCUMENT_POSITION_FOLLOWING
+  const addBlocks = async (wanted) => {
+    let entries = collect();
+    while (entries.length < wanted.length) {
+      const differs = entries.findIndex((entry, i) => entry.label !== wanted[i]);
+      const at = differs < 0 ? entries.length : differs;
+      const add = adds().find((b) => {
+        if ((at && !follows(nodeOf(entries[at - 1]), b)) || (entries[at] && !follows(b, nodeOf(entries[at])))) return false;
+        const inSection = entries.filter((entry) => b.closest(SECTION).contains(nodeOf(entry)));
+        return !inSection.length || inSection[0].label === wanted[at];
+      });
+      const count = entries.length;
+      if (!add || !click(add)) break;
+      for (let waited = 0; (entries = collect()).length <= count && waited < LOADED_WITHIN_MS; waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (entries.length <= count || entries[at].label !== wanted[at]) break;
+    }
+    return entries;
+  };
 
   const notify = (el) => {
     const Ev = win.Event ?? Event;
@@ -136,7 +173,9 @@ export async function fillForm(actions, files = {}, root = document) {
   FormProto.requestSubmit = () => {};
 
   const unfilled = new Map(), extraUnfilled = [], chosen = new Map(); // a widget shows no value to read
+  let entries = [];
   try {
+    entries = await addBlocks(labels ?? []);
     for (const action of actions ?? []) {
       const entry = entries[action.field];
       if (!entry || entry.label !== action.label) {
