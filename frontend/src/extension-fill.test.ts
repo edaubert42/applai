@@ -103,3 +103,61 @@ test("fillForm never clicks submit/button controls and cancels every submit atte
   expect(requestSpy).not.toHaveBeenCalled();
   expect(filled.find((f) => f.field === 9)).toEqual({ field: 9, unfilled: "changed" });
 });
+
+// A fictional Workday tenant's experience step: each date is a month input and a year input.
+const WORKDAY = `
+  <div data-automation-id="applyFlowMyExpPage">
+    <h2>Mon expérience</h2>
+    <label for="job">Intitulé du poste<abbr title="obligatoire">*</abbr></label>
+    <input id="job" type="text" data-automation-id="jobTitle" aria-required="true">
+    <label for="start-month">De<abbr title="obligatoire">*</abbr></label>
+    <div data-automation-id="dateInputWrapper" role="group">
+      <input id="start-month" type="text" role="spinbutton" data-automation-id="dateSectionMonth-input" aria-label="Mois" aria-required="true">
+      <input type="text" role="spinbutton" data-automation-id="dateSectionYear-input" aria-label="Année" aria-required="true">
+    </div>
+    <label for="end-month">À</label>
+    <div data-automation-id="dateInputWrapper" role="group">
+      <input id="end-month" type="text" role="spinbutton" data-automation-id="dateSectionMonth-input" aria-label="Mois">
+      <input type="text" role="spinbutton" data-automation-id="dateSectionYear-input" aria-label="Année">
+    </div>
+    <button type="button" data-automation-id="bottom-navigation-next-button">Enregistrer et continuer</button>
+  </div>`;
+
+test("readForm captures a Workday month/year pair as one month field, required by its label's mark", () => {
+  document.body.innerHTML = WORKDAY;
+
+  expect(readForm(document)).toEqual([
+    { label: "Intitulé du poste", type: "text", required: true, options: [] },
+    { label: "De", type: "month", required: true, options: [] },
+    { label: "À", type: "month", required: false, options: [] },
+  ]);
+});
+
+test("a fill MM/YYYY on a Workday month field fills its month and year inputs; another value fills none", () => {
+  document.body.innerHTML = WORKDAY;
+  const seen: string[] = [];
+  document.addEventListener("input", (e) => seen.push((e.target as HTMLInputElement).value), true);
+  const inputs = () => [...document.querySelectorAll<HTMLInputElement>('[role="spinbutton"]')].map((i) => i.value);
+  const injected = new Function(`return (${fillForm.toString()})`)() as typeof fillForm;
+
+  const filled = injected([
+    { field: 1, label: "De", kind: "fill", value: "03/2021" },
+    { field: 2, label: "À", kind: "fill", value: "13/2024" },
+  ]);
+
+  expect(readForm(document).map((f) => [f.label, f.type])).toEqual([
+    ["Intitulé du poste", "text"], ["De", "month"], ["À", "month"],
+  ]);
+  expect(inputs()).toEqual(["03", "2021", "", ""]);
+  expect(seen).toEqual(["03", "2021"]);
+  expect(filled).toEqual([
+    { field: 0, value: "" },
+    { field: 1, value: "03/2021" },
+    { field: 2, unfilled: "bad_value" },
+  ]);
+  expect(injected([{ field: 2, label: "À", kind: "choose", value: ["03/2024"] }])).toEqual([
+    { field: 0, value: "" },
+    { field: 1, value: "03/2021" },
+    { field: 2, unfilled: "wrong_type" },
+  ]);
+});

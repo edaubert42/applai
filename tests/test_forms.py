@@ -113,7 +113,7 @@ def test_a_month_field_is_accepted_from_the_extension_but_not_offered_to_the_age
     engine: Engine, client: TestClient
 ):
     application_id = _application(engine)
-    start = {"label": "De", "type": "month", "required": True, "options": []}
+    start: dict[str, Any] = {"label": "De", "type": "month", "required": True, "options": []}
 
     sent = client.post(f"/api/browser/forms/{application_id}",
                        json={"fields": [*FIELDS, start]}, headers=EXTENSION)  # fmt: skip

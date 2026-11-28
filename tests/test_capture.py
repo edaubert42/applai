@@ -140,8 +140,8 @@ def test_a_workday_offer_s_form_is_its_apply_manually_url_without_a_request(
     application = _application(engine, _accept(engine, client, url))
 
     # Opened there, the form needs no click on « Postuler », and its tab's URL is this one.
-    assert (application.form_url, application.form_url_error) == (f"{form}/apply/applyManually", None)
-    assert asked == []
+    assert application.form_url == f"{form}/apply/applyManually"
+    assert (application.form_url_error, asked) == (None, [])
 
 
 def test_a_board_page_linking_to_workday_gives_its_apply_manually_url(
