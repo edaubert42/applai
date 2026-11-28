@@ -159,7 +159,9 @@ function ApplicationRow({
   // A form read page by page: a page not read, or not planned, before or after the answers gate.
   const pageError = row.state === "form_captured" || row.state === "answers_checked" ? row.form_url_error : null;
   const fillError = row.state === "answers_checked" || row.state === "form_captured" ? row.fill_error : null;
-  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null;
+  // A Workday sign-in page: the candidate signs in, in the tab the extension kept; the URL stays.
+  const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
+  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
     row.state === "form_captured" && row.draft_error !== null
@@ -375,9 +377,9 @@ function ApplicationRow({
           {failure("applications.draft.error", row.draft_error)}
         </p>
       )}
-      {pageError && (
+      {(pageError || signIn) && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {t("applications.form_page.error")}
+          {signIn ? serverMessage("form_sign_in_needed", lookup) : t("applications.form_page.error")}
         </p>
       )}
       {(fillError || (row.state === "answers_checked" && !extensionConnected)) && (

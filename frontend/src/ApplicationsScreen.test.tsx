@@ -263,6 +263,23 @@ describe("the Applications dashboard", () => {
     const alert = await screen.findByText(fill(words["applications.fill.error"], { error: words["message.fill_not_loaded"] }));
     expect(alert.getAttribute("role")).toBe("alert");
   });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("tells the candidate to sign in on a Workday form, read or filled, in %s", async (language, words) => {
+    const url = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042";
+    const read = aRow({ id: 8, offer_id: 8, title: "Cariste", state: "created", form_url: url, form_url_error: "form_sign_in_needed" });
+    const filled = aRow({ id: 9, offer_id: 9, state: "answers_checked", form_url: url, fill_error: "fill_sign_in_needed" });
+    await openScreen(applicationsRoutes({ in_progress: [read, filled] }), language);
+
+    const asked = await screen.findByText(words["message.form_sign_in_needed"]);
+    expect(asked.getAttribute("role")).toBe("alert");
+    expect(screen.queryByRole("textbox", { name: words["applications.form_url.label"] })).toBeNull(); // its URL stays
+    const row = screen.getByText(fill(words["applications.fill.error"], { error: words["message.fill_sign_in_needed"] })).closest("li");
+    expect(within(row as HTMLElement).getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
+    expect(words["message.fill_again_sign_in_needed"]).toBeTruthy(); // a fill again's, on final validation
+  });
 });
 
 describe("who acts next on an application", () => {
