@@ -174,6 +174,7 @@ function chromeWith(calls, { status = "complete", fields = FIELDS, text = "", gr
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, args }) =>
+        (func === signInShown && [{ result: false }]) || // no sign-in page: not logged
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: func === readText ? text : fields }]),
     },
@@ -262,6 +263,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
   return {
     runtime: { getManifest: () => manifest },
     tabGroups: noGroups ? undefined : fake.tabGroups, // as a Chrome without the permission
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     tabs: {
       ...fake.tabs,
       create: async (options) => calls.push(["open", options]) && { id: ++opened, windowId: 1, groupId: -1 },
@@ -277,6 +279,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
     },
     scripting: {
       executeScript: async ({ target, func, args }) => {
+        if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
@@ -604,6 +607,7 @@ async function sendFormsWith(
     },
     scripting: {
       executeScript: async ({ target, func }) =>
+        (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func]) && [{ result: func === isConfirmed ? confirmedAfter : submit }]),
     },
