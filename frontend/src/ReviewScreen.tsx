@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { REASONS, VIEWS, api, type Card, type Decision, type View } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import DeclinePanel from "./DeclinePanel";
@@ -161,7 +161,9 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     }
   }
 
-  useEffect(() => {
+  // A layout effect: a passive one runs after the paint, and a key sent in between would reach the listener of the
+  // render before, and decide the card that has just left.
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (declining !== null || view === "screened_out" || event.ctrlKey || event.metaKey || event.altKey) return;

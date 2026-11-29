@@ -474,6 +474,24 @@ describe("a decision", () => {
     ]);
   });
 
+  it("by a key sent as the next card appears goes to that card, not the one that left", async () => {
+    const calls = await openScreen();
+    const afterCommit = new MutationObserver(() => {
+      if (screen.queryByRole("heading", { name: "Ingénieur logiciel" })) return;
+      afterCommit.disconnect();
+      fireEvent.keyDown(document, { key: "ArrowDown" }); // in the same task as the commit, before its effects
+    });
+    afterCommit.observe(document.body, { childList: true, subtree: true });
+
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    await waitFor(() => expect(decisions(calls)).toHaveLength(2));
+
+    expect(decisions(calls)).toEqual([
+      ["/api/offers/1/decision", { decision: "interested" }],
+      ["/api/offers/2/decision", { decision: "later" }],
+    ]);
+  });
+
   it("in the Later view, goes to the card the candidate scrolled to, not the first", async () => {
     let seen: (ids: string[]) => void = () => {};
     vi.stubGlobal(
