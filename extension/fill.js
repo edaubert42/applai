@@ -174,42 +174,63 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
   FormProto.submit = () => {};
   FormProto.requestSubmit = () => {};
 
-  const unfilled = new Map(), extraUnfilled = [], chosen = new Map(); // a widget shows no value to read
+  // Keyed by the index of the page's entry: why it is unfilled, the option a widget shows (it
+  // shows no value to read), the captured field it filled; `changed` holds the captured fields
+  // of the actions that found no field.
+  const unfilled = new Map(), chosen = new Map(), captured = new Map(), changed = [];
   let entries = [];
   try {
     entries = await addBlocks(labels ?? []);
+    // An action fills the field at its index when that one has its label; else, when the fields
+    // moved, the only field of the page with its label and a type its kind fills, if no other
+    // action has it. An index past the page's last field is not a move: its blocks did not load.
+    const KINDS = {
+      attach: ["file"], fill: ["text", "email", "phone", "textarea", "month"], choose: ["select", "radio", "checkbox"],
+    };
+    const placed = new Map(), taken = new Set(); // action -> its entry's index; those indexes
     for (const action of actions ?? []) {
-      const entry = entries[action.field];
-      if (!entry || entry.label !== action.label) {
-        if (entry) unfilled.set(action.field, "changed");
-        else extraUnfilled.push({ field: action.field, unfilled: "changed" });
-        continue;
+      if (entries[action.field]?.label === action.label && !taken.has(action.field)) {
+        placed.set(action, action.field);
+        taken.add(action.field);
       }
+    }
+    for (const action of actions ?? []) {
+      if (placed.has(action) || !entries[action.field]) continue; // none there: a block did not load
+      const found = entries.flatMap((e, i) => e.label === action.label && KINDS[action.kind]?.includes(e.type) ? [i] : []);
+      if (found.length === 1 && !taken.has(found[0])) {
+        placed.set(action, found[0]);
+        taken.add(found[0]);
+      }
+    }
+    for (const action of actions ?? []) {
+      const at = placed.get(action), entry = entries[at];
+      if (!entry) { changed.push(action.field); continue; }
+      captured.set(at, action.field);
       if (action.kind === "fill" && ["text", "email", "phone", "textarea"].includes(entry.type)) {
         if (!isButton(entry.node)) setProp(entry.node, "value", String(action.value ?? ""));
       } else if (action.kind === "fill" && entry.type === "month") {
         const date = /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(String(action.value ?? ""));
-        if (!date) unfilled.set(action.field, "bad_value");
+        if (!date) unfilled.set(at, "bad_value");
         else { setProp(entry.node, "value", date[1]); setProp(entry.year, "value", date[2]); }
       } else if (action.kind === "choose") {
         const wanted = Array.isArray(action.value) ? action.value : [String(action.value ?? "")];
         if (entry.widget) {
           const why = await pick(entry.widget, wanted[0]);
-          if (why) unfilled.set(action.field, why); else chosen.set(action.field, wanted[0]);
+          if (why) unfilled.set(at, why); else chosen.set(at, wanted[0]);
         } else if (entry.type === "select") {
           const opt = [...entry.node.options].find((o) => o.value && words(o) === wanted[0]);
-          if (opt) setProp(entry.node, "value", opt.value); else unfilled.set(action.field, "option_missing");
+          if (opt) setProp(entry.node, "value", opt.value); else unfilled.set(at, "option_missing");
         } else if (entry.grouped) {
-          if (wanted.length && !entry.options.some((o) => wanted.includes(o.label))) unfilled.set(action.field, "option_missing");
+          if (wanted.length && !entry.options.some((o) => wanted.includes(o.label))) unfilled.set(at, "option_missing");
           else for (const o of entry.options) if (!isButton(o.node)) setProp(o.node, "checked", wanted.includes(o.label));
         } else if (entry.type === "checkbox") {
           if (!isButton(entry.node)) setProp(entry.node, "checked", wanted.length > 0);
-        } else unfilled.set(action.field, "wrong_type");
+        } else unfilled.set(at, "wrong_type");
       } else if (action.kind === "attach" && entry.type === "file") {
         const payload = files?.[String(action.value)];
-        if (!payload?.base64) unfilled.set(action.field, "no_file");
+        if (!payload?.base64) unfilled.set(at, "no_file");
         else if (!isButton(entry.node)) attach(entry.node, payload);
-      } else unfilled.set(action.field, "wrong_type");
+      } else unfilled.set(at, "wrong_type");
     }
   } finally {
     win.removeEventListener("submit", block, true);
@@ -218,26 +239,31 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
     FormProto.requestSubmit = origRequest;
   }
 
+  const report = (entry, index, field) => {
+    if (unfilled.has(index)) return { field, unfilled: unfilled.get(index) };
+    if (entry.widget) return { field, value: chosen.get(index)?.slice(0, MAX_TEXT) ?? null };
+    if (entry.type === "file") return { field, file: entry.node.files?.[0]?.name?.slice(0, MAX_LABEL) ?? null };
+    if (entry.type === "select") {
+      const opt = entry.node.selectedOptions?.[0] ?? entry.node.options?.[entry.node.selectedIndex];
+      return { field, value: opt?.value ? words(opt).slice(0, MAX_TEXT) : null };
+    }
+    if (entry.grouped) {
+      const checked = entry.options.filter((o) => o.node.checked).map((o) => o.label.slice(0, MAX_TEXT));
+      return { field, value: entry.type === "radio" ? (checked[0] ?? null) : checked };
+    }
+    if (entry.type === "checkbox") return { field, value: entry.node.checked ? entry.label.slice(0, MAX_TEXT) : null };
+    if (entry.type === "month") {
+      const [month, year] = [String(entry.node.value ?? ""), String(entry.year.value ?? "")];
+      return { field, value: month || year ? `${month}/${year}`.slice(0, MAX_TEXT) : "" };
+    }
+    return { field, value: String(entry.node.value ?? "").slice(0, MAX_TEXT) };
+  };
+  // An entry is reported under the captured field it filled, else under its own index, unless an
+  // action of that field holds it: it filled another entry, or found none (changed).
+  const claimed = new Set([...captured.values(), ...changed]);
   return [
-    ...entries.map((entry, index) => {
-      if (unfilled.has(index)) return { field: index, unfilled: unfilled.get(index) };
-      if (entry.widget) return { field: index, value: chosen.get(index)?.slice(0, MAX_TEXT) ?? null };
-      if (entry.type === "file") return { field: index, file: entry.node.files?.[0]?.name?.slice(0, MAX_LABEL) ?? null };
-      if (entry.type === "select") {
-        const opt = entry.node.selectedOptions?.[0] ?? entry.node.options?.[entry.node.selectedIndex];
-        return { field: index, value: opt?.value ? words(opt).slice(0, MAX_TEXT) : null };
-      }
-      if (entry.grouped) {
-        const checked = entry.options.filter((o) => o.node.checked).map((o) => o.label.slice(0, MAX_TEXT));
-        return { field: index, value: entry.type === "radio" ? (checked[0] ?? null) : checked };
-      }
-      if (entry.type === "checkbox") return { field: index, value: entry.node.checked ? entry.label.slice(0, MAX_TEXT) : null };
-      if (entry.type === "month") {
-        const [month, year] = [String(entry.node.value ?? ""), String(entry.year.value ?? "")];
-        return { field: index, value: month || year ? `${month}/${year}`.slice(0, MAX_TEXT) : "" };
-      }
-      return { field: index, value: String(entry.node.value ?? "").slice(0, MAX_TEXT) };
-    }),
-    ...extraUnfilled,
-  ];
+    ...entries.flatMap((entry, at) =>
+      captured.has(at) ? [report(entry, at, captured.get(at))] : claimed.has(at) ? [] : [report(entry, at, at)]),
+    ...changed.map((field) => ({ field, unfilled: "changed" })),
+  ].sort((a, b) => a.field - b.field);
 }
