@@ -7,10 +7,12 @@ cover letter to file fields; a letter asked as a file is rendered as a one-page 
 as a letter (applai.letter), and a letter that does not fit on one page fails Filling.
 Only choice fields with options (select, radio, checkbox) go to the filling agent: Sonnet,
 no tool, picking among each field's own options or none (ADR 0008); its output schema lists
-them, so a value that is not an option fails the run. Every text field that is not identity
-was drafted as a question (applai.drafting.drafted_fields), but in an add-another section:
-with cv_sources the agent plans those from the CV source, one block per entry of a kind, each
-citing its entry, or the plan fails; code checks each value (_checked_value). Blocks beyond
+them, so a value that is not an option fails the run. It knows the offer's contract type when
+the candidate targets it, and the site the offer was found on (_offer_known). Every text
+field that is not identity was drafted as a question (applai.drafting.drafted_fields), but
+in an add-another section: with cv_sources the agent plans those from the CV source, one
+block per entry of a kind, each citing its entry, or the plan fails; code checks each value
+(_checked_value). Blocks beyond
 those captured are inserted in fill_fields, which the plan and the fill index. A link field
 (LinkedIn, website) Drafting leaves to identity has no value in the profile: it stays empty,
 for the candidate. With cv_sources in the profile, the CV is rendered for the offer
@@ -40,13 +42,14 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec
-from applai.cv import CvError, offer_language, render_cv, source_dump
+from applai.alerts import SITE_NAMES
+from applai.cv import CvError, offer_contract_type, offer_language, render_cv, source_dump
 from applai.cv_tailoring import chosen_source, tailored_pdf
 from applai.drafting import COVER_LETTER, AnswerStatus, drafted_fields
 from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
-from applai.profile import Identity, Profile, ProfileError, cv_file, load_profile
+from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
 from applai.scan import Clock, local_now
 from applai.text import fold, has_words
 from applai.triage import prompt_facts
@@ -83,13 +86,19 @@ _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a curre
 SYSTEM_PROMPT = """\
 You choose the answers to the choice fields of one job application form, for one candidate,
 and plan its add-another sections from the candidate's CV. You receive a JSON document: the
-fields (each with its number, label, type and options), the candidate's city, targets, base
-answers, the facts about the candidate you may rely on; with sections, the sections and the
-CV's entries, each with its id: every experience (one per role) and every education entry.
+fields (each with its number, label, type and options), the offer, the candidate's city,
+targets, base answers, the facts about the candidate you may rely on; with sections, the
+sections and the CV's entries, each with its id: every experience (one per role) and every
+education entry. The offer gives its contract_type when the candidate targets it, and its
+source, the site where it was found, when known.
 
 choices: for each field, under its number, give the options to pick, copied exactly from its
 options: at most one for a select or a radio, any number for a checkbox. Give null when the
 candidate's data does not settle the choice: never guess, invent nothing.
+- A field asking which contract the candidate seeks: pick the option that names the offer's
+  contract type, when the offer gives one.
+- A field asking where the candidate found the offer, or how they applied: pick the option
+  that names the offer's source, null when no option names it.
 
 sections: each section, under its number, is one block of fields the form repeats. For a
 section of experience, give one block per experience entry, every one; for education, one per
@@ -248,14 +257,15 @@ def _entry_text(entry: dict[str, Any]) -> dict[str, str]:
 
 
 def choices_spec(
-    fields: list[dict[str, Any]], left: list[int], profile: Profile,
+    fields: list[dict[str, Any]], left: list[int], profile: Profile, offer: dict[str, str],
     found: list[_Section] | None = None, entries: Entries | None = None,
 ) -> AgentSpec:  # fmt: skip
-    """What the filling agent is sent: the choice fields left, the profile's parts, and the
-    sections found with the CV source's entries."""
+    """What the filling agent is sent: the choice fields left, what it knows of the offer
+    (_offer_known), the profile's parts, and the sections found with the CV source's entries."""
     sent: dict[str, Any] = {
         "fields": [{"field": i, "label": fields[i]["label"], "type": fields[i]["type"],
                     "options": fields[i]["options"]} for i in left],
+        "offer": offer,
         "city": profile.identity.city,
         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
         "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
@@ -282,6 +292,19 @@ def choices_spec(
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
+def _offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
+    """What the filling agent knows of the offer: its contract type, only when the candidate
+    targets it; the site it was found on, by its name (a Google alert's board, else Google)."""
+    known: dict[str, str] = {}
+    contract = offer_contract_type(offer.title, offer.contract)
+    if contract in targets.contracts:
+        known["contract_type"] = contract
+    board = offer.board if offer.source == "alert_google" else None
+    if site := board or SITE_NAMES.get(offer.source or ""):
+        known["source"] = site
+    return known
+
+
 def _object(properties: dict[str, Any]) -> dict[str, Any]:
     """The schema of an object with exactly these properties."""
     return {"type": "object", "properties": properties, "required": list(properties),
@@ -300,12 +323,12 @@ type Block = tuple[str, dict[str, Any]]  # the entry a block cites, and its valu
 
 def _asked(
     runner: AgentRunner, database: Engine, offer_id: int, application_id: int,
-    fields: list[dict[str, Any]], left: list[int], profile: Profile, found: list[_Section],
-    entries: Entries,
+    fields: list[dict[str, Any]], left: list[int], profile: Profile, offer: dict[str, str],
+    found: list[_Section], entries: Entries,
 ) -> tuple[list[FillAction], list[list[Block]]]:  # fmt: skip
     """The choices the agent made, and each section's blocks: run_agent refuses any value its
     schema does not list, code any block that does not cite an entry it should."""
-    spec = choices_spec(fields, left, profile, found, entries)
+    spec = choices_spec(fields, left, profile, offer, found, entries)
     output = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     ).output
@@ -442,6 +465,7 @@ def plan_fill(
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
         letter_offer = (offer.company, offer.title, offer.description)
+        known = _offer_known(offer, profile.targets)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED])))  # fmt: skip
@@ -461,7 +485,7 @@ def plan_fill(
         planned: list[list[Block]] = []
         if left or found:
             chosen, planned = _asked(runner, database, offer_id, application_id, fields, left,
-                                     profile, found, entries)  # fmt: skip
+                                     profile, known, found, entries)  # fmt: skip
             actions += chosen
         for action in actions:
             if action.kind == "attach" and action.value == COVER_LETTER:

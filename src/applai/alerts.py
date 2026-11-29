@@ -20,6 +20,15 @@ SOURCES = {
     "emploi@alertes.lesjeudis.com": "alert_lesjeudis",
     "notify-noreply@google.com": "alert_google",
 }
+# Each source's site, named as Settings shows it (frontend/src/locales/en.json).
+SITE_NAMES = {
+    "alert_linkedin": "LinkedIn",
+    "alert_wttj": "Welcome to the Jungle",
+    "alert_hellowork": "HelloWork",
+    "alert_jobteaser": "JobTeaser",
+    "alert_lesjeudis": "LesJeudis",
+    "alert_google": "Google",
+}
 # Sources whose links are click-tracking redirects: the offer is where they lead.
 REDIRECTED = {"alert_wttj", "alert_hellowork", "alert_jobteaser", "alert_google"}
 
