@@ -660,6 +660,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "stage",
       "fixed_term_months": null,
       "mission": [
         "Automatiser les rapports d'occupation des résidences étudiantes",
@@ -721,6 +722,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Construire les pipelines de données de livraison",
@@ -788,6 +790,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Construire les modèles de données d'activité",
@@ -849,6 +852,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Modéliser les données de flotte avec dbt",
@@ -916,6 +920,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Construire les pipelines de nos données de jeu.",
@@ -978,6 +983,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Construire les pipelines qui alimentent les estimations de délais de livraison",
@@ -1048,6 +1054,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Développer un portefeuille de clients grands comptes",
@@ -1111,6 +1118,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "freelance",
       "fixed_term_months": null,
       "mission": [
         "Migrer les chargements de données existants vers des traitements incrémentaux.",
@@ -1173,6 +1181,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Développer les API en Java et Spring Boot",
@@ -1234,6 +1243,7 @@
           "verdict": "?"
         }
       ],
+      "contract": "cdi",
       "fixed_term_months": null,
       "mission": [
         "Industrialiser la collecte des mesures des chaufferies",

@@ -46,7 +46,7 @@ CARD = {
     "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
     "pros": ["Data engineering"],
     "cons": [],
-    "fixed_term_months": None, "work_mode": None, "years_required": None,
+    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": None,
 }  # fmt: skip
 
 

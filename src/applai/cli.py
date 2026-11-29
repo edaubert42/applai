@@ -4,7 +4,8 @@ applai serve runs ApplAI at http://127.0.0.1:8000 until stopped, and the scan wi
 (applai.scan). applai mail login signs
 in to the candidate's mailbox once; applai mail read records the offers of new job alerts.
 applai cv build renders the candidate's CV to a PDF and checks it (applai.cv).
-applai retriage reads the triaged offers' pages again and triages them again (applai.retriage).
+applai retriage reads the triaged offers' pages again and triages them again (applai.retriage);
+with --missing-contract, it triages again from their stored text those with no contract.
 applai demo serves the public demo at http://127.0.0.1:8000, on the fictional candidate of
 demo/candidate whatever the environment names, or on $PORT when Railway hosts it; applai
 demo record runs the agents on the demo offers and records their runs (applai.demo).
@@ -32,7 +33,7 @@ from applai.linkedin import COMMAND_VARIABLE
 from applai.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
 from applai.notion import TOKEN_VARIABLE
 from applai.profile import DATA_DIR_VARIABLE, ProfileError, load_profile
-from applai.retriage import retriage_offers
+from applai.retriage import retriage_missing_contracts, retriage_offers
 from applai.scan import Watch
 
 BACKUP_DIR_VARIABLE = "APPLAI_BACKUP_DIR"
@@ -74,7 +75,14 @@ def main(
     build.add_argument("--contract", required=True, help="the contract of the headline")
     build.add_argument("--photo", action="store_true", help="put cv/photo.jpg in the header")
     build.add_argument("--out", type=Path, required=True, help="the PDF to write")
-    commands.add_parser("retriage", help="read the triaged offers' pages again and triage them")
+    retriage = commands.add_parser(
+        "retriage", help="read the triaged offers' pages again and triage them"
+    )
+    retriage.add_argument(
+        "--missing-contract",
+        action="store_true",
+        help="triage again, from their stored text with no page read, those with no contract",
+    )
     demo_parser = commands.add_parser("demo", help="the public demo, on the fictional candidate")
     demo_commands = demo_parser.add_subparsers(dest="demo_command")
     demo_commands.add_parser("record", help="run the agents the recordings lack and record them")
@@ -86,6 +94,9 @@ def main(
         _cv_build(arguments.lang, arguments.contract, arguments.photo, arguments.out)
         return
     try:
+        if arguments.command == "retriage" and arguments.missing_contract:
+            _retriage_missing_contracts(runner or AgentRunner(ClaudeCLI()))
+            return
         if arguments.command == "retriage":
             with watch_client() if http is None else nullcontext(http) as client:
                 _retriage(client, runner or AgentRunner(ClaudeCLI()))
@@ -112,6 +123,19 @@ def _retriage(http: httpx2.Client, runner: AgentRunner) -> None:
     for error in done.errors:
         print(f"Failed: {error}")
     print(f"{done.retriaged} triaged again, {done.skipped} skipped, {done.failed} failed.")
+    print(f"cost: ${done.cost_usd:.4f}")
+
+
+def _retriage_missing_contracts(runner: AgentRunner) -> None:
+    profile = load_profile()
+    engine = open_database()
+    try:
+        done = retriage_missing_contracts(engine, runner, profile)
+    finally:
+        engine.dispose()
+    for error in done.errors:
+        print(f"Failed: {error}")
+    print(f"{done.retriaged} triaged again, {done.failed} failed.")
     print(f"cost: ${done.cost_usd:.4f}")
 
 

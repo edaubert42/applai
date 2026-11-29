@@ -72,6 +72,7 @@ class Env:
                 "fixed_term_months": None,
                 "work_mode": None,
                 "years_required": None,
+                "contract": None,
             }
             | self.read
         )  # none left: it fails

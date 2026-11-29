@@ -4,10 +4,10 @@ triage_spec() builds what the agent is sent from the offer's text, the summary i
 (SUMMARY_FIELDS) and the profile, with no database, so the bench runs the same agent. Its
 location rules come from the profile: the targets' locations fit, the stretch locations are
 marked down. triage_offer() runs it on a stored offer, keeps the card in triages with the agent
-run that wrote it, fills the offer's work mode and years required from the card where its page
-gave none (READ_FIELDS), then screens the offer again on these final fields and the CDD length
-the card gives (applai.screening): it moves to screened_out when a rule sets it aside, else to
-triaged. An unknown value never sets an offer aside.
+run that wrote it, fills the offer's work mode, years required and contract from the card where
+its source gave none (READ_FIELDS), then screens the offer again on these final fields and the
+CDD length the card gives (applai.screening): it moves to screened_out when a rule sets it
+aside, else to triaged. An unknown value never sets an offer aside.
 
 Only validated facts whose diffusion is not never reach the agent (ADR 0008). The card is
 checked against CARD_SCHEMA by run_agent; a card outside it is never stored.
@@ -41,8 +41,10 @@ MAX_CONS = 5  # in the card the agent writes and in the stored card, with what c
 SUMMARY_FIELDS = ("location", "contract", "salary", "work_mode", "years_required")
 type Summary = Mapping[str, str | int | None]
 WORK_MODES = ("remote", "hybrid", "onsite")  # offers.work_mode's values
-# What the card reads from the text, stored on the offer only when its page gave nothing.
-READ_FIELDS = ("work_mode", "years_required")
+# What the card reads from the text, stored on the offer only when its source gave nothing.
+READ_FIELDS = ("work_mode", "years_required", "contract")
+# The card's contract: words screening.CONTRACTS and cv.offer_contract_type read.
+CARD_CONTRACTS = ("cdi", "cdd", "stage", "alternance", "freelance")
 
 _TEXT: dict[str, Any] = {"type": "string", "minLength": 1}
 
@@ -73,6 +75,7 @@ CARD_SCHEMA: dict[str, Any] = {
         "fixed_term_months": {"type": ["integer", "null"], "minimum": 1},
         "work_mode": {"enum": [*WORK_MODES, None]},
         "years_required": {"type": ["integer", "null"], "minimum": 0},
+        "contract": {"enum": [*CARD_CONTRACTS, None]},
     },
     "required": [
         *("score", "tags", "about", "mission", "pros", "cons", "fixed_term_months"),
@@ -155,6 +158,10 @@ the offer's page: they win over what the description says.
 - years_required: the years of experience the offer requires, a whole number: "3 à 5 ans" is
   3, the lowest number written; "5 ans et plus" is 5. null when no number is written, as with
   "junior", "senior" or "confirmé".
+- contract: "cdi", "cdd", "stage", "alternance" or "freelance", the contract the offer says:
+  « Contrat à durée indéterminée » is "cdi"; « contrat d'apprentissage » or « contrat de
+  professionnalisation » is "alternance". null when it does not say: « temps plein » alone
+  says nothing about the contract.
 
 Location:
 {{location_rules}}
@@ -248,6 +255,7 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
     months: int | None = card["fixed_term_months"]
     with Session(database, expire_on_commit=False) as session, session.begin():
         offer = session.get_one(Offer, offer_id)
+        _fill_read_fields(offer, card)
         triage = Triage(
             user_id=offer.user_id,
             offer_id=offer_id,
@@ -260,12 +268,16 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
             cons=_with_code_cons(card["cons"], _fixed_term_cons(profile, offer.contract, months)),
         )
         session.add(triage)
-        for name in READ_FIELDS:  # the page wins: Triage fills only what it left empty
-            if getattr(offer, name) is None:
-                setattr(offer, name, card[name])
         if screen_triaged(session, offer, profile, months) is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
     return triage
+
+
+def _fill_read_fields(offer: Offer, card: Mapping[str, Any]) -> None:
+    """The source wins: Triage fills only the READ_FIELDS it left empty."""
+    for name in READ_FIELDS:
+        if getattr(offer, name) is None:
+            setattr(offer, name, card[name])
 
 
 def _with_code_cons(cons: list[Any], added: list[Any]) -> list[Any]:
@@ -286,24 +298,29 @@ def _fixed_term_cons(profile: Profile, contract: str | None, months: int | None)
 
 
 def retriage_offer(
-    runner: AgentRunner, database: Engine, offer_id: int, description: str, profile: Profile
+    runner: AgentRunner, database: Engine, offer_id: int, description: str | None, profile: Profile
 ) -> Triage:
-    """Run the Triage agent again on a triaged or later offer with a text read later.
+    """Run the Triage agent again on a triaged or later offer with a text read later, or
+    with its stored text when description is None.
 
     The text and the card replace the old ones in one transaction: the offer keeps its
-    state, unless a screening rule now sets a triaged offer aside on the new text (then
+    state, unless a screening rule now sets a triaged offer aside on the new card (then
     screened_out, as after a first triage; an offer the candidate put in later stays there),
     and its triages row, which gets the new run's id. A run that fails raises its AgentError
-    and nothing changes. So does an offer the candidate decided on meanwhile.
-    The read-again request of the offer ends with it (applai.reread).
+    and nothing changes. So does an offer the candidate decided on meanwhile, or whose
+    stored text changed meanwhile. A text read later ends the offer's read-again request
+    (applai.reread); its stored text leaves the request and the page's failures as they are.
     """
     with Session(database) as session:
         offer = session.get_one(Offer, offer_id)
         _check_retriageable(offer)
-        title, company = offer.title, offer.company
+        title, company, stored = offer.title, offer.company, offer.description
         summary = {name: getattr(offer, name) for name in SUMMARY_FIELDS}
+    text = stored if description is None else description
+    if text is None or not text.strip():
+        raise TriageError(f"offer {offer_id} has no description")
     result = runner.run_agent(
-        triage_spec(title, company, description, profile, summary),
+        triage_spec(title, company, text, profile, summary),
         database=database,
         offer_id=offer_id,
     )
@@ -312,20 +329,21 @@ def retriage_offer(
     with Session(database, expire_on_commit=False) as session, session.begin():
         offer = session.get_one(Offer, offer_id)
         _check_retriageable(offer)
+        if description is None and offer.description != stored:
+            raise TriageError(f"offer {offer_id}: its text changed while Triage read it")
         triage = session.scalars(select(Triage).where(Triage.offer_id == offer_id)).one()
         card = result.output
         triage.agent_run_id = result.run_id
         for name in ("score", "tags", "about", "mission", "pros"):
             setattr(triage, name, card[name])
+        _fill_read_fields(offer, card)
         months: int | None = card["fixed_term_months"]
         triage.cons = _with_code_cons(
             card["cons"], _fixed_term_cons(profile, offer.contract, months)
         )
-        offer.description, offer.page_failures = description, 0  # its text is read now
-        offer.reread_requested_at = offer.reread_error = offer.reread_failed_at = None
-        for name in READ_FIELDS:  # the page wins: Triage fills only what it left empty
-            if getattr(offer, name) is None:
-                setattr(offer, name, card[name])
+        if description is not None:  # its text is read now
+            offer.description, offer.page_failures = description, 0
+            offer.reread_requested_at = offer.reread_error = offer.reread_failed_at = None
         if offer.state == OfferState.TRIAGED:  # a rule on the new text sets it aside
             screen_triaged(session, offer, profile, months)
     return triage

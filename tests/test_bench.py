@@ -32,6 +32,7 @@ CARD: dict[str, Any] = {
     "fixed_term_months": None,
     "work_mode": None,
     "years_required": None,
+    "contract": None,
 }
 
 type Run = int | str  # a score, or FAILED
