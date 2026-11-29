@@ -4,8 +4,10 @@ find_form() runs, with no model, right after the candidate accepts an offer. The
 is the offer's URL when it is on a known ATS host; else the first link of the offer's page to
 one; else the page's own apply link, for boards that host the form themselves. A Workday form
 opens at its job's /apply/applyManually URL, so « Postuler » is never clicked. Only pages read
-over HTTP are read (applai.details): an offer read by the extension, the LinkedIn reader or
-from Google gets an error asking the candidate to paste the URL, as does a page with no link.
+over HTTP are read (applai.details): an offer read by the extension or from Google gets an
+error asking the candidate to paste the URL, as does a page with no link. A LinkedIn offer
+waits instead for the extension to fetch its page with the browser's session, once
+(applai.browser): linkedin_apply_url() takes the form's URL from its Postuler link.
 The application stays created: it moves when its form's fields are read.
 
 Its fields are read by the ApplAI extension (applai.browser). When its script finds no standard
@@ -18,7 +20,7 @@ import json
 import re
 from html.parser import HTMLParser
 from typing import Any, Literal, get_args
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,6 +38,8 @@ ATS_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "workable.com", "teamta
 # The alert boards (applai.alerts) whose apply link opens a form on the board itself.
 BOARD_HOSTS = ("hellowork.com", "lesjeudis.com")
 GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.alerts)
+# A LinkedIn offer's form_url_error: its page is to be fetched by the extension, or has no link.
+LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
 WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
 _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
@@ -168,7 +172,9 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     """The URL of the offer's form; raises FormNotFound."""
     if on_ats(offer.url):
         return _manually(offer.url)
-    if on_linkedin(offer.url) or read_by_extension(offer.url) or offer.source == GOOGLE:
+    if on_linkedin(offer.url):
+        raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.browser)
+    if read_by_extension(offer.url) or offer.source == GOOGLE:
         raise FormNotFound("page_not_ours")
     try:
         response = http.get(offer.url)
@@ -188,6 +194,26 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     if not found:
         raise FormNotFound("page_no_form")
     return _manually(found[0])
+
+
+def linkedin_apply_url(page: str, html: str) -> str:
+    """The form's URL in a LinkedIn job page's HTML (fetched at page); raises FormNotFound.
+
+    It is the url parameter of the page's linkedin.com/safety/go/ link labeled Postuler / Apply,
+    without its utm_* parameters. LinkedIn's own Easy Apply is no such link.
+    """
+    for href, text in _Links.of(html):
+        link = urlsplit(urljoin(page, href))
+        if not (on_linkedin(link.geturl()) and link.path.rstrip("/") == "/safety/go"):
+            continue
+        if not _APPLY.search(text):
+            continue
+        target = parse_qs(link.query).get("url", [""])[0]
+        parts = urlsplit(target)
+        if parts.scheme in ("http", "https") and parts.hostname:
+            kept = [q for q in parts.query.split("&") if not q.lower().startswith("utm_")]
+            return _manually(urlunsplit(parts._replace(query="&".join(q for q in kept if q))))
+    raise FormNotFound(LINKEDIN_NO_LINK)
 
 
 def _manually(url: str) -> str:

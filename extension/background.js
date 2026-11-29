@@ -45,6 +45,42 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
+// Ask ApplAI for the LinkedIn job pages whose Postuler link it needs, fetch each once with the
+// browser's cookies (no click, no tab), send back its HTML, or the failure: ApplAI never asks
+// twice. A page LinkedIn redirects, to its sign-in, is a failure with no status.
+export async function readApplyPages(fetch = globalThis.fetch) {
+  let pages;
+  try {
+    const asked = await fetch(`${APPLAI}/api/browser/apply-links`, {});
+    if (!asked.ok) return;
+    pages = await asked.json();
+  } catch {
+    return; // ApplAI is not running
+  }
+  for (const { application_id, url } of pages) {
+    if (!onLinkedIn(url)) continue;
+    let path = "", body;
+    try {
+      const page = await fetch(url, { credentials: "include" });
+      if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
+      else [path, body] = ["/failure", page.ok ? {} : { status: page.status }];
+    } catch {
+      [path, body] = ["/failure", {}]; // not fetched
+    }
+    await send(fetch, `/api/browser/apply-links/${application_id}${path}`, body);
+  }
+}
+
+// Only a page it fetches, never a tab: LinkedIn is not a form's host (the manifest's list).
+function onLinkedIn(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" && `.${hostname}`.endsWith(".linkedin.com");
+  } catch {
+    return false; // not a URL
+  }
+}
+
 // Whether a fetch was redirected to another host or path than the offer's.
 function leftTheOffer(page, url) {
   if (!page.redirected) return false;
@@ -542,6 +578,7 @@ if (globalThis.chrome?.alarms) {
     reading = true;
     try {
       if (all) await readPages();
+      if (all) await readApplyPages();
       await readForms();
       await fillForms();
       if (all) await sendForms();
