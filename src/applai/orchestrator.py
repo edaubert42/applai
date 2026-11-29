@@ -72,6 +72,9 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.REVIEWED, _A.FORM_CHECKED): Actor.CANDIDATE,
     (_A.FORM_CHECKED, _A.VALIDATED): Actor.CANDIDATE,
     (_A.VALIDATED, _A.SENT): Actor.CANDIDATE,
+    # A form filled again (applai.browser) is reviewed, then checked by the candidate, again.
+    (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
+    (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 # From any stage the candidate drops an application, or records a send they made outside

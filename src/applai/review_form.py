@@ -2,6 +2,7 @@
 
 review_form() compares filled fields against the offer, validated facts (ADR 0008), and checked
 answers. Code always flags empty required fields as blocking. No tools, never sends (ADR 0003).
+A form filled again is reviewed again, from reviewed (applai.browser).
 """
 
 import json
@@ -124,11 +125,15 @@ def missing_required(fields: list[ReviewedField]) -> list[ReviewProblem]:
 def review_form(
     runner: AgentRunner, database: Engine, application_id: int, profile: Profile
 ) -> list[ReviewProblem]:
-    """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed."""
+    """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
+    A form filled again (applai.browser) is reviewed in reviewed, and stays there. The problems,
+    or the error, are written only while the fields reviewed are still the form's: a fill again
+    meanwhile is reviewed on its own."""
     with Session(database) as session:
         app = session.get_one(Application, application_id)
-        if app.state != ApplicationState.FILLED:
+        if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             raise ReviewError(f"Application {application_id} is {app.state}.")
+        reviewed = app.state, app.filled_fields
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -161,7 +166,10 @@ def review_form(
         agent_problems = [ReviewProblem.model_validate(p) for p in res.output["problems"]]
     except Exception as error:
         known = isinstance(error, AgentError | ReviewError)
-        record_failure(database, application_id, str(error) if known else type(error).__name__)
+        with Session(database) as session, session.begin():
+            app = session.get_one(Application, application_id)
+            if (app.state, app.filled_fields) == reviewed:
+                app.review_error = str(error) if known else type(error).__name__
         raise
 
     problems = missing_required(fields)
@@ -173,19 +181,20 @@ def review_form(
 
     with Session(database) as session, session.begin():
         app = session.get_one(Application, application_id)
-        if app.state != ApplicationState.FILLED:
+        if (app.state, app.filled_fields) != reviewed:
             raise ReviewError(f"Application {application_id} moved while being reviewed.")
         app.review_problems = [p.model_dump() for p in problems]
         app.review_agent_run_id, app.review_error = res.run_id, None
-        move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+        if app.state == ApplicationState.FILLED:
+            move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
     return problems
 
 
 def record_failure(database: Engine, application_id: int, error: str) -> None:
-    """Keep why Review failed while the application remains filled."""
+    """Keep why Review failed while the application waits for it: filled, or filled again."""
     with Session(database) as session, session.begin():
         app = session.get_one(Application, application_id)
-        if app.state == ApplicationState.FILLED:
+        if app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             app.review_error = error
 
 

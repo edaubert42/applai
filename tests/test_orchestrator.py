@@ -43,6 +43,9 @@ APPLICATION_MOVES = {(origin, to): actor for origin, to, actor in APPLICATION_CH
 }  # sent from any stage: a send the candidate made outside ApplAI (#288)
 # A later page of a form that asks open questions goes through its own answers gate (#291).
 APPLICATION_MOVES[("answers_checked", "form_captured")] = "form_capture"
+# A form filled again is checked again: its gates are passed again (#352).
+APPLICATION_MOVES[("form_checked", "reviewed")] = "filling"
+APPLICATION_MOVES[("validated", "reviewed")] = "filling"
 OFFER_STATES = sorted({state for pair in OFFER_MOVES for state in pair})
 APPLICATION_STATES = sorted({state for pair in APPLICATION_MOVES for state in pair})
 ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review"]
