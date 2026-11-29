@@ -271,7 +271,47 @@ describe("FinalValidationScreen", () => {
     );
   });
 
-  it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s", async (language) => {
+  it.each(["fr", "en"] as const)("offers to run the review again beside its error only when a refill's review failed, in %s", async (language) => {
+    expect(fr["validation.review_retry"]).toBe("Relancer la vérification");
+    const failed = { state: "reviewed", problems: null, review_error: "agent review failed: timeout" };
+    const cases = [
+      [aFormReview(failed), true],
+      [aFormReview({ ...failed, problems: [] }), false],
+      [aFormReview({ ...failed, state: "form_checked" }), false],
+      [aFormReview({ ...failed, review_error: null }), false],
+    ] as const;
+    for (const [review, shown] of cases) {
+      const { words } = await openValidation({}, language, review);
+      expect(screen.queryAllByRole("button", { name: words["validation.review_retry"] })).toHaveLength(shown ? 1 : 0);
+      cleanup(); vi.unstubAllGlobals();
+    }
+  });
+
+  it("runs the review again, and a failed ask or a second failure leaves the button for another try", async () => {
+    const failed = aFormReview({ state: "reviewed", problems: null, review_error: "agent review failed: timeout" });
+    const reviewed = aFormReview({ state: "reviewed", problems: [{ severity: "warning", field: "CV", message: "New problem." }] });
+    let refuse = true;
+    let reloads = 0;
+    const { calls, words } = await openValidation({
+      "POST /api/applications/1/review": () => (refuse ? new Response("conflict", { status: 409 }) : new Response(null, { status: 202 })),
+      "GET /api/applications/1/review": () => (reloads++ === 0 ? failed : reviewed),
+    }, "en", failed);
+    const retry = () => fireEvent.click(screen.getByRole("button", { name: words["validation.review_retry"] }));
+
+    retry();
+    await screen.findByText(words["validation.action_failed"]);
+    expect(screen.getByRole("button", { name: words["validation.review_retry"] })).toBeTruthy();
+
+    refuse = false;
+    retry();
+    await screen.findByText("New problem.", {}, { timeout: 5000 });
+    expect(screen.queryByRole("button", { name: words["validation.review_retry"] })).toBeNull();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+      "/api/applications/1/review", "/api/applications/1/review",
+    ]);
+  }, 10000);
+
+  it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s",async (language) => {
     const review = aFormReview({ state: "validated", send_authorized: true, fill_error: "fill_again_not_loaded" });
     const { calls, words } = await openValidation({
       "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),

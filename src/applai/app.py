@@ -546,11 +546,17 @@ def read_review(application_id: int, session: _Session, request: Request) -> rev
 def retry_review(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Run Review again in the background on a filled application."""
+    """Run Review again in the background on a filled application, or on a form filled again
+    whose review failed (reviewed, no problems, an error)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
-    if application.state != ApplicationState.FILLED:
+    failed_after_refill = (
+        application.state == ApplicationState.REVIEWED
+        and application.review_problems is None
+        and application.review_error is not None
+    )
+    if application.state != ApplicationState.FILLED and not failed_after_refill:
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     watch: Watch | None = request.app.state.watch
     if watch is None:

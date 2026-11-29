@@ -279,6 +279,7 @@
   "validation.open": "Check",
   "validation.error": "The form review could not be loaded.",
   "validation.review_error": "Review failed: {error}",
+  "validation.review_retry": "Run the review again",
   "validation.problems.title": "Issues flagged by Review",
   "validation.problems.none": "No problem flagged by Review.",
   "validation.severity.blocking": "Blocking",

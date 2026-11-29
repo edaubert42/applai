@@ -92,7 +92,9 @@ export default function FinalValidationScreen({
   const stateLabel = review && (lookup(`applications.state.${review.state}`) ?? review.state);
   const canDrop = review !== null && review.state !== "sent" && review.state !== "dropped";
   // A form filled once, whose tab the candidate may have closed (applai.browser).
-  const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
+  const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
+  const canFillAgain =review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
 
   return (
     <div className="mx-auto max-w-215 space-y-6">
@@ -115,7 +117,18 @@ export default function FinalValidationScreen({
           </header>
 
           {review.review_error && (
-            <p role="alert" className="text-sm text-minus">{t("validation.review_error", { error: serverMessage(review.review_error, lookup) })}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-sm text-minus">{t("validation.review_error", { error: serverMessage(review.review_error, lookup) })}</p>
+              {canRetryReview && (
+                <button
+                  type="button" disabled={busy} className={button}
+                  // The poll above loads the new problems, or the new error.
+                  onClick={() => run(() => api.retryStage(id, "review"), () => setReview((old) => old && { ...old, review_error: null }))}
+                >
+                  {t("validation.review_retry")}
+                </button>
+              )}
+            </div>
           )}
           {review.send_error && (
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
