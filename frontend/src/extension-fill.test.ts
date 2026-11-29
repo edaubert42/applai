@@ -1,7 +1,7 @@
 // The ApplAI extension's form filler (extension/fill.js) on a fictional form.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { fillForm } from "../../extension/fill.js";
+import { fillForm, type FillAction } from "../../extension/fill.js";
 import { readForm } from "../../extension/forms.js";
 
 const FORM = `
@@ -159,5 +159,60 @@ test("a fill MM/YYYY on a Workday month field fills its month and year inputs; a
     { field: 0, value: "" },
     { field: 1, value: "03/2021" },
     { field: 2, unfilled: "wrong_type" },
+  ]);
+});
+
+// A form captured with 5 fields, served again with one field inserted at position 2.
+const CAPTURED: FillAction[] = [
+  { field: 0, label: "Nom complet", kind: "fill", value: "Camille Moreau" },
+  { field: 1, label: "E-mail", kind: "fill", value: "camille.moreau@example.org" },
+  { field: 2, label: "Téléphone", kind: "fill", value: "+33 6 00 00 00 00" },
+  { field: 3, label: "CV", kind: "attach", value: "cv" },
+  { field: 4, label: "Lettre", kind: "fill", value: "Mission data solide." },
+];
+const FILES = { cv: { name: "cv-camille.pdf", type: "application/pdf", base64: btoa("%PDF-1.4\n") } };
+const served = (inserted: string) => {
+  document.body.innerHTML = `<form>
+    <label>Nom complet <input name="name"></label>
+    <label>E-mail <input type="email" name="email"></label>
+    ${inserted}
+    <label>Téléphone <input type="tel" name="phone"></label>
+    <label for="cv">CV</label><input id="cv" type="file" name="cv">
+    <label for="why">Lettre</label><textarea id="why"></textarea>
+  </form>`;
+};
+
+test("fillForm finds a planned field by its label when the fields moved, and reports its captured index", async () => {
+  served(`<label>Ville <input name="city"></label>`);
+  const filled = await fillForm(CAPTURED, FILES);
+
+  expect((document.querySelector('input[type="tel"]') as HTMLInputElement).value).toBe("+33 6 00 00 00 00");
+  expect((document.querySelector("#cv") as HTMLInputElement).files?.[0]?.name).toBe("cv-camille.pdf");
+  expect((document.querySelector("#why") as HTMLTextAreaElement).value).toBe("Mission data solide.");
+  expect((document.querySelector('input[name="city"]') as HTMLInputElement).value).toBe("");
+  expect(filled).toEqual([
+    { field: 0, value: "Camille Moreau" },
+    { field: 1, value: "camille.moreau@example.org" },
+    { field: 2, value: "+33 6 00 00 00 00" },
+    { field: 3, file: "cv-camille.pdf" },
+    { field: 4, value: "Mission data solide." },
+  ]);
+});
+
+test("fillForm leaves a planned field changed when its label is on no field or on several, typing nothing", async () => {
+  // "Téléphone" is now on two fields, neither at index 2.
+  served(`<label>Ville <input name="city"></label><label>Téléphone <input name="mobile"></label>`);
+  const plan = CAPTURED.map((a) => (a.field === 4 ? { ...a, label: "Motivation" } : a)); // on no field
+  const filled = await fillForm(plan, FILES);
+
+  const typed = ["input[name=city]", "input[name=mobile]", "input[type=tel]", "#why"]
+    .map((selector) => (document.querySelector(selector) as HTMLInputElement).value);
+  expect(typed).toEqual(["", "", "", ""]);
+  expect(filled.filter((f) => f.field < 5)).toEqual([
+    { field: 0, value: "Camille Moreau" },
+    { field: 1, value: "camille.moreau@example.org" },
+    { field: 2, unfilled: "changed" },
+    { field: 3, file: "cv-camille.pdf" },
+    { field: 4, unfilled: "changed" },
   ]);
 });
