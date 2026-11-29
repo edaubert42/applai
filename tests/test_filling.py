@@ -3,6 +3,7 @@ the form the extension filled, never sent (ADR 0003)."""
 
 import base64
 import io
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +25,7 @@ from applai.database import open_database
 from applai.drafting import draft_application
 from applai.filling import FILLING_MODEL, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
-from applai.profile import ProfileError, load_profile
+from applai.profile import Profile, ProfileError, load_profile
 from applai.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -79,13 +80,14 @@ def _client(data_dir: Path, *results: AgentResult) -> TestClient:
 
 
 def _application(
-    engine: Engine, fields: list[dict[str, Any]], state: str = "answers_checked", **more: Any
-) -> int:
+    engine: Engine, fields: list[dict[str, Any]], state: str = "answers_checked",
+    offer_values: dict[str, Any] | None = None, **more: Any,
+) -> int:  # fmt: skip
     """A fictional Pivoine Analytics application whose answers the candidate checked: its id."""
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title="Data engineer", company="Pivoine Analytics",
-                      state="accepted")  # fmt: skip
+                      company="Pivoine Analytics", state="accepted",
+                      **{"title": "Data engineer", **(offer_values or {})})  # fmt: skip
         session.add(offer)
         session.flush()
         application = Application(user_id=1, offer_id=offer.id, state=state, form_url=FORM,
@@ -156,6 +158,66 @@ def test_identity_and_checked_answers_are_planned_by_code_and_only_choices_ask_s
         run, _ = session.scalars(select(AgentRun).where(AgentRun.agent == "filling"))
         offer_id = session.get_one(Application, ambiguous).offer_id
     assert (run.model, run.offer_id, run.application_id) == (FILLING_MODEL, offer_id, ambiguous)
+
+
+SOUGHT = _field("Quel type de contrat recherches-tu ?", "radio", ["Stage", "Alternance",
+                                                                   "CDI-CDD"])  # fmt: skip
+HOW = _field("Comment avez-vous postulé ?", "select", ["LinkedIn", "JobTeaser", "Autre"])
+INTERNSHIP = {"title": "Stage data engineer", "contract": "Stage", "source": "alert_jobteaser"}
+
+
+def _targeting(profile: Profile, *contracts: str) -> Profile:
+    return profile.model_copy(update={"targets": profile.targets.model_copy(
+        update={"contracts": contracts})})  # fmt: skip
+
+
+def _sent(backend: FakeBackend) -> list[dict[str, Any]]:
+    """The offer each filling agent run was sent."""
+    return [json.loads(spec.input)["offer"] for spec in backend.specs]
+
+
+def test_the_offer_s_contract_and_source_settle_the_contract_sought_and_how_it_was_found(
+    data_dir: Path, engine: Engine
+):
+    profile = _targeting(load_profile(data_dir), "internship", "apprenticeship")
+    application_id = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values=INTERNSHIP)
+    sonnet = FakeBackend([_choices({"6": ["Stage"], "7": ["JobTeaser"]})])
+
+    plan_fill(AgentRunner(sonnet), engine, data_dir, application_id, profile)
+
+    assert _sent(sonnet) == [{"contract_type": "internship", "source": "JobTeaser"}]
+    assert "which contract the candidate seeks" in sonnet.specs[0].system_prompt
+    planned = _planned(engine, application_id)
+    assert (planned[6], planned[7]) == (("choose", ["Stage"]), ("choose", ["JobTeaser"]))
+
+
+def test_a_contract_not_among_the_targets_is_not_sent_and_an_unnamed_source_is_left_null(
+    data_dir: Path, engine: Engine
+):
+    profile = _targeting(load_profile(data_dir), "internship", "apprenticeship")
+    permanent = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values={
+        "title": "Data engineer", "contract": "CDI", "source": "alert_hellowork"})  # fmt: skip
+    via_board = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values={
+        **INTERNSHIP, "source": "alert_google", "board": "Indeed"})  # fmt: skip
+    google = _application(engine, [*IDENTITY, HOW], offer_values={
+        **INTERNSHIP, "source": "alert_google"})  # fmt: skip
+    by_hand = _application(engine, [*IDENTITY, HOW], offer_values={
+        **INTERNSHIP, "source": None})  # fmt: skip
+    sonnet = FakeBackend([_choices({"6": None, "7": None}), _choices({"6": ["Stage"], "7": None}),
+                          _choices({"6": None}), _choices({"6": None})])  # fmt: skip
+
+    for application_id in (permanent, via_board, google, by_hand):
+        plan_fill(AgentRunner(sonnet), engine, data_dir, application_id, profile)
+
+    assert _sent(sonnet) == [{"source": "HelloWork"},
+                             {"contract_type": "internship", "source": "Indeed"},
+                             {"contract_type": "internship", "source": "Google"},
+                             {"contract_type": "internship"}]  # fmt: skip
+    assert "null when no option names it" in sonnet.specs[0].system_prompt
+    assert _planned(engine, permanent).keys() == set(range(6))  # both left empty
+    assert _planned(engine, via_board)[6] == ("choose", ["Stage"])
+    assert 7 not in _planned(engine, via_board)
+    assert 6 not in _planned(engine, google) and 6 not in _planned(engine, by_hand)
 
 
 def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
