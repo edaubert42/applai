@@ -294,12 +294,19 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
     if (!asked.ok) return;
     fills = await asked.json();
   } catch { return; }
-  for (const { application_id, url, page, actions, labels, sections } of fills) {
+  for (const { application_id, url, page, actions, labels, sections, again } of fills) {
     let path = "", body;
     try {
-      body = page
-        ? await fillPage(application_id, url, page, actions, [labels, sections], fetch, browser, wait)
-        : await fillIn(application_id, url, actions, [labels, sections], fetch, browser, wait);
+      // Resumed: the form's tab, when still open in the group, is shown as it is, filled again never.
+      const open = again ? await tabOfForm(url, browser) : null;
+      if (open) {
+        await showTab(open, browser);
+        [path, body] = ["/brought-forward", {}];
+      } else {
+        body = page
+          ? await fillPage(application_id, url, page, actions, [labels, sections], fetch, browser, wait, again)
+          : await fillIn(application_id, url, actions, [labels, sections], fetch, browser, wait, again);
+      }
     } catch (error) {
       const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed"];
       [path, body] = ["/failure", { reason: known.includes(error?.message) ? error.message : "not_filled" }];
@@ -311,7 +318,7 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
-async function fillIn(applicationId, url, actions, captured, fetch, browser, wait) {
+async function fillIn(applicationId, url, actions, captured, fetch, browser, wait, again) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const files = await fetchFiles(applicationId, actions, fetch);
   const key = pageTabKey(applicationId);
@@ -328,6 +335,7 @@ async function fillIn(applicationId, url, actions, captured, fetch, browser, wai
     });
     const screenshot = await captureTab(tab, browser);
     kept = true;
+    if (again) await showTab(tab, browser).catch(() => {}); // filled: a tab not shown is still reported
     if (stored) await browser.storage.local.remove(key).catch(() => {}); // the tab is the filled form
     return screenshot ? { fields, screenshot } : { fields };
   } catch (error) {
@@ -342,7 +350,7 @@ async function fillIn(applicationId, url, actions, captured, fetch, browser, wai
 }
 
 // A page filled and turned, or the final page: its tab stays open, filled or failed (ADR 0003).
-async function fillPage(applicationId, url, page, actions, captured, fetch, browser, wait) {
+async function fillPage(applicationId, url, page, actions, captured, fetch, browser, wait, again) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const files = await fetchFiles(applicationId, actions, fetch);
   const [tab, fields, found] = await onPage(applicationId, url, page, browser, wait, async (tab) => {
@@ -353,7 +361,19 @@ async function fillPage(applicationId, url, page, actions, captured, fetch, brow
   });
   if (found === "next") return { fields, page };
   const screenshot = await captureTab(tab, browser);
+  if (again) await showTab(tab, browser).catch(() => {});
   return { fields, ...(screenshot ? { screenshot } : {}), page, final: true };
+}
+
+// The tab of the ApplAI group showing this form, none when the candidate closed it.
+async function tabOfForm(url, browser) {
+  return (await groupedTabs(browser)).find((t) => sameFormUrl(t.url, url)) ?? null;
+}
+
+// Make a tab active in its window and focus the window: nothing in the page changes.
+async function showTab(tab, browser) {
+  await browser.tabs.update(tab.id, { active: true });
+  if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
 }
 
 // captured: the labels and sections of the fields captured there, for the add-another blocks
@@ -433,12 +453,17 @@ const GROUP = { title: "ApplAI", color: "green" };
 export async function reportTabs(fetch = globalThis.fetch, browser = globalThis.chrome) {
   let urls;
   try {
-    const groups = new Set((await browser.tabGroups.query({ title: GROUP.title })).map((g) => g.id));
-    urls = ((await browser.tabs.query({})) ?? []).filter((t) => t.url && groups.has(t.groupId)).map((t) => t.url);
+    urls = (await groupedTabs(browser)).map((t) => t.url);
   } catch {
     return;
   }
   await send(fetch, "/api/browser/tabs", { urls });
+}
+
+// The tabs in the ApplAI tab group, and only those. Throws when the groups cannot be listed.
+async function groupedTabs(browser) {
+  const groups = new Set((await browser.tabGroups.query({ title: GROUP.title })).map((g) => g.id));
+  return ((await browser.tabs.query({})) ?? []).filter((t) => t.url && groups.has(t.groupId));
 }
 
 // Put a tab the extension uses in its window's ApplAI tab group, made when missing, so the candidate

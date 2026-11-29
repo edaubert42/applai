@@ -25,7 +25,7 @@ FORM = "https://jobs.lever.co/pivoine/1/apply"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FIELDS: list[dict[str, Any]] = [{"label": "Prénom", "type": "text", "required": True}]
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
-SERVED = {"url": FORM, "actions": PLAN, "labels": ["Prénom"], "sections": [None]}  # as captured
+SERVED = {"url": FORM, "actions": PLAN, "labels": ["Prénom"], "sections": [None], "again": True}
 FIRST = [{"field": 0, "value": "Jeanne", "file": None, "unfilled": None}]
 OLD_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 NEW_PNG = b"\x89PNG\r\n\x1a\n" + b"\1" * 16
@@ -228,3 +228,39 @@ def test_a_fill_again_posted_without_a_screenshot_drops_the_old_one(
     filled_fields = _get(engine, app_id).filled_fields
     assert filled_fields is not None
     assert filled_fields[0]["value"] == "Jeanne D."
+
+
+def test_a_tab_brought_forward_ends_the_ask_and_changes_nothing_else(
+    data_dir: Path, engine: Engine, client: TestClient
+):
+    app_id = _app(engine, data_dir, "validated")
+    assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
+
+    brought = client.post(f"/api/browser/fills/{app_id}/brought-forward", headers=EXTENSION)
+    twice = client.post(f"/api/browser/fills/{app_id}/brought-forward", headers=EXTENSION)
+
+    assert (brought.status_code, twice.status_code) == (204, 409)
+    app = _get(engine, app_id)
+    assert (app.state, app.fill_error, app.fill_again_at) == ("validated", None, None)
+    assert app.filled_fields == FIRST  # the candidate's edits in the tab are not overwritten
+    assert (data_dir / "applications" / str(app_id) / "filled.png").read_bytes() == OLD_PNG
+    assert _changes(engine, app_id) == []
+    assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+    assert client.get("/api/browser/sends", headers=EXTENSION).json() == []
+    review = client.get(f"/api/applications/{app_id}/review").json()
+    assert (review["fill_again"], review["fill_error"]) == (False, None)
+
+
+def test_a_tab_cannot_be_brought_forward_without_an_ask_or_for_another_candidate_or_origin(
+    data_dir: Path, engine: Engine, client: TestClient
+):
+    unasked = _app(engine, data_dir, "validated")
+    foreign = _app(engine, data_dir, "validated", user_id=2)
+
+    answers = [client.post(f"/api/browser/fills/{i}/brought-forward", headers=EXTENSION)
+               for i in (unasked, foreign, 999)]  # fmt: skip
+    web = client.post(f"/api/browser/fills/{unasked}/brought-forward",
+                      headers={"Origin": "https://evil.example"})  # fmt: skip
+
+    assert [a.status_code for a in answers] == [409, 404, 404]
+    assert web.status_code == 403

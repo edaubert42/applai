@@ -111,7 +111,7 @@ describe("the demo", () => {
     renderApp(true, language);
     await openValidation(w);
 
-    expect(screen.getByRole("link", { name: w["validation.open_form"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: w["validation.resume"] })).toBeTruthy();
     for (const name of ["validation.authorize_send", "validation.send_authorized", "validation.mark_sent"] as const) {
       expect(screen.queryByRole("button", { name: w[name] })).toBeNull();
     }

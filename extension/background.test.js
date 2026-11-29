@@ -295,8 +295,9 @@ const PLAN = [
 ];
 const FILLED = [{ field: 0, value: "Camille Moreau" }, { field: 1, file: "cv.pdf" }];
 
-function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false } = {}) {
-  const fake = faked(calls, { groups });
+// open: the tabs of the ApplAI group, as Chrome lists them; focusError: the tab or the window cannot be shown.
+function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false } = {}) {
+  const fake = faked(calls, { groups: open.length ? [{ id: 100, windowId: 1, title: "ApplAI" }, ...groups] : groups });
   let opened = 8;
   return {
     runtime: { getManifest: () => manifest },
@@ -306,14 +307,23 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
       ...fake.tabs,
       create: async (options) => calls.push(["open", options]) && { id: ++opened, windowId: 1, groupId: -1 },
       get: async (id) => ({ id, status, windowId: 1, groupId: fake.groupOf(id) }),
-      query: async () => [{ id: 1, active: true, windowId: 1 }],
-      update: async (id, props) => calls.push(["update", id, props]) && { id },
+      query: async (where) => (where.active ? [{ id: 1, active: true, windowId: 1 }] : open),
+      update: async (id, props) => {
+        if (focusError && open.some((t) => t.id === id)) throw new Error("no such tab");
+        return calls.push(["update", id, props]) && { id };
+      },
       captureVisibleTab: async (windowId, opts) => {
         calls.push(["capture", windowId, opts]);
         if (captureError) throw new Error("minimized");
         return "data:image/png;base64,iVBORw0KGgo=";
       },
       remove: async (id) => calls.push(["close", id]),
+    },
+    windows: {
+      update: async (id, props) => {
+        if (focusError) throw new Error("no such window");
+        return calls.push(["window", id, props]);
+      },
     },
     scripting: {
       executeScript: async ({ target, func, args }) => {
@@ -361,6 +371,63 @@ test("fillForms fetches files, fills, captures screenshot, leaves tab open, and 
   assert.deepEqual(calls.at(-1), [
     `${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED, screenshot: "iVBORw0KGgo=" }) },
   ]);
+});
+
+const OPEN_TAB = { id: 7, windowId: 3, groupId: 100, url: `${LEVER}/` }; // a trailing slash is the same form
+const RESUME = [{ application_id: 12, url: LEVER, actions: PLAN, again: true }];
+
+test("resuming a form whose tab is open in the group makes it active and focuses its window, filling nothing", async () => {
+  const calls = await fillFormsWith(RESUME, { open: [{ id: 6, windowId: 3, groupId: 100, url: "https://jobs.lever.co/other" }, OPEN_TAB] });
+
+  assert.deepEqual(calls.filter(([k]) => ["open", "close", "run", "capture", "update", "window"].includes(k)), [
+    ["update", 7, { active: true }], ["window", 3, { focused: true }],
+  ]);
+  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/brought-forward`, { ...SENT, body: "{}" }]);
+});
+
+test("a tab outside the ApplAI group is not the form's tab: resuming fills in a new tab", async () => {
+  const calls = await fillFormsWith(RESUME, { open: [{ ...OPEN_TAB, groupId: -1 }, { id: 8, windowId: 3, groupId: 100, url: "https://jobs.lever.co/other" }] });
+
+  assert.equal(calls.filter(([k]) => k === "open").length, 1);
+  assert.equal(calls.at(-1)[0], `${APPLAI}/api/browser/fills/12`);
+});
+
+test("resuming a form whose tab is closed fills it in a new tab, which is active and focused once filled", async () => {
+  const calls = await fillFormsWith(RESUME);
+
+  assert.deepEqual(calls.filter(([k]) => k === "open"), [["open", { url: LEVER, active: false }]]);
+  assert.equal(calls.some(([k]) => k === "close"), false);
+  assert.deepEqual(calls.filter(([k]) => k === "update" || k === "capture" || k === "window").slice(-3), [
+    ["update", 1, { active: true }], ["update", 9, { active: true }], ["window", 1, { focused: true }],
+  ]);
+  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED, screenshot: "iVBORw0KGgo=" }) }]);
+});
+
+test("a first fill leaves its tab where it is: neither active nor focused", async () => {
+  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
+
+  assert.deepEqual(calls.filter(([k]) => k === "window"), []);
+});
+
+test("a tab that cannot be shown is reported as a failure, and opens no second tab", async () => {
+  const calls = await fillFormsWith(RESUME, { open: [OPEN_TAB], focusError: true });
+
+  assert.equal(calls.some(([k]) => k === "open" || k === "run"), false);
+  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_filled" }) }]);
+});
+
+test("a filled new tab that cannot be shown is still reported as filled, so a retry never opens another", async () => {
+  const calls = await fillFormsWith(RESUME, { focusError: true });
+
+  assert.equal(calls.filter(([k]) => k === "open").length, 1);
+  assert.equal(calls.at(-1)[0], `${APPLAI}/api/browser/fills/12`);
+});
+
+test("a form that does not load when resuming is reported, and its new tab closed", async () => {
+  const calls = await fillFormsWith(RESUME, { status: "loading" });
+
+  assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]);
+  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
 });
 
 test("fillForms posts without screenshot on capture failure, and reports load or host errors", async () => {

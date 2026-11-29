@@ -51,10 +51,12 @@ A form read page by page is served its last page stored; the extension fills it,
 (extension/pages.js) and reports it: the state stays and the next page is listed in the forms,
 from that page's tab. The page it does not turn, its final page, moves it to filled from
 answers_checked; from form_captured it is drafted, then served again once planned.
-Fill again: a form filled once whose tab the candidate closed is listed again, with the same
-plan, from their ask (POST /api/applications/{id}/fill-again) until the extension reports it.
+Fill again, « Reprendre la candidature »: a form filled once is listed again (again: true), with
+the same plan, from the candidate's ask (POST /api/applications/{id}/fill-again) until the
+extension reports it. Its tab, if still open in the ApplAI group, is made active and nothing is
+filled (brought-forward); else the form is filled in a new tab, made active once filled.
 The application keeps its state, and its send authorization is cleared at the ask: the candidate
-authorizes again on the new tab. A fill again that fails is kept as its fill_error, and listed
+authorizes again on that tab. A fill again that fails is kept as its fill_error, and listed
 again only at the candidate's next ask, or, at a sign-in page, once the candidate signed in.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
@@ -617,6 +619,7 @@ class FillToDo(BaseModel):
     actions: list[FillAction]  # none sends: ADR 0003
     labels: list[str]  # the fields captured there, in order: the add-another blocks it adds
     sections: list[str | None]  # their sections' names, as captured: where it adds them
+    again: bool | None = None  # the candidate resumes a form filled once: its tab, else a new one
 
 
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
@@ -691,13 +694,17 @@ def fills(request: Request) -> list[FillToDo]:
             .order_by(Application.id)
         )
         return [
-            _fill_to_do(a.id, a.form_url, a.fields_to_fill, a.fill_plan)
+            _fill_to_do(
+                a.id, a.form_url, a.fields_to_fill, a.fill_plan, a.fill_again_at is not None
+            )
             for a in checked
             if a.form_url is not None and a.fill_plan is not None and _fill_waiting(a, last_scan)
         ]
 
 
-def _fill_to_do(application_id: int, url: str, fields: _Fields, plan: _Fields) -> FillToDo:
+def _fill_to_do(
+    application_id: int, url: str, fields: _Fields, plan: _Fields, again: bool
+) -> FillToDo:
     """The fill of the whole form; of a form read page by page, its last page's alone."""
     actions, page, on = _actions(plan), _last_page(fields), range(len(fields))
     if page is not None:
@@ -707,7 +714,8 @@ def _fill_to_do(application_id: int, url: str, fields: _Fields, plan: _Fields) -
     captured = fields[on.start : on.stop]
     return FillToDo(application_id=application_id, url=url, page=page, actions=actions,
                     labels=[field["label"] for field in captured],
-                    sections=[field.get("section") for field in captured])  # fmt: skip
+                    sections=[field.get("section") for field in captured],
+                    again=True if again else None)  # fmt: skip
 
 
 def _actions(plan: list[dict[str, Any]]) -> list[FillAction]:
@@ -810,6 +818,20 @@ def fill_failed(application_id: int, body: FillFailed, request: Request) -> None
         application.fill_error = f"fill_{again}{body.reason}"
         application.fill_failed_at = utc(request.app.state.clock())
         application.fill_again_at = None
+        session.commit()
+
+
+@router.post("/fills/{application_id}/brought-forward", status_code=204)
+def brought_forward(application_id: int, request: Request) -> None:
+    """The form's tab was still open in the group: the extension made it active, and filled
+    nothing, so the candidate's edits stay. It ends the ask to fill again; the state, the
+    fields and the screenshot stay as they are."""
+    with Session(request.app.state.engine) as session:
+        application = _waiting_fill(session, application_id)
+        if application.fill_again_at is None:
+            raise HTTPException(409, f"Application {application_id} was not asked to be resumed.")
+        application.fill_again_at = None
+        application.fill_error = None
         session.commit()
 
 
