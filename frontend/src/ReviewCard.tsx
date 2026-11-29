@@ -215,12 +215,13 @@ export function OfferRow({ card, onOpen }: { card: Card; onOpen: () => void }) {
 
 const button = `min-h-13 flex-1 cursor-pointer rounded-pill px-6 font-semibold ${focus}`;
 
-/** An offer's card, with its three decisions. */
+/** An offer's card, with its decisions, and « Déjà postulé » as a decline in one click. */
 export function ReviewCard({
   card,
   onInterested,
   onNotInterested,
   onLater,
+  onAlreadyApplied,
   onReread,
   onClose,
 }: {
@@ -228,6 +229,7 @@ export function ReviewCard({
   onInterested: () => void;
   onNotInterested: () => void;
   onLater: () => void;
+  onAlreadyApplied: () => void;
   onReread: () => void;
   onClose?: () => void;
 }) {
@@ -289,6 +291,9 @@ export function ReviewCard({
       <div className="flex flex-wrap gap-3">
         <button type="button" onClick={onNotInterested} className={`${button} border border-outline hover:bg-raised`}>
           {t("card.notInterested")}
+        </button>
+        <button type="button" onClick={onAlreadyApplied} className={`${button} border border-outline hover:bg-raised`}>
+          {t("card.alreadyApplied")}
         </button>
         {card.state !== "later" && (
           <button type="button" onClick={onLater} className={`${button} bg-raised hover:bg-border`}>

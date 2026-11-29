@@ -217,6 +217,9 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
             onInterested={() => void decide(card, { decision: "interested" })}
             onNotInterested={() => setDeclining(card.id)}
             onLater={() => void decide(card, { decision: "later" })}
+            onAlreadyApplied={() =>
+              void decide(card, { decision: "not_interested", reasons: ["already_applied"] })
+            }
             onReread={() => void reread(card)}
             onClose={asRows ? () => closeCard(card) : undefined}
           />
