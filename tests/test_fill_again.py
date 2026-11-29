@@ -360,3 +360,17 @@ def test_a_tab_cannot_be_brought_forward_without_an_ask_or_for_another_candidate
 
     assert [a.status_code for a in answers] == [409, 404, 404]
     assert web.status_code == 403
+
+
+def test_a_refilled_form_cannot_be_checked_before_its_review_arrives(
+    data_dir: Path, engine: Engine
+):
+    app_id = _app(engine, data_dir, "reviewed", review_problems=None)
+
+    with _watching(data_dir, _ScriptedBackend([])) as client:
+        refused = client.post(f"/api/applications/{app_id}/form-checked")
+        review = client.get(f"/api/applications/{app_id}/review").json()
+
+    assert refused.status_code == 409
+    assert review["state"] == "reviewed"  # nothing moved, no label recorded
+    assert _changes(engine, app_id) == []

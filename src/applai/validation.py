@@ -83,7 +83,11 @@ def _record(
 def check_form(
     session: Session, user_id: int, application_id: int, request: FormCheckedRequest
 ) -> Label:
-    """Record the form check label and move reviewed -> form_checked."""
+    """Record the form check label and move reviewed -> form_checked, once its review is in."""
+    app = session.get(Application, application_id)
+    if app is not None and app.user_id == user_id and app.review_problems is None:
+        why = "its review has not arrived"  # a form filled again waits for the new one
+        raise TransitionError(app, app.state, ApplicationState.FORM_CHECKED, Actor.CANDIDATE, why)
     fields = request.corrected_fields
     return _record(
         session, user_id, application_id, ApplicationState.FORM_CHECKED, FORM_LEVEL,
