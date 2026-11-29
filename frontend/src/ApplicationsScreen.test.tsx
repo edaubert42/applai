@@ -521,6 +521,28 @@ describe("dropping an application", () => {
     ]);
   });
 
+  it("drops once when Enter is pressed again while the drop is on its way", async () => {
+    let answer: (response: Response) => void = () => {};
+    let board = boardOf({ waiting: [aRow()] });
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/1/drop": () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
+    fireEvent.keyDown(document, { key: "1" });
+    fireEvent.keyDown(document, { key: "Enter" });
+    fireEvent.keyDown(document, { key: "Enter" });
+
+    board = boardOf({ dropped: [aRow({ state: "dropped", reasons: ["company"] })] });
+    answer(new Response(null, { status: 204 }));
+    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
+    expect(screen.queryByText(fr["drop.title"])).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
   it("loads the board again when the application moved on meanwhile", async () => {
     let board = boardOf({ waiting: [aRow({ state: "validated" })] });
     await openBoard({

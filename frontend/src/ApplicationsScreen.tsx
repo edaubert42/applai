@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type DropReason, type Group, type RetryStage, type Row } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import CorrectScreen from "./CorrectScreen";
@@ -193,7 +193,8 @@ function ApplicationRow({
   const id = row.id;
   const canPaste = id !== null && row.state === "created" && !form.url;
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
-  const [dropBusy, setDropBusy] = useState(false);
+  // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
+  const dropBusy = useRef(false);
   const [dropFailed, setDropFailed] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -239,16 +240,16 @@ function ApplicationRow({
   }
 
   function drop(id: number, reasons: DropReason[], note: string) {
-    if (dropBusy) return; // Enter pressed again while the drop is on its way
-    setDropBusy(true);
+    if (dropBusy.current) return; // Enter pressed again while the drop is on its way
+    dropBusy.current = true;
     setDropFailed(false);
     api.dropApplication(id, reasons, note || undefined).then(
       () => {
-        setDropBusy(false);
+        dropBusy.current = false;
         onDropEnd(true);
       },
       (error: unknown) => {
-        setDropBusy(false);
+        dropBusy.current = false;
         // 409: the application moved on meanwhile; the board shows where it stands.
         if (error instanceof ApiError && error.status === 409) onDropEnd(true);
         else setDropFailed(true);
