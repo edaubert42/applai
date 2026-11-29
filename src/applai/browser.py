@@ -11,6 +11,13 @@ fails, reported by the extension or with no text, is asked for again only once t
 has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
 the offer is described from its alert's fields, then triaged.
 
+LinkedIn: an accepted LinkedIn offer's application has no form URL, its error says it waits
+for its page (applai.capture). It is listed for the extension (GET /apply-links), which fetches
+the job page with the browser's session, clicking nothing, and sends back its HTML, or a
+failure. Code takes the form's URL from the page's Postuler link, or records an error asking
+the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
+is kept (409).
+
 Form capture: an application created with its form's URL (applai.capture) and no fields is
 listed for the extension, which opens the form in a tab, lists its controls without filling
 anything and sends them back; the application moves to form_captured, and is drafted in the
@@ -71,8 +78,22 @@ from sqlalchemy.orm import Session
 
 from applai import details, reread, validation
 from applai.agents import AgentRunner
-from applai.capture import MAX_FIELDS, MAX_LABEL, FormField, read_fields
-from applai.details import MAX_PAGE_FAILURES, PageError, describe_offer, read_by_extension
+from applai.capture import (
+    LINKEDIN_WAITING,
+    MAX_FIELDS,
+    MAX_LABEL,
+    FormField,
+    FormNotFound,
+    linkedin_apply_url,
+    read_fields,
+)
+from applai.details import (
+    MAX_PAGE_FAILURES,
+    PageError,
+    describe_offer,
+    on_linkedin,
+    read_by_extension,
+)
 from applai.drafting import Fields as _Fields
 from applai.drafting import draft_in_background, drafted_fields, gate_page
 from applai.drafting import last_page as _last_page
@@ -299,6 +320,73 @@ def _triage(engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int) 
     An offer a scan is triaging already is left to it (AlreadyRunning)."""
     with suppress(Exception):
         triage_offer(runner, engine, offer_id, load_profile(data_dir))
+
+
+class ApplyPageToRead(BaseModel):
+    application_id: int
+    url: str
+
+
+def _waiting_apply_page(session: Session, application_id: int) -> Application:
+    """An application waiting for its LinkedIn offer's page; 404, or 409 once it is not."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if (
+        application.state != ApplicationState.CREATED
+        or application.form_url is not None
+        or application.form_url_error != LINKEDIN_WAITING
+    ):
+        raise HTTPException(409, f"Application {application_id} is not waiting for a page.")
+    return application
+
+
+@router.get("/apply-links")
+def apply_pages(request: Request) -> list[ApplyPageToRead]:
+    """The LinkedIn job pages whose Postuler link the extension is to fetch, once each: an
+    answer, even a failure, ends the wait."""
+    with Session(request.app.state.engine) as session:
+        waiting = session.execute(
+            select(Application, Offer)
+            .join(Offer, Offer.id == Application.offer_id)
+            .where(
+                Application.user_id == LOCAL_USER_ID,
+                Application.state == ApplicationState.CREATED,
+                Application.form_url.is_(None),
+                Application.form_url_error == LINKEDIN_WAITING,
+            )
+            .order_by(Application.id)
+        )
+        return [
+            ApplyPageToRead(application_id=a.id, url=o.url)
+            for a, o in waiting
+            if on_linkedin(o.url)
+        ]
+
+
+@router.post("/apply-links/{application_id}", status_code=204)
+def apply_page_sent(application_id: int, body: PageSent, request: Request) -> None:
+    """Record the form's URL found in a LinkedIn job page's HTML, or why there is none."""
+    with Session(request.app.state.engine) as session:
+        application = _waiting_apply_page(session, application_id)
+        offer = session.get_one(Offer, application.offer_id)
+        try:
+            application.form_url = linkedin_apply_url(offer.url, body.html)
+            application.form_url_error = None
+        except FormNotFound as not_found:
+            application.form_url_error = str(not_found)
+        session.commit()
+
+
+@router.post("/apply-links/{application_id}/failure", status_code=204)
+def apply_page_failed(application_id: int, body: PageFailed, request: Request) -> None:
+    """Record a LinkedIn job page the extension could not fetch."""
+    with Session(request.app.state.engine) as session:
+        application = _waiting_apply_page(session, application_id)
+        application.form_url_error = (
+            f"page_http:{body.status}" if body.status else "page_not_read:NotFetched"
+        )
+        session.commit()
 
 
 def _form_waiting(application: Application, last_scan: datetime | None) -> bool:

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -158,7 +159,6 @@ def test_a_board_page_linking_to_workday_gives_its_apply_manually_url(
     ("url", "source"),
     [
         ("https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer", None),
-        ("https://www.linkedin.com/jobs/view/4100000000", "alert_linkedin"),
         ("https://www.google.com/search?q=data+engineer+pivoine", "alert_google"),
     ],
 )
@@ -274,3 +274,162 @@ def test_an_offer_declined_as_already_applied_starts_no_capture_and_gives_the_ex
     for queue in ("forms", "fills", "sends"):
         answer = client.get(f"/api/browser/{queue}", headers=extension)
         assert (queue, answer.status_code, answer.json()) == (queue, 200, [])
+
+
+LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000"
+ASHBY = "https://jobs.ashbyhq.com/pivoine-analytics/7c1d-data-engineer"
+EXTENSION = {"Origin": "chrome-extension://kfbcmpgnoaljdhiekfbcmpgnoaljdhie"}
+
+
+def _go(url: str) -> str:
+    """LinkedIn's redirect link to url, as its job page writes it."""
+    return f"https://www.linkedin.com/safety/go/?url={quote(url, safe='')}&trk=public_jobs_apply"
+
+
+def _apply(url: str, label: str = "Apply") -> str:
+    return f'<a href="{_go(url)}">{label}</a>'
+
+
+def _linkedin(engine: Engine, client: TestClient, tmp_path: Path) -> int:
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    return _accept(engine, client, LINKEDIN, "alert_linkedin")
+
+
+def _listed(client: TestClient) -> list[dict[str, Any]]:
+    answer = client.get("/api/browser/apply-links", headers=EXTENSION)
+    assert answer.status_code == 200
+    return answer.json()
+
+
+def _post(client: TestClient, application_id: int, html: str) -> int:
+    path = f"/api/browser/apply-links/{application_id}"
+    return client.post(path, json={"html": html}, headers=EXTENSION).status_code
+
+
+def _fail(client: TestClient, application_id: int, body: dict[str, Any]) -> int:
+    path = f"/api/browser/apply-links/{application_id}/failure"
+    return client.post(path, json=body, headers=EXTENSION).status_code
+
+
+def test_an_accepted_linkedin_offer_is_listed_for_the_extension_and_no_request_is_made(
+    engine: Engine, client: TestClient, asked: list[str], tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "linkedin_waiting")
+    assert _listed(client) == [{"application_id": application_id, "url": LINKEDIN}]
+    assert asked == []
+
+
+def test_the_postuler_link_of_the_page_is_the_form_with_its_tracking_dropped(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+    tracked = ASHBY + "?utm_source=linkedin&ref=a%20b&utm_medium=x#top"
+    page = (
+        _apply("https://other.example.org/x", "Enregistrer")
+        + '<a href="https://www.linkedin.com/company/pivoine-analytics">Postuler</a>'
+        + _apply(tracked, "<span>Postuler sur le site de l'entreprise</span>")
+    )
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (ASHBY + "?ref=a%20b#top", None)
+    assert application.state == "created"
+    assert _listed(client) == []
+
+
+def test_the_apply_link_of_a_workday_job_goes_through_the_workday_rule(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    job = "https://pivoine.wd3.myworkdayjobs.com/fr-FR/careers/job/Paris/Data-engineer_R-1"
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _post(client, application_id, _apply(job + "/apply")) == 204
+
+    assert _application(engine, application_id).form_url == f"{job}/apply/applyManually"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '<button aria-label="Candidature simplifiée">Candidature simplifiée</button>',
+        f'<a href="{LINKEDIN}">Postuler</a>',  # not a safety/go link
+        '<a href="https://www.linkedin.com/safety/go/?trk=x">Postuler</a>',  # no url
+        '<a href="https://www.linkedin.com/safety/go/?url=javascript%3Aalert(1)">Postuler</a>',
+        _apply("https://other.example.org/x", "Enregistrer"),  # not a Postuler link
+        "",
+    ],
+)
+def test_a_page_without_a_postuler_link_records_an_error_and_is_not_fetched_again(
+    engine: Engine, client: TestClient, tmp_path: Path, page: str
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "linkedin_no_link")
+    assert application.state == "created"
+    assert _listed(client) == []
+    assert _post(client, application_id, _apply(ASHBY)) == 409  # one fetch, never repeated
+    assert _application(engine, application_id).form_url is None
+    path = f"/api/applications/{application_id}/form-url"
+    assert client.put(path, json={"url": LEVER}).status_code == 200  # the candidate can paste
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [({"status": 403}, "page_http:403"), ({}, "page_not_read:NotFetched")],
+)
+def test_a_page_the_extension_failed_to_fetch_is_recorded_and_not_asked_for_again(
+    engine: Engine, client: TestClient, tmp_path: Path, body: dict[str, Any], error: str
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _fail(client, application_id, body) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, error)
+    assert application.state == "created"
+    assert _listed(client) == []
+    assert _fail(client, application_id, body) == 409
+    assert _post(client, application_id, _apply(ASHBY)) == 409
+    assert _application(engine, application_id).form_url is None
+
+
+def test_a_url_pasted_while_the_page_was_fetched_is_kept(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+    other = _accept(engine, client, LINKEDIN + "1", "alert_linkedin")
+    for id_ in (application_id, other):
+        path = f"/api/applications/{id_}/form-url"
+        assert client.put(path, json={"url": LEVER}).status_code == 200
+    assert _listed(client) == []
+
+    assert _post(client, application_id, _apply(ASHBY)) == 409
+    assert _fail(client, other, {"status": 500}) == 409
+
+    for id_ in (application_id, other):
+        application = _application(engine, id_)
+        assert (application.form_url, application.form_url_error) == (LEVER, None)
+
+
+def test_only_a_linkedin_application_waiting_for_its_page_takes_one_and_only_the_extension(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    waiting = _linkedin(engine, client, tmp_path)
+    board = _accept(engine, client, BOARD)  # its page answers 404: an error, not LinkedIn's
+    html = {"html": _apply(ASHBY)}
+
+    assert _post(client, board, html["html"]) == 409
+    assert _post(client, 999, html["html"]) == 404
+    foreign = {"Origin": "https://evil.example.org"}
+    path = f"/api/browser/apply-links/{waiting}"
+    assert client.get("/api/browser/apply-links", headers=foreign).status_code == 403
+    assert client.post(path, json=html, headers=foreign).status_code == 403
+    assert client.post(f"{path}/failure", json={}, headers=foreign).status_code == 403
+    assert _application(engine, waiting).form_url_error == "linkedin_waiting"
