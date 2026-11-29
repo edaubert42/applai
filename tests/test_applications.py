@@ -48,6 +48,7 @@ def _application(
     state: str,
     changed_at: datetime = datetime(2026, 11, 10, 9, 0),
     user_id: int = 1,
+    contract: str | None = None,
 ) -> int:
     """An application of the fictional Brindille Logistique, and its latest state change.
 
@@ -59,6 +60,7 @@ def _application(
             url=f"https://jobs.example.org/brindille-logistique/{slug}",
             title=slug.replace("-", " ").capitalize(),
             company="Brindille Logistique",
+            contract=contract,
             state="accepted",
         )
         session.add(offer)
@@ -171,6 +173,30 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "running": None,
         "reasons": [],
         "tab_open": None,
+        "contract_type": None,
+    }
+
+
+def test_a_row_carries_its_offers_contract_type_as_the_review_cards_do(
+    engine: Engine, client: TestClient
+):
+    _application(engine, "chef-de-quai", "drafted", contract="CDI")
+    _application(engine, "analyste-logistique", "filled", contract="CDD")
+    _application(engine, "stage-assistant-douane", "sent")  # no contract: its title says it
+    _application(engine, "alternance-planificateur", "dropped", contract="Alternance")
+    _application(engine, "gestionnaire-de-flotte", "validated")
+    _old_workflow_offer(engine, "stage-agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8, 0))
+
+    board = _board(client)
+    types = {row["title"]: row["contract_type"] for group in GROUPS for row in board[group]}
+
+    assert types == {
+        "Chef de quai": "permanent",
+        "Analyste logistique": "fixed_term",
+        "Stage assistant douane": "internship",
+        "Alternance planificateur": "apprenticeship",
+        "Gestionnaire de flotte": None,
+        "Stage agent de transit": "internship",
     }
 
 
@@ -236,6 +262,7 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "running": None,
         "reasons": [],
         "tab_open": None,
+        "contract_type": None,
     }
     assert board["in_progress"][1]["origin"] == "applai"
     assert board["sent"] == []

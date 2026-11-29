@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REASONS, VIEWS, api, type Card, type Decision, type View } from "./api";
+import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import DeclinePanel from "./DeclinePanel";
 import { Header, Logo, OfferRow, ReviewCard, useSourceName } from "./ReviewCard";
 import ScanBar from "./ScanBar";
-import { useSettings, useStored } from "./settings";
+import { useSettings } from "./settings";
 
 type Lists = Record<View, Card[]>;
 type Sort = "score" | "date";
 const SORTS: readonly Sort[] = ["score", "date"];
-type Contract = NonNullable<Card["contract_type"]>;
-const CONTRACT_FILTERS: readonly ("all" | Contract)[] = ["all", "permanent", "fixed_term", "internship", "apprenticeship"];
 
 const focus = "focus-visible:outline-2 focus-visible:outline-link";
 const REREAD_POLL_MS = 5000;
@@ -23,7 +22,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const { t } = useSettings();
   const [view, setView] = useState<View>("to_review");
   const [sort, setSort] = useState<Sort>("score");
-  const [contract, setContract] = useStored("applai.contract", CONTRACT_FILTERS, "all");
+  const [contract, setContract] = useContractChoice();
   const [lists, setLists] = useState<Lists | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState(false); // a decision the API refused
@@ -57,7 +56,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }, [loads]);
 
   const shown = useMemo(() => {
-    const cards = (lists?.[view] ?? []).filter((card) => contract === "all" || card.contract_type === contract);
+    const cards = (lists?.[view] ?? []).filter((card) => matches(contract, card));
     if (view === "screened_out") return cards;
     return [...cards].sort((a, b) =>
       sort === "date"
@@ -257,27 +256,14 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
               {t(shown.length === 1 ? "review.summary.one" : "review.summary.other", { n: shown.length })}
             </p>
           )}
-          <div role="group" aria-label={t("review.contract.label")} className="flex flex-wrap gap-1 rounded-pill bg-surface p-1">
-            {CONTRACT_FILTERS.map((type) => (
-              <button
-                key={type}
-                type="button"
-                aria-pressed={type === contract}
-                onClick={() => {
-                  setContract(type);
-                  openOnly(null);
-                }}
-                className={`min-h-11 cursor-pointer rounded-pill px-4 font-medium ${focus} ${
-                  type === contract ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
-                }`}
-              >
-                {t("review.contract.option", {
-                  name: t(type === "all" ? "review.contract.all" : `contract.${type}`),
-                  n: (lists?.[view] ?? []).filter((card) => type === "all" || card.contract_type === type).length,
-                })}
-              </button>
-            ))}
-          </div>
+          <ContractFilter
+            items={lists?.[view] ?? []}
+            choice={contract}
+            onChoose={(type) => {
+              setContract(type);
+              openOnly(null);
+            }}
+          />
           {view !== "screened_out" && (
             <div role="group" aria-label={t("review.sort.label")} className="flex gap-1 rounded-pill bg-surface p-1">
               {SORTS.map((by) => (

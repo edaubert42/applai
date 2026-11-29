@@ -97,6 +97,8 @@ export interface Row {
   reasons: DropReason[];
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */
   tab_open: boolean | null;
+  /** The offer's contract type, as on its review card. */
+  contract_type: Card["contract_type"];
 }
 
 export interface BrowserStatus {
