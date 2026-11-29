@@ -288,6 +288,8 @@
   "validation.field.missing_file": "Missing file",
   "validation.field.see_cv": "See the CV",
   "validation.field.see_cover_letter": "See the cover letter",
+  "validation.preview.close": "Close",
+  "validation.preview.error": "The file could not be shown.",
   "validation.field.corrected": "Corrected in Chrome",
   "validation.screenshot.title": "Screenshot",
   "validation.screenshot.alt": "Screenshot of the filled form",

@@ -333,6 +333,13 @@ export const api = {
     request<Draft>("POST", `/api/applications/${id}/cv/photo`, { photo }),
   answersChecked: (id: number) => requestEmpty("POST", `/api/applications/${id}/answers-checked`),
   formReview: (id: number) => request<FormReview>("GET", `/api/applications/${id}/review`),
+  /** The CV or cover letter PDF an application attaches. */
+  file: async (id: number, slot: string): Promise<Blob> => {
+    const path = `/api/applications/${id}/files/${slot}`;
+    const response = await fetch(path);
+    if (!response.ok) throw new ApiError("GET", path, response.status);
+    return response.blob();
+  },
   formChecked: (id: number, corrected_fields: string[], note?: string) =>
     requestEmpty("POST", `/api/applications/${id}/form-checked`, note ? { corrected_fields, note } : { corrected_fields }),
   validateApplication: (id: number) => requestEmpty("POST", `/api/applications/${id}/validate`),

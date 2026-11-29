@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DROP_REASONS, api, type FormReview, type Row } from "./api";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
 import Paragraphs from "./Paragraphs";
+import PdfDialog from "./PdfDialog";
 import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
 import { button } from "./styles";
@@ -43,6 +44,13 @@ export default function FinalValidationScreen({
   const [confirmDrop, setConfirmDrop] = useState(false);
   // Bumped when a fill again ends, so the browser fetches the new tab's screenshot.
   const [shot, setShot] = useState(0);
+  // The PDF shown in a dialog, and the eye to give the focus back to.
+  const [preview, setPreview] = useState<{ slot: string; name: string } | null>(null);
+  const eye = useRef<HTMLElement | null>(null);
+  const closePreview = useCallback(() => {
+    setPreview(null);
+    eye.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (id === null) return;
@@ -164,13 +172,17 @@ export default function FinalValidationScreen({
                       <div className="flex flex-wrap items-center gap-3 text-sm">
                         {field.file ? <span className="[overflow-wrap:anywhere]">{field.file}</span> : <span className="text-minus">{t("validation.field.missing_file")}</span>}
                         {field.slot && (
-                          <a
-                            href={`/api/applications/${id}/files/${field.slot}`} target="_blank" rel="noreferrer"
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              eye.current = event.currentTarget;
+                              setPreview({ slot: field.slot!, name: field.file ?? field.label });
+                            }}
                             aria-label={t(`validation.field.see_${field.slot}`)} title={t(`validation.field.see_${field.slot}`)}
                             className={`${button} px-3`}
                           >
                             <EyeIcon />
-                          </a>
+                          </button>
                         )}
                       </div>
                     ) : value ? (
@@ -190,6 +202,8 @@ export default function FinalValidationScreen({
               <img src={`/api/applications/${id}/screenshot${shot ? `?v=${shot}` : ""}`} alt={t("validation.screenshot.alt")} className="w-full rounded-block border border-border" />
             </section>
           )}
+
+          {preview && <PdfDialog id={id} slot={preview.slot} name={preview.name} onClose={closePreview} />}
 
           {actionFailed && <p role="alert" className="text-minus">{t("validation.action_failed")}</p>}
 

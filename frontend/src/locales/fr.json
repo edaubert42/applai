@@ -288,6 +288,8 @@
   "validation.field.missing_file": "Fichier manquant",
   "validation.field.see_cv": "Voir le CV",
   "validation.field.see_cover_letter": "Voir la lettre de motivation",
+  "validation.preview.close": "Fermer",
+  "validation.preview.error": "Le fichier n’a pas pu être affiché.",
   "validation.field.corrected": "Corrigé dans Chrome",
   "validation.screenshot.title": "Capture d’écran",
   "validation.screenshot.alt": "Capture d’écran du formulaire rempli",
