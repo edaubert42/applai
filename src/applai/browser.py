@@ -377,12 +377,14 @@ def form_sent(
     with Session(engine) as session:
         application = _waiting_form(session, application_id, page)
         captured = application.state != ApplicationState.CREATED  # a later page, or again
-        posted = [{**field.model_dump(), "page": page} for field in fields]
+        # A field outside a section is stored without one, as fields captured before sections.
+        stored = [field.model_dump(exclude_none=True) for field in fields]
+        posted = [{**field, "page": page} for field in stored]
         refused = None
         if not fields:
             _form_failed(application, reason, state.clock(), page)
         elif page is None:  # page 1 clears a sign-in page's error below (_store_page)
-            application.form_fields = [field.model_dump() for field in fields]
+            application.form_fields = stored
             application.form_url_error = None
         elif application.state == ApplicationState.ANSWERS_CHECKED:
             # The page after the last (_page_waiting); not served until planned again.
@@ -525,6 +527,7 @@ class FillToDo(BaseModel):
     page: int | None = None  # a form read page by page: its last page, its fields counted from 0
     actions: list[FillAction]  # none sends: ADR 0003
     labels: list[str]  # the fields captured there, in order: the add-another blocks it adds
+    sections: list[str | None]  # their sections' names, as captured: where it adds them
 
 
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
@@ -612,9 +615,10 @@ def _fill_to_do(application_id: int, url: str, fields: _Fields, plan: _Fields) -
         on = _page_range(fields, page)
         actions = [a.model_copy(update={"field": a.field - on.start})
                    for a in actions if a.field in on]  # fmt: skip
-    labels = [field["label"] for field in fields[on.start : on.stop]]
+    captured = fields[on.start : on.stop]
     return FillToDo(application_id=application_id, url=url, page=page, actions=actions,
-                    labels=labels)  # fmt: skip
+                    labels=[field["label"] for field in captured],
+                    sections=[field.get("section") for field in captured])  # fmt: skip
 
 
 def _actions(plan: list[dict[str, Any]]) -> list[FillAction]:

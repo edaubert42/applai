@@ -125,6 +125,26 @@ def test_a_month_field_is_accepted_from_the_extension_but_not_offered_to_the_age
     assert "month" not in fields_spec("De MM AAAA").system_prompt
 
 
+def test_each_field_s_section_is_stored_as_the_extension_read_it_but_not_offered_to_the_agent(
+    engine: Engine, client: TestClient
+):
+    application_id, refused_id = _application(engine), _application(engine)
+    title: dict[str, Any] = {"label": "Intitulé du poste", "type": "text", "required": True,
+                             "options": [], "section": "Expérience professionnelle"}  # fmt: skip
+    outside = {**FIELDS[0], "section": None}
+    url = f"/api/browser/forms/{application_id}"
+
+    sent = client.post(url, json={"fields": [outside, title]}, headers=EXTENSION)
+    unnamed = {**title, "section": ""}
+    refused = client.post(f"/api/browser/forms/{refused_id}", json={"fields": [unnamed]},
+                          headers=EXTENSION)  # fmt: skip
+
+    assert sent.status_code == 204
+    assert _get(engine, application_id).form_fields == [FIELDS[0], title]  # none: as before
+    assert (refused.status_code, _get(engine, refused_id).form_fields) == (422, None)
+    assert "section" not in FIELDS_SCHEMA["properties"]["fields"]["items"]["properties"]
+
+
 @pytest.mark.parametrize(
     "headers",
     [{"Origin": "https://evil.example"}, {"Origin": "chrome-extension://" + "a" * 32},

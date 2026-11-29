@@ -4,8 +4,9 @@
 // as readForm opens it, and the option chosen clicked in the list it controls; code clicks nothing
 // else, never an element whose own label holds a send word, and only while every submit is
 // blocked; with an add button, the add-another blocks the page lacks of those captured, labels
-// (addBlocks). Chrome injects this function alone, so every helper lives inside it.
-export async function fillForm(actions, files = {}, root = document, labels = null) {
+// and their sections (addBlocks). Chrome injects this function alone, so every helper lives
+// inside it.
+export async function fillForm(actions, files = {}, root = document, labels = null, sections = null) {
   root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
@@ -111,8 +112,9 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
 
   // Add buttons as readForm's: a visible one whose every label is an add label, in a section. One
   // is clicked only while the page shows fewer fields than were captured (labels): where the first
-  // field differs, the first add there whose section shows no field, or whose first field's label
-  // is the one missing. Nothing adds more: a click that adds nothing, or not that field, stops it.
+  // field differs, the first add there whose section has the missing field's captured section
+  // name (sections), named as readForm names it. Nothing adds more: a click that adds nothing,
+  // or not that field, stops it; a missing field captured outside a section adds nothing.
   const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
   const SECTION = 'fieldset, section, [role="group"], [role="region"]';
   const labelsOf = (el) =>
@@ -121,6 +123,8 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
   const adds = () => [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
     shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
+  const nameOf = (section) => (words(section.querySelector(":scope > legend")) || named(section) ||
+    words(section.querySelector("h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
   const nodeOf = (entry) => entry.node ?? entry.options[0].node;
   const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); // DOCUMENT_POSITION_FOLLOWING
   const addBlocks = async (wanted) => {
@@ -130,10 +134,7 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
       const at = differs < 0 ? entries.length : differs;
       const between = adds().filter((b) =>
         !(at && !follows(nodeOf(entries[at - 1]), b)) && !(entries[at] && !follows(b, nodeOf(entries[at]))));
-      const firstOf = (b) => entries.find((entry) => b.closest(SECTION).contains(nodeOf(entry)));
-      // A section whose first field is the missing one first; an empty one, never captured
-      // perhaps, only when none is.
-      const add = between.find((b) => firstOf(b)?.label === wanted[at]) ?? between.find((b) => !firstOf(b));
+      const add = sections?.[at] ? between.find((b) => nameOf(b.closest(SECTION)) === sections[at]) : null;
       const count = entries.length;
       if (!add || !click(add)) break;
       for (let waited = 0; (entries = collect()).length <= count && waited < LOADED_WITHIN_MS; waited += 100) {

@@ -17,4 +17,5 @@ export function fillForm(
   files?: Record<string, FilePayload>,
   root?: Document | null,
   labels?: string[] | null,
+  sections?: (string | null)[] | null,
 ): Promise<FieldFilled[]>;

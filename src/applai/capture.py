@@ -58,6 +58,9 @@ class FormField(BaseModel):
     type: FieldType | Literal["month"]  # month: filled MM/YYYY (extension/fill.js)
     required: bool
     options: list[str] = Field(max_length=MAX_OPTIONS)
+    # The name of its add-another section, none outside one: the extension's alone, not the
+    # form_capture agent's (FIELDS_SCHEMA). Fill adds blocks by it (extension/fill.js).
+    section: str | None = Field(None, min_length=1, max_length=MAX_LABEL)
 
 
 FIELDS_SCHEMA: dict[str, Any] = {

@@ -84,7 +84,9 @@ test("capture opens each visible dropdown button, waits for its options, reads t
 
   const fields = await inject(readForm)();
 
-  expect(fields[0]).toEqual({ label: "Pays", type: "select", required: true, options: ["France", "Belgique", "Suisse"] });
+  expect(fields[0]).toEqual({
+    label: "Pays", type: "select", required: true, options: ["France", "Belgique", "Suisse"], section: null,
+  });
   expect(fields.map((f) => f.label)).toEqual(["Pays", "Comment avez-vous connu cette offre ?", "Ville"]);
   expect(site.clicked).toEqual(["country"]); // not the hidden one, no option
   expect(site.keys).toContain("Escape:country");
@@ -101,7 +103,7 @@ test("a search-select is opened by focusing its input and pressing ArrowDown, ne
 
   expect(fields[1]).toEqual({
     label: "Comment avez-vous connu cette offre ?", type: "select", required: false,
-    options: ["Site carrière", "Réseaux sociaux", "Salon"],
+    options: ["Site carrière", "Réseaux sociaux", "Salon"], section: null,
   });
   expect(focused).toEqual(["source"]);
   expect(site.keys.filter((k) => k.endsWith(":source"))).toEqual(["ArrowDown:source", "Escape:source"]);
@@ -119,8 +121,8 @@ test("only a dropdown button and an option of the list it controls are clicked, 
 
   const fields = await readForm(document);
   expect(fields.slice(3)).toEqual([
-    { label: "Postuler avec LinkedIn", type: "select", required: false, options: [] },
-    { label: "Lieu", type: "select", required: false, options: ["Postuler via LinkedIn", "Lyon"] },
+    { label: "Postuler avec LinkedIn", type: "select", required: false, options: [], section: null },
+    { label: "Lieu", type: "select", required: false, options: ["Postuler via LinkedIn", "Lyon"], section: null },
   ]);
   const filled = await inject(fillForm)([
     { field: 0, label: "Pays", kind: "choose", value: ["France"] },

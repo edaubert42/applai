@@ -287,6 +287,22 @@ def test_a_cover_letter_file_field_gets_a_pdf_of_the_checked_letter_served_to_th
     assert (cv.status_code, cv.content) == (200, CV_BYTES)
 
 
+def test_a_fill_serves_each_captured_field_s_section_for_the_blocks_it_adds(
+    data_dir: Path, engine: Engine
+):
+    work = "Expérience professionnelle"
+    block = [{**_field("Intitulé du poste", "text"), "section": work},
+             {**_field("Entreprise", "text"), "section": work}]  # fmt: skip
+    _application(engine, [*IDENTITY, *block], fill_plan=PLAN)
+
+    with _client(data_dir) as client:
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert [(fill["labels"][-2:], fill["sections"]) for fill in listed] == [
+        (["Intitulé du poste", "Entreprise"], [None] * len(IDENTITY) + [work, work])
+    ]
+
+
 def test_waiting_fills_are_listed_and_the_filled_form_moves_the_application_to_filled(
     data_dir: Path, engine: Engine
 ):
@@ -304,7 +320,7 @@ def test_waiting_fills_are_listed_and_the_filled_form_moves_the_application_to_f
 
     labels = [field["label"] for field in IDENTITY]  # as captured: the blocks to add
     assert listed.json() == [{"application_id": waiting, "url": FORM, "actions": PLAN,
-                              "labels": labels}]  # fmt: skip
+                              "labels": labels, "sections": [None] * len(labels)}]  # fmt: skip
     assert sent.status_code == 204
     application = _get(engine, waiting)
     assert application.state == "filled"
