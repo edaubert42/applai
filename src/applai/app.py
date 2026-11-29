@@ -596,7 +596,7 @@ def application_file(
         raise HTTPException(404, f"No {slot} file.")
     path, name = found
     kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=kind, filename=name)
+    return FileResponse(path, media_type=kind, filename=name, content_disposition_type="inline")
 
 
 def _run_gate(session: Session, action: Callable[[], object]) -> None:

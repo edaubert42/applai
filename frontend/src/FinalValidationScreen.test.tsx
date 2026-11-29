@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { FormReview } from "./api";
 import { aFormReview, aReviewedField, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
@@ -88,14 +88,8 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByText("Python, SQL")).toBeTruthy();
     expect(screen.getByText("cv-camille.pdf")).toBeTruthy();
     expect(screen.getByText(words["validation.field.missing_file"])).toBeTruthy();
-    const cv = screen.getByRole("link", { name: words["validation.field.see_cv"] });
-    const letter = screen.getByRole("link", { name: words["validation.field.see_cover_letter"] });
-    expect(cv.getAttribute("href")).toBe("/api/applications/1/files/cv");
-    expect(letter.getAttribute("href")).toBe("/api/applications/1/files/cover_letter");
-    for (const eye of [cv, letter]) {
-      expect(eye.getAttribute("target")).toBe("_blank");
-      expect(eye.getAttribute("rel")).toBe("noreferrer");
-      expect(eye.querySelector("svg[data-icon='eye']")).not.toBeNull();
+    for (const name of [words["validation.field.see_cv"], words["validation.field.see_cover_letter"]]) {
+      expect(screen.getByRole("button", { name }).querySelector("svg[data-icon='eye']")).not.toBeNull();
     }
     expect(screen.getByAltText(words["validation.screenshot.alt"]).getAttribute("src")).toBe("/api/applications/1/screenshot");
   });
@@ -107,8 +101,77 @@ describe("FinalValidationScreen", () => {
     const { words } = await openValidation({}, "fr", review);
 
     expect(screen.getByText(words["validation.field.missing_file"])).toBeTruthy();
-    expect(screen.queryByRole("link", { name: words["validation.field.see_cv"] })).toBeNull();
-    expect(screen.queryByRole("link", { name: words["validation.field.see_cover_letter"] })).toBeNull();
+    expect(screen.queryByRole("button", { name: words["validation.field.see_cv"] })).toBeNull();
+    expect(screen.queryByRole("button", { name: words["validation.field.see_cover_letter"] })).toBeNull();
+  });
+
+  describe("PDF dialog", () => {
+    const review = aFormReview({
+      fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" })],
+    });
+    const FILE = "GET /api/applications/1/files/cv";
+    const pdf = () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+    const missing = () => new Response("No cv file.", { status: 404 });
+
+    // jsdom has no object URLs: the browser's part is faked, the API's is not.
+    beforeEach(() => {
+      Object.assign(URL, { createObjectURL: () => "blob:http://localhost/cv", revokeObjectURL: () => {} });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(URL, "createObjectURL");
+      Reflect.deleteProperty(URL, "revokeObjectURL");
+    });
+
+    async function openDialog(file: () => Response) {
+      const { calls } = await openValidation({ [FILE]: file }, "fr", review);
+      const eye = screen.getByRole("button", { name: fr["validation.field.see_cv"] });
+      fireEvent.click(eye);
+      return { calls, eye };
+    }
+    const fileCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === "/api/applications/1/files/cv");
+
+    it("shows the PDF in a dialog titled with the file's name, fetched once", async () => {
+      const { calls } = await openDialog(pdf);
+
+      const dialog = await screen.findByRole("dialog", { name: "cv-camille.pdf" });
+      const frame = await within(dialog).findByTitle("cv-camille.pdf");
+      expect(frame.tagName).toBe("IFRAME");
+      expect(frame.getAttribute("src")).toBe("blob:http://localhost/cv");
+      expect(fileCalls(calls)).toHaveLength(1);
+    });
+
+    it.each([
+      ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+      ["the close button", () => fireEvent.click(screen.getByRole("button", { name: fr["validation.preview.close"] }))],
+      ["a click outside", () => fireEvent.click(screen.getByTestId("pdf-backdrop"))],
+    ])("closes with %s and gives the focus back to the eye", async (_name, close) => {
+      const { eye } = await openDialog(pdf);
+      await screen.findByTitle("cv-camille.pdf");
+
+      fireEvent.click(screen.getByRole("dialog"));
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      close();
+
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(eye);
+    });
+
+    it("shows the error instead of an empty frame when the file is missing, and a retry fetches again", async () => {
+      let answer = missing;
+      const { calls, eye } = await openDialog(() => answer());
+
+      const dialog = await screen.findByRole("dialog", { name: "cv-camille.pdf" });
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(fr["validation.preview.error"]);
+      expect(within(dialog).queryByTitle("cv-camille.pdf")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: fr["validation.preview.close"] }));
+      answer = pdf;
+      fireEvent.click(eye);
+
+      expect(await screen.findByTitle("cv-camille.pdf")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(fileCalls(calls)).toHaveLength(2);
+    });
   });
 
   it("shows clean message when no problem, omits screenshot when absent, and alerts on load error", async () => {
