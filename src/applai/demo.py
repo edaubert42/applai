@@ -288,7 +288,7 @@ def _record_fills(
             Application.id.in_(ids), Application.state == ApplicationState.ANSWERS_CHECKED,
             Application.fill_plan.is_not(None),
         )  # fmt: skip
-        plans = [(a.id, a.form_fields or [], a.fill_plan or []) for a in session.scalars(planned)]
+        plans = [(a.id, a.fields_to_fill, a.fill_plan or []) for a in session.scalars(planned)]
     failures = demo_fill.record_fills(data_dir, plans)
     _fill(runner, database, data_dir, [plan[0] for plan in plans])
     return failures + _stuck(database, ids)

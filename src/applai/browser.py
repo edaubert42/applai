@@ -391,7 +391,7 @@ def form_sent(
             # The page after the last (_page_waiting); not served until planned again.
             _clear_page_error(application, page)
             application.form_fields = [*(application.form_fields or []), *posted]
-            application.fill_plan = application.fill_failed_at = None
+            application.fill_plan = application.fill_fields = application.fill_failed_at = None
             questions, letter = drafted_fields(posted)
             asks = bool(questions) or letter is not None
             # A page that asks what the gate did not check moves back to form_captured below,
@@ -674,7 +674,7 @@ def fill_sent(
             session.commit()
             return
         if application.state == ApplicationState.FORM_CAPTURED:
-            application.fill_plan = None  # not served until planned after the answers gate
+            application.fill_plan = application.fill_fields = None  # not served until re-planned
             session.commit()
             if state.watch is not None:
                 later.add_task(draft_in_background, state.engine, state.data_dir,

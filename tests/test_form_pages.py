@@ -396,6 +396,23 @@ def test_a_page_after_the_gate_is_planned_by_filling_with_its_choices(
     ]
 
 
+def test_a_page_after_the_gate_drops_the_fields_planned_with_added_blocks(
+    data_dir: Path, engine: Engine
+):
+    application_id, fields = _checked(engine)
+    with Session(engine) as session:
+        session.get_one(Application, application_id).fill_fields = [*fields, *fields]
+        session.commit()
+
+    with _client(data_dir) as (client, _):  # a page that asks: no re-plan overwrites it
+        sent = _post(client, application_id, PAGE_2_ASKS, 3)
+
+    application = _get(engine, application_id)
+    assert sent == 204
+    assert application.fill_fields is None
+    assert application.fields_to_fill == [*fields, *_paged(PAGE_2_ASKS, 3)]
+
+
 def test_a_page_failure_after_the_gate_is_shown_and_keeps_the_url(data_dir: Path, engine: Engine):
     application_id, fields = _checked(engine)
     failure = f"/api/browser/forms/{application_id}/failure"
