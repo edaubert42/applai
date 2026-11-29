@@ -25,7 +25,7 @@ FORM = "https://jobs.lever.co/pivoine/1/apply"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FIELDS: list[dict[str, Any]] = [{"label": "Prénom", "type": "text", "required": True}]
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
-SERVED = {"url": FORM, "actions": PLAN, "labels": ["Prénom"]}  # the labels captured
+SERVED = {"url": FORM, "actions": PLAN, "labels": ["Prénom"], "sections": [None]}  # as captured
 FIRST = [{"field": 0, "value": "Jeanne", "file": None, "unfilled": None}]
 OLD_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 NEW_PNG = b"\x89PNG\r\n\x1a\n" + b"\1" * 16

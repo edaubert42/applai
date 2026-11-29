@@ -127,9 +127,9 @@ test("readForm captures a Workday month/year pair as one month field, required b
   document.body.innerHTML = WORKDAY;
 
   expect(await readForm(document)).toEqual([
-    { label: "Intitulé du poste", type: "text", required: true, options: [] },
-    { label: "De", type: "month", required: true, options: [] },
-    { label: "À", type: "month", required: false, options: [] },
+    { label: "Intitulé du poste", type: "text", required: true, options: [], section: null },
+    { label: "De", type: "month", required: true, options: [], section: null },
+    { label: "À", type: "month", required: false, options: [], section: null },
   ]);
 });
 

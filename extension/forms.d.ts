@@ -4,6 +4,7 @@ export type Field = {
   type: "text" | "email" | "phone" | "file" | "select" | "radio" | "checkbox" | "textarea" | "month";
   required: boolean;
   options: string[];
+  section: string | null; // the name of its add-another section; null outside one
 };
 export function readForm(root?: Document | null, open?: boolean): Promise<Field[]>;
 export function readText(root?: Document): string;

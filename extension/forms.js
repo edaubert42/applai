@@ -105,13 +105,13 @@ export async function readForm(root, open = true) {
   const labelsOf = (el) =>
     [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
       .map(fold).filter(Boolean);
-  const adds = [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
+  const adds = () => [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
     shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
   const hasField = (section) => [...section.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
     .some((c) => c.matches(LISTBOX) || !SKIPPED.includes(c.type));
   const added = new Set();
-  for (const add of open ? adds : []) {
+  for (const add of open ? adds() : []) {
     const section = add.closest(SECTION);
     if (added.has(section) || hasField(section)) continue;
     added.add(section);
@@ -120,6 +120,16 @@ export async function readForm(root, open = true) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
+  // A field's section: the closest section around it that is an add button's, named by its
+  // legend, aria-label or labelledby, else its first heading, as fill.js names it; else null.
+  const holders = new Set(adds().map((b) => b.closest(SECTION)));
+  const nameOf = (section) => (words(section.querySelector(":scope > legend")) || named(section) ||
+    words(section.querySelector("h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
+  const sectionOf = (control) => {
+    let section = control.closest(SECTION);
+    while (section && !holders.has(section)) section = section.parentElement?.closest(SECTION) ?? null;
+    return section ? nameOf(section) : null;
+  };
 
   const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
@@ -148,11 +158,13 @@ export async function readForm(root, open = true) {
     if (!grouped) {
       const options = widget ? (open ? await optionsRead(widget) : [])
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
-      fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS) });
+      fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
+        section: sectionOf(control) });
       continue;
     }
     if (!groups.has(keyOf(control))) {
-      groups.set(keyOf(control), { label: clean(label, control), type, required: false, options: [] });
+      groups.set(keyOf(control),
+        { label: clean(label, control), type, required: false, options: [], section: sectionOf(control) });
       fields.push(groups.get(keyOf(control)));
     }
     const group = groups.get(keyOf(control));

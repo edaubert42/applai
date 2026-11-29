@@ -38,7 +38,7 @@ test("it reads each control's label, type, whether it is required, and its optio
     { label: "Contrat souhaité", type: "radio", required: true, options: ["CDI", "Freelance"] },
     { label: "Pourquoi Pivoine Analytics ?", type: "textarea", required: true, options: [] },
     { label: "J'accepte la politique de confidentialité", type: "checkbox", required: false, options: [] },
-  ]);
+  ].map((field) => ({ ...field, section: null }))); // none is in an add-another section
 });
 
 test("it lists only what ApplAI accepts: a label of 1000 characters at most, never empty", async () => {

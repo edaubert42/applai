@@ -57,8 +57,9 @@ JUDGED = AgentResult(output={"verdicts": [{"supported": True, "reason": None}]},
                      usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
 
 
-def _captured(fields: list[dict[str, Any]]) -> list[str]:
-    return [field["label"] for field in fields]
+def _captured(fields: list[dict[str, Any]]) -> dict[str, list[Any]]:
+    """What a fill serves of a page's fields as captured: none is in a section."""
+    return {"labels": [field["label"] for field in fields], "sections": [None] * len(fields)}
 
 
 def _paged(fields: list[dict[str, Any]], page: int) -> list[dict[str, Any]]:
@@ -138,7 +139,7 @@ def test_page_1_identity_only_is_stored_with_its_number_and_served_as_a_fill(
     application = _get(engine, application_id)
     assert (application.state, application.form_fields) == ("form_captured", _paged(PAGE_1, 1))
     assert fills == [{"application_id": application_id, "url": LEVER, "page": 1,
-                      "actions": PLAN_1, "labels": _captured(PAGE_1)}]  # fmt: skip
+                      "actions": PLAN_1, **_captured(PAGE_1)}]  # fmt: skip
     assert model.specs == []  # no drafting, no filling agent before the answers gate
 
 
@@ -159,7 +160,7 @@ def test_page_2_counts_its_fields_after_page_1_and_leaves_page_1_as_it_was(
     assert application.state == "form_captured"
     page_2 = [{"field": 0, **CITY}]  # counted from the page's first field
     assert fills == [{"application_id": application_id, "url": LEVER, "page": 2,
-                      "actions": page_2, "labels": _captured(PAGE_2)}]  # fmt: skip
+                      "actions": page_2, **_captured(PAGE_2)}]  # fmt: skip
 
 
 def test_a_page_with_an_open_question_is_drafted_alone_and_the_application_moves_on(
@@ -307,7 +308,7 @@ def test_an_answers_checked_paged_form_is_served_its_last_page(data_dir: Path, e
 
     page_2 = [{"field": 0, **CITY}, {**plan[5], "field": 1}]  # counted from the page's first field
     assert fills == [{"application_id": application_id, "url": LEVER, "page": 2,
-                      "actions": page_2, "labels": _captured(PAGE_2_ASKS)}]  # fmt: skip
+                      "actions": page_2, **_captured(PAGE_2_ASKS)}]  # fmt: skip
 
 
 def test_a_fill_failure_at_form_captured_is_shown_and_does_not_hold_back_the_next_fill(
@@ -592,7 +593,7 @@ def test_no_answer_of_page_3_is_filled_before_page_3s_gate_passes(data_dir: Path
     assert 6 not in [entry["field"] for entry in filled_before]
     answer = {"field": 0, "label": PROJECT, "kind": "fill", "value": PROJECT_TEXT}
     assert fills == [{"application_id": application_id, "url": LEVER, "page": 3,
-                      "actions": [answer], "labels": [PROJECT]}]  # fmt: skip
+                      "actions": [answer], "labels": [PROJECT], "sections": [None]}]  # fmt: skip
 
 
 def test_drafting_failing_on_page_3_is_shown_and_a_retry_drafts_page_3_alone(
