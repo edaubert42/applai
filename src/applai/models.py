@@ -172,6 +172,9 @@ class Application(Base):
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
     # Filling (applai.filling): the actions planned, then what the extension reports it entered.
     fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # The fields the plan and filled_fields index: form_fields with the add-another blocks the
+    # plan adds; none until planned (form_fields then). Answers keep form_fields' indices.
+    fill_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     filled_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     fill_error: Mapped[str | None]  # why the last plan or fill failed, until a fill succeeds
     fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
@@ -192,6 +195,12 @@ class Application(Base):
     cv_warning: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
+
+    @property
+    def fields_to_fill(self) -> list[dict[str, Any]]:
+        """The fields fill_plan and filled_fields index: fill_fields once planned, else the
+        form's."""
+        return self.fill_fields if self.fill_fields is not None else self.form_fields or []
 
 
 class CvChange(Base):

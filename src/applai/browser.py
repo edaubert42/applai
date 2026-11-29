@@ -338,7 +338,8 @@ _PAGED_STATES = (ApplicationState.FORM_CAPTURED, ApplicationState.ANSWERS_CHECKE
 def _turned(application: Application) -> bool:
     """Whether the extension filled and turned the last page stored of a form read page by
     page: it reported that page's fields, and it was not the final page."""
-    fields, last = application.form_fields or [], _last_page(application.form_fields)
+    fields = application.fields_to_fill  # as filled_fields counts them
+    last = _last_page(fields)
     if application.state not in _PAGED_STATES or last is None:
         return False
     on = _page_range(fields, last)
@@ -602,7 +603,7 @@ def fills(request: Request) -> list[FillToDo]:
             .order_by(Application.id)
         )
         return [
-            _fill_to_do(a.id, a.form_url, a.form_fields or [], a.fill_plan)
+            _fill_to_do(a.id, a.form_url, a.fields_to_fill, a.fill_plan)
             for a in checked
             if a.form_url is not None and a.fill_plan is not None and _fill_waiting(a, last_scan)
         ]
@@ -659,7 +660,7 @@ def fill_sent(
     with Session(state.engine) as session:
         application = _waiting_fill(session, application_id)
         again = application.fill_again_at is not None
-        fields, filled = application.form_fields or [], [f.model_dump() for f in body.fields]
+        fields, filled = application.fields_to_fill, [f.model_dump() for f in body.fields]
         if body.page != _last_page(fields):
             raise HTTPException(409, f"Application {application_id} waits for another page.")
         if body.page is not None:  # the page's own fields, counted from the form's first

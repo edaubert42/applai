@@ -107,12 +107,17 @@ class DraftingError(Exception):
 
 
 def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]:
-    """The indexes of the open questions, and of the field the cover letter fills, if any."""
+    """The indexes of the open questions, and of the field the cover letter fills, if any.
+
+    A field of an add-another section is none: Filling plans it from the CV source.
+    """
     questions: list[int] = []
     asked: list[int] = []
     files: list[int] = []
     for index, field in enumerate(fields):
         label, kind = fold(field["label"]), field["type"]
+        if field.get("section") and kind != "file":
+            continue
         if kind in ("text", "textarea", "file") and _LETTER.search(label):
             asked.append(index)
         elif kind == "textarea" or (kind == "text" and not _IDENTITY.search(label)):

@@ -134,7 +134,7 @@ def review_form(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED]),
         ).order_by(DraftAnswer.field_index))  # fmt: skip
-        fields = merged_fields(app.form_fields, app.filled_fields, app.fill_plan)
+        fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
         answers = [{"field_index": a.field_index, "kind": a.kind, "label": a.label,
                     "text": a.edited_text or a.text} for a in checked]  # fmt: skip
         payload = {
@@ -219,7 +219,7 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
     return FormReview(
         application_id=app.id, offer_id=offer.id, title=offer.title, company=offer.company,
         url=offer.url, form_url=app.form_url, state=app.state,
-        fields=merged_fields(app.form_fields, app.filled_fields, app.fill_plan),
+        fields=merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan),
         problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
