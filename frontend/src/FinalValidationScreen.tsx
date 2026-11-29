@@ -63,16 +63,18 @@ export default function FinalValidationScreen({
   }, [id]);
 
   const waiting = review?.fill_again === true;
+  // A form filled again is reviewed again in reviewed: no problems nor error until it is done.
+  const reviewing = !waiting && review?.state === "reviewed" && review.problems === null && review.review_error === null;
   useEffect(() => {
-    if (id === null || !waiting) return;
+    if (id === null || (!waiting && !reviewing)) return;
     const timer = setInterval(() => {
       api.formReview(id).then((loaded) => {
         setReview(loaded);
-        if (!loaded.fill_again) setShot((n) => n + 1);
+        if (waiting && !loaded.fill_again) setShot((n) => n + 1);
       }, () => {});
     }, FILL_AGAIN_POLL_MS);
     return () => clearInterval(timer);
-  }, [id, waiting]);
+  }, [id, waiting, reviewing]);
 
   const toggle = (field: number) =>
     setCorrected((old) => (old.includes(field) ? old.filter((i) => i !== field) : [...old, field]));

@@ -54,10 +54,12 @@ answers_checked; from form_captured it is drafted, then served again once planne
 Fill again, « Reprendre la candidature »: a form filled once is listed again (again: true), with
 the same plan, from the candidate's ask (POST /api/applications/{id}/fill-again) until the
 extension reports it. Its tab, if still open in the ApplAI group, is made active and nothing is
-filled (brought-forward); else the form is filled in a new tab, made active once filled.
-The application keeps its state, and its send authorization is cleared at the ask: the candidate
-authorizes again on that tab. A fill again that fails is kept as its fill_error, and listed
-again only at the candidate's next ask, or, at a sign-in page, once the candidate signed in.
+filled (brought-forward), and the state and the problems stay; else the form is filled in a
+new tab, made active once filled. Its send authorization is cleared at the ask. The form filled
+again is reviewed again, its old problems dropped, and a form checked or validated moves back
+to reviewed: the candidate checks it again first. A fill again that fails is kept as its
+fill_error, and listed again only at the candidate's next ask, or, at a sign-in page, once the
+candidate signed in.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -747,7 +749,8 @@ def fill_sent(
 ) -> None:
     """Store the form as the extension filled it, and its screenshot; move it to filled,
     then review it in the background with the watch's runner (applai.review_form). A fill
-    again replaces the fields and the screenshot, and its application keeps its state.
+    again replaces the fields and the screenshot, drops the old problems and any send
+    authorization, moves a form checked or validated back to reviewed, and is reviewed again.
     Page by page, each page served is reported, its fields stored among the others'. A page
     turned keeps the state: its next page is read (forms). The final page before the answers
     gate is drafted, then served again once planned, and filled from there."""
@@ -781,8 +784,13 @@ def fill_sent(
         try:
             if not again:
                 move(session, application, ApplicationState.FILLED, Actor.FILLING)
+            elif application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
+                move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
         except TransitionError as error:  # another post moved it meanwhile
             raise HTTPException(409, str(error)) from None
+        if again:  # the problems and the authorization were of the old fields (ADR 0003)
+            application.review_problems = application.review_error = None
+            application.send_authorized_at = None
         if screenshot is not None:
             directory = state.data_dir / "applications" / str(application_id)
             directory.mkdir(parents=True, exist_ok=True)
@@ -792,7 +800,7 @@ def fill_sent(
                 missing_ok=True
             )
         session.commit()
-    if not again and state.watch is not None:
+    if state.watch is not None:
         later.add_task(
             review_in_background, state.engine, state.data_dir, state.watch.runner, application_id
         )

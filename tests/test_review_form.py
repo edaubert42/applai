@@ -21,7 +21,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import load_profile
-from applai.review_form import REVIEW_MODEL, review_form
+from applai.review_form import REVIEW_MODEL, ReviewError, review_form
 from applai.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -188,3 +188,34 @@ def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
         assert client.post(f"/api/applications/{app_id}/review").status_code == 409
         assert client.post("/api/applications/99999/review").status_code == 404
         assert client.get("/api/applications/99999/review").status_code == 404
+
+
+class _RefilledMeanwhile(_ScriptedBackend):
+    """The form is filled again (applai.browser) while Review reads the old fields."""
+
+    def __init__(self, engine: Engine, application_id: int, outcome: AgentResult | Exception):
+        super().__init__([outcome])
+        self.engine, self.application_id = engine, application_id
+
+    def run(self, spec: AgentSpec) -> AgentResult:
+        with Session(self.engine) as session, session.begin():
+            app = session.get_one(Application, self.application_id)
+            app.filled_fields, app.review_problems = CLEAN_FILLED, None
+        return super().run(spec)
+
+
+@pytest.mark.parametrize("outcome", [_ok([]), AgentError("review", FailureKind.TIMEOUT)])
+def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
+    engine: Engine, data_dir: Path, outcome: AgentResult | Exception
+):
+    old = [{"field": 0, "value": "Jeanne"}, {"field": 1, "file": None}]
+    app_id = _application(engine, state="reviewed", filled=old)
+    backend = _RefilledMeanwhile(engine, app_id, outcome)
+
+    with pytest.raises((ReviewError, AgentError)):  # stale, or the model's own error
+        review_form(AgentRunner(backend), engine, app_id, load_profile(data_dir))
+
+    with Session(engine) as session:
+        app = session.get_one(Application, app_id)
+        # The refill's own review writes its problems or its error, not this one.
+        assert (app.state, app.review_problems, app.review_error) == ("reviewed", None, None)

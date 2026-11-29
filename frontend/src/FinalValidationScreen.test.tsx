@@ -365,6 +365,25 @@ describe("FinalValidationScreen", () => {
     expect(image()?.startsWith("/api/applications/1/screenshot?")).toBe(true);
   }, 10000);
 
+  it("keeps loading the review after a fill again until the new form's problems arrive", async () => {
+    const asked = aFormReview({ state: "validated", problems: [{ severity: "warning", field: "CV", message: "Old problem." }] });
+    const reviewing = aFormReview({ state: "reviewed", problems: null });
+    const reviewed = aFormReview({ state: "reviewed", problems: [{ severity: "blocking", field: "CV", message: "New problem." }] });
+    let reloads = 0;
+    const { words } = await openValidation({
+      "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),
+      "GET /api/applications/1/review": () => [asked, reviewing][reloads++] ?? reviewed,
+    }, "en", asked);
+    expect(screen.getByText("Old problem.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
+
+    await screen.findByText("New problem.", {}, { timeout: 8000 });
+    expect(screen.queryByText("Old problem.")).toBeNull();
+    expect(screen.getByRole("button", { name: words["validation.form_checked"] })).toBeTruthy();
+  }, 15000);
+
   it("shows one « Reprendre la candidature » button in every state with a filled form, and no other way back to it", async () => {
     expect(fr["validation.resume"]).toBe("Reprendre la candidature");
     for (const state of ["reviewed", "form_checked", "validated"]) {
