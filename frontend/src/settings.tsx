@@ -27,7 +27,7 @@ interface Settings {
 const SettingsContext = createContext<Settings | null>(null);
 
 /** A choice kept in localStorage, so it survives a reload. */
-function useStored<T extends string>(key: string, allowed: readonly T[], fallback: T) {
+export function useStored<T extends string>(key: string, allowed: readonly T[], fallback: T) {
   const [value, setValue] = useState<T>(() => {
     const saved = localStorage.getItem(key);
     return allowed.find((option) => option === saved) ?? fallback;

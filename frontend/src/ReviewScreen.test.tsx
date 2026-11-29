@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { DECISION, REVIEW, aCard, aScan, fakeApi, reviewRoutes } from "./fake-api";
@@ -709,6 +709,82 @@ describe("the views", () => {
     await waitFor(() => expect(decisions(calls)).toHaveLength(1));
     expect(decisions(calls)[0]).toEqual(["/api/offers/3/decision", { decision: "interested" }]);
     await waitFor(() => expect(screen.queryByText("Directeur technique")).toBeNull());
+  });
+});
+
+describe("the contract filter", () => {
+  const cdi = aCard({ id: 1, title: "Ingénieur logiciel", contract_type: "permanent" });
+  const cdd = aCard({ id: 2, title: "Développeuse web", contract_type: "fixed_term" });
+  const stage = aCard({ id: 3, title: "Data engineer", contract_type: "internship" });
+  const unknown = aCard({ id: 4, title: "Comptable", contract_type: null });
+  const laterCdi = aCard({ id: 5, title: "Chef de projet", state: "later", contract_type: "permanent" });
+  const screened = aCard({
+    id: 6, title: "Stagiaire RH", state: "screened_out", score: null, tags: null,
+    rule: "« Junior » dans le titre", contract_type: "internship",
+  });
+  const routes = () =>
+    reviewRoutes({ to_review: [cdi, cdd, stage, unknown], later: [laterCdi], screened_out: [screened] });
+  const filter = (words: typeof fr) => screen.getByRole("group", { name: words["review.contract.label"] });
+  const choice = (name: string) => within(filter(fr)).getByRole("button", { name });
+  const titles = () => rows().map((row) => row.textContent ?? "");
+
+  it.each([
+    ["fr", fr, ["Tous (4)", "CDI (1)", "CDD (1)", "Stage (1)", "Alternance (0)"]],
+    ["en", en, ["All (4)", "Permanent (1)", "Fixed-term (1)", "Internship (1)", "Apprenticeship (0)"]],
+  ] as const)("is a group of buttons next to the sort, with each type's count, in %s", async (language, words, names) => {
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    await openScreen(routes(), false);
+
+    const buttons = within(filter(words)).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(names);
+    expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(buttons[1]!.getAttribute("aria-pressed")).toBe("false");
+    expect(filter(words).parentElement).toBe(screen.getByRole("group", { name: words["review.sort.label"] }).parentElement);
+  });
+
+  it("shows only the offers of the chosen type, and every offer again with Tous, in every view", async () => {
+    await openScreen(routes(), false);
+
+    fireEvent.click(choice("CDD (1)"));
+    expect(titles()).toEqual([expect.stringContaining("Développeuse web")]);
+    expect(choice("CDD (1)").getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
+    expect(screen.queryByRole("heading", { name: "Chef de projet" })).toBeNull();
+    expect(screen.getByText(fr["review.empty"])).toBeTruthy();
+
+    fireEvent.click(choice("Alternance (0)"));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 1 }) }));
+    expect(screen.queryByText("Stagiaire RH")).toBeNull();
+    fireEvent.click(choice("Stage (1)"));
+    expect(screen.getByText("Stagiaire RH")).toBeTruthy();
+
+    fireEvent.click(choice("Tous (1)"));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.to_review"], { n: 4 }) }));
+    expect(titles()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: /Comptable/ })).toBeTruthy();
+  });
+
+  it("keeps the choice across reloads, and shows a type with no offer, with 0", async () => {
+    await openScreen(routes(), false);
+    fireEvent.click(choice("Alternance (0)"));
+    expect(localStorage.getItem("applai.contract")).toBe("apprenticeship");
+    expect(titles()).toEqual([]);
+    cleanup();
+
+    fakeApi(routes());
+    render(<App />);
+    await screen.findByRole("button", { name: "Tous (4)" });
+    expect(choice("Alternance (0)").getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual([]);
+  });
+
+  it("falls back to Tous when the saved choice is not a contract type", async () => {
+    localStorage.setItem("applai.contract", "freelance");
+    await openScreen(routes(), false);
+
+    expect(choice("Tous (4)").getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toHaveLength(4);
   });
 });
 
