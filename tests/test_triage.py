@@ -20,7 +20,8 @@ from applai.agents import (
 from applai.database import open_database
 from applai.models import AgentRun, Offer, StateChange, Triage
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
-from applai.triage import TRIAGE_MODEL, TriageError, triage_offer, triage_spec
+from applai.review import View, cards
+from applai.triage import READ_FIELDS, TRIAGE_MODEL, TriageError, triage_offer, triage_spec
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 TITLE = "Data engineer"
@@ -46,8 +47,9 @@ CARD: dict[str, Any] = {
     "fixed_term_months": None,
     "work_mode": None,
     "years_required": None,
+    "contract": None,
 }
-NOT_STORED = ("fixed_term_months", "work_mode", "years_required")  # not in the card's table
+NOT_STORED = ("fixed_term_months", *READ_FIELDS)  # not in the card's table
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -463,6 +465,79 @@ def test_an_offer_triage_reads_above_the_maximum_years_is_screened_out_by_watch(
     assert (offer.state, offer.screened_rule) == (state, rule)
     assert _changes(engine, offer_id) == [("described", state, actor)]
     assert len(_triages(engine)) == 1  # kept, so the candidate who rescues it reads its card
+
+
+@pytest.mark.parametrize(
+    ("source", "stored"),
+    [pytest.param(None, "cdi", id="source gave none"), pytest.param("CDD", "CDD", id="source")],
+)
+def test_the_contract_triage_reads_fills_only_what_the_source_left_empty(
+    engine: Engine, profile: Profile, source: str | None, stored: str
+):
+    offer_id = _triage(engine, _with_fixed_term(profile), CARD | {"contract": "cdi"},
+                       contract=source)  # fmt: skip
+
+    assert _read(engine, offer_id).contract == stored
+
+
+def test_a_contract_triage_reads_shows_on_the_review_card(engine: Engine, profile: Profile):
+    offer_id = _triage(engine, profile, CARD | {"contract": "cdi"})
+
+    with Session(engine) as session:
+        [card] = cards(session, 1, View.TO_REVIEW, min_score=0)
+    assert (card.id, card.contract_type) == (offer_id, "permanent")
+
+
+@pytest.mark.parametrize(
+    ("contract", "state", "rule"),
+    [
+        ("stage", "screened_out", "contract"),
+        ("alternance", "screened_out", "contract"),
+        ("cdd", "screened_out", "contract"),
+        ("freelance", "triaged", None),
+        ("cdi", "triaged", None),
+        (None, "triaged", None),
+    ],
+)
+def test_the_offer_is_screened_again_on_the_contract_triage_reads(
+    engine: Engine, profile: Profile, contract: str | None, state: str, rule: str | None
+):
+    assert profile.targets.contracts == ("permanent", "freelance")
+    offer_id = _triage(engine, profile, CARD | {"contract": contract})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == (state, rule)
+
+
+def test_a_cdd_triage_reads_of_unknown_length_gets_the_con_code_adds(
+    engine: Engine, profile: Profile
+):
+    _triage(engine, _with_fixed_term(profile), CARD | {"contract": "cdd"})
+
+    [stored] = _triages(engine)
+    assert stored.cons == [*CARD["cons"], {"text": "durée du CDD non précisée", "verdict": "?"}]
+
+
+def test_a_contract_outside_the_five_words_is_refused_and_nothing_is_stored(
+    engine: Engine, profile: Profile
+):
+    offer_id = _offer(engine)
+    backend = FakeBackend([_result(CARD | {"contract": "temps plein"})])
+
+    with pytest.raises(AgentError):
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _read(engine, offer_id).contract) == ("described", None)
+    assert _triages(engine) == []
+
+
+def test_the_prompt_says_how_to_read_the_contract_from_the_text(profile: Profile):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert '"cdi", "cdd", "stage", "alternance" or "freelance"' in prompt
+    assert '« Contrat à durée indéterminée » is "cdi"' in prompt
+    assert "« contrat d'apprentissage » or « contrat de professionnalisation » is" in prompt
+    assert "« temps plein » alone says nothing" in prompt
 
 
 def test_the_prompt_says_how_to_read_the_years_from_the_text(profile: Profile):

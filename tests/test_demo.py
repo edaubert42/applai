@@ -42,7 +42,7 @@ def _card(sent: dict[str, Any]) -> dict[str, Any]:
     return {"score": score, "tags": {tag: {"text": "Non précisé.", "verdict": "?"} for tag in TAGS},
             "about": "Une entreprise lyonnaise.", "mission": ["Construire", "Maintenir"],
             "pros": [], "cons": [], "fixed_term_months": None, "work_mode": None,
-            "years_required": None}  # fmt: skip
+            "years_required": None, "contract": None}  # fmt: skip
 
 
 def _draft(sent: dict[str, Any]) -> dict[str, Any]:
