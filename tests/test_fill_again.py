@@ -25,6 +25,7 @@ FORM = "https://jobs.lever.co/pivoine/1/apply"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FIELDS: list[dict[str, Any]] = [{"label": "Prénom", "type": "text", "required": True}]
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
+SERVED = {"url": FORM, "actions": PLAN, "labels": ["Prénom"]}  # the labels captured
 FIRST = [{"field": 0, "value": "Jeanne", "file": None, "unfilled": None}]
 OLD_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 NEW_PNG = b"\x89PNG\r\n\x1a\n" + b"\1" * 16
@@ -114,7 +115,7 @@ def test_fill_again_lists_a_filled_application_with_its_plan_and_refuses_other_s
     assert {s: r.status_code for s, r in answers.items()} == dict.fromkeys(asked, 204)
     assert [r.status_code for r in conflicts] == [409] * 5
     assert missing.status_code == 404
-    assert listed == [{"application_id": i, "url": FORM, "actions": PLAN} for i in asked.values()]
+    assert listed == [{"application_id": i, **SERVED} for i in asked.values()]
     for state, app_id in asked.items():
         assert client.get(f"/api/applications/{app_id}/review").json()["fill_again"] is True
         assert _get(engine, app_id).state == state
@@ -177,7 +178,7 @@ def test_a_failed_fill_again_is_shown_keeps_the_state_and_a_second_ask_lists_it_
     for _ in range(2):  # the candidate clicks twice
         assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
     listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-    assert listed == [{"application_id": app_id, "url": FORM, "actions": PLAN}]
+    assert listed == [{"application_id": app_id, **SERVED}]
     assert client.get(f"/api/applications/{app_id}/review").json()["fill_error"] is None
     refilled = {"fields": [{"field": 0, "value": "Jeanne"}]}
     assert client.post(f"/api/browser/fills/{app_id}", json=refilled,
@@ -202,7 +203,7 @@ def test_a_fill_again_at_a_sign_in_page_waits_for_the_extension_to_report_the_ca
     assert (failed.status_code, waiting) == (204, [])  # no tab opened every minute
     assert (review["fill_error"], review["fill_again"]) == ("fill_again_sign_in_needed", False)
     assert resumed.status_code == 204
-    assert listed == [{"application_id": app_id, "url": FORM, "actions": PLAN}]
+    assert listed == [{"application_id": app_id, **SERVED}]
     refilled = {"fields": [{"field": 0, "value": "Jeanne"}]}
     assert client.post(f"/api/browser/fills/{app_id}", json=refilled,
                        headers=EXTENSION).status_code == 204  # fmt: skip

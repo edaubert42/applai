@@ -15,5 +15,6 @@ export type FieldFilled = {
 export function fillForm(
   actions: FillAction[],
   files?: Record<string, FilePayload>,
-  root?: Document,
+  root?: Document | null,
+  labels?: string[] | null,
 ): Promise<FieldFilled[]>;

@@ -258,12 +258,12 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
     if (!asked.ok) return;
     fills = await asked.json();
   } catch { return; }
-  for (const { application_id, url, page, actions } of fills) {
+  for (const { application_id, url, page, actions, labels } of fills) {
     let path = "", body;
     try {
       body = page
-        ? await fillPage(application_id, url, page, actions, fetch, browser, wait)
-        : await fillIn(application_id, url, actions, fetch, browser, wait);
+        ? await fillPage(application_id, url, page, actions, labels, fetch, browser, wait)
+        : await fillIn(application_id, url, actions, labels, fetch, browser, wait);
     } catch (error) {
       const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed"];
       [path, body] = ["/failure", { reason: known.includes(error?.message) ? error.message : "not_filled" }];
@@ -275,7 +275,7 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
-async function fillIn(applicationId, url, actions, fetch, browser, wait) {
+async function fillIn(applicationId, url, actions, labels, fetch, browser, wait) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const files = await fetchFiles(applicationId, actions, fetch);
   const key = pageTabKey(applicationId);
@@ -288,7 +288,7 @@ async function fillIn(applicationId, url, actions, fetch, browser, wait) {
     // The frame is gone before the screenshot: it shows only the page.
     const fields = await framed(tab, browser, async () => {
       await stopAtSignIn(tab, browser);
-      return filledIn(tab, actions, files, browser, wait);
+      return filledIn(tab, actions, files, labels, browser, wait);
     });
     const screenshot = await captureTab(tab, browser);
     kept = true;
@@ -306,11 +306,11 @@ async function fillIn(applicationId, url, actions, fetch, browser, wait) {
 }
 
 // A page filled and turned, or the final page: its tab stays open, filled or failed (ADR 0003).
-async function fillPage(applicationId, url, page, actions, fetch, browser, wait) {
+async function fillPage(applicationId, url, page, actions, labels, fetch, browser, wait) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const files = await fetchFiles(applicationId, actions, fetch);
   const [tab, fields, found] = await onPage(applicationId, url, page, browser, wait, async (tab) => {
-    const fields = await filledIn(tab, actions, files, browser, wait);
+    const fields = await filledIn(tab, actions, files, labels, browser, wait);
     const found = await turned(tab, browser, wait);
     if (found === "next") await keepTab(applicationId, tab, page + 1, browser);
     return [tab, fields, found];
@@ -320,11 +320,14 @@ async function fillPage(applicationId, url, page, actions, fetch, browser, wait)
   return { fields, ...(screenshot ? { screenshot } : {}), page, final: true };
 }
 
-async function filledIn(tab, actions, files, browser, wait) {
+// labels: the fields captured there, for the add-another blocks the page lacks (fill.js).
+async function filledIn(tab, actions, files, labels, browser, wait) {
   let fields = [];
   for (let tries = 0; tries < TRIES && !fields.length; tries++) {
     if (tries) await wait(2000);
-    const [done] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: fillForm, args: [actions, files] });
+    const [done] = await browser.scripting.executeScript({
+      target: { tabId: tab.id }, func: fillForm, args: [actions, files, null, labels ?? null],
+    });
     fields = done?.result ?? [];
   }
   return fields;

@@ -524,6 +524,7 @@ class FillToDo(BaseModel):
     url: str
     page: int | None = None  # a form read page by page: its last page, its fields counted from 0
     actions: list[FillAction]  # none sends: ADR 0003
+    labels: list[str]  # the fields captured there, in order: the add-another blocks it adds
 
 
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
@@ -606,12 +607,14 @@ def fills(request: Request) -> list[FillToDo]:
 
 def _fill_to_do(application_id: int, url: str, fields: _Fields, plan: _Fields) -> FillToDo:
     """The fill of the whole form; of a form read page by page, its last page's alone."""
-    actions, page = _actions(plan), _last_page(fields)
+    actions, page, on = _actions(plan), _last_page(fields), range(len(fields))
     if page is not None:
         on = _page_range(fields, page)
         actions = [a.model_copy(update={"field": a.field - on.start})
                    for a in actions if a.field in on]  # fmt: skip
-    return FillToDo(application_id=application_id, url=url, page=page, actions=actions)
+    labels = [field["label"] for field in fields[on.start : on.stop]]
+    return FillToDo(application_id=application_id, url=url, page=page, actions=actions,
+                    labels=labels)  # fmt: skip
 
 
 def _actions(plan: list[dict[str, Any]]) -> list[FillAction]:
