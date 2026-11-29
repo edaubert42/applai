@@ -305,7 +305,9 @@ def test_a_refill_is_reviewed_again_and_shows_only_the_new_problems(data_dir: Pa
     assert posted.status_code == 204
     assert [spec.name for spec in backend.specs] == ["review"]
     assert '"value": "Jeanne D."' in backend.specs[0].input  # the new fields are reviewed
-    assert (review["state"], review["problems"], review["review_error"]) == ("reviewed", [NEW], None)
+    assert (review["state"], review["problems"], review["review_error"]) == (
+        "reviewed", [NEW], None,
+    )  # fmt: skip
     moved = [(c.from_state, c.to_state, c.actor) for c in _changes(engine, app_id)]
     assert moved == [("form_checked", "reviewed", "filling")]
 
@@ -328,13 +330,17 @@ def test_a_review_failed_after_a_refill_is_shown_stays_reviewed_and_a_second_ask
         review = client.get(f"/api/applications/{app_id}/review").json()
 
     assert failed.status_code == 204
-    assert (shown["state"], shown["problems"], shown["send_authorized"]) == ("reviewed", None, False)
+    assert (shown["state"], shown["problems"], shown["send_authorized"]) == (
+        "reviewed", None, False,
+    )  # fmt: skip
     assert shown["review_error"] is not None and "timeout" in shown["review_error"]
     assert sends == []
     assert asked.status_code == 204
     assert listed == [{"application_id": app_id, **SERVED}]
     assert again.status_code == 204
-    assert (review["state"], review["problems"], review["review_error"]) == ("reviewed", [NEW], None)
+    assert (review["state"], review["problems"], review["review_error"]) == (
+        "reviewed", [NEW], None,
+    )  # fmt: skip
     assert len(backend.specs) == 2
     moved = [(c.from_state, c.to_state, c.actor) for c in _changes(engine, app_id)]
     assert moved == [("validated", "reviewed", "filling")]  # the second refill moves nothing
