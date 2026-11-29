@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type DropReason, type RetryStage, type Row } from "./api";
+import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type DropReason, type Group, type RetryStage, type Row } from "./api";
+import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import CorrectScreen from "./CorrectScreen";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
@@ -88,20 +89,28 @@ function Board({
     };
   }, [loads]);
 
+  const [contract, setContract] = useContractChoice();
+  const shown = (group: Group) => groups?.[group].filter((row) => matches(contract, row)) ?? [];
+
   return (
     <div className="mx-auto max-w-215 space-y-7">
       {failed && <p role="alert" className="text-minus">{t("applications.error")}</p>}
+      {groups && (
+        <div className="flex justify-end">
+          <ContractFilter items={GROUPS.flatMap((group) => groups[group])} choice={contract} onChoose={setContract} />
+        </div>
+      )}
       {groups &&
         GROUPS.map((group) => (
           <section key={group} aria-labelledby={`group-${group}`} className="space-y-3">
             <h2 id={`group-${group}`} className="text-xl font-semibold">
-              {t(`applications.group.${group}`, { n: groups[group].length })}
+              {t(`applications.group.${group}`, { n: shown(group).length })}
             </h2>
-            {groups[group].length === 0 ? (
+            {shown(group).length === 0 ? (
               <p className="text-muted">{t("applications.none")}</p>
             ) : (
               <ul className="space-y-3">
-                {groups[group].map((row) => (
+                {shown(group).map((row) => (
                   <ApplicationRow
                     key={row.offer_id}
                     row={row}
@@ -275,6 +284,7 @@ function ApplicationRow({
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
         <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
       </div>
+      {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
       {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}
       {state && <span className={pill}>{state}</span>}
       {!hasError && row.running && (

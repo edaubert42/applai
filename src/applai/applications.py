@@ -14,6 +14,7 @@ from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.cv import offer_contract_type
 from applai.models import Application, Label, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 
@@ -50,6 +51,8 @@ class Row(BaseModel):
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
+    # permanent, fixed_term, internship or apprenticeship, as the review cards have it
+    contract_type: str | None = None
 
     @field_serializer("changed_at")
     def _utc(self, value: datetime) -> str:
@@ -134,6 +137,7 @@ def board(
                 running=(running or {}).get(application.id),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),
+                contract_type=offer_contract_type(offer.title, offer.contract),
             ),
         )
         for application, offer, changed_at in applications
@@ -157,6 +161,7 @@ def board(
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
                 changed_at=offer.updated_at,
+                contract_type=offer_contract_type(offer.title, offer.contract),
             ),
         )
         for offer in old_workflow
