@@ -68,19 +68,16 @@ ANALYST = "Tableaux de bord Grafana de suivi de la consommation pour 15 000 clie
 INTERN = "Premier modèle de prévision de consommation en Python, repris par l'équipe."
 # The plan on applications.fill_fields: 3 experience blocks at 1, 8, 15, 2 schools at 22, 25.
 EXPECTED = {
-    0: ("fill", "Jeanne"),
-    1: ("fill", "Ingénieure data"), 2: ("fill", "Transports Exemple"), 3: ("fill", "Lyon"),
-    4: ("fill", "09/2021"), 6: ("choose", ["Poste actuel"]), 7: ("fill", BULLETS),
-    8: ("fill", "Data analyst"), 9: ("fill", "Énergie Exemple"), 10: ("fill", "Villeurbanne"),
-    11: ("fill", "01/2020"), 12: ("fill", "12/2021"), 14: ("fill", ANALYST),
-    15: ("fill", "Stagiaire data"), 16: ("fill", "Énergie Exemple"),
+    0: ("fill", "Jeanne"), 1: ("fill", "Ingénieure data"), 2: ("fill", "Transports Exemple"),
+    3: ("fill", "Lyon"), 4: ("fill", "09/2021"), 6: ("choose", ["Poste actuel"]),
+    7: ("fill", BULLETS), 8: ("fill", "Data analyst"), 9: ("fill", "Énergie Exemple"),
+    10: ("fill", "Villeurbanne"), 11: ("fill", "01/2020"), 12: ("fill", "12/2021"),
+    14: ("fill", ANALYST), 15: ("fill", "Stagiaire data"), 16: ("fill", "Énergie Exemple"),
     17: ("fill", "Villeurbanne"), 18: ("fill", "06/2019"), 19: ("fill", "12/2020"),
-    21: ("fill", INTERN),
-    22: ("fill", "École Exemple d'ingénieurs"), 23: ("fill", "Diplôme d'ingénieure"),
-    24: ("choose", ["Master"]),
+    21: ("fill", INTERN), 22: ("fill", "École Exemple d'ingénieurs"),
+    23: ("fill", "Diplôme d'ingénieure"), 24: ("choose", ["Master"]),
     25: ("fill", "Université Exemple"), 26: ("fill", "Licence de mathématiques"),
-    27: ("choose", ["Licence"]),
-    28: ("fill", ANSWER),
+    27: ("choose", ["Licence"]), 28: ("fill", ANSWER),
 }  # fmt: skip
 
 
@@ -250,18 +247,14 @@ FORM_HTML = """<form action="/apply" method="post">
 </form>
 <script>
   let added = 0;
-  for (const add of document.querySelectorAll("button.add")) {
-    add.addEventListener("click", () => {
-      added += 1;
-      const block = add.previousElementSibling.cloneNode(true);
-      for (const control of block.querySelectorAll("input, textarea, select")) {
-        control.name = `${control.name}-${added}`;
-        control.value = "";
-        control.checked = false;
-      }
-      add.before(block);
-    });
-  }
+  for (const add of document.querySelectorAll("button.add")) add.addEventListener("click", () => {
+    const block = add.previousElementSibling.cloneNode(true);
+    added += 1;
+    for (const c of block.querySelectorAll("input, textarea, select")) {
+      Object.assign(c, { name: `${c.name}-${added}`, value: "", checked: false });
+    }
+    add.before(block);
+  });
 </script>"""
 
 
@@ -296,18 +289,23 @@ def test_a_form_with_one_block_per_section_gets_every_cv_entry_added_and_filled(
     assert {i: values[i] for i in EXPECTED} == {i: _value(*p) for i, p in EXPECTED.items()}
 
 
-@pytest.mark.parametrize("entry", ["", "experience[7]", "education[0]"],
-                         ids=["no-entry", "a-missing-one", "another-kind"])  # fmt: skip
-def test_a_value_citing_no_entry_or_a_missing_one_fails_the_whole_plan_and_a_retry_fills_once(
-    data_dir: Path, engine: Engine, entry: str
+def _citing(entry: str) -> AgentResult:
+    return _sections([JOBS[0], {**JOBS[1], "entry": entry}, JOBS[2]], STUDIES)
+
+
+@pytest.mark.parametrize(("result", "error"), [
+    (AgentError("filling", FailureKind.TIMEOUT), "agent filling failed: timeout"),
+    (_citing(""), "section 0 cites no entry"), (_citing("experience[7]"), "section 0 cites no"),
+    (_citing("education[0]"), "section 0 does not cite each experience"),
+], ids=["failed-run", "no-entry", "a-missing-one", "another-kind"])  # fmt: skip
+def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whole_plan(
+    data_dir: Path, engine: Engine, result: AgentResult | Exception, error: str
 ):
-    jobs = [JOBS[0], {**JOBS[1], "entry": entry}, JOBS[2]]
-    application_id = _application(engine, FIELDS)
+    application_id = _application(engine, FIELDS, fill_plan=[], fill_fields=FIELDS)  # an old plan
     profile = load_profile(data_dir)
 
-    with pytest.raises(FillingError):
-        plan_fill(AgentRunner(FakeBackend([_sections(jobs, STUDIES)])), engine, data_dir,
-                  application_id, profile)  # fmt: skip
+    with pytest.raises((AgentError, FillingError)):
+        plan_fill(AgentRunner(FakeBackend([result])), engine, data_dir, application_id, profile)
     failed = _get(engine, application_id)
     with _client(data_dir) as client:
         served = client.get("/api/browser/fills", headers=EXTENSION).json()
@@ -315,19 +313,7 @@ def test_a_value_citing_no_entry_or_a_missing_one_fails_the_whole_plan_and_a_ret
               application_id, profile)  # fmt: skip
 
     assert (failed.fill_plan, failed.fill_fields, failed.state) == (None, None, "answers_checked")
-    assert failed.fill_error is not None and "section 0" in failed.fill_error
+    assert error in (failed.fill_error or "")  # the owner sees it on the application
     assert served == []  # nothing is served, so nothing is filled
     assert _planned(engine, application_id) == EXPECTED  # the retry plans each block once
     assert _get(engine, application_id).fill_error is None
-
-
-def test_a_failed_model_run_fails_the_whole_plan(data_dir: Path, engine: Engine):
-    application_id = _application(engine, FIELDS, fill_plan=[], fill_fields=FIELDS)
-    failing = FakeBackend([AgentError("filling", FailureKind.TIMEOUT)])
-
-    with pytest.raises(AgentError):
-        plan_fill(AgentRunner(failing), engine, data_dir, application_id, load_profile(data_dir))
-
-    failed = _get(engine, application_id)
-    assert (failed.fill_plan, failed.fill_fields) == (None, None)
-    assert failed.fill_error == "agent filling failed: timeout"

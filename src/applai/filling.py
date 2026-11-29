@@ -8,14 +8,10 @@ as a letter (applai.letter), and a letter that does not fit on one page fails Fi
 Only choice fields with options (select, radio, checkbox) go to the filling agent: Sonnet,
 no tool, picking among each field's own options or none (ADR 0008); its output schema lists
 them, so a value that is not an option fails the run. Every text field that is not identity
-was drafted as a question (applai.drafting.drafted_fields): none is left to it, but those of
-an add-another section (experience, education). With cv_sources, the agent plans these from
-the CV source's entries: one block per experience (per role) or education entry, each citing
-its entry, every entry of its kind once, or the plan fails. Code drops a text the cited
-entry's text lacks, a month whose year its dates lack, a current-job box ticked for an entry
-not ending today; it writes a description as the entry's bullets, one per line. The blocks
-beyond those captured are inserted in their section in fill_fields, which the plan, the fill
-and the review index; answers keep their form_fields index. A link field
+was drafted as a question (applai.drafting.drafted_fields), but in an add-another section:
+with cv_sources the agent plans those from the CV source, one block per entry of a kind, each
+citing its entry, or the plan fails; code checks each value (_checked_value). Blocks beyond
+those captured are inserted in fill_fields, which the plan and the fill index. A link field
 (LinkedIn, website) Drafting leaves to identity has no value in the profile: it stays empty,
 for the candidate. With cv_sources in the profile, the CV is rendered for the offer
 (applai.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
