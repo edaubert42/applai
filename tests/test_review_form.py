@@ -78,8 +78,11 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 
 def _client(data_dir: Path, *items: AgentResult | Exception) -> TestClient:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(_ScriptedBackend(list(items))),
-                  ms_client_id=None)  # fmt: skip
+    return _client_of(data_dir, _ScriptedBackend(list(items)))
+
+
+def _client_of(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
+    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1")
 
@@ -219,3 +222,66 @@ def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
         app = session.get_one(Application, app_id)
         # The refill's own review writes its problems or its error, not this one.
         assert (app.state, app.review_problems, app.review_error) == ("reviewed", None, None)
+
+
+def _refilled(engine: Engine) -> int:
+    """A form filled again whose review failed: reviewed, no problems, an error."""
+    return _application(engine, state="reviewed", filled=CLEAN_FILLED, review_error="timeout")
+
+
+def _review_of(engine: Engine, app_id: int) -> tuple[str, Any, Any]:
+    with Session(engine) as session:
+        app = session.get_one(Application, app_id)
+        return app.state, app.review_problems, app.review_error
+
+
+def _no_moves(engine: Engine) -> bool:
+    with Session(engine) as session:
+        return not session.scalars(select(StateChange)).all()
+
+
+def test_a_review_failed_after_a_refill_runs_again_on_its_filled_fields(
+    engine: Engine, data_dir: Path
+):
+    app_id = _refilled(engine)
+    warn = {"severity": "warning", "field": "Site web", "message": "Vide."}
+    backend = _ScriptedBackend([_ok([warn])])
+    with _client_of(data_dir, backend) as client:
+        assert client.post(f"/api/applications/{app_id}/review").status_code == 202
+    assert "Jeanne Dupont" in backend.specs[0].input  # its filled fields are the ones reviewed
+    assert _review_of(engine, app_id) == ("reviewed", [warn], None)
+    assert _no_moves(engine)  # reviewed stays reviewed
+
+
+def test_a_review_asked_again_is_refused_unless_it_failed_after_a_refill(
+    engine: Engine, data_dir: Path
+):
+    done = _application(engine, state="reviewed", filled=CLEAN_FILLED, review_problems=[])
+    stale_error = _application(engine, state="reviewed", filled=CLEAN_FILLED,
+                               review_problems=[], review_error="timeout")  # fmt: skip
+    running = _application(engine, state="reviewed", filled=CLEAN_FILLED)
+    backend = _ScriptedBackend([])
+    with _client_of(data_dir, backend) as client:
+        answers = [client.post(f"/api/applications/{i}/review").status_code
+                   for i in (done, stale_error, running)]  # fmt: skip
+    assert answers == [409, 409, 409]
+    assert backend.specs == []  # no model call
+    assert _review_of(engine, running) == ("reviewed", None, None)
+
+
+def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_safe(
+    engine: Engine, data_dir: Path
+):
+    app_id = _refilled(engine)
+    backend = _ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
+    with _client_of(data_dir, backend) as client:
+        assert client.post(f"/api/applications/{app_id}/review").status_code == 202
+        shown = client.get(f"/api/applications/{app_id}/review").json()
+        assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+        assert client.get("/api/browser/sends", headers=EXTENSION).json() == []
+        assert (shown["state"], shown["problems"]) == ("reviewed", None)
+        assert shown["review_error"] and "timeout" in shown["review_error"]
+        assert client.post(f"/api/applications/{app_id}/review").status_code == 202
+    assert _review_of(engine, app_id) == ("reviewed", [], None)
+    assert len(backend.specs) == 2
+    assert _no_moves(engine)

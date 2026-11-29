@@ -279,6 +279,7 @@
   "validation.open": "Vérifier",
   "validation.error": "La relecture du formulaire n’a pas pu être chargée.",
   "validation.review_error": "La relecture a échoué : {error}",
+  "validation.review_retry": "Relancer la vérification",
   "validation.problems.title": "Points signalés par la Relecture",
   "validation.problems.none": "Aucun problème signalé par la Relecture.",
   "validation.severity.blocking": "Bloquant",
