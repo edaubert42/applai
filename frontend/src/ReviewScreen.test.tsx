@@ -515,8 +515,63 @@ describe("a decision", () => {
   });
 });
 
+describe("already applied", () => {
+  const applied = () => screen.getByRole("button", { name: fr["card.alreadyApplied"] });
+
+  it("is one click on an open card, and sends the decline as already_applied", async () => {
+    expect(fr["card.alreadyApplied"]).toBe("Déjà postulé");
+    expect(en["card.alreadyApplied"]).toBe("Already applied");
+    const calls = await openScreen();
+    fireEvent.click(applied());
+
+    await waitFor(() => expect(decisions(calls)).toHaveLength(1));
+    expect(decisions(calls)[0]).toEqual([
+      "/api/offers/1/decision",
+      { decision: "not_interested", reasons: ["already_applied"] },
+    ]);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
+    expect(screen.queryByText(fr["decline.title"])).toBeNull();
+  });
+
+  it("is offered on a card put in later", async () => {
+    fakeApi(reviewRoutes({ to_review: [], later: [{ ...bob, state: "later" }] }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
+    expect(applied()).toBeTruthy();
+  });
+
+  it("keeps the card and shows the error when the API refuses, and a retry is one more decision", async () => {
+    let refuse = true;
+    const calls = fakeApi({
+      ...reviewRoutes({ to_review: [aCard()] }),
+      [DECISION(1)]: () => (refuse ? new Response("no", { status: 409 }) : {}),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ingénieur logiciel/ }));
+    fireEvent.click(applied());
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["decision.error"]);
+    expect(screen.getByRole("heading", { name: "Ingénieur logiciel" })).toBeTruthy();
+
+    refuse = false;
+    fireEvent.click(applied());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(decisions(calls)).toHaveLength(2);
+  });
+
+  it("records one send when clicked twice", async () => {
+    const calls = await openScreen();
+    fireEvent.click(applied());
+    fireEvent.click(applied());
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
+    expect(decisions(calls)).toHaveLength(1);
+  });
+});
+
 describe("not interested", () => {
-  const save = () => screen.getByRole("button", { name: fr["decline.save"] }) as HTMLButtonElement;
+  const save =() => screen.getByRole("button", { name: fr["decline.save"] }) as HTMLButtonElement;
 
   it("keeps Save disabled until a reason is chosen, then saves the reasons and the note", async () => {
     const calls = await openScreen();
