@@ -146,7 +146,7 @@ describe("FinalValidationScreen", () => {
 
     fireEvent.click(validateBtn);
     const sentBtn = await screen.findByRole("button", { name: words["validation.mark_sent"] });
-    expect(screen.getByRole("link", { name: words["validation.open_form"] }).getAttribute("href")).toBe(review.url);
+    expect(screen.getByRole("button", { name: words["validation.resume"] })).toBeTruthy();
     expect(screen.getByRole("button", { name: words["validation.authorize_send"] })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /submit|soumett/i })).toBeNull();
 
@@ -217,9 +217,9 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       words["validation.fill_error"].replace("{error}", words["message.fill_again_not_loaded"]),
     );
-    fireEvent.click(screen.getByRole("button", { name: words["validation.fill_again"] }));
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
 
-    const asked = await screen.findByRole("button", { name: words["validation.fill_again_asked"] }) as HTMLButtonElement;
+    const asked = await screen.findByRole("button", { name: words["validation.resume_asked"] }) as HTMLButtonElement;
     expect(asked.disabled).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
     const authorize = screen.getByRole("button", { name: words["validation.authorize_send"] }) as HTMLButtonElement;
@@ -238,14 +238,14 @@ describe("FinalValidationScreen", () => {
       "GET /api/applications/1/review": () => (reloads++ === 0 ? asked : failed),
     }, "en", asked);
 
-    fireEvent.click(screen.getByRole("button", { name: words["validation.fill_again"] }));
-    await screen.findByRole("button", { name: words["validation.fill_again_asked"] });
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
 
     const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
     expect(alert.textContent).toBe(
       words["validation.fill_error"].replace("{error}", words["message.fill_again_not_loaded"]),
     );
-    const again = screen.getByRole("button", { name: words["validation.fill_again"] }) as HTMLButtonElement;
+    const again = screen.getByRole("button", { name: words["validation.resume"] }) as HTMLButtonElement;
     expect(again.disabled).toBe(false);
   }, 10000);
 
@@ -260,20 +260,31 @@ describe("FinalValidationScreen", () => {
     const image = () => screen.getByAltText(words["validation.screenshot.alt"]).getAttribute("src");
     const before = image();
 
-    fireEvent.click(screen.getByRole("button", { name: words["validation.fill_again"] }));
-    await screen.findByRole("button", { name: words["validation.fill_again_asked"] });
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
 
     await screen.findByText("Camille Refilled", {}, { timeout: 5000 });
-    expect(screen.getByRole("button", { name: words["validation.fill_again"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: words["validation.resume"] })).toBeTruthy();
     expect(image()).not.toBe(before);
     expect(image()?.startsWith("/api/applications/1/screenshot?")).toBe(true);
   }, 10000);
 
-  it("offers to fill again in every state the screen shows", async () => {
+  it("shows one « Reprendre la candidature » button in every state with a filled form, and no other way back to it", async () => {
+    expect(fr["validation.resume"]).toBe("Reprendre la candidature");
     for (const state of ["reviewed", "form_checked", "validated"]) {
       const { words } = await openValidation({}, "fr", aFormReview({ state }));
-      expect(screen.getByRole("button", { name: words["validation.fill_again"] })).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: words["validation.resume"] })).toHaveLength(1);
+      expect(screen.queryByText("Ouvrir le formulaire")).toBeNull();
+      expect(screen.queryByText("Remplir à nouveau")).toBeNull();
       cleanup(); vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the other buttons of a validated application beside « Reprendre la candidature »", async () => {
+    const { words } = await openValidation({}, "fr", aFormReview({ state: "validated" }));
+
+    for (const name of ["validation.authorize_send", "validation.mark_sent", "validation.drop"] as const) {
+      expect(screen.getByRole("button", { name: words[name] })).toBeTruthy();
     }
   });
 

@@ -212,7 +212,6 @@ export default function FinalValidationScreen({
             )}
             {review.state === "validated" && (
               <>
-                <a href={review.form_url ?? review.url} target="_blank" rel="noreferrer" className={button}>{t("validation.open_form")}</a>
                 {/* The demo sends nothing (ADR 0003): the API refuses both anyway. */}
                 {!demo && (
                   <>
@@ -232,7 +231,7 @@ export default function FinalValidationScreen({
                 type="button" disabled={busy || review.fill_again} className={button}
                 onClick={() => run(() => api.fillAgain(id), () => setReview((old) => old && { ...old, fill_again: true, fill_error: null, send_authorized: false }))}
               >
-                {t(review.fill_again ? "validation.fill_again_asked" : "validation.fill_again")}
+                {t(review.fill_again ? "validation.resume_asked" : "validation.resume")}
               </button>
             )}
             {canDrop && !confirmDrop && (
