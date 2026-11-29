@@ -229,6 +229,39 @@ describe("FinalValidationScreen", () => {
     ]);
   });
 
+  it("wakes the extension once the fill again is asked, with a message that carries nothing", async () => {
+    const wake = vi.spyOn(window, "postMessage");
+    const { words } = await openValidation({
+      "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),
+    }, "en", aFormReview({ state: "validated" }));
+    expect(wake).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
+
+    expect(wake.mock.calls).toEqual([[{ type: "applai-wake" }, window.location.origin]]);
+    wake.mockRestore();
+  });
+
+  it("wakes nothing when ApplAI refuses the fill again, and the retry asks again", async () => {
+    const wake = vi.spyOn(window, "postMessage");
+    let refuse = true;
+    const { words } = await openValidation({
+      "POST /api/applications/1/fill-again": () => (refuse ? new Response("conflict", { status: 409 }) : new Response(null, { status: 204 })),
+    }, "en", aFormReview({ state: "validated" }));
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+
+    ask();
+    await screen.findByText(words["validation.action_failed"]);
+    expect(wake).not.toHaveBeenCalled();
+
+    refuse = false;
+    ask();
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
+    expect(wake).toHaveBeenCalledTimes(1);
+    wake.mockRestore();
+  });
+
   it("loads the review again while a fill again waits and shows its failure", async () => {
     const asked = aFormReview({ state: "validated" });
     const failed = aFormReview({ state: "validated", fill_error: "fill_again_not_loaded" });

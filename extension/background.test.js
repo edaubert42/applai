@@ -957,3 +957,157 @@ test("a kept tab that finishes loading without a sign-in page reports it and res
   assert.deepEqual(await run({ status: "complete" }, true), []);
   assert.deepEqual(await run({ status: "loading" }, false), []);
 });
+
+// The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
+// real listeners are registered. asked lists the ApplAI paths the worker fetched.
+let started = 0;
+async function startWorker(held) {
+  const listeners = {};
+  const asked = [];
+  const real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
+  globalThis.chrome = {
+    alarms: { get: async () => ({}), create() {}, onAlarm: { addListener: (f) => { listeners.alarm = f; } } },
+    tabs: { onUpdated: { addListener() {} }, query: async () => [] },
+    tabGroups: { query: async () => [] },
+    runtime: { onMessage: { addListener: (f) => { listeners.message = f; } } },
+  };
+  globalThis.fetch = async (url) => {
+    asked.push(url.replace(APPLAI, ""));
+    if (url === `${APPLAI}/api/browser/fills` && held) await held;
+    return Response.json([]);
+  };
+  await import(`./background.js?worker=${started++}`);
+  const done = () => { globalThis.chrome = real.chrome; globalThis.fetch = real.fetch; };
+  return { listeners, asked, done, settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
+}
+
+const PAGE = { url: `${APPLAI}/` };
+const WAKE = { type: "applai-wake" };
+const fillsAsked = (worker) => worker.asked.filter((path) => path === "/api/browser/fills").length;
+
+test("a wake from ApplAI's page runs a round of fills at once: forms read, forms filled, nothing else", async () => {
+  const worker = await startWorker();
+  try {
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, ["/api/browser/forms", "/api/browser/fills"]);
+  } finally { worker.done(); }
+});
+
+test("a wake while a round runs starts nothing twice, and the next one runs once the round ended", async () => {
+  let release;
+  const worker = await startWorker(new Promise((resolve) => { release = resolve; }));
+  try {
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    worker.listeners.message(WAKE, PAGE);
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    assert.equal(fillsAsked(worker), 1);
+
+    release();
+    await worker.settle();
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    assert.equal(fillsAsked(worker), 2);
+  } finally { worker.done(); }
+});
+
+test("the alarm still runs the whole round when no wake ever came", async () => {
+  const worker = await startWorker();
+  try {
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, [
+      "/api/browser/pages", "/api/browser/apply-links", "/api/browser/forms",
+      "/api/browser/fills", "/api/browser/sends", "/api/browser/tabs",
+    ]);
+  } finally { worker.done(); }
+});
+
+test("a wake that does not come from ApplAI's page, or carries anything, starts nothing", async () => {
+  const worker = await startWorker();
+  try {
+    const refused = [
+      [WAKE, { url: "https://www.example.org/" }],
+      [WAKE, { url: "http://127.0.0.1:9999/" }],
+      [WAKE, {}],
+      [{ ...WAKE, application_id: 3 }, PAGE],
+      [{ type: "send" }, PAGE],
+      [undefined, PAGE],
+    ];
+    for (const [message, sender] of refused) worker.listeners.message(message, sender);
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, []);
+  } finally { worker.done(); }
+});
+
+test("a wake while ApplAI is stopped fills nothing, and the next wake runs again", async () => {
+  const worker = await startWorker();
+  const fetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => { worker.asked.push(url.replace(APPLAI, "")); throw new TypeError("fetch failed"); };
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    globalThis.fetch = fetch;
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, [
+      "/api/browser/forms", "/api/browser/fills", // refused: ApplAI is stopped
+      "/api/browser/forms", "/api/browser/fills", // the next wake runs a whole round again
+    ]);
+  } finally { worker.done(); }
+});
+
+// The content script on ApplAI's page, run as Chrome runs it: a classic script on window.
+async function pageWith() {
+  const page = new EventTarget();
+  const relayed = [];
+  page.location = new URL(APPLAI);
+  const real = { window: globalThis.window, chrome: globalThis.chrome };
+  globalThis.window = page;
+  globalThis.chrome = { runtime: { sendMessage: async (message) => { relayed.push(message); } } };
+  await import(`./wake.js?page=${started++}`);
+  const post = (data, { from = page, origin = page.location.origin } = {}) =>
+    page.dispatchEvent(Object.assign(new Event("message"), { data, source: from, origin }));
+  return { post, relayed, done: () => { globalThis.window = real.window; globalThis.chrome = real.chrome; } };
+}
+
+test("the page's wake is relayed to the background, as it is and nothing more", async () => {
+  const page = await pageWith();
+  try {
+    page.post({ type: "applai-wake" });
+
+    assert.deepEqual(page.relayed, [WAKE]);
+  } finally { page.done(); }
+});
+
+test("the page relays only its own window's, own origin's wake, with no data", async () => {
+  const page = await pageWith();
+  try {
+    page.post({ type: "applai-wake" }, { origin: "https://www.example.org" });
+    page.post({ type: "applai-wake" }, { from: {} }); // another window or frame
+    page.post({ type: "applai-wake", application_id: 3 }); // a wake carries nothing
+    page.post({ type: "send" });
+    page.post("applai-wake");
+
+    assert.deepEqual(page.relayed, []);
+  } finally { page.done(); }
+});
+
+test("a page whose background does not answer relays without an error", async () => {
+  const page = await pageWith();
+  try {
+    globalThis.chrome.runtime.sendMessage = async () => { throw new Error("Could not establish connection"); };
+    page.post({ type: "applai-wake" });
+    await new Promise((resolve) => setTimeout(resolve, 5)); // an unhandled rejection would fail the run
+  } finally { page.done(); }
+});
+
+test("the manifest runs the wake relay on ApplAI's page only", () => {
+  assert.deepEqual(manifest.content_scripts, [{ matches: ["http://127.0.0.1/*"], js: ["wake.js"] }]);
+});

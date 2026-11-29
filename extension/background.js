@@ -8,6 +8,7 @@ import { isConfirmed, submitForm } from "./send.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const READ = "read-pages";
+const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
@@ -613,5 +614,12 @@ if (globalThis.chrome?.alarms) {
     }
   };
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(true));
+  // The wake of ApplAI's page (wake.js): only a message with that type and nothing else, from a page
+  // at ApplAI's own origin, and it starts a round of fills, never a send.
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (Object.keys(message ?? {}).join() !== "type" || message.type !== WAKE) return;
+    if (!sender?.url || new URL(sender.url).origin !== new URL(APPLAI).origin) return;
+    round(false);
+  });
   chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(false)));
 }
