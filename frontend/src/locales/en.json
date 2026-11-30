@@ -118,6 +118,7 @@
   "applications.error": "The applications could not be loaded.",
   "applications.drop_failed": "Drop not saved: try again.",
   "applications.none": "No application here.",
+  "applications.more": "More actions",
   "applications.offer": "See the offer",
   "applications.form": "See the form",
   "applications.tab.open": "Tab open",

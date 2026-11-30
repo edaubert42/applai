@@ -118,6 +118,7 @@
   "applications.error": "Les candidatures n’ont pas pu être chargées.",
   "applications.drop_failed": "Abandon non enregistré : réessayez.",
   "applications.none": "Aucune candidature ici.",
+  "applications.more": "Plus d’actions",
   "applications.offer": "Voir l’offre",
   "applications.form": "Voir le formulaire",
   "applications.tab.open": "Onglet ouvert",
