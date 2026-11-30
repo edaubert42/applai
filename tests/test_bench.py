@@ -6,15 +6,19 @@ from typing import Any
 import pytest
 import yaml
 from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
 
-from applai.agents import AgentResult, FakeBackend, Usage
+from applai.agents import AgentError, AgentResult, FailureKind, FakeBackend, Usage
+from applai.app import create_app
 from applai.bench import main
+from applai.bench import triage as triage_bench
 from applai.triage import TRIAGE_MODEL
 
 ROOT = Path(__file__).parents[1]
 DEMO_DIR = ROOT / "demo" / "candidate"
 PUBLIC_CASES = ROOT / "bench" / "triage"
 WORKFLOW = ROOT / ".github" / "bench.yml"
+DEFAULT_RESULTS_FILE = triage_bench.RESULTS_FILE
 FAILED = "failed"  # a run whose card is outside the schema, so run_agent refuses it
 
 CARD: dict[str, Any] = {
@@ -42,6 +46,13 @@ def _result(run: Run, cost: float = 0.01) -> AgentResult:
     score = 120 if run == FAILED else run
     usage = Usage(model=TRIAGE_MODEL, cost_usd=cost)
     return AgentResult(output=CARD | {"score": score}, usage=usage)
+
+
+@pytest.fixture(autouse=True)
+def results_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "results" / "triage.json"
+    monkeypatch.setattr(triage_bench, "RESULTS_FILE", path)
+    return path
 
 
 @pytest.fixture
@@ -225,3 +236,117 @@ def test_a_workflow_started_by_hand_runs_the_public_bench_into_the_job_summary()
     assert '"$GITHUB_STEP_SUMMARY"' in bench["run"]
     assert bench["shell"] == "bash"  # with pipefail: the step fails when the bench does
     assert bench["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"
+
+
+def _public_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *expected: str) -> None:
+    cases = tmp_path / "public-cases"
+    cases.mkdir(exist_ok=True)
+    for path in cases.glob("*.yaml"):
+        path.unlink()
+    for i, label in enumerate(expected, 1):
+        case = {"title": f"Dev {i}", "company": f"Co {i}", "description": f"Offre {i}",
+                "expected": label}  # fmt: skip
+        (cases / f"{i:02d}.yaml").write_text(yaml.safe_dump(case), encoding="utf-8")
+    monkeypatch.setattr(triage_bench, "PUBLIC_CASES", cases)
+
+
+def _entry(
+    recall: float = 0.91, precision: float | None = 0.85, cost: float = 0.002
+) -> dict[str, Any]:
+    return {"cases": 34, "runs": 102, "recall": recall, "precision": precision,
+            "cost_per_offer_usd": cost, "date": "2026-11-30"}  # fmt: skip
+
+
+def test_model_flag_changes_the_agent_model_and_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    results_file: Path,
+):  # fmt: skip
+    assert DEFAULT_RESULTS_FILE == ROOT / "bench" / "results" / "triage.json"
+    _public_cases(tmp_path, monkeypatch, "accept", "decline")
+    default_backend = FakeBackend([_result(80)] * 3 + [_result(10)] * 3)
+    code, out = _bench(capsys, default_backend)
+    assert code == 0 and {s.model for s in default_backend.specs} == {TRIAGE_MODEL}
+    assert f"model {TRIAGE_MODEL}" in out
+
+    sonnet = "claude-sonnet-5-5"
+    sonnet_backend = FakeBackend([_result(80, 0.015)] * 3 + [_result(80, 0.015)] * 3)
+    code, out = _bench(capsys, sonnet_backend, "--model", sonnet)
+    assert code == 0 and {s.model for s in sonnet_backend.specs} == {sonnet}
+    assert f"model {sonnet}" in out
+
+    saved = json.loads(results_file.read_text(encoding="utf-8"))
+    assert set(saved) == {TRIAGE_MODEL, sonnet}
+    assert (saved[sonnet]["cases"], saved[sonnet]["runs"]) == (2, 6)
+    assert saved[sonnet]["recall"] == pytest.approx(1.0)
+    assert saved[sonnet]["precision"] == pytest.approx(0.5)
+    assert saved[sonnet]["cost_per_offer_usd"] == pytest.approx(0.015)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", saved[sonnet]["date"])
+
+
+def test_public_run_replaces_only_its_model_and_keeps_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    results_file: Path,
+):  # fmt: skip
+    _public_cases(tmp_path, monkeypatch, "accept", "accept")
+    results_file.parent.mkdir(parents=True)
+    haiku = _entry()
+    results_file.write_text(json.dumps({TRIAGE_MODEL: haiku, "claude-sonnet-5-5": _entry(0.5)}))
+    backend = FakeBackend([_result(80, 0.01)] * 3 + [_result(10, 0.01)] * 3)
+
+    code, _ = _bench(capsys, backend, "--model", "claude-sonnet-5-5")
+
+    assert code == 1  # 50 % recall < 90 % threshold, still measured and recorded
+    saved = json.loads(results_file.read_text(encoding="utf-8"))
+    assert saved[TRIAGE_MODEL] == haiku
+    assert (saved["claude-sonnet-5-5"]["cases"], saved["claude-sonnet-5-5"]["recall"]) == (2, 0.5)
+
+
+def test_failing_run_writes_nothing_and_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    results_file: Path,
+):  # fmt: skip
+    results_file.parent.mkdir(parents=True)
+    initial = json.dumps({TRIAGE_MODEL: _entry()})
+    results_file.write_text(initial, encoding="utf-8")
+
+    _public_cases(tmp_path, monkeypatch, "accept")
+    all_errors = FakeBackend([AgentError("triage", FailureKind.EXIT)] * 3)
+    assert _bench(capsys, all_errors, "--min-score", "0")[0] != 0
+    assert results_file.read_text(encoding="utf-8") == initial
+
+    _public_cases(tmp_path, monkeypatch, "decline")
+    assert _bench(capsys, FakeBackend([_result(10)] * 3))[0] != 0
+    assert results_file.read_text(encoding="utf-8") == initial
+
+    assert _bench(capsys, FakeBackend([]), "--model", "bad model")[0] != 0
+    assert results_file.read_text(encoding="utf-8") == initial
+
+
+def test_private_bench_never_writes_results(
+    data_dir: Path, capsys: pytest.CaptureFixture[str], results_file: Path
+):
+    _case(data_dir, "a", "accept")
+    code, _ = _bench(capsys, FakeBackend([_result(80)] * 3), "--private")
+
+    assert code == 0 and not results_file.exists()
+
+
+def test_api_bench_reads_results_handles_empty_and_reports_corrupt_file(
+    tmp_path: Path, results_file: Path
+):
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert client.get("/api/bench").json() == {"recall_threshold": 0.9, "triage": []}
+
+        results_file.parent.mkdir(parents=True)
+        results_file.write_text(json.dumps({"claude-sonnet-5-5": _entry(0.94, 0.88, 0.012),
+                                            TRIAGE_MODEL: _entry()}))  # fmt: skip
+        loaded = client.get("/api/bench")
+        assert loaded.status_code == 200
+        data = loaded.json()
+        assert data["recall_threshold"] == 0.9
+        assert [row["model"] for row in data["triage"]] == [TRIAGE_MODEL, "claude-sonnet-5-5"]
+        assert data["triage"][0]["cost_per_offer_usd"] == 0.002
+
+        results_file.write_text("{not valid json", encoding="utf-8")
+        assert client.get("/api/bench").status_code == 500

@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { aControl, aCosts, fakeApi, reviewRoutes } from "./fake-api";
+import { aBench, aControl, aCosts, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -9,8 +9,18 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const words = { fr, en };
 
-function openInsights(language: "fr" | "en", control: unknown = aControl(), costs: unknown = aCosts()) {
-  fakeApi({ ...reviewRoutes(), "GET /api/control": control, "GET /api/costs": costs });
+function openInsights(
+  language: "fr" | "en",
+  control: unknown = aControl(),
+  costs: unknown = aCosts(),
+  bench: unknown = aBench(),
+) {
+  fakeApi({
+    ...reviewRoutes(),
+    "GET /api/control": control,
+    "GET /api/costs": costs,
+    "GET /api/bench": bench,
+  });
   if (language === "en") localStorage.setItem("applai.language", "en");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words[language]["nav.insights"] }));
@@ -117,5 +127,58 @@ describe("the Insights tab", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["insights.error"]);
     expect(screen.queryByRole("listitem", { name: "Offre" })).toBeNull();
+  });
+
+  it("shows the Bench entries below cost in French", async () => {
+    openInsights("fr");
+
+    const section = await screen.findByRole("region", { name: "Bench" });
+    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Coût" }))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(["Haiku 5.5", "Sonnet 5.5"]);
+    const [haiku] = rows as [HTMLElement, HTMLElement];
+    expect(within(haiku).getByText("34 offres · 2026-11-30")).toBeTruthy();
+    expect(within(haiku).getByText("Rappel 91 %")).toBeTruthy();
+    expect(within(haiku).getByText("Précision 85 %")).toBeTruthy();
+    expect(within(haiku).getByText("0,002 $ par offre")).toBeTruthy();
+    expect(within(haiku).getByTitle("Seuil : 90 %")).toBeTruthy();
+  });
+
+  it("shows the Bench section in English, including below threshold and missing precision", async () => {
+    const low = aBench({
+      triage: [
+        { model: "claude-haiku-5-5", cases: 1, runs: 3, recall: 0.5, precision: null, cost_per_offer_usd: 0.002, date: "2026-11-30" },
+      ],
+    });
+    openInsights("en", aControl(), aCosts(), low);
+
+    const section = await screen.findByRole("region", { name: "Bench" });
+    expect(within(section).getByText("1 offer · 2026-11-30")).toBeTruthy();
+    expect(within(section).getByText("Recall 50%")).toBeTruthy();
+    expect(within(section).getByText("Precision —")).toBeTruthy();
+    expect(within(section).getByText("$0.002 per offer")).toBeTruthy();
+    expect(within(section).getByTitle("Threshold: 90%")).toBeTruthy();
+  });
+
+  it("says no measure yet when the bench file has none, in French and English", async () => {
+    openInsights("fr", aControl(), aCosts(), aBench({ triage: [] }));
+    const frSection = await screen.findByRole("region", { name: "Bench" });
+    expect(within(frSection).getByText(fr["insights.bench.empty"])).toBeTruthy();
+
+    cleanup();
+    localStorage.clear();
+    openInsights("en", aControl(), aCosts(), aBench({ triage: [] }));
+    const enSection = await screen.findByRole("region", { name: "Bench" });
+    expect(within(enSection).getByText(/no measure yet/i)).toBeTruthy();
+  });
+
+  it("says the bench could not be loaded and still shows autonomy", async () => {
+    openInsights("fr", aControl(), aCosts(), new Response("boom", { status: 500 }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["insights.bench.error"]);
+    expect(screen.getByRole("listitem", { name: "Offre" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Bench" })).toBeNull();
   });
 });

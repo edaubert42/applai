@@ -17,15 +17,18 @@ bench reads the candidate's data directory and prints only totals: no title, com
 or file name of a case, which are the candidate's (ADR 0001).
 """
 
+import json
 import os
+import re
 import statistics
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from applai.agents import AgentError, AgentRunner, Backend
 from applai.profile import DATA_DIR_VARIABLE, Profile, load_profile
@@ -38,6 +41,8 @@ _REPOSITORY = Path(__file__).resolve().parents[3]
 DEMO_DIR = _REPOSITORY / "demo" / "candidate"
 PUBLIC_CASES = _REPOSITORY / "bench" / "triage"
 PRIVATE_CASES = Path("bench") / "triage"  # in the data directory
+RESULTS_FILE = _REPOSITORY / "bench" / "results" / "triage.json"
+_MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._\[\]-]*$")
 
 
 class BenchError(Exception):
@@ -83,16 +88,93 @@ class CaseResult:
         return self.case.expected == Expected.ACCEPT
 
 
-def run_triage_bench(backend: Backend, *, private: bool, min_score: int | None) -> bool:
-    """Run the bench, print its report and say whether it passed."""
+class TriageResult(BaseModel):
+    """Measured totals of one public Triage bench run for one model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cases: int
+    runs: int
+    recall: float
+    precision: float | None
+    cost_per_offer_usd: float
+    date: str
+
+
+class TriageBenchEntry(TriageResult):
+    model: str
+
+
+class BenchResults(BaseModel):
+    recall_threshold: float
+    triage: list[TriageBenchEntry]
+
+
+_TRIAGE_RESULTS = TypeAdapter(dict[str, TriageResult])
+
+
+def read_triage_results(path: Path = RESULTS_FILE) -> dict[str, TriageResult]:
+    """Read recorded public Triage bench entries by model, or {} when no file exists yet."""
+    try:
+        return _TRIAGE_RESULTS.validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValidationError):
+        raise BenchError(f"{path.name}: cannot be read") from None
+
+
+def bench_results(path: Path | None = None) -> BenchResults:
+    """Public bench entries and thresholds for GET /api/bench."""
+    entries = read_triage_results(RESULTS_FILE if path is None else path)
+    return BenchResults(
+        recall_threshold=RECALL_THRESHOLD,
+        triage=[
+            TriageBenchEntry(model=model, **entry.model_dump())
+            for model, entry in sorted(entries.items())
+        ],
+    )
+
+
+def _write_triage_result(path: Path, model: str, entry: TriageResult) -> None:
+    entries = read_triage_results(path)
+    entries[model] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    dumped = {name: item.model_dump(mode="json") for name, item in entries.items()}
+    written = path.with_name(f"{path.name}.tmp")
+    text = json.dumps(dumped, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    written.write_text(text, encoding="utf-8")
+    written.replace(path)
+
+
+def run_triage_bench(
+    backend: Backend, *, private: bool, min_score: int | None, model: str | None = None
+) -> bool:
+    """Run the bench, print its report, write public measurable totals, and say if it passed."""
+    chosen = TRIAGE_MODEL if model is None else model
+    if not _MODEL_NAME.fullmatch(chosen):
+        raise BenchError(f"invalid model: {chosen}")
     data_dir = _private_data_dir() if private else DEMO_DIR
     profile = load_profile(data_dir)
     cases = load_cases(data_dir / PRIVATE_CASES if private else PUBLIC_CASES, private=private)
     threshold = review_min_score(data_dir) if min_score is None else min_score
     runner = AgentRunner(backend)
-    results = [_run_case(runner, case, profile) for case in cases]
+    results = [_run_case(runner, case, profile, chosen) for case in cases]
     totals = _Totals.of(results, threshold)
-    print("\n".join(_report(results, threshold, totals, private=private)))
+    print("\n".join(_report(results, threshold, totals, chosen, private=private)))
+    if not private and totals.measurable:
+        assert totals.recall is not None
+        _write_triage_result(
+            RESULTS_FILE,
+            chosen,
+            TriageResult(
+                cases=totals.cases,
+                runs=totals.runs,
+                recall=round(totals.recall, 6),
+                precision=None if totals.precision is None else round(totals.precision, 6),
+                cost_per_offer_usd=round(totals.cost_usd / totals.successful_runs, 6),
+                date=datetime.now(UTC).date().isoformat(),
+            ),
+        )
     return totals.passed
 
 
@@ -137,9 +219,9 @@ def _load_case(path: Path, name: str) -> BenchCase:
     raise BenchError(f"{name}: {problem}")
 
 
-def _run_case(runner: AgentRunner, case: BenchCase, profile: Profile) -> CaseResult:
+def _run_case(runner: AgentRunner, case: BenchCase, profile: Profile, model: str) -> CaseResult:
     summary = case.model_dump(include=set(SUMMARY_FIELDS))
-    spec = triage_spec(case.title, case.company, case.description, profile, summary)
+    spec = triage_spec(case.title, case.company, case.description, profile, summary, model=model)
     scores: list[int | None] = []
     cost = 0.0
     for _ in range(RUNS):
@@ -177,6 +259,10 @@ class _Totals:
         )
 
     @property
+    def successful_runs(self) -> int:
+        return self.runs - self.failed
+
+    @property
     def recall(self) -> float | None:
         return self.wanted_proposed / self.wanted if self.wanted else None
 
@@ -185,8 +271,12 @@ class _Totals:
         return self.wanted_proposed / self.proposed if self.proposed else None
 
     @property
+    def measurable(self) -> bool:
+        return self.successful_runs > 0 and self.recall is not None
+
+    @property
     def passed(self) -> bool:
-        return self.recall is not None and self.recall >= RECALL_THRESHOLD
+        return self.measurable and self.recall is not None and self.recall >= RECALL_THRESHOLD
 
 
 def _share(value: float | None, digits: int = 1) -> str:
@@ -198,7 +288,7 @@ def _cell(text: str) -> str:
 
 
 def _report(
-    results: list[CaseResult], threshold: int, totals: _Totals, *, private: bool
+    results: list[CaseResult], threshold: int, totals: _Totals, model: str, *, private: bool
 ) -> list[str]:
     lines = ["## Triage bench" + (" (private)" if private else ""), ""]
     if not private:
@@ -225,7 +315,7 @@ def _report(
         f"- Cost: ${totals.cost_usd:.4f} in all, ${per_case:.4f} per case",
         f"- Runs: {totals.runs}, {totals.failed} failed (each counted as score 0)",
         f"- Cases: {totals.cases}, proposed from a median score of {threshold}"
-        f" over {RUNS} runs, model {TRIAGE_MODEL}",
+        f" over {RUNS} runs, model {model}",
         "",
         "Passed." if totals.passed else f"Failed: recall is under {recall_threshold}.",
     ]

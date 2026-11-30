@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Control, type Costs, type LevelRate } from "./api";
+import { api, type BenchResults, type Control, type LevelRate } from "./api";
 import { modelName } from "./service-state";
 import { useSettings, type MessageKey } from "./settings";
 
@@ -48,6 +48,53 @@ export default function InsightsScreen() {
         </section>
       )}
       <CostSection />
+      <BenchSection />
+    </div>
+  );
+}
+
+function useLoaded<T>(load: () => Promise<T>): { data: T | null; failed: boolean } {
+  const [data, setData] = useState<T | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    load().then(
+      (loaded) => current && setData(loaded),
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [load]);
+
+  return { data, failed };
+}
+
+function formatMoney(
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+  language: string,
+  usd: number,
+): string {
+  const amount = usd.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  return t("insights.costs.money", { amount });
+}
+
+function ThresholdBar({
+  rate,
+  threshold,
+  barClass,
+  thresholdLabel,
+}: {
+  rate: number;
+  threshold: number;
+  barClass: string;
+  thresholdLabel: string;
+}) {
+  return (
+    <div className="relative h-2 min-w-32 flex-1 rounded-pill bg-raised">
+      <div aria-hidden="true" className={`h-full rounded-pill ${barClass}`} style={{ width: `${Math.min(rate, 100)}%` }} />
+      <span role="img" aria-label={thresholdLabel} title={thresholdLabel} className="absolute -top-1 h-4 w-0.5 bg-text" style={{ left: `${threshold}%` }} />
     </div>
   );
 }
@@ -55,23 +102,11 @@ export default function InsightsScreen() {
 /** The Cost section: what the agents cost since the start, as GET /api/costs counts it. */
 function CostSection() {
   const { t, lookup, language } = useSettings();
-  const [costs, setCosts] = useState<Costs | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    api.costs().then(
-      (loaded) => current && setCosts(loaded),
-      () => current && setFailed(true),
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
+  const { data: costs, failed } = useLoaded(api.costs);
 
   const number = (value: number, digits: { minimumFractionDigits?: number; maximumFractionDigits: number }) =>
     value.toLocaleString(language, digits);
-  const money = (usd: number) => t("insights.costs.money", { amount: number(usd, { minimumFractionDigits: 2, maximumFractionDigits: 3 }) });
+  const money = (usd: number) => formatMoney(t, language, usd);
 
   if (failed) return <p role="alert" className="text-minus">{t("insights.costs.error")}</p>;
   if (!costs) return null;
@@ -138,12 +173,54 @@ function LevelRow({ level, maxRate }: { level: LevelRate; maxRate: number }) {
   return (
     <li aria-labelledby={id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-block border border-border bg-surface px-5 py-4">
       <h3 id={id} className="w-44 text-[17px] font-semibold">{t(`insights.level.${level.level}`)}</h3>
-      <div className="relative h-2 min-w-32 flex-1 rounded-pill bg-raised">
-        <div aria-hidden="true" className={`h-full rounded-pill ${BAR[level.status]}`} style={{ width: `${Math.min(rate ?? 0, 100)}%` }} />
-        <span role="img" aria-label={threshold} title={threshold} className="absolute -top-1 h-4 w-0.5 bg-text" style={{ left: `${maxRate}%` }} />
-      </div>
+      <ThresholdBar rate={rate ?? 0} threshold={maxRate} barClass={BAR[level.status]} thresholdLabel={threshold} />
       <p className="text-sm text-muted">{count}</p>
       <span className={`rounded-pill border px-3 py-1 text-sm font-medium ${PILL[level.status]}`}>{t(`insights.status.${level.status}`)}</span>
     </li>
+  );
+}
+
+/** The Bench section: Triage recall, precision and cost per offer from bench/results/triage.json. */
+function BenchSection() {
+  const { t, language } = useSettings();
+  const { data: bench, failed } = useLoaded<BenchResults>(api.bench);
+
+  if (failed) return <p role="alert" className="text-minus">{t("insights.bench.error")}</p>;
+  if (!bench) return null;
+  const thresholdPct = Math.round(bench.recall_threshold * 100);
+  const thresholdLabel = t("insights.threshold", { rate: thresholdPct });
+
+  return (
+    <section aria-labelledby="insights-bench" className="space-y-3">
+      <h2 id="insights-bench" className="text-xl font-semibold">{t("insights.bench")}</h2>
+      {bench.triage.length === 0 ? (
+        <p className="text-sm text-muted">{t("insights.bench.empty")}</p>
+      ) : (
+        <ul className="space-y-3">
+          {bench.triage.map((entry) => {
+            const recallPct = Math.round(entry.recall * 100);
+            const passed = entry.recall >= bench.recall_threshold;
+            const casesKey = new Intl.PluralRules(language).select(entry.cases) === "one"
+              ? "insights.bench.cases.one"
+              : "insights.bench.cases.other";
+            const precision = entry.precision === null
+              ? t("insights.bench.precision_none")
+              : t("insights.bench.precision", { rate: Math.round(entry.precision * 100) });
+            return (
+              <li key={entry.model} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-block border border-border bg-surface px-5 py-4">
+                <div className="w-44">
+                  <h3 className="text-[17px] font-semibold">{modelName(entry.model)}</h3>
+                  <p className="text-sm text-muted">{t(casesKey, { n: entry.cases, date: entry.date })}</p>
+                </div>
+                <ThresholdBar rate={recallPct} threshold={thresholdPct} barClass={passed ? "bg-plus" : "bg-minus"} thresholdLabel={thresholdLabel} />
+                <p className={`text-sm font-medium ${passed ? "text-plus" : "text-minus"}`}>{t("insights.bench.recall", { rate: recallPct })}</p>
+                <p className="text-sm text-muted">{precision}</p>
+                <p className="text-sm">{t("insights.bench.per_offer", { cost: formatMoney(t, language, entry.cost_per_offer_usd) })}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

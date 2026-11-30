@@ -291,6 +291,23 @@ export interface Costs {
   agents: AgentCost[]; // most expensive first
 }
 
+/** One model's entry in GET /api/bench (bench/results/triage.json). */
+export interface TriageBenchEntry {
+  model: string;
+  cases: number;
+  runs: number;
+  recall: number;
+  precision: number | null;
+  cost_per_offer_usd: number;
+  date: string;
+}
+
+/** GET /api/bench (src/applai/bench/triage.py): measured public bench results. */
+export interface BenchResults {
+  recall_threshold: number;
+  triage: TriageBenchEntry[];
+}
+
 export type ServiceState ="green" | "orange" | "red";
 
 /** One row of /api/services; the state and the hint are computed by the API (src/applai/services.py). */
@@ -401,6 +418,7 @@ export const api = {
   services: () => request<Services>("GET", "/api/services"),
   control: () => request<Control>("GET", "/api/control"),
   costs: () => request<Costs>("GET", "/api/costs"),
+  bench: () => request<BenchResults>("GET", "/api/bench"),
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),
 };
