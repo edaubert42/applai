@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, type Control, type LevelRate } from "./api";
-import { useSettings } from "./settings";
+import { api, type Control, type Costs, type LevelRate } from "./api";
+import { modelName } from "./service-state";
+import { useSettings, type MessageKey } from "./settings";
 
 const PILL: Record<LevelRate["status"], string> = {
   autonomy: "border-plus-border bg-plus-bg text-plus",
@@ -46,7 +47,81 @@ export default function InsightsScreen() {
           </ul>
         </section>
       )}
+      <CostSection />
     </div>
+  );
+}
+
+/** The Cost section: what the agents cost since the start, as GET /api/costs counts it. */
+function CostSection() {
+  const { t, lookup, language } = useSettings();
+  const [costs, setCosts] = useState<Costs | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    api.costs().then(
+      (loaded) => current && setCosts(loaded),
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const number = (value: number, digits: { minimumFractionDigits?: number; maximumFractionDigits: number }) =>
+    value.toLocaleString(language, digits);
+  const money = (usd: number) => t("insights.costs.money", { amount: number(usd, { minimumFractionDigits: 2, maximumFractionDigits: 3 }) });
+
+  if (failed) return <p role="alert" className="text-minus">{t("insights.costs.error")}</p>;
+  if (!costs) return null;
+  const stats: [string, string | number][] = [
+    ["insights.costs.offers_read", costs.offers_read],
+    ["insights.costs.prepared", costs.applications_prepared],
+    ["insights.costs.sent", costs.applications_sent],
+    ["insights.costs.total", money(costs.total_cost_usd)],
+    ["insights.costs.per_application", money(costs.cost_per_application_prepared)],
+  ];
+  const rewrites = new Intl.PluralRules(language).select(costs.rewrites_per_application_prepared) === "one" ? "one" : "other";
+  const biggest = costs.agents[0]?.cost_usd ?? 0;
+
+  return (
+    <section aria-labelledby="insights-costs" className="space-y-3">
+      <h2 id="insights-costs" className="text-xl font-semibold">{t("insights.costs")}</h2>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {stats.map(([key, value]) => (
+          <div key={key} className="rounded-block border border-border bg-surface px-5 py-4">
+            <dt className="text-sm text-muted">{t(key as MessageKey)}</dt>
+            <dd className="text-xl font-semibold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-sm text-muted">
+        {t(rewrites === "one" ? "insights.costs.rewrites.one" : "insights.costs.rewrites.other", {
+          rate: number(costs.rewrites_per_application_prepared, { maximumFractionDigits: 1 }),
+          cost: money(costs.rewrite_cost_per_application_prepared),
+        })}
+      </p>
+      {costs.agents.length > 0 && (
+        <ul className="space-y-3">
+          {costs.agents.map((row) => (
+            <li key={`${row.agent}/${row.model}`} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-block border border-border bg-surface px-5 py-4">
+              <div className="w-44">
+                <h3 className="text-[17px] font-semibold">{lookup(`trace.agent.${row.agent}`) ?? row.agent}</h3>
+                <p className="text-sm text-muted">{modelName(row.model)}</p>
+              </div>
+              <div aria-hidden="true" className="h-2 min-w-32 flex-1 rounded-pill bg-raised">
+                <div className="h-full rounded-pill bg-primary" style={{ width: `${biggest > 0 ? (row.cost_usd / biggest) * 100 : 0}%` }} />
+              </div>
+              <p className="text-sm">{money(row.cost_usd)}</p>
+              {row.agent === "triage" && (
+                <p className="text-sm text-muted">{t("insights.costs.per_offer_read", { cost: money(costs.triage_cost_per_offer_read) })}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

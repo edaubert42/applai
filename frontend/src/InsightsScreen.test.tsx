@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { aControl, fakeApi, reviewRoutes } from "./fake-api";
+import { aControl, aCosts, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -9,8 +9,8 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const words = { fr, en };
 
-function openInsights(language: "fr" | "en", control: unknown = aControl()) {
-  fakeApi({ ...reviewRoutes(), "GET /api/control": control });
+function openInsights(language: "fr" | "en", control: unknown = aControl(), costs: unknown = aCosts()) {
+  fakeApi({ ...reviewRoutes(), "GET /api/control": control, "GET /api/costs": costs });
   if (language === "en") localStorage.setItem("applai.language", "en");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words[language]["nav.insights"] }));
@@ -55,10 +55,67 @@ describe("the Insights tab", () => {
     expect(within(screen.getByRole("listitem", { name: "Full application" })).getByText("Not enough yet")).toBeTruthy();
   });
 
+  it("shows the cost below autonomy: volumes, averages, rewrites and the agents' bars, in French", async () => {
+    openInsights("fr");
+
+    const section = await screen.findByRole("region", { name: "Coût" });
+    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Autonomie" }))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    const stat = (name: string) => within(within(section).getByText(name).closest("div") as HTMLElement);
+    expect(stat("Offres lues").getByText("10")).toBeTruthy();
+    expect(stat("Candidatures préparées").getByText("5")).toBeTruthy();
+    expect(stat("Candidatures envoyées").getByText("1")).toBeTruthy();
+    expect(stat("Coût total estimé").getByText("1,80 $")).toBeTruthy();
+    expect(stat("Par candidature préparée").getByText("0,36 $")).toBeTruthy();
+    expect(within(section).getByText("1,4 retouche par candidature, 0,09 $")).toBeTruthy();
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(["Rédaction", "Relecture", "Tri"]);
+    const [drafting, , triage] = rows as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(drafting).getByText("Opus 5.5")).toBeTruthy();
+    expect(within(drafting).getByText("1,50 $")).toBeTruthy();
+    expect(within(triage).getByText("0,002 $ par offre lue")).toBeTruthy();
+    expect(within(drafting).queryByText(/par offre lue/)).toBeNull();
+  });
+
+  it("shows the same in English", async () => {
+    openInsights("en");
+
+    const section = await screen.findByRole("region", { name: "Cost" });
+    expect(within(section).getByText("Offers read")).toBeTruthy();
+    expect(within(section).getByText("$0.36")).toBeTruthy();
+    expect(within(section).getByText("1.4 rewrites per application, $0.09")).toBeTruthy();
+    expect(within(section).getByText("$0.002 per offer read")).toBeTruthy();
+  });
+
+  it("shows zeros, not NaN, when no run has a cost", async () => {
+    const none = aCosts({
+      offers_read: 0, applications_prepared: 0, applications_sent: 0, total_cost_usd: 0,
+      cost_per_application_prepared: 0, triage_cost_per_offer_read: 0, rewrites: 0,
+      rewrites_per_application_prepared: 0, rewrite_cost_usd: 0, rewrite_cost_per_application_prepared: 0,
+      agents: [],
+    });
+    openInsights("fr", aControl(), none);
+
+    const section = await screen.findByRole("region", { name: "Coût" });
+    expect(within(section).getByText("0 retouche par candidature, 0,00 $")).toBeTruthy();
+    expect(within(section).getAllByText("0,00 $")).toHaveLength(2);
+    expect(section.textContent).not.toMatch(/NaN|Infinity/);
+    expect(within(section).queryByRole("listitem")).toBeNull();
+  });
+
+  it("says the costs could not be loaded and still shows autonomy", async () => {
+    openInsights("fr", aControl(), new Response("boom", { status: 500 }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["insights.costs.error"]);
+    expect(screen.getByRole("listitem", { name: "Offre" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Coût" })).toBeNull();
+  });
+
   it("says the numbers could not be loaded when the API fails", async () => {
     openInsights("fr", new Response("settings.yaml: control_window must be", { status: 500 }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["insights.error"]);
-    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(screen.queryByRole("listitem", { name: "Offre" })).toBeNull();
   });
 });
