@@ -92,6 +92,10 @@ _Avoid_: Error rate, accuracy
 The state of a level whose gate passes on its own because its correction rate is low enough.
 _Avoid_: Automation, auto mode
 
+**Insights** (« Insights »):
+The tab that shows every number about the agents, starting with each level's correction rate and whether it has autonomy.
+_Avoid_: Stats, analytics, Control (for the tab)
+
 **Final validation** (« Validation finale »):
 The candidate's decision that a full application is ready to send.
 _Avoid_: Approval, sign-off
