@@ -233,6 +233,8 @@ export function aControl(overrides: Partial<Control> = {}): Control {
       { level: "form", labels: 1, corrections: 0, rate: 0, status: "not_enough" },
       { level: "application", labels: 0, corrections: 0, rate: null, status: "not_enough" },
     ],
+    decline_reasons: [],
+    answer_changes: [],
     ...overrides,
   };
 }

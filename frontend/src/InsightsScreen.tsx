@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Control, type Costs, type LevelRate } from "./api";
+import { api, type AnswerChange, type Control, type Costs, type DeclineReason, type LevelRate } from "./api";
 import { modelName } from "./service-state";
 import { useSettings, type MessageKey } from "./settings";
 
@@ -38,17 +38,75 @@ export default function InsightsScreen() {
     <div className="mx-auto max-w-215 space-y-7">
       {failed && <p role="alert" className="text-minus">{t("insights.error")}</p>}
       {control && (
-        <section aria-labelledby="insights-autonomy" className="space-y-3">
-          <h2 id="insights-autonomy" className="text-xl font-semibold">{t("insights.autonomy")}</h2>
-          <ul className="space-y-3">
-            {control.levels.map((level) => (
-              <LevelRow key={level.level} level={level} maxRate={control.max_rate} />
-            ))}
-          </ul>
-        </section>
+        <>
+          <section aria-labelledby="insights-autonomy" className="space-y-3">
+            <h2 id="insights-autonomy" className="text-xl font-semibold">{t("insights.autonomy")}</h2>
+            <ul className="space-y-3">
+              {control.levels.map((level) => (
+                <LevelRow key={level.level} level={level} maxRate={control.max_rate} />
+              ))}
+            </ul>
+          </section>
+          <WhySection declineReasons={control.decline_reasons} answerChanges={control.answer_changes} />
+        </>
       )}
       <CostSection />
     </div>
+  );
+}
+
+/** Why the candidate corrects: most frequent offer-decline reasons and edited-answer word changes. */
+function WhySection({ declineReasons, answerChanges }: {
+  declineReasons: DeclineReason[];
+  answerChanges: AnswerChange[];
+}) {
+  const { t, lookup } = useSettings();
+  return (
+    <section aria-labelledby="insights-why" className="space-y-3">
+      <h2 id="insights-why" className="text-xl font-semibold">{t("insights.why")}</h2>
+      <div className="space-y-3 rounded-block border border-border bg-surface px-5 py-4">
+        <h3 className="text-[17px] font-semibold">{t("insights.why.declines")}</h3>
+        {declineReasons.length === 0 ? (
+          <p className="text-sm text-muted">{t("insights.why.declines.none")}</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2">
+            {declineReasons.map((item) => (
+              <li key={item.reason} className="rounded-pill border border-border bg-raised px-3 py-1 text-sm">
+                {t("insights.why.reason_count", {
+                  reason: lookup(`reason.${item.reason}`) ?? item.reason,
+                  count: item.count,
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="space-y-3 rounded-block border border-border bg-surface px-5 py-4">
+        <h3 className="text-[17px] font-semibold">{t("insights.why.changes")}</h3>
+        {answerChanges.length === 0 ? (
+          <p className="text-sm text-muted">{t("insights.why.changes.none")}</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {answerChanges.map((change) => (
+              <li
+                key={`${change.before}\u0000${change.after ?? ""}`}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0"
+              >
+                <p className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="text-muted">{t("insights.why.before", { text: change.before })}</span>
+                  {change.after !== null ? (
+                    <span>{t("insights.why.after", { text: change.after })}</span>
+                  ) : (
+                    <span className="text-muted">{t("insights.why.removed")}</span>
+                  )}
+                </p>
+                <span className="shrink-0 text-sm text-muted">{change.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 
