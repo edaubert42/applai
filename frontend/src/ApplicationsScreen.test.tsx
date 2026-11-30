@@ -159,6 +159,17 @@ describe("the Applications dashboard", () => {
     }
   });
 
+  it("joins the dots by a line filled up to the current step, all of it on a sent application", async () => {
+    await openScreen();
+    const lines = (title: string) =>
+      Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>("[data-line]"))
+        .map((line) => line.dataset.line);
+
+    expect(lines("Chef de quai")).toEqual(["done", "next", "next", "next"]); // drafted: step 2
+    expect(lines("Analyste logistique")).toEqual(["done", "done", "done", "next"]); // form_checked: step 4
+    expect(lines("Agent de transit")).toEqual(["done", "done", "done", "done"]); // sent
+  });
+
   it("shows all 5 steps done on a sent application, and no line on a dropped one or an old-workflow one", async () => {
     const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "sent", origin: "old_workflow" });
     const dropped = aRow({ id: 5, offer_id: 5, title: "Offre abandonnée", state: "dropped", reasons: ["salary"] });
