@@ -170,6 +170,8 @@ class Application(Base):
     form_failed_at: Mapped[datetime | None]  # the last of them
     form_failed_page: Mapped[int | None]  # read page by page: the page form_url_error is about
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
+    # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
+    rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Filling (applai.filling): the actions planned, then what the extension reports it entered.
     fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # The fields the plan and filled_fields index: form_fields with the add-another blocks the
@@ -351,6 +353,8 @@ class Label(Base):
     diff: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     answer_id: Mapped[int | None] = mapped_column(ForeignKey("draft_answers.id"))
     rejected_text: Mapped[str | None]
+    passage: Mapped[str | None]  # remark on a passage of an answer (applai.correct)
+    keep: Mapped[bool | None]  # whether the candidate wants the remark kept for later applications
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 

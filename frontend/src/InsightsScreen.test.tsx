@@ -22,8 +22,9 @@ function openInsights(
     "GET /api/bench": bench,
   });
   if (language === "en") localStorage.setItem("applai.language", "en");
-  render(<App />);
+  const rendered = render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words[language]["nav.insights"] }));
+  return rendered;
 }
 
 describe("the Insights tab", () => {
@@ -122,11 +123,86 @@ describe("the Insights tab", () => {
     expect(screen.queryByRole("region", { name: "Coût" })).toBeNull();
   });
 
+  it("shows why the candidate corrects below autonomy: decline reasons and answer changes, in French", async () => {
+    const control = {
+      ...aControl(),
+      decline_reasons: [
+        { reason: "salary", count: 2 },
+        { reason: "location", count: 1 },
+      ],
+      answer_changes: [
+        { before: "passionné par", after: "j'ai réduit", count: 2 },
+        { before: "n'hésitez pas", after: null, count: 1 },
+      ],
+    };
+    const { container } = openInsights("fr", control);
+
+    const section = await screen.findByRole("region", { name: "Pourquoi vous corrigez" });
+    const autonomy = screen.getByRole("region", { name: "Autonomie" });
+    const cost = await screen.findByRole("region", { name: "Coût" });
+    expect(section.compareDocumentPosition(autonomy)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(section.compareDocumentPosition(cost)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    const lists = within(section).getAllByRole("list");
+    expect(lists).toHaveLength(2);
+    const [reasonsList, changesList] = lists as [HTMLElement, HTMLElement];
+    expect(within(reasonsList).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Salaire · 2",
+      "Lieu · 1",
+    ]);
+
+    const changeItems = within(changesList).getAllByRole("listitem");
+    expect(changeItems).toHaveLength(2);
+    const [firstChange, secondChange] = changeItems as [HTMLElement, HTMLElement];
+    expect(within(firstChange).getByText("« passionné par »").className).toContain("text-muted");
+    expect(within(firstChange).getByText(/→ j'ai réduit/)).toBeTruthy();
+    expect(within(firstChange).getByText("2")).toBeTruthy();
+    expect(within(secondChange).getByText("« n'hésitez pas »").className).toContain("text-muted");
+    expect(within(secondChange).getByText(/→ supprimé/)).toBeTruthy();
+    expect(within(secondChange).getByText("1")).toBeTruthy();
+
+    expect(container.querySelector(".line-through, del, s, strike")).toBeNull();
+  });
+
+  it("shows why the candidate corrects in English", async () => {
+    const control = {
+      ...aControl(),
+      decline_reasons: [
+        { reason: "salary", count: 2 },
+        { reason: "location", count: 1 },
+      ],
+      answer_changes: [
+        { before: "passionné par", after: "j'ai réduit", count: 2 },
+        { before: "n'hésitez pas", after: null, count: 1 },
+      ],
+    };
+    openInsights("en", control);
+
+    const section = await screen.findByRole("region", { name: "Why you correct" });
+    const [reasonsList, changesList] = within(section).getAllByRole("list") as [HTMLElement, HTMLElement];
+    expect(within(reasonsList).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Salary · 2",
+      "Location · 1",
+    ]);
+    expect(within(changesList).getByText("“passionné par”")).toBeTruthy();
+    expect(within(changesList).getByText(/→ removed/)).toBeTruthy();
+  });
+
+  it("shows empty messages when no decline reason or answer change was recorded", async () => {
+    openInsights("fr");
+
+    const section = await screen.findByRole("region", { name: "Pourquoi vous corrigez" });
+    expect(within(section).getByText(fr["insights.why.declines.none"])).toBeTruthy();
+    expect(within(section).getByText(fr["insights.why.changes.none"])).toBeTruthy();
+    expect(within(section).queryByRole("listitem")).toBeNull();
+  });
+
   it("says the numbers could not be loaded when the API fails", async () => {
     openInsights("fr", new Response("settings.yaml: control_window must be", { status: 500 }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["insights.error"]);
     expect(screen.queryByRole("listitem", { name: "Offre" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Pourquoi vous corrigez" })).toBeNull();
   });
 
   it("shows the Bench entries below cost in French", async () => {

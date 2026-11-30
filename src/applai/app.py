@@ -425,6 +425,31 @@ def short_cover_letter(
     return correct.answer_view(updated, profile)
 
 
+@api.post("/applications/{application_id}/rewrite")
+def rewrite_answers(
+    application_id: int,
+    body: correct.RewriteRequest,
+    profile: _Profile,
+    request: Request,
+) -> correct.Draft:
+    """Draft again the texts that got remarks (or every text with an instruction alone)."""
+    watch: Watch | None = request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    try:
+        return correct.rewrite(
+            watch.runner, request.app.state.engine, LOCAL_USER_ID, application_id, body, profile
+        )
+    except correct.NotFound:
+        raise HTTPException(404, "no such application or answer") from None
+    except (correct.GateRefused, AlreadyRunning) as error:
+        raise HTTPException(409, str(error)) from None
+    except correct.InvalidPassage as error:
+        raise HTTPException(422, str(error)) from None
+    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
+        raise HTTPException(502, str(error)) from None
+
+
 @api.post("/applications/{application_id}/cv/changes/{change_id}")
 def decide_cv_change(
     application_id: int,

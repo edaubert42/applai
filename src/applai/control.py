@@ -8,6 +8,7 @@ application is one. A level has autonomy when it has at least min_labels labels 
 of at most max_rate percent. This only counts: no gate opens on its own.
 """
 
+from collections import Counter
 from enum import StrEnum
 from pathlib import Path
 
@@ -16,14 +17,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.correct import ANSWERS_LEVEL, CV_LEVEL
+from applai.drafting import AnswerStatus
 from applai.models import Label
-from applai.review import OFFER_LEVEL
+from applai.review import OFFER_LEVEL, Decision
 from applai.settings import control_max_rate, control_min_labels, control_window
 from applai.validation import APPLICATION_LEVEL, FORM_LEVEL
 
 _LABELS = {OFFER_LEVEL: (OFFER_LEVEL,), ANSWERS_LEVEL: (ANSWERS_LEVEL, CV_LEVEL),
            FORM_LEVEL: (FORM_LEVEL,)}  # fmt: skip
 VALIDATED = "validated"  # the decision of final validation's label (applai.validation)
+_TOP = 3  # at most 3 decline reasons and 3 answer changes on the Insights tab
 
 
 class Status(StrEnum):
@@ -40,15 +43,31 @@ class LevelRate(BaseModel):
     status: Status
 
 
+class DeclineReason(BaseModel):
+    reason: str
+    count: int
+
+
+class AnswerChange(BaseModel):
+    before: str
+    after: str | None  # None when deleted without replacement
+    count: int
+
+
 class Control(BaseModel):
     window: int
     min_labels: int
     max_rate: int  # percent
     levels: list[LevelRate]
+    decline_reasons: list[DeclineReason]
+    answer_changes: list[AnswerChange]
 
 
 def level_rates(session: Session, user_id: int, data_dir: Path) -> Control:
-    """Each level's rate. Raises SettingsError when a threshold in settings.yaml is invalid."""
+    """Each level's rate, decline reasons and top answer changes.
+
+    Raises SettingsError when a threshold in settings.yaml is invalid.
+    """
     window, min_labels = control_window(data_dir), control_min_labels(data_dir)
     max_rate = control_max_rate(data_dir)
     flags = {level: _corrections(session, user_id, kinds, window)
@@ -66,7 +85,14 @@ def level_rates(session: Session, user_id: int, data_dir: Path) -> Control:
         rate = corrections * 100 / labels if labels else None
         levels.append(LevelRate(level=level, labels=labels, corrections=corrections, rate=rate,
                                 status=status))  # fmt: skip
-    return Control(window=window, min_labels=min_labels, max_rate=max_rate, levels=levels)
+    return Control(
+        window=window,
+        min_labels=min_labels,
+        max_rate=max_rate,
+        levels=levels,
+        decline_reasons=_decline_reasons(session, user_id),
+        answer_changes=_answer_changes(session, user_id),
+    )
 
 
 def _corrections(session: Session, user_id: int, kinds: tuple[str, ...], window: int) -> list[bool]:
@@ -88,3 +114,56 @@ def _applications(session: Session, user_id: int, window: int) -> list[bool]:
         )
     )
     return [application_id in corrected for application_id in ids]
+
+
+def _decline_reasons(session: Session, user_id: int) -> list[DeclineReason]:
+    counts: Counter[str] = Counter()
+    query = select(Label.reasons).where(
+        Label.user_id == user_id,
+        Label.level == OFFER_LEVEL,
+        Label.decision == Decision.NOT_INTERESTED,
+    )
+    for reasons in session.scalars(query):
+        for reason in reasons or ():
+            counts[reason] += 1
+    top = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:_TOP]
+    return [DeclineReason(reason=reason, count=count) for reason, count in top]
+
+
+def _answer_changes(session: Session, user_id: int) -> list[AnswerChange]:
+    counts: Counter[tuple[str, str | None]] = Counter()
+    query = select(Label.diff).where(
+        Label.user_id == user_id,
+        Label.level == ANSWERS_LEVEL,
+        Label.decision == AnswerStatus.EDITED,
+        Label.diff.is_not(None),
+    )
+    for diff in session.scalars(query):
+        if not diff:
+            continue
+        for before, after in _diff_changes(diff):
+            counts[(before, after)] += 1
+    top = sorted(counts.items(), key=lambda item: (-item[1], item[0][0], item[0][1] or ""))[:_TOP]
+    return [AnswerChange(before=before, after=after, count=count) for (before, after), count in top]
+
+
+def _diff_changes(diff: list[dict[str, str]]) -> list[tuple[str, str | None]]:
+    """Extract (deleted, inserted | None) changes from an edited answer's word diff."""
+    changes: list[tuple[str, str | None]] = []
+    index = 0
+    while index < len(diff):
+        step = diff[index]
+        if step.get("op") != "delete":
+            index += 1
+            continue
+        before = (step.get("text") or "").strip()
+        nxt = diff[index + 1] if index + 1 < len(diff) else None
+        if nxt is not None and nxt.get("op") == "insert":
+            after = (nxt.get("text") or "").strip() or None
+            index += 2
+        else:
+            after = None
+            index += 1
+        if before:
+            changes.append((before, after))
+    return changes

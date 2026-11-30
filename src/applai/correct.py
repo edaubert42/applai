@@ -10,17 +10,28 @@ gate_page): it reads that page's answers only, and refuses decisions on earlier 
 on the CV, whose labels stay. Functions write in the caller's session and do not commit.
 """
 
+import hashlib
 import json
 from difflib import SequenceMatcher
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.agents import AgentError, AgentRunner
 from applai.cv_tailoring import headline_problem
-from applai.drafting import AnswerStatus, gate_page, sentence_text
+from applai.drafting import (
+    AGENT as DRAFTING,
+)
+from applai.drafting import (
+    AnswerStatus,
+    DraftingError,
+    gate_page,
+    redraft_answer,
+    sentence_text,
+)
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
@@ -28,6 +39,7 @@ from applai.profile import Profile
 ANSWERS_LEVEL = "answers"
 CV_LEVEL = "cv"
 NOT_JUDGED = "not_judged"
+REMARK_DECISION = "remark"
 _RESOLVED = (AnswerStatus.ACCEPTED, AnswerStatus.EDITED)
 
 
@@ -119,6 +131,46 @@ class NotFound(Exception):
 
 class GateRefused(Exception):
     """The application is not drafted, or an answer is not accepted nor edited yet."""
+
+
+class InvalidPassage(Exception):
+    """A remark's passage does not appear in the answer's text."""
+
+
+class Remark(BaseModel):
+    """One remark on a passage of a drafted answer or cover letter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer_id: int
+    passage: str = Field(min_length=1, max_length=20000)
+    text: str = Field(min_length=1, max_length=2000)
+    keep: bool = True
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "Remark":
+        if not self.passage.strip():
+            raise ValueError("a remark needs a non-empty passage")
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("a remark needs what is wrong")
+        return self
+
+
+class RewriteRequest(BaseModel):
+    """Remarks on passages and/or one instruction to draft texts again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    remarks: list[Remark] = Field(default_factory=list[Remark], max_length=100)
+    instruction: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "RewriteRequest":
+        self.instruction = self.instruction.strip() or None if self.instruction else None
+        if not self.remarks and not self.instruction:
+            raise ValueError("give at least one remark or an instruction")
+        return self
 
 
 def _application(session: Session, user_id: int, application_id: int) -> Application:
@@ -283,8 +335,113 @@ def check_answers(session: Session, user_id: int, application_id: int) -> None:
     if pending:
         raise GateRefused(f"Decide every CV change first: {len(pending)} left.")
     move(session, application, ApplicationState.ANSWERS_CHECKED, Actor.CANDIDATE)
+    application.draft_error = application.rewrite_state = None
     if application.form_failed_page is not None:  # a stored page's: it can't be posted again
         application.form_url_error = application.form_failed_page = None
+
+
+def _rewrite_key(req: RewriteRequest) -> str:
+    body = {"instruction": req.instruction, "remarks": [r.model_dump() for r in req.remarks]}
+    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def _set_draft_error(
+    database: Engine, application_id: int, error: str, key: str, done: set[int]
+) -> None:
+    with Session(database) as session, session.begin():
+        application = session.get_one(Application, application_id)
+        if application.state == ApplicationState.DRAFTED:
+            application.draft_error = error
+            application.rewrite_state = {"key": key, "done": sorted(done)} if done else None
+
+
+def _answer_label(
+    app: Application, answer_id: int, before: str, decision: str, note: str | None, **more: Any
+) -> Label:
+    return Label(user_id=app.user_id, offer_id=app.offer_id, application_id=app.id,
+                 level=ANSWERS_LEVEL, decision=decision, reasons=[], note=note, correction=True,
+                 answer_id=answer_id, rejected_text=before, **more)  # fmt: skip
+
+
+def rewrite(
+    runner: AgentRunner,
+    database: Engine,
+    user_id: int,
+    application_id: int,
+    request: RewriteRequest,
+    profile: Profile,
+) -> Draft:
+    """Draft again each text with a remark (or every text given only an instruction).
+
+    Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
+    its text. Each remark is stored as a correction label at the answers level once its text
+    succeeds; on failure, that text keeps its previous version, draft_error shows on the
+    application, and posting the same rewrite again skips texts already rewritten.
+    """
+    with runner.lock(DRAFTING, application_id=application_id):
+        key = _rewrite_key(request)
+        with Session(database) as session:
+            application = _application(session, user_id, application_id)
+            if application.state != ApplicationState.DRAFTED:
+                raise GateRefused(
+                    f"Application {application_id} is {application.state}, not drafted."
+                )
+            current = _answers(session, application)
+            by_id = {answer.id: answer for answer in current}
+            state = application.rewrite_state
+            done: set[int] = set(state["done"]) if state and state.get("key") == key else set()
+            by_answer: dict[int, list[Remark]] = {}
+            for remark in request.remarks:
+                answer = session.get(DraftAnswer, remark.answer_id)
+                if answer is None or answer.application_id != application.id:
+                    raise NotFound(remark.answer_id)
+                refuse_earlier(session, application, answer)
+                by_answer.setdefault(remark.answer_id, []).append(remark)
+            targets = [a.id for a in current if not by_answer or a.id in by_answer]
+            remaining = [aid for aid in targets if aid not in done]
+            for aid in remaining:
+                shown = by_id[aid].edited_text or by_id[aid].text
+                if any(r.passage not in shown for r in by_answer.get(aid, ())):
+                    raise InvalidPassage(f"Passage not found in answer {aid}.")
+        errors: list[str] = []
+        for aid in remaining:
+            items = by_answer.get(aid, [])
+            prompt_remarks = [{"passage": r.passage, "text": r.text} for r in items] or None
+
+            def _record(
+                session: Session, app: Application, answer: DraftAnswer, before: str,
+                *, remarks: list[Remark] = items,
+            ) -> None:  # fmt: skip
+                labels = (
+                    [_answer_label(app, answer.id, before, REMARK_DECISION, r.text,
+                                   passage=r.passage, keep=r.keep) for r in remarks]
+                    if remarks
+                    else [_answer_label(app, answer.id, before, AnswerStatus.REJECTED,
+                                        request.instruction)]
+                )  # fmt: skip
+                session.add_all(labels)
+                app.rewrite_state = {"key": key, "done": sorted(done | {answer.id})}
+
+            try:
+                redraft_answer(
+                    runner, database, aid, "", profile, remarks=prompt_remarks,
+                    instruction=request.instruction, require_rejected=False, on_replace=_record,
+                )  # fmt: skip
+                done.add(aid)
+            except (AgentError, DraftingError) as error:
+                errors.append(str(error))
+            except Exception as error:
+                _set_draft_error(database, application_id, type(error).__name__, key, done)
+                raise
+        if errors:
+            message = "; ".join(errors)
+            _set_draft_error(database, application_id, message, key, done)
+            raise DraftingError(message)
+        with Session(database) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            if application.state == ApplicationState.DRAFTED:
+                application.draft_error = application.rewrite_state = None
+            return draft(session, user_id, application_id, profile)
 
 
 class HeadlineRequest(BaseModel):

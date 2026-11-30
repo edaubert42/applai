@@ -260,12 +260,27 @@ export interface LevelRate {
   status: "autonomy" | "you_check" | "not_enough";
 }
 
-/** GET /api/control: the thresholds of settings.yaml, and each level's rate. */
+/** One decline reason of GET /api/control (src/applai/control.py): most frequent first, at most 3. */
+export interface DeclineReason {
+  reason: string;
+  count: number;
+}
+
+/** One edited-answer word diff of GET /api/control: replacement, or deletion when after is null. */
+export interface AnswerChange {
+  before: string;
+  after: string | null;
+  count: number;
+}
+
+/** GET /api/control: the thresholds of settings.yaml, each level's rate, and why the candidate corrects. */
 export interface Control {
   window: number;
   min_labels: number;
   max_rate: number; // percent
   levels: LevelRate[];
+  decline_reasons: DeclineReason[];
+  answer_changes: AnswerChange[];
 }
 
 /** One agent and model of GET /api/costs. */
