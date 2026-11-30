@@ -15,6 +15,7 @@ from applai.profile import DATA_DIR_VARIABLE
 
 SETTINGS_FILE = "settings.yaml"
 DEFAULT_REVIEW_MIN_SCORE = 40  # the lowest Triage score the To review screen proposes
+DEFAULT_CONTROL_WINDOW, DEFAULT_CONTROL_MIN_LABELS, DEFAULT_CONTROL_MAX_RATE = 20, 20, 10
 
 
 class SettingsError(Exception):
@@ -26,6 +27,30 @@ def review_min_score(data_dir: Path | str | None = None) -> int:
     value = _read(data_dir).get("review_min_score", DEFAULT_REVIEW_MIN_SCORE)
     if type(value) is not int or not 0 <= value <= 100:
         raise SettingsError(f"{SETTINGS_FILE}: review_min_score must be a whole number, 0 to 100")
+    return value
+
+
+def control_window(data_dir: Path | str | None = None) -> int:
+    """How many of a level's latest labels its correction rate counts (ADR 0004)."""
+    return _whole(data_dir, "control_window", DEFAULT_CONTROL_WINDOW, 1)
+
+
+def control_min_labels(data_dir: Path | str | None = None) -> int:
+    """How many labels a level needs in its window before it can have autonomy."""
+    return _whole(data_dir, "control_min_labels", DEFAULT_CONTROL_MIN_LABELS, 1)
+
+
+def control_max_rate(data_dir: Path | str | None = None) -> int:
+    """The highest correction rate, in percent, of a level that has autonomy."""
+    return _whole(data_dir, "control_max_rate", DEFAULT_CONTROL_MAX_RATE, 0, 100)
+
+
+def _whole(data_dir: Path | str | None, name: str, default: int, low: int,
+           high: int | None = None) -> int:  # fmt: skip
+    value = _read(data_dir).get(name, default)
+    if type(value) is not int or value < low or (high is not None and value > high):
+        bounds = f"{low} or more" if high is None else f"{low} to {high}"
+        raise SettingsError(f"{SETTINGS_FILE}: {name} must be a whole number, {bounds}")
     return value
 
 

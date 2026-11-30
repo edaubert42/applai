@@ -251,6 +251,23 @@ export interface ScanStatus {
   last_24h: Record<string, number>;
 }
 
+/** One level of GET /api/control (src/applai/control.py): its latest labels, at most the window. */
+export interface LevelRate {
+  level: "offer" | "answers" | "form" | "application";
+  labels: number;
+  corrections: number;
+  rate: number | null; // percent; null with no label
+  status: "autonomy" | "you_check" | "not_enough";
+}
+
+/** GET /api/control: the thresholds of settings.yaml, and each level's rate. */
+export interface Control {
+  window: number;
+  min_labels: number;
+  max_rate: number; // percent
+  levels: LevelRate[];
+}
+
 export type ServiceState = "green" | "orange" | "red";
 
 /** One row of /api/services; the state and the hint are computed by the API (src/applai/services.py). */
@@ -359,6 +376,7 @@ export const api = {
         : requestEmpty("POST", `/api/applications/${id}/review`),
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
+  control: () => request<Control>("GET", "/api/control"),
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),
 };

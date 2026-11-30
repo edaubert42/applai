@@ -32,6 +32,7 @@ from applai import browser, correct, demo_fill, notion, reread, review_form, tra
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
 from applai.capture import find_form
+from applai.control import Control, level_rates
 from applai.database import open_database
 from applai.details import IMAGE_TYPES, LOGOS_DIR
 from applai.drafting import AGENT as DRAFTING
@@ -680,6 +681,15 @@ def drop_application(
     _run_gate(
         session, lambda: validation.drop_application(session, LOCAL_USER_ID, application_id, body)
     )
+
+
+@api.get("/control")
+def control(session: _Session, request: Request) -> Control:
+    """Each level's correction rate over its window, and whether it has autonomy (ADR 0004)."""
+    try:
+        return level_rates(session, LOCAL_USER_ID, request.app.state.data_dir)
+    except SettingsError as error:
+        raise HTTPException(500, str(error)) from None
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.

@@ -214,6 +214,18 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
     assert isolated == []
 
 
+def test_the_demo_serves_the_four_levels_of_insights(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    response = _run_demo(monkeypatch, lambda client: client.get("/api/control"))
+
+    assert response.status_code == 200
+    levels = {level["level"]: level for level in response.json()["levels"]}
+    assert list(levels) == ["offer", "answers", "form", "application"]
+    assert all(level["status"] == "not_enough" for level in levels.values())
+    assert isolated == []
+
+
 def test_the_offers_after_the_first_ten_wait_in_to_review_for_the_visitor(
     monkeypatch: pytest.MonkeyPatch, isolated: list[object]
 ):
