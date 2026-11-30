@@ -11,6 +11,7 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from markupsafe import escape
@@ -211,6 +212,21 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
         assert [s["to_state"] for s in steps if s["kind"] == "gate"] == gates, state
     sent = board["sent"][0]
     assert sent["form_url"] == f"/demo/forms/{sent['id']}"
+    assert isolated == []
+
+
+def test_the_offers_after_the_first_ten_wait_in_to_review_for_the_visitor(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    def visit(client: TestClient) -> list[str]:
+        cards = client.get("/api/review", params={"view": "to_review"}).json()
+        return sorted(card["company"] for card in cards)
+
+    waiting = _run_demo(monkeypatch, visit)
+
+    names = sorted(demo.OFFERS.glob("*.yaml"))[demo.DECIDED :]
+    assert len(names) >= 10
+    assert waiting == sorted(yaml.safe_load(p.read_text())["company"] for p in names)
     assert isolated == []
 
 

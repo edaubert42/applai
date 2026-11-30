@@ -59,7 +59,7 @@ function Shell() {
             </button>
           ))}
         </nav>
-        <ServicesChip scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} />
+        {!demo && <ServicesChip scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} />}
       </header>
       <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6">
         <h1 className="mb-4 text-2xl font-semibold">{t(`nav.${page}`)}</h1>
