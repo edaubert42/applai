@@ -309,19 +309,6 @@ function ApplicationRow({
       <time dateTime={row.changed_at} className="text-sm text-muted">
         {formatTime(row.changed_at)}
       </time>
-      <a href={row.url} target="_blank" rel="noreferrer" className={button}>
-        {t("applications.offer")}
-      </a>
-      {form.url && (
-        <a href={form.url} target="_blank" rel="noreferrer" className={button}>
-          {t("applications.form")}
-        </a>
-      )}
-      {row.id !== null && (
-        <button type="button" onClick={() => onTrace(row)} className={button}>
-          {t("trace.open")}
-        </button>
-      )}
       {row.id !== null && row.state === "drafted" && (
         <button type="button" onClick={() => onCorrect(row)} className={button}>
           {t("correct.open")}
@@ -332,11 +319,41 @@ function ApplicationRow({
           {t("validation.open")}
         </button>
       )}
-      {canDrop && !dropping && (
-        <button type="button" onClick={onDrop} className={button}>
-          {t("validation.drop")}
-        </button>
-      )}
+      {/* The current step's action stays on the row; the others wait behind « ⋯ ». */}
+      <details className="relative">
+        <summary aria-label={t("applications.more")} className={`${button} list-none`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        </summary>
+        <div className="absolute right-0 z-10 mt-2 flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg">
+          <a href={row.url} target="_blank" rel="noreferrer" className={button}>
+            {t("applications.offer")}
+          </a>
+          {form.url && (
+            <a href={form.url} target="_blank" rel="noreferrer" className={button}>
+              {t("applications.form")}
+            </a>
+          )}
+          {row.id !== null && (
+            <button type="button" onClick={() => onTrace(row)} className={button}>
+              {t("trace.open")}
+            </button>
+          )}
+          {canDrop && !confirmSent && (
+            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+              {t("applications.sent_outside.open")}
+            </button>
+          )}
+          {canDrop && !dropping && (
+            <button type="button" onClick={onDrop} className={button}>
+              {t("validation.drop")}
+            </button>
+          )}
+        </div>
+      </details>
       {canDrop && dropping && (
         <div className="basis-full">
           <DeclinePanel
@@ -354,11 +371,6 @@ function ApplicationRow({
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.drop_failed")}
         </p>
-      )}
-      {canDrop && !confirmSent && (
-        <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-          {t("applications.sent_outside.open")}
-        </button>
       )}
       {canDrop && confirmSent && (
         <div className="flex basis-full flex-wrap items-center gap-3">

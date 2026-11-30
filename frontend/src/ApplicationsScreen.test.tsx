@@ -62,6 +62,29 @@ describe("the Applications dashboard", () => {
     expect(groupNamed(fill(words["applications.group.dropped"], { n: 0 })).getByText(words["applications.none"])).toBeTruthy();
   });
 
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("shows the current step's action on the row and the other actions in a closed menu, in %s", async (language, words) => {
+    await openScreen(undefined, language);
+    const waiting = groupNamed(fill(words["applications.group.waiting"], { n: 2 }));
+    const [drafted, checked] = waiting.getAllByRole("listitem").map((row) => within(row as HTMLElement));
+    const inMenu = (element: HTMLElement) => element.closest("details");
+
+    expect(inMenu(drafted!.getByRole("button", { name: words["correct.open"] }))).toBeNull();
+    expect(inMenu(checked!.getByRole("button", { name: words["validation.open"] }))).toBeNull();
+    const menu = drafted!.getByLabelText(words["applications.more"]).closest("details") as HTMLDetailsElement;
+    expect(menu.open).toBe(false);
+    for (const action of [
+      drafted!.getByRole("link", { name: words["applications.offer"] }),
+      drafted!.getByRole("button", { name: words["trace.open"] }),
+      drafted!.getByRole("button", { name: words["applications.sent_outside.open"] }),
+      drafted!.getByRole("button", { name: words["validation.drop"] }),
+    ]) {
+      expect(inMenu(action)).toBe(menu);
+    }
+  });
+
   it("keeps the API's order inside a group", async () => {
     await openScreen();
 
