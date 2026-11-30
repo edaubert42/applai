@@ -1,0 +1,281 @@
+"""Capture desktop PNG screenshots of `applai demo` or local HTML, and publish PR diffs.
+
+Usage: python3 tools/screenshot.py SCREEN [OUT] | --html FILE [OUT] | --screen
+       | --publish PR REPO HEAD SCREEN BEFORE AFTER | --comment-error PR HEAD SCREEN REASON
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from contextlib import nullcontext
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, cast
+
+from demo_gif import ROOT, running_demo
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, ViewportSize, sync_playwright
+from questions import BOT, comments
+
+Run = Callable[..., subprocess.CompletedProcess[str]]
+SCREENS = ("review", "applications", "validation", "correct", "trace", "settings", "insights")
+DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-screenshots -->"
+VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
+_CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
+_SECTION = re.compile(r"^##\s+Screen\s*$(.*?)(?=^##\s+|\Z)", re.M | re.S | re.I)
+_SETTLE_JS = (
+    "async () => { await document.fonts.ready; await Promise.all(Array.from(document.images)"
+    ".map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))); }"
+)
+_TAB_WAIT = {"insights": ("Insights", ("Autonomie", "Coût")), "settings": ("Réglages", ("Agents",))}
+
+
+class ScreenshotError(Exception):
+    pass
+
+
+def _check_png(data: bytes) -> None:
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ScreenshotError("empty or invalid PNG")
+
+
+def _open_screen(page: Page, base: str, screen: str) -> None:
+    errors: list[object] = []
+    page.on("pageerror", lambda err: errors.append(err))
+    page.goto(base, wait_until="domcontentloaded")
+    page.get_by_role("navigation").wait_for()
+    waiting = page.get_by_role("heading", name=re.compile("En attente de vous"))
+    if screen in ("applications", "correct", "validation"):
+        page.get_by_role("button", name="Candidatures").click()
+        back = page.get_by_role("button", name="Retour")
+        waiting.or_(back).first.wait_for()
+        if back.is_visible():
+            back.click()
+        waiting.wait_for()
+    if screen == "correct":
+        page.get_by_role("button", name="Corriger").first.click()
+        page.get_by_role("button", name="Valider les réponses").wait_for()
+    elif screen == "validation":
+        page.get_by_role("button", name="Vérifier").first.click()
+        page.get_by_role("heading", name="Points signalés par la Relecture").wait_for()
+    elif screen == "review":
+        page.get_by_role("button", name="À revoir").click()
+        page.locator("[data-row-id]").first.or_(page.get_by_text("Aucune offre ici.")).wait_for()
+    elif screen == "trace":
+        total = page.get_by_test_id("trace-total")
+        total.or_(waiting).first.wait_for()
+        if not total.is_visible():
+            page.get_by_label("Plus d\u2019actions").first.click()
+            page.get_by_role("button", name="Trace").first.click()
+            total.wait_for()
+    elif screen in _TAB_WAIT:
+        tab, headings = _TAB_WAIT[screen]
+        page.get_by_role("button", name=tab).click()
+        for title in headings:
+            page.get_by_role("heading", name=title).wait_for()
+    if errors:
+        raise ScreenshotError(f"screen '{screen}' raised a page error: {errors[0]}")
+
+
+def _render(out: Path, label: str, load: Callable[[Page], object], timeout_ms: int) -> None:
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
+                page.set_default_timeout(timeout_ms)
+                load(page)
+                page.evaluate(_SETTLE_JS)
+                data = page.screenshot(full_page=True)
+            finally:
+                browser.close()
+    except PlaywrightError as error:
+        raise ScreenshotError(f"{label} failed to load: {error}") from error
+    _check_png(data)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+
+
+def capture_screen(
+    screen: str,
+    out: Path,
+    *,
+    base: str | None = None,
+    root: Path = ROOT,
+    timeout_ms: int = TIMEOUT_MS,
+) -> None:
+    if screen not in SCREENS:
+        raise ScreenshotError(f"unknown screen '{screen}'; expected {', '.join(SCREENS)}")
+    try:
+        with nullcontext(base) if base is not None else running_demo(root=root) as url:
+            _render(out, f"screen '{screen}'", lambda p: _open_screen(p, url, screen), timeout_ms)
+    except RuntimeError as error:
+        raise ScreenshotError(f"screen '{screen}' failed to load: {error}") from error
+
+
+def capture_html(html_path: Path, out: Path, *, timeout_ms: int = TIMEOUT_MS) -> None:
+    if not html_path.is_file():
+        raise ScreenshotError(f"HTML file not found: {html_path}")
+    uri = html_path.resolve().as_uri()
+    _render(out, f"HTML '{html_path}'", lambda p: p.goto(uri, wait_until="load"), timeout_ms)
+
+
+def screen_from_issue(body: str) -> str:
+    if not (match := _SECTION.search(body)):
+        return DEFAULT_SCREEN
+    lines = [
+        t for raw in match.group(1).splitlines()
+        if (t := raw.strip().lstrip("-* ").strip()) and not t.startswith("<!--")
+    ]  # fmt: skip
+    if not lines:
+        return DEFAULT_SCREEN
+    token = lines[0].split()[0].strip("`.,:;()[]").lower()
+    if token in SCREENS:
+        return token
+    quoted = [q.strip().lower() for q in re.findall(r"`([^`]+)`", match.group(1))]
+    return next((name for name in quoted if name in SCREENS), token)
+
+
+def resolve_screen(run: Run, pr_body: str) -> str:
+    if not (match := _CLOSES.search(pr_body)):
+        return DEFAULT_SCREEN
+    issue = int(match.group(1))
+    cmd = ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{issue}", "--jq", ".body"]
+    done = run(cmd, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ScreenshotError(f"could not read issue #{issue}: {done.stderr.strip()}")
+    return screen_from_issue(done.stdout)
+
+
+def _git(
+    cwd: Path, env: dict[str, str], *args: str, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=env, check=check, capture_output=True, text=True
+    )
+
+
+def push_screenshots(
+    pr: int, before: Path, after: Path, *, remote: str, token: str | None = None, attempts: int = 3
+) -> str:
+    before_bytes, after_bytes = before.read_bytes(), after.read_bytes()
+    _check_png(before_bytes)
+    _check_png(after_bytes)
+    env = dict(os.environ)
+    if token and remote.startswith("https://github.com/"):
+        auth = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+        env.update(
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {auth}",
+        )
+    email, last_err = f"41898282+{BOT}@users.noreply.github.com", ""
+    for _ in range(attempts):
+        with TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, env, "init", "-q")
+            fetched = _git(repo, env, "fetch", "--depth=1", remote, BRANCH, check=False)
+            if fetched.returncode == 0:
+                _git(repo, env, "checkout", "-q", "-B", BRANCH, "FETCH_HEAD")
+            elif "couldn't find remote ref" in fetched.stderr:
+                _git(repo, env, "checkout", "-q", "--orphan", BRANCH)
+            else:
+                raise ScreenshotError(f"could not reach {BRANCH}: {fetched.stderr.strip()}")
+            folder = repo / f"pr-{pr}"
+            folder.mkdir(exist_ok=True)
+            (folder / "before.png").write_bytes(before_bytes)
+            (folder / "after.png").write_bytes(after_bytes)
+            _git(repo, env, "add", f"pr-{pr}")
+            if _git(repo, env, "diff", "--cached", "--quiet", check=False).returncode != 0:
+                _git(
+                    repo, env, "-c", f"user.name={BOT}", "-c", f"user.email={email}",
+                    "commit", "-q", "-m", f"PR #{pr} screenshots",
+                )  # fmt: skip
+            sha = _git(repo, env, "rev-parse", "HEAD").stdout.strip()
+            pushed = _git(repo, env, "push", remote, f"HEAD:refs/heads/{BRANCH}", check=False)
+            if pushed.returncode == 0:
+                return sha
+            last_err = pushed.stderr.strip()
+    raise ScreenshotError(f"push to {BRANCH} failed: {last_err}")
+
+
+def comment_body(
+    screen: str, head_sha: str, *, repo: str = "", pr: int = 0, shot_sha: str = "", error: str = ""
+) -> str:
+    short = head_sha[:7]
+    if error:
+        return f"{MARKER}\nScreenshot failed (`{screen}` on `{short}`): {error.strip()}"
+    base = f"https://raw.githubusercontent.com/{repo}/{shot_sha}/pr-{pr}"
+    return (
+        f"{MARKER}\nScreen: `{screen}` (`{short}` vs `main`)\n\n"
+        f"| Before (`main`) | After (`{short}`) |\n|---|---|\n"
+        f"| ![Before]({base}/before.png) | ![After]({base}/after.png) |"
+    )
+
+
+def upsert_comment(run: Run, pr: int, body: str) -> None:
+    try:
+        thread = comments(run, pr)
+    except subprocess.CalledProcessError as error:
+        raise ScreenshotError(f"comment failed: {(error.stderr or '').strip()}") from error
+    existing = next(
+        (
+            int(c["id"])
+            for c in thread
+            if str(cast(dict[str, Any], c.get("user") or {}).get("login") or "") == BOT
+            and MARKER in str(c.get("body") or "")
+        ),
+        None,
+    )
+    method = "PATCH" if existing is not None else "POST"
+    ep = f"issues/comments/{existing}" if existing is not None else f"issues/{pr}/comments"
+    cmd = ["gh", "api", "-X", method, f"repos/{{owner}}/{{repo}}/{ep}", "-f", f"body={body}"]
+    if (done := run(cmd, capture_output=True, text=True)).returncode != 0:
+        raise ScreenshotError(f"comment failed: {done.stderr.strip()}")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--html", type=Path)
+    p.add_argument("--root", type=Path, default=ROOT)
+    p.add_argument("--screen", action="store_true")
+    p.add_argument("--publish", nargs=6)
+    p.add_argument("--comment-error", nargs=4)
+    p.add_argument("pos", nargs="*")
+    a = p.parse_args(argv)
+    try:
+        if a.screen:
+            print(resolve_screen(subprocess.run, os.environ.get("PR_BODY", "")))
+        elif a.publish:
+            pr_s, repo, head, screen, before_s, after_s = a.publish
+            pr, remote = int(pr_s), f"https://github.com/{repo}.git"
+            sha = push_screenshots(
+                pr, Path(before_s), Path(after_s), remote=remote, token=os.environ.get("GH_TOKEN")
+            )
+            upsert_comment(
+                subprocess.run, pr, comment_body(screen, head, repo=repo, pr=pr, shot_sha=sha)
+            )
+        elif a.comment_error:
+            pr_s, head, screen, reason = a.comment_error
+            upsert_comment(subprocess.run, int(pr_s), comment_body(screen, head, error=reason))
+        elif a.html is not None and len(a.pos) <= 1:
+            capture_html(a.html, Path(a.pos[0]) if a.pos else a.html.with_suffix(".png"))
+        elif a.html is None and 1 <= len(a.pos) <= 2:
+            out = Path(a.pos[1]) if len(a.pos) == 2 else Path(f"{a.pos[0]}.png")
+            capture_screen(a.pos[0], out, root=a.root)
+        else:
+            raise ScreenshotError("usage: screenshot.py SCREEN [OUT] | --html FILE [OUT]")
+    except (ScreenshotError, ValueError, OSError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

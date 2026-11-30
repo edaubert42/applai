@@ -18,6 +18,8 @@ import struct
 import subprocess
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -190,14 +192,16 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def main(out: Path = OUT) -> int:
+@contextmanager
+def running_demo(root: Path = ROOT, start_within: float = START_WITHIN) -> Generator[str]:
+    """Start `applai demo` on a free port, wait until it answers, and always stop it on exit."""
     port = _free_port()
     env = {name: value for name, value in os.environ.items() if not name.startswith("APPLAI_")}
     env["PORT"] = str(port)
     demo = subprocess.Popen(
         [sys.executable, "-m", "applai", "demo"],
         env=env,
-        cwd=ROOT,
+        cwd=root,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -208,21 +212,33 @@ def main(out: Path = OUT) -> int:
         with httpx2.Client() as http:
             while True:
                 if demo.poll() is not None:
-                    raise GifError("applai demo stopped before it answered")
+                    raise RuntimeError("applai demo stopped before it answered")
                 try:
                     http.get(f"{base}/api/applications").raise_for_status()
                     break
                 except httpx2.HTTPError as error:
-                    if time.monotonic() - started > START_WITHIN:
-                        raise GifError(f"applai demo did not answer in {START_WITHIN} s") from error
+                    if time.monotonic() - started > start_within:
+                        raise RuntimeError(
+                            f"applai demo did not answer in {start_within} s"
+                        ) from error
                     time.sleep(0.2)
-        save_gif(_assemble(_record(base)), out)
-    except GifError as error:
-        print(f"FAIL: {error}", file=sys.stderr)
-        return 1
+        yield base
     finally:
         demo.terminate()
-        demo.communicate(timeout=10)
+        try:
+            demo.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            demo.kill()
+            demo.communicate()
+
+
+def main(out: Path = OUT) -> int:
+    try:
+        with running_demo() as base:
+            save_gif(_assemble(_record(base)), out)
+    except (GifError, RuntimeError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
     print(f"{out}: {gif_seconds(out.read_bytes()):.0f} s, {out.stat().st_size // 1024} KB")
     return 0
 
