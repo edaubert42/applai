@@ -2,7 +2,7 @@
 
 Claude agents that prepare my job applications, from the job offer to the filled-in form, while I decide at every gate and remain the only one who can send.
 
-![The demo: offers triaged with a score, a cover letter whose every sentence cites a verified fact, the candidate's check, and the timeline of models and costs](docs/demo.gif)
+![The demo: offers scored by Triage, one offer in short with its pros and cons, the applications in progress, Review's check of the filled form, and final validation](docs/demo.gif)
 
 **[▶ Try the live demo](https://applai-production-5a4220b3.up.railway.app)**: a fictional candidate, recorded agent runs, nothing is ever sent. The first load takes a few seconds.
 
