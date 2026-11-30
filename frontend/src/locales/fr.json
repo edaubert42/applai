@@ -118,6 +118,8 @@
   "screened.rule.contract": "contrat non visé",
   "screened.rule.years": "trop d’expérience demandée",
   "screened.rule.location": "lieu hors zone",
+  "screened.rule.fixed_term": "CDD trop court",
+  "screened.rule.board": "annonce publiée uniquement sur des sites non fiables",
   "screened.rescue": "Repêcher",
   "applications.error": "Les candidatures n’ont pas pu être chargées.",
   "applications.drop_failed": "Abandon non enregistré : réessayez.",
