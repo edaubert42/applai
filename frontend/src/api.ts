@@ -268,7 +268,30 @@ export interface Control {
   levels: LevelRate[];
 }
 
-export type ServiceState = "green" | "orange" | "red";
+/** One agent and model of GET /api/costs. */
+export interface AgentCost {
+  agent: string;
+  model: string;
+  runs: number;
+  cost_usd: number;
+}
+
+/** GET /api/costs (src/applai/costs.py): volumes and estimated costs at API list price, since the start. */
+export interface Costs {
+  offers_read: number;
+  applications_prepared: number;
+  applications_sent: number;
+  total_cost_usd: number;
+  cost_per_application_prepared: number;
+  triage_cost_per_offer_read: number;
+  rewrites: number;
+  rewrites_per_application_prepared: number;
+  rewrite_cost_usd: number;
+  rewrite_cost_per_application_prepared: number;
+  agents: AgentCost[]; // most expensive first
+}
+
+export type ServiceState ="green" | "orange" | "red";
 
 /** One row of /api/services; the state and the hint are computed by the API (src/applai/services.py). */
 export interface Service {
@@ -377,6 +400,7 @@ export const api = {
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   control: () => request<Control>("GET", "/api/control"),
+  costs: () => request<Costs>("GET", "/api/costs"),
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),
 };

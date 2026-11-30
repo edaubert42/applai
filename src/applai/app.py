@@ -33,6 +33,7 @@ from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
 from applai.capture import find_form
 from applai.control import Control, level_rates
+from applai.costs import Costs, costs
 from applai.database import open_database
 from applai.details import IMAGE_TYPES, LOGOS_DIR
 from applai.drafting import AGENT as DRAFTING
@@ -690,6 +691,12 @@ def control(session: _Session, request: Request) -> Control:
         return level_rates(session, LOCAL_USER_ID, request.app.state.data_dir)
     except SettingsError as error:
         raise HTTPException(500, str(error)) from None
+
+
+@api.get("/costs")
+def agent_costs(session: _Session) -> Costs:
+    """What the agents cost since the start, from the trace: volumes, averages, per agent."""
+    return costs(session, LOCAL_USER_ID)
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.

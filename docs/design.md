@@ -32,6 +32,7 @@ The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on e
 - **Réglages**, one column of 860 px: an Apparence block (a sun for Jour, a moon for Nuit) and a separate Langue block, each a pill pair with the current one in `primary`; then, per category, one block per service, like those two: its logo (40 px), its name (under it, on one line, an agent's model and, when not green, what to do), and on the right its state as a coloured light with a halo, the words as its accessible name and tooltip.
 - **Pages**: À revoir / To review, Candidatures / Applications, Insights, Réglages / Settings. Each has its title.
 - **Insights**, one column of 860 px: the section Autonomie, one `surface` block per level (offer, answers, form, full application): its name, a bar of its correction rate on `raised` with a mark at the threshold, « 8 % · 24 vérifiées » in `muted`, and a pill « Autonome » (`plus`), « Tu vérifies » (`unknown`) or « Pas encore assez » (`muted` on `raised`).
+  Below it, the section Coût: five figures (offers read, applications prepared, sent, estimated total, cost per application prepared), a line « 1,4 retouche par candidature, 0,09 $ », then one block per agent and model, most expensive first, with a bar of its cost; Triage adds its cost per offer read.
 - **Settings**: dark and French by default; the candidate's choice is kept in `localStorage`.
 - **Strings**: all in `frontend/src/locales/{fr,en}.json`; the lint fails on a literal string in JSX.
 

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BrowserStatus, Card, Control, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
+  Answer, Applications, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
 } from "./api";
 
 export interface Call {
@@ -232,6 +232,22 @@ export function aControl(overrides: Partial<Control> = {}): Control {
       { level: "answers", labels: 20, corrections: 3, rate: 15, status: "you_check" },
       { level: "form", labels: 1, corrections: 0, rate: 0, status: "not_enough" },
       { level: "application", labels: 0, corrections: 0, rate: null, status: "not_enough" },
+    ],
+    ...overrides,
+  };
+}
+
+/** Ten offers read and 5 applications prepared, one of them sent; Drafting costs the most. */
+export function aCosts(overrides: Partial<Costs> = {}): Costs {
+  return {
+    offers_read: 10, applications_prepared: 5, applications_sent: 1,
+    total_cost_usd: 1.8, cost_per_application_prepared: 0.36, triage_cost_per_offer_read: 0.002,
+    rewrites: 7, rewrites_per_application_prepared: 1.4, rewrite_cost_usd: 0.45,
+    rewrite_cost_per_application_prepared: 0.09,
+    agents: [
+      { agent: "drafting", model: "claude-opus-5-5", runs: 12, cost_usd: 1.5 },
+      { agent: "review", model: "claude-sonnet-5-5", runs: 5, cost_usd: 0.28 },
+      { agent: "triage", model: "claude-haiku-5-5", runs: 10, cost_usd: 0.02 },
     ],
     ...overrides,
   };

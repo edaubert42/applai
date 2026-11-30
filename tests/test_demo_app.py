@@ -226,6 +226,33 @@ def test_the_demo_serves_the_four_levels_of_insights(
     assert isolated == []
 
 
+def test_the_demo_costs_are_those_recorded_with_its_replayed_runs(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    def visit(client: TestClient) -> dict[str, Any]:
+        board = client.get("/api/applications").json()
+        rows = [row for group in board.values() for row in group]
+        traces = [client.get(f"/api/applications/{row['id']}/trace").json() for row in rows]
+        drafted = [
+            t
+            for t in traces
+            if any(s["kind"] == "run" and s["agent"] == "drafting" for s in t["steps"])
+        ]
+        return {"costs": client.get("/api/costs").json(), "drafted": drafted,
+                "sent": len(board["sent"])}  # fmt: skip
+
+    seen = _run_demo(monkeypatch, visit)
+
+    costs = seen["costs"]
+    assert seen["drafted"]
+    assert costs["applications_prepared"] == len(seen["drafted"])
+    assert costs["applications_sent"] == seen["sent"]
+    assert costs["offers_read"] >= costs["applications_prepared"]
+    assert costs["total_cost_usd"] >= sum(t["total_cost_usd"] for t in seen["drafted"]) > 0
+    assert costs["agents"][0]["agent"] == "drafting"  # Opus: the most expensive
+    assert isolated == []
+
+
 def test_the_offers_after_the_first_ten_wait_in_to_review_for_the_visitor(
     monkeypatch: pytest.MonkeyPatch, isolated: list[object]
 ):
