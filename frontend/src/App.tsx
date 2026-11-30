@@ -1,13 +1,14 @@
 import { useCallback, useState } from "react";
 import ApplicationsScreen from "./ApplicationsScreen";
 import { DemoProvider, useDemo } from "./demo";
+import InsightsScreen from "./InsightsScreen";
 import Mark from "./Mark";
 import ReviewScreen from "./ReviewScreen";
 import ServicesChip from "./ServicesChip";
 import SettingsScreen from "./SettingsScreen";
 import { SettingsProvider, useSettings } from "./settings";
 
-const pages = ["review", "applications", "control", "settings"] as const;
+const pages = ["review", "applications", "insights", "settings"] as const;
 type Page = (typeof pages)[number];
 
 const pill = "min-h-11 cursor-pointer rounded-pill px-5 font-medium focus-visible:outline-2 focus-visible:outline-link";
@@ -70,9 +71,7 @@ function Shell() {
         ) : page === "settings" ? (
           <SettingsScreen />
         ) : (
-          <section className="rounded-card border border-border bg-surface p-8 text-muted">
-            {t("page.empty")}
-          </section>
+          <InsightsScreen />
         )}
       </main>
     </div>

@@ -47,7 +47,7 @@ class Control(BaseModel):
     levels: list[LevelRate]
 
 
-def control(session: Session, user_id: int, data_dir: Path) -> Control:
+def level_rates(session: Session, user_id: int, data_dir: Path) -> Control:
     """Each level's rate. Raises SettingsError when a threshold in settings.yaml is invalid."""
     window, min_labels = control_window(data_dir), control_min_labels(data_dir)
     max_rate = control_max_rate(data_dir)
@@ -75,12 +75,9 @@ def _corrections(session: Session, user_id: int, kinds: tuple[str, ...], window:
 
 
 def _applications(session: Session, user_id: int, window: int) -> list[bool]:
-    latest = (
-        select(func.max(Label.id))
-        .where(Label.user_id == user_id, Label.level == APPLICATION_LEVEL,
-               Label.decision == VALIDATED)  # fmt: skip
-        .group_by(Label.application_id)
-    )
+    finals = select(func.max(Label.id)).where(Label.user_id == user_id)
+    finals = finals.where(Label.level == APPLICATION_LEVEL, Label.decision == VALIDATED)
+    latest = finals.group_by(Label.application_id)
     validated = select(Label.application_id).where(Label.id.in_(latest))
     ids = list(session.scalars(validated.order_by(Label.id.desc()).limit(window)))
     corrected = set(

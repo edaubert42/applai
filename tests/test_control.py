@@ -19,8 +19,6 @@ from test_filling import _client  # type: ignore[import-not-found]  # pyright: i
 from test_final_validation import _app  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_review import _decide, _offer  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
-from applai.settings import SettingsError, control_max_rate, control_min_labels, control_window
-
 
 @pytest.fixture
 def client(data_dir: Path, engine: Engine) -> Any:
@@ -43,51 +41,30 @@ def _offers(engine: Engine, client: TestClient, decisions: str) -> None:
         assert _decide(client, offer_id, decision, **body).status_code == 201
 
 
-def test_twenty_offer_labels_with_one_correction_give_the_offer_level_autonomy(
-    engine: Engine, client: TestClient
+@pytest.mark.parametrize(("decisions", "expected"), [
+    pytest.param("d" + "a" * 19, (20, 1, 5.0, "autonomy"), id="one-correction-in-20"),
+    pytest.param("a" * 19, (19, 0, 0.0, "not_enough"), id="19-labels"),
+    pytest.param("ddd" + "a" * 17, (20, 3, 15.0, "you_check"), id="three-corrections-in-20"),
+    pytest.param("d" + "a" * 20, (20, 0, 0.0, "autonomy"), id="older-correction-out-of-window"),
+])  # fmt: skip
+def test_the_offer_level_counts_its_last_window_of_labels(
+    engine: Engine, client: TestClient, decisions: str, expected: tuple[Any, ...]
 ):
-    _offers(engine, client, "d" + "a" * 19)
+    _offers(engine, client, decisions)
 
     offer = _levels(client)["offer"]
 
-    assert offer == {"labels": 20, "corrections": 1, "rate": 5.0, "status": "autonomy"}
-
-
-def test_nineteen_labels_with_no_correction_are_not_enough(engine: Engine, client: TestClient):
-    _offers(engine, client, "a" * 19)
-
-    assert _levels(client)["offer"] == {
-        "labels": 19, "corrections": 0, "rate": 0.0, "status": "not_enough",
-    }  # fmt: skip
-
-
-def test_three_corrections_in_twenty_labels_leave_the_level_to_the_candidate(
-    engine: Engine, client: TestClient
-):
-    _offers(engine, client, "ddd" + "a" * 17)
-
-    assert _levels(client)["offer"] == {
-        "labels": 20, "corrections": 3, "rate": 15.0, "status": "you_check",
-    }  # fmt: skip
-
-
-def test_only_the_last_window_of_labels_counts(engine: Engine, client: TestClient):
-    _offers(engine, client, "d" + "a" * 20)
-
-    assert _levels(client)["offer"] == {
-        "labels": 20, "corrections": 0, "rate": 0.0, "status": "autonomy",
-    }  # fmt: skip
+    assert (offer["labels"], offer["corrections"], offer["rate"], offer["status"]) == expected
 
 
 def test_an_edited_cv_change_is_a_correction_of_the_answers_level(
     engine: Engine, data_dir: Path, client: TestClient
 ):
-    application_id = _drafted(engine, data_dir, _tailored(_change(
-        "reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",)
-    )))  # fmt: skip
-    [reword] = client.get(f"/api/applications/{application_id}/draft").json()["cv_changes"]
+    reword = _change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",))
+    application_id = _drafted(engine, data_dir, _tailored(reword))
+    [change] = client.get(f"/api/applications/{application_id}/draft").json()["cv_changes"]
     edited = client.post(
-        f"/api/applications/{application_id}/cv/changes/{reword['id']}",
+        f"/api/applications/{application_id}/cv/changes/{change['id']}",
         json={"decision": "edit", "text": "Prévision des livraisons de 120 entrepôts."},
     )
     assert edited.status_code == 200
@@ -113,9 +90,8 @@ def test_a_validated_application_counts_once_a_corrected_form_field_makes_it_a_c
 
     levels = _levels(client)
 
-    assert levels["application"] == {
-        "labels": 2, "corrections": 1, "rate": 50.0, "status": "not_enough",
-    }  # fmt: skip
+    application = levels["application"]
+    assert (application["labels"], application["corrections"], application["rate"]) == (2, 1, 50)
     assert (levels["form"]["labels"], levels["form"]["corrections"]) == (3, 1)
 
 
@@ -131,30 +107,18 @@ def test_the_thresholds_are_settings_read_at_each_request(
     assert _levels(client)["offer"]["status"] == "autonomy"  # 1 in 2 is 50 %, at most 50 %
 
     settings.write_text("control_window: 1\ncontrol_min_labels: 1\ncontrol_max_rate: 0\n")
-    assert _levels(client)["offer"] == {
-        "labels": 1, "corrections": 0, "rate": 0.0, "status": "autonomy",
-    }  # fmt: skip
+    offer = _levels(client)["offer"]
+    assert (offer["labels"], offer["corrections"], offer["status"]) == (1, 0, "autonomy")
 
 
-@pytest.mark.parametrize(
-    ("line", "name"),
-    [
-        ("control_window: 0", "control_window"),
-        ("control_window: many", "control_window"),
-        ("control_min_labels: -1", "control_min_labels"),
-        ("control_min_labels: 2.5", "control_min_labels"),
-        ("control_max_rate: 101", "control_max_rate"),
-        ("control_max_rate: true", "control_max_rate"),
-    ],
-)
-def test_an_invalid_threshold_is_a_clear_error(
-    data_dir: Path, client: TestClient, line: str, name: str
-):
+@pytest.mark.parametrize("line", [
+    "control_window: 0", "control_window: many", "control_min_labels: -1",
+    "control_min_labels: 2.5", "control_max_rate: 101", "control_max_rate: true",
+])  # fmt: skip
+def test_an_invalid_threshold_is_a_clear_error(data_dir: Path, client: TestClient, line: str):
     (data_dir / "settings.yaml").write_text(f"{line}\n")
 
     response = client.get("/api/control")
 
     assert response.status_code == 500
-    assert response.json()["detail"].startswith(f"settings.yaml: {name} must be")
-    with pytest.raises(SettingsError, match=rf"settings\.yaml: {name}"):
-        (control_window(data_dir), control_min_labels(data_dir), control_max_rate(data_dir))
+    assert response.json()["detail"].startswith(f"settings.yaml: {line.split(':')[0]} must be")

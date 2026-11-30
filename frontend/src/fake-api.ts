@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BrowserStatus, Card, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
+  Answer, Applications, BrowserStatus, Card, Control, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
 } from "./api";
 
 export interface Call {
@@ -219,6 +219,20 @@ export function aCvChange(overrides: Partial<CvChange> = {}): CvChange {
     new_items: null,
     facts: [{ id: "F2", text: "Retards de livraison réduits de 20 % en 2024." }],
     status: "pending",
+    ...overrides,
+  };
+}
+
+/** The default thresholds, and one level in each status; the full application has no label yet. */
+export function aControl(overrides: Partial<Control> = {}): Control {
+  return {
+    window: 20, min_labels: 20, max_rate: 10,
+    levels: [
+      { level: "offer", labels: 20, corrections: 1, rate: 5, status: "autonomy" },
+      { level: "answers", labels: 20, corrections: 3, rate: 15, status: "you_check" },
+      { level: "form", labels: 1, corrections: 0, rate: 0, status: "not_enough" },
+      { level: "application", labels: 0, corrections: 0, rate: null, status: "not_enough" },
+    ],
     ...overrides,
   };
 }

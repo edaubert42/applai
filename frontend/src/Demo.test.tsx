@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { ApplicationTrace } from "./api";
-import { aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
+import { aControl, aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -23,6 +23,7 @@ function renderApp(demo: boolean, language: "fr" | "en" = "fr", routes: Record<s
     "GET /api/health": health(demo),
     "GET /api/applications/7/trace": TRACE,
     "GET /api/applications/3/review": aFormReview({ application_id: 3, offer_id: 3, title: "Analyste logistique", state: "validated" }),
+    "GET /api/control": aControl(),
     ...routes,
   });
   if (language === "en") localStorage.setItem("applai.language", "en");
@@ -37,10 +38,14 @@ describe("the demo", () => {
     const w = words[language];
     renderApp(true, language);
 
-    for (const page of ["review", "applications", "control", "settings"] as const) {
+    for (const page of ["review", "applications", "insights", "settings"] as const) {
       fireEvent.click(screen.getByRole("button", { name: w[`nav.${page}`] }));
       await heading1(w[`nav.${page}`]);
       expect((await screen.findByRole("note")).textContent).toBe(w["demo.banner"]);
+      if (page === "insights") {
+        expect(await screen.findAllByRole("listitem", { name: /./ })).toHaveLength(4); // the four levels
+        expect(screen.queryByRole("alert")).toBeNull();
+      }
     }
     expect(w["demo.banner"]).toBe(language === "fr" ? "Démo" : "Demo");
   });

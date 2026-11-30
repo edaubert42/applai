@@ -28,20 +28,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from applai import (
-    browser,
-    control,
-    correct,
-    demo_fill,
-    notion,
-    reread,
-    review_form,
-    trace,
-    validation,
-)
+from applai import browser, correct, demo_fill, notion, reread, review_form, trace, validation
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
 from applai.capture import find_form
+from applai.control import Control, level_rates
 from applai.database import open_database
 from applai.details import IMAGE_TYPES, LOGOS_DIR
 from applai.drafting import AGENT as DRAFTING
@@ -693,10 +684,10 @@ def drop_application(
 
 
 @api.get("/control")
-def control_rates(session: _Session, request: Request) -> control.Control:
+def control(session: _Session, request: Request) -> Control:
     """Each level's correction rate over its window, and whether it has autonomy (ADR 0004)."""
     try:
-        return control.control(session, LOCAL_USER_ID, request.app.state.data_dir)
+        return level_rates(session, LOCAL_USER_ID, request.app.state.data_dir)
     except SettingsError as error:
         raise HTTPException(500, str(error)) from None
 
