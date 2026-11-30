@@ -18,6 +18,7 @@ its answers only, and CV tailoring, decided at the first gate, does not run agai
 
 import json
 import re
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from enum import StrEnum
 from pathlib import Path
@@ -89,7 +90,8 @@ the candidate's targets, base answers, and the facts about the candidate you may
   sentences, 300 words at most in all, with no address, no greeting and no sign-off: they
   are added for you.
 - rejected, when given: the candidate rejected your earlier text for that field, for the
-  reason they give. Write it again, following their reason.
+  reason they give, or left remarks on passages and/or an instruction. Write it again,
+  following every remark and instruction.
 - short, when given: write the cover_letter again as a shorter version, 150 to 200 words in
   all, keeping 3 to 4 paragraphs, cited sentences, and no address, greeting or sign-off.
 
@@ -384,14 +386,23 @@ def _text(
 
 
 def redraft_answer(
-    runner: AgentRunner, database: Engine, answer_id: int, reason: str, profile: Profile
+    runner: AgentRunner,
+    database: Engine,
+    answer_id: int,
+    reason: str,
+    profile: Profile,
+    *,
+    remarks: list[dict[str, str]] | None = None,
+    instruction: str | None = None,
+    require_rejected: bool = True,
+    on_replace: Callable[[Session, Application, DraftAnswer, str], None] | None = None,
 ) -> DraftAnswer:
-    """Draft one rejected answer again with the candidate's reason, and replace it, pending.
+    """Draft one answer again with the candidate's reason, remarks or instruction, pending.
 
-    The application's other answers are not sent nor touched. The citations are checked as
-    a whole Drafting's, then the judge reads the new text; if Drafting fails, the answer stays
-    rejected. No session is held open while the agents run: the answer is replaced only if it
-    is still rejected meanwhile.
+    The application's other answers are not sent nor touched. Citations are checked as in a
+    full Drafting (ADR 0008), then the judge reads the new text; on failure the answer keeps
+    its previous version. No session is held open while the agents run: the answer is replaced
+    only if it was not changed meanwhile. on_replace runs in the same transaction as the update.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)
@@ -399,7 +410,15 @@ def redraft_answer(
         offer = session.get_one(Offer, application.offer_id)
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         fields, index = application.form_fields or [], answer.field_index
-        rejected = {"field": index, "text": answer.text, "reason": reason}
+        shown = answer.text if require_rejected else (answer.edited_text or answer.text)
+        before = (answer.text, answer.edited_text, answer.status)
+        rejected: dict[str, Any] = {"field": index, "text": shown}
+        if require_rejected or reason:
+            rejected["reason"] = reason
+        if remarks:
+            rejected["remarks"] = remarks
+        if instruction:
+            rejected["instruction"] = instruction
         is_letter, offer_id, application_id = answer.kind == COVER_LETTER, offer.id, application.id
     questions, letter = ([], index) if is_letter else ([index], None)
     spec = drafting_spec(sent, fields, questions, letter, profile, rejected)
@@ -417,12 +436,19 @@ def redraft_answer(
     with Session(database, expire_on_commit=False) as session, session.begin():
         answer = session.get_one(DraftAnswer, answer_id)
         application = session.get_one(Application, answer.application_id)
-        if answer.status != AnswerStatus.REJECTED or application.state != ApplicationState.DRAFTED:
+        changed = (
+            answer.status != AnswerStatus.REJECTED
+            if require_rejected
+            else (answer.text, answer.edited_text, answer.status) != before
+        )
+        if changed or application.state != ApplicationState.DRAFTED:
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences = run_id, sentences
         answer.text = _text(answer.kind, sentences, sent, profile)
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
+        if on_replace is not None:
+            on_replace(session, application, answer, shown)
     return answer
 
 

@@ -1,6 +1,10 @@
 """Correct: the candidate accepts, edits or rejects each drafted answer, then closes the gate."""
 
-from collections.abc import Iterator
+import json
+import threading
+from collections.abc import Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,12 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import DRAFTING_MODEL, draft_application
 from applai.drafting_judge import JUDGE_MODEL
-from applai.models import Application, DraftAnswer, Label, Offer, StateChange
+from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
 from applai.scan import Watch
 
@@ -490,3 +494,217 @@ def test_short_letter_over_200_words_is_refused_and_earlier_letter_stays(
         before.text, before.status, before.edited_text,
     )  # fmt: skip
     assert _labels(engine) == []
+
+
+@contextmanager
+def _client_with(data_dir: Path, backend: FakeBackend | None) -> Generator[TestClient]:
+    watch = (
+        Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+        if backend is not None
+        else None
+    )
+    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        yield client
+
+
+def _supported(count: int = 1) -> AgentResult:
+    usage = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tokens=50)
+    verdicts = [{"supported": True, "reason": None}] * count
+    return AgentResult(output={"verdicts": verdicts}, usage=usage)
+
+
+def test_two_remarks_on_answer_1_draft_only_answer_1_once_with_both_remarks_and_instruction(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, second] = _drafted(engine)
+    backend = FakeBackend([_result({"0": [{"text": FORECAST, "facts": ["F3"]}]}), _supported()])
+    payload = {
+        "remarks": [
+            {"answer_id": first, "passage": "data engineer", "text": "trop vague"},
+            {"answer_id": first, "passage": "six ans", "text": "précise les entreprises"},
+        ],
+        "instruction": "ton plus direct",
+    }
+
+    with _client_with(data_dir, backend) as client:
+        res = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+
+    assert res.status_code == 200
+    [spec] = [s for s in backend.specs if s.name == "drafting"]
+    sent = json.loads(spec.input)
+    assert sent["questions"] == [{"field": 0, "label": WHY}]
+    assert sent["rejected"]["instruction"] == "ton plus direct"
+    assert sent["rejected"]["remarks"] == [
+        {"passage": "data engineer", "text": "trop vague"},
+        {"passage": "six ans", "text": "précise les entreprises"},
+    ]
+    assert (_answer(engine, first).text, _answer(engine, second).text) == (FORECAST, SIX_YEARS)
+
+
+@pytest.mark.parametrize(
+    "passage", ["absent du texte", "(#F1)", "   "], ids=["missing", "fact", "blank"]
+)
+def test_remark_whose_passage_is_not_in_text_is_refused_422_and_nothing_is_drafted(
+    data_dir: Path, engine: Engine, passage: str
+):
+    app_id, [first, second] = _drafted(engine)
+    backend = FakeBackend([])
+    payload = {
+        "remarks": [
+            {"answer_id": first, "passage": "six ans", "text": "trop vague"},
+            {"answer_id": second, "passage": passage, "text": "je n'ai jamais dit ça"},
+        ],
+        "instruction": "ton plus direct",
+    }
+
+    with _client_with(data_dir, backend) as client:
+        res = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+
+    assert res.status_code == 422 and (backend.specs, _labels(engine)) == ([], [])
+    assert (_answer(engine, first).text, _answer(engine, second).text) == (SIX_YEARS, SIX_YEARS)
+
+
+def test_each_remark_is_stored_as_answers_correction_label_with_passage_text_and_keep(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, _] = _drafted(engine)
+    backend = FakeBackend([_result({"0": [{"text": FORECAST, "facts": ["F3"]}]}), _supported()])
+    payload = {"remarks": [
+        {"answer_id": first, "passage": "data engineer", "text": "trop vague"},
+        {"answer_id": first, "passage": "six ans", "text": "je n'ai jamais dit ça", "keep": False},
+    ]}  # fmt: skip
+
+    with _client_with(data_dir, backend) as client:
+        res = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        control = client.get("/api/control").json()
+
+    assert res.status_code == 200
+    assert [
+        (x.level, x.correction, x.answer_id, x.passage, x.note, x.keep) for x in _labels(engine)
+    ] == [
+        ("answers", True, first, "data engineer", "trop vague", True),
+        ("answers", True, first, "six ans", "je n'ai jamais dit ça", False),
+    ]
+    rate = next(lvl for lvl in control["levels"] if lvl["level"] == "answers")
+    assert (rate["labels"], rate["corrections"]) == (2, 2)
+
+
+def test_failed_rewrite_keeps_previous_text_shows_error_and_retry_drafts_it_once(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, second] = _drafted(engine)
+    ok_first = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    bad_second = _result({"1": [{"text": REDRAFTED, "facts": ["F99"]}]})
+    backend = FakeBackend([ok_first, _supported(), bad_second, REDRAFT, _supported()])
+    payload = {
+        "remarks": [
+            {"answer_id": first, "passage": "six ans", "text": "trop vague"},
+            {"answer_id": second, "passage": "data engineer", "text": "parle du projet"},
+        ],
+        "instruction": "ton plus direct",
+    }
+
+    with _client_with(data_dir, backend) as client:
+        failed = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        draft_fail = client.get(f"/api/applications/{app_id}/draft").json()
+        board_fail = client.get("/api/applications").json()["waiting"][0]
+        second_after_fail = _answer(engine, second).text
+        retried = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+
+    assert failed.status_code == 502 and "F99" in failed.json()["detail"]
+    assert draft_fail["draft_error"] and "F99" in draft_fail["draft_error"]
+    assert (board_fail["draft_error"], second_after_fail) == (draft_fail["draft_error"], SIX_YEARS)
+    assert retried.status_code == 200 and retried.json()["draft_error"] is None
+    assert (_answer(engine, first).text, _answer(engine, second).text) == (FORECAST, REDRAFTED)
+    fields = [
+        json.loads(s.input)["rejected"]["field"] for s in backend.specs if s.name == "drafting"
+    ]
+    assert (fields, len(_labels(engine))) == ([0, 1, 1], 2)
+    with Session(engine) as session:
+        q = select(AgentRun.outcome).where(AgentRun.agent == "drafting").order_by(AgentRun.id)
+        assert list(session.scalars(q)) == ["ok", "ok", "invalid_citation", "ok"]
+
+
+def test_agent_error_on_edited_answer_keeps_previous_version_and_retry_succeeds_once(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, _] = _drafted(engine)
+    edited = "Six ans de data engineering chez Brindille Logistique."
+    err = AgentError("drafting", FailureKind.EXIT, "code 1")
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    backend = FakeBackend([err, ok, _supported()])
+    payload = {"remarks": [{"answer_id": first, "passage": "Brindille", "text": "trop long"}]}
+
+    with _client_with(data_dir, backend) as client:
+        edit = client.post(f"/api/applications/{app_id}/draft/{first}",
+                           json={"decision": "edit", "text": edited})  # fmt: skip
+        failed = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        after_fail = (_answer(engine, first).status, _answer(engine, first).edited_text)
+        retried = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+
+    assert (edit.status_code, failed.status_code) == (200, 502) and after_fail == ("edited", edited)
+    assert retried.status_code == 200 and retried.json()["draft_error"] is None
+    saved = _answer(engine, first)
+    assert (saved.status, saved.text, saved.edited_text) == ("pending", FORECAST, None)
+    assert len([x for x in _labels(engine) if x.decision == "remark"]) == 1
+
+
+def test_instruction_alone_rewrites_every_text_including_cover_letter(
+    data_dir: Path, engine: Engine
+):
+    app_id, q_id, letter_id = _drafted_with_letter(engine)
+    letter = _letter_result([[{"text": FORECAST, "facts": ["F3"]}],
+                             [{"text": REDRAFTED, "facts": ["F3"]}],
+                             [{"text": SIX_YEARS, "facts": ["F1"]}]])  # fmt: skip
+    backend = FakeBackend([_result({"0": [{"text": FORECAST, "facts": ["F3"]}]}), _supported(),
+                           letter, _supported(3)])  # fmt: skip
+
+    with _client_with(data_dir, backend) as client:
+        res = client.post(f"/api/applications/{app_id}/rewrite",
+                          json={"instruction": "ton plus direct"})  # fmt: skip
+
+    assert res.status_code == 200
+    drafting = [s for s in backend.specs if s.name == "drafting"]
+    assert len(drafting) == 2
+    assert all(
+        json.loads(s.input)["rejected"]["instruction"] == "ton plus direct" for s in drafting
+    )
+    assert _answer(engine, q_id).text == FORECAST
+    assert _answer(engine, letter_id).text.startswith(f"Madame, Monsieur,\n\n{FORECAST}")
+
+
+def test_rewrite_refuses_empty_body_unknown_ids_wrong_state_watch_off_and_concurrent(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, second] = _drafted(engine)
+    hold = threading.Event()
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    backend = FakeBackend([ok, _supported()], hold)
+    url = f"/api/applications/{app_id}/rewrite"
+    remark = {"remarks": [{"answer_id": first, "passage": "six ans", "text": "vague"}]}
+
+    with _client_with(data_dir, None) as no_watch:
+        assert no_watch.post(url, json={"instruction": "ton plus direct"}).status_code == 503
+
+    with _client_with(data_dir, backend) as client:
+        bad_app = client.post("/api/applications/999/rewrite", json={"instruction": "x"})
+        missing = {"remarks": [{"answer_id": 999, "passage": "x", "text": "y"}]}
+        codes = (
+            client.post(url, json={}).status_code,
+            bad_app.status_code,
+            client.post(url, json=missing).status_code,
+        )
+        assert codes == (422, 404, 404)
+        with ThreadPoolExecutor() as pool:
+            running = pool.submit(client.post, url, json=remark)
+            try:
+                assert backend.started.wait(10)
+                duplicate = pool.submit(client.post, url, json=remark).result(10)
+            finally:
+                hold.set()
+            assert (running.result(10).status_code, duplicate.status_code) == (200, 409)
+        for aid in (first, second):
+            client.post(f"/api/applications/{app_id}/draft/{aid}", json={"decision": "accept"})
+        assert client.post(f"/api/applications/{app_id}/answers-checked").status_code == 204
+        assert client.post(url, json={"instruction": "ton plus direct"}).status_code == 409
