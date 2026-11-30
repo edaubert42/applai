@@ -14,6 +14,44 @@ import TraceScreen from "./TraceScreen";
 
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
 
+/** The five steps of a card's line, each with the states it covers. */
+const STEPS = [
+  { name: "form", states: ["created", "form_captured"] },
+  { name: "texts", states: ["drafted"] },
+  { name: "fill", states: ["answers_checked", "filled"] },
+  { name: "check", states: ["reviewed", "form_checked"] },
+  { name: "send", states: ["validated", "sent"] },
+] as const;
+
+/** A line of dots under the title: the steps done, the current one, the next ones. */
+function Steps({ state }: { state: string }) {
+  const { t } = useSettings();
+  const current = STEPS.findIndex((step) => (step.states as readonly string[]).includes(state));
+  if (current < 0) return null; // dropped, or a state with no step
+  const sent = state === "sent"; // all done: none is current
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-muted">
+      {STEPS.map((step, index) => {
+        const status = sent || index < current ? "done" : index === current ? "current" : "next";
+        return (
+          <span
+            key={step.name}
+            data-step={status}
+            aria-current={status === "current" ? "step" : undefined}
+            className={`flex items-center gap-1.5 ${status === "current" ? "text-link" : ""}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`size-2.5 rounded-full border border-current ${status === "next" ? "" : status === "done" ? "bg-current" : "border-2"}`}
+            />
+            {t(`applications.step.${step.name}`)}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
 /**
  * The Applications dashboard, or the Correct screen of the application being corrected.
  * landing: open on the trace of the application waiting for the candidate's texts (the demo's first
@@ -293,6 +331,7 @@ function ApplicationRow({
       <div className="min-w-0 flex-1 basis-60">
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
         <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
+        {!old && row.state && <Steps state={row.state} />}
       </div>
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
       {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}

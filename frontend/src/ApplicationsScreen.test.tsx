@@ -131,6 +131,51 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
+  ] as const)("shows the 5 named steps with the current one marked for screen readers, in %s", async (language, words) => {
+    const names = ["form", "texts", "fill", "check", "send"] as const;
+    const stateOfStep = [
+      ["created", "form_captured"],
+      ["drafted"],
+      ["answers_checked", "filled"],
+      ["reviewed", "form_checked"],
+      ["validated"],
+    ];
+    const states = stateOfStep.flat();
+    const rows = states.map((state, index) => aRow({ id: index + 1, offer_id: index + 1, title: `Offre ${state}`, state }));
+    await openScreen(applicationsRoutes({ in_progress: rows }), language);
+
+    for (const [current, step] of stateOfStep.entries()) {
+      for (const state of step) {
+        const row = within(screen.getByText(`Offre ${state}`).closest("li") as HTMLElement);
+        const marked = row.getAllByText(/./, { selector: "[data-step]" });
+        expect(marked.map((mark) => mark.textContent)).toEqual(names.map((name) => words[`applications.step.${name}`]));
+        expect(marked.map((mark) => mark.dataset.step)).toEqual(
+          names.map((_, index) => (index < current ? "done" : index === current ? "current" : "next")),
+        );
+        expect(marked.map((mark) => mark.getAttribute("aria-current"))).toEqual(
+          names.map((_, index) => (index === current ? "step" : null)),
+        );
+      }
+    }
+  });
+
+  it("shows all 5 steps done on a sent application, and no line on a dropped one or an old-workflow one", async () => {
+    const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "sent", origin: "old_workflow" });
+    const dropped = aRow({ id: 5, offer_id: 5, title: "Offre abandonnée", state: "dropped", reasons: ["salary"] });
+    await openScreen(applicationsRoutes({ in_progress: [old], sent: groups.sent, dropped: [dropped] }));
+
+    const marks = (title: string) =>
+      within(screen.getByText(title).closest("li") as HTMLElement).queryAllByText(/./, { selector: "[data-step]" });
+    const sent = marks("Agent de transit");
+    expect(sent.map((mark) => mark.dataset.step)).toEqual(Array(5).fill("done"));
+    expect(sent.some((mark) => mark.hasAttribute("aria-current"))).toBe(false);
+    expect(marks("Offre abandonnée")).toHaveLength(0);
+    expect(marks("Gestionnaire de flotte")).toHaveLength(0);
+  });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
   ] as const)("shows why the form was not found and sends a pasted URL, in %s", async (language, words) => {
     const error = words["message.page_http"].replace("{detail}", "403");
     const created = aRow({ id: 7, offer_id: 7, state: "created", form_url_error: "page_http:403" });
