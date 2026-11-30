@@ -1,3 +1,5 @@
+import ast
+import json
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
@@ -6,6 +8,7 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai import google, screening
 from applai.database import open_database
 from applai.models import Offer, StateChange
 from applai.profile import Profile, load_profile
@@ -165,3 +168,84 @@ def test_a_word_of_the_title_is_matched_whole_not_inside_another_word(
 
 def test_years_up_to_the_maximum_pass(engine: Engine, profile: Profile):
     assert _screen(engine, profile, years_required=3).state == "new"
+
+
+LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
+
+
+def _rule_codes(source: str) -> set[str]:
+    """The rule codes a screening source can emit: what its rule functions return or assign."""
+    tree = ast.parse(source)
+    constants = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+    codes: set[str] = set()
+
+    def add(value: ast.expr | None) -> None:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            codes.add(value.value)
+        elif isinstance(value, ast.Name) and value.id in constants:
+            codes.add(constants[value.id])
+        elif isinstance(value, ast.JoinedStr):  # f"title_word:{word}": the code is the prefix
+            first = value.values[0]
+            assert isinstance(first, ast.Constant)
+            codes.add(str(first.value).rstrip(":"))
+
+    for function in tree.body:
+        if isinstance(function, ast.FunctionDef) and function.name in {
+            "_rule_against",
+            "screen_triaged",
+        }:
+            for node in ast.walk(function):
+                if isinstance(node, ast.Return) or (
+                    isinstance(node, ast.Assign)
+                    and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == "rule"
+                ):
+                    add(node.value)
+    return codes
+
+
+def _without_key(source: str, messages: dict[str, str]) -> list[str]:
+    return sorted(c for c in _rule_codes(source) if f"screened.rule.{c}" not in messages)
+
+
+def _locale(language: str) -> dict[str, str]:
+    return json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))
+
+
+def _screening_source() -> str:
+    return Path(screening.__file__).read_text(encoding="utf-8")
+
+
+def _with_added_rule(source: str) -> str:
+    return source.replace('return "years"', 'return "added_rule"', 1)
+
+
+def test_a_rule_added_to_the_screening_without_a_key_in_en_fails_the_check():
+    source = _with_added_rule(_screening_source())
+
+    assert "added_rule" in _without_key(source, _locale("en"))
+
+
+def test_a_key_in_en_but_missing_from_fr_fails_the_check():
+    source = _with_added_rule(_screening_source())
+    en = _locale("en") | {"screened.rule.added_rule": "added"}
+
+    assert "added_rule" not in _without_key(source, en)
+    assert "added_rule" in _without_key(source, _locale("fr"))
+
+
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_every_rule_code_the_screening_can_emit_has_a_key_in_each_locale(language: str):
+    source = _screening_source()
+    messages = _locale(language)
+
+    assert {"contract", "years", "location", "fixed_term", "title_word"} <= _rule_codes(source)
+    assert _without_key(source, messages) == []
+    assert f"screened.rule.{google.BOARD_RULE}" in messages

@@ -118,6 +118,8 @@
   "screened.rule.contract": "contract not targeted",
   "screened.rule.years": "too much experience asked",
   "screened.rule.location": "location out of range",
+  "screened.rule.fixed_term": "fixed-term contract too short",
+  "screened.rule.board": "posted only on untrusted sites",
   "screened.rescue": "Rescue",
   "applications.error": "The applications could not be loaded.",
   "applications.drop_failed": "Drop not saved: try again.",
