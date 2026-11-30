@@ -3,8 +3,8 @@
 Usage: uv run --with pillow python tools/demo_gif.py [OUT]   (default: docs/demo.gif)
 
 Needs the built frontend (`npm run build` in frontend/) and Chrome. It starts `applai demo` on a
-free port, drives it with Playwright on the fictional candidate (the offers triaged, the letter
-drafted with its cited facts, the candidate's check, the timeline with models and costs), and
+free port, drives it with Playwright on the fictional candidate (the offers triaged, one
+offer's + and -, the applications, Review's check of a filled form, final validation), and
 assembles the screenshots with Pillow, which is not an ApplAI dependency. A GIF over 30 s or 5 MB
 is refused and OUT is left as it was.
 """
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "demo.gif"
 MAX_SECONDS = 30
 MAX_BYTES = 5 * 1024 * 1024
-VIEWPORT = ViewportSize(width=960, height=620)
+VIEWPORT = ViewportSize(width=1200, height=800)
 START_WITHIN = 30  # seconds the demo has to answer
 
 
@@ -108,24 +108,32 @@ def _record(base: str) -> list[tuple[bytes, float]]:
         try:
             page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
             page.goto(base)
+            page.get_by_role("note").evaluate("banner => banner.remove()")  # no « Démo » banner
             page.get_by_role("button", name="À revoir").click()  # the offers Triage scored
-            page.get_by_text("Score", exact=False).first.wait_for()
-            page.get_by_role("tab").first.evaluate("tab => tab.scrollIntoView({block: 'start'})")
-            shot(page, 5)
-            page.get_by_role("button", name="Candidatures").click()
-            page.get_by_role("button", name="Retour").click()  # the demo lands on a trace
-            page.get_by_role("button", name="Corriger").click()  # the letter drafted
-            shot(page, 5)
-            page.get_by_text("Faits cités").first.click()  # each sentence cites a fact
+            offer = page.get_by_text("Tilleul Transports").first
+            offer.wait_for()
+            shot(page, 4.5)
+            offer.click()  # the offer in short, its + and -
             shot(page, 6)
-            page.get_by_role("button", name="Accepter").first.click()  # the candidate's check
+            page.get_by_role("button", name="Candidatures").click()
+            back = page.get_by_role("button", name="Retour")
+            page.get_by_text("En attente de vous").or_(back).first.wait_for()
+            if back.is_visible():  # the demo may land on a trace
+                back.click()
+            card = page.get_by_role("listitem").filter(has_text="Glycine Réseaux")
+            card.wait_for()
             shot(page, 4)
-            page.get_by_role("button", name="Retour").click()
-            card = page.get_by_role("listitem").filter(has_text="Coquelicot Logistique")
-            card.get_by_label("Plus d\u2019actions").click()  # the « ⋯ » menu
-            card.get_by_role("button", name="Trace").click()  # models and costs
-            page.get_by_text("Total :").scroll_into_view_if_needed()
-            shot(page, 7)
+            card.get_by_role("button", name="Vérifier").click()  # what Review found
+            page.get_by_text("Points signalés par la Relecture").wait_for()
+            shot(page, 4.5)
+            checked = page.get_by_role("button", name="Formulaire vérifié")
+            checked.scroll_into_view_if_needed()  # the form as filled in Chrome
+            shot(page, 4.5)
+            checked.click()
+            page.get_by_role("button", name="Valider la candidature").click()  # final validation
+            page.get_by_text("Validée", exact=True).wait_for()
+            page.evaluate("window.scrollTo(0, 0)")
+            shot(page, 4)
         finally:
             browser.close()
     return frames
