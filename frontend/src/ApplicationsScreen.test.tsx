@@ -85,6 +85,24 @@ describe("the Applications dashboard", () => {
     }
   });
 
+  it("closes the « ⋯ » menu on a click outside it and once an action in it is chosen", async () => {
+    await openScreen();
+    const row = within(groupNamed(fill(fr["applications.group.waiting"], { n: 2 })).getAllByRole("listitem")[0] as HTMLElement);
+    const summary = row.getByLabelText(fr["applications.more"]);
+    const menu = summary.closest("details") as HTMLDetailsElement;
+
+    fireEvent.click(summary);
+    expect(menu.open).toBe(true);
+    fireEvent.click(menu); // a click inside keeps it open
+    expect(menu.open).toBe(true);
+    fireEvent.click(document.body);
+    expect(menu.open).toBe(false);
+
+    fireEvent.click(summary);
+    fireEvent.click(row.getByRole("button", { name: fr["validation.drop"] }));
+    expect(menu.open).toBe(false);
+  });
+
   it("keeps the API's order inside a group", async () => {
     await openScreen();
 

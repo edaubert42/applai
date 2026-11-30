@@ -195,6 +195,15 @@ function ApplicationRow({
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
+  // The « ⋯ » menu: a click outside closes it, as a native <details> does not.
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: MouseEvent) => {
+      if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open");
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
   const [dropFailed, setDropFailed] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -320,7 +329,7 @@ function ApplicationRow({
         </button>
       )}
       {/* The current step's action stays on the row; the others wait behind « ⋯ ». */}
-      <details className="relative">
+      <details ref={menu} className="relative">
         <summary aria-label={t("applications.more")} className={`${button} list-none`}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
             <circle cx="5" cy="12" r="2" />
@@ -328,7 +337,8 @@ function ApplicationRow({
             <circle cx="19" cy="12" r="2" />
           </svg>
         </summary>
-        <div className="absolute right-0 z-10 mt-2 flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg">
+        {/* An action chosen closes the menu. */}
+        <div onClick={() => menu.current?.removeAttribute("open")} className="absolute right-0 z-10 mt-2 flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg">
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
           </a>
