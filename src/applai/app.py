@@ -861,6 +861,8 @@ def create_app(
                 engine, partial(run_scan, engine, data_dir, watch, LOCAL_USER_ID, clock), clock
             )
             app.state.scanner.start_schedule()
+        elif demo:  # no schedule: a visitor starts it
+            app.state.scanner = Scanner(engine, demo_fill.demo_scan, clock, scan_times=())
         try:
             yield
         finally:

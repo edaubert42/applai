@@ -102,7 +102,8 @@ def _build(runner: AgentRunner, database: Engine) -> tuple[list[str], list[int]]
     failures: list[str] = []
     for index, (name, case) in enumerate(demo_offers(profile)):
         try:
-            _run_offer(runner, database, name, case, profile, min_score, index < DECIDED)
+            source = demo_fill.SOURCES[index % len(demo_fill.SOURCES)]  # found on several sites
+            _run_offer(runner, database, name, case, profile, min_score, index < DECIDED, source)
         except (AgentError, TriageError, DraftingError) as error:  # they quote no offer
             failures.append(f"{name}: {error}")
     with Session(database) as session, session.begin():
@@ -196,11 +197,12 @@ def _run_offer(
     profile: Profile,
     min_score: int,
     decided: bool,
+    source: str,
 ) -> None:
     with Session(database) as session, session.begin():
         offer = Offer(user_id=LOCAL_USER_ID, url=f"https://jobs.example.org/demo/{name}",
                       title=case.title, company=case.company, description=case.description,
-                      state=OfferState.DESCRIBED)  # fmt: skip
+                      state=OfferState.DESCRIBED, source=source)  # fmt: skip
         session.add(offer)
         session.flush()
         offer_id = offer.id

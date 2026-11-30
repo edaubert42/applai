@@ -100,7 +100,6 @@ def test_applai_demo_serves_the_demo_candidate_and_reaches_no_real_service(
         assert not {"APPLAI_NOTION_TOKEN", "APPLAI_MS_CLIENT_ID", "APPLAI_LINKEDIN_MCP",
                     "APPLAI_BACKUP_DIR"} & set(os.environ)  # fmt: skip
         assert client.get("/api/health").json()["demo"] is True
-        assert client.post("/api/scan").status_code == 503  # no watch source runs
         app: FastAPI = client.app  # pyright: ignore[reportAssignmentType]
         database = Path(str(app.state.engine.url.database))
         # A visitor accepts an offer: its form is looked for, through no network.
@@ -490,4 +489,26 @@ def test_outside_demo_mode_filling_still_waits_for_the_extension(
             assert application.fill_plan and application.filled_fields is None
         assert client.get(f"/demo/forms/{waiting}").status_code == 404
     assert not (data_dir / "applications" / str(waiting) / "filled.png").exists()
+    assert isolated == []
+
+
+def test_a_search_in_the_demo_goes_through_several_sites_and_reaches_no_network(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    monkeypatch.setattr(demo_fill, "SCAN_STEP_S", 0.05)
+
+    def visit(client: TestClient) -> tuple[dict[str, Any], set[str], dict[str, Any]]:
+        before = client.get("/api/scan").json()
+        assert client.post("/api/scan").status_code == 202
+        seen: set[str] = set()
+        while (status := client.get("/api/scan").json())["running"]:
+            seen.update(status["services_used"])
+        return before, seen, status
+
+    before, seen, after = _run_demo(monkeypatch, visit)
+    sites = {name for name in before["last_24h"] if name.startswith("alert_")}
+    assert len(sites) >= 3  # the offers came from several sites
+    assert sites <= seen and "triage" in seen
+    assert after["last_scan"]["finished_at"] and after["last_scan"]["errors"] == []
+    assert after["last_scan"]["new_offers"] == 0
     assert isolated == []
