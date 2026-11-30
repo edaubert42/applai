@@ -109,9 +109,11 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
             page.goto(base)
             page.get_by_role("button", name="À revoir").click()  # the offers Triage scored
-            page.get_by_role("heading", level=3).first.wait_for()
+            page.get_by_text("Score", exact=False).first.wait_for()
+            page.get_by_role("tab").first.evaluate("tab => tab.scrollIntoView({block: 'start'})")
             shot(page, 5)
             page.get_by_role("button", name="Candidatures").click()
+            page.get_by_role("button", name="Retour").click()  # the demo lands on a trace
             page.get_by_role("button", name="Corriger").click()  # the letter drafted
             shot(page, 5)
             page.get_by_text("Faits cités").first.click()  # each sentence cites a fact
@@ -120,6 +122,7 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             shot(page, 4)
             page.get_by_role("button", name="Retour").click()
             card = page.get_by_role("listitem").filter(has_text="Coquelicot Logistique")
+            card.get_by_label("Plus d\u2019actions").click()  # the « ⋯ » menu
             card.get_by_role("button", name="Trace").click()  # models and costs
             page.get_by_text("Total :").scroll_into_view_if_needed()
             shot(page, 7)
