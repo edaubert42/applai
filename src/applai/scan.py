@@ -358,8 +358,8 @@ class Scanner:
 
     def status(self) -> ScanStatus:
         with Session(self._engine) as session:
+            running = self._running.locked()  # first: a scan ends after its row is committed
             last = self._last(session)
-            running = self._running.locked()
             return ScanStatus(
                 running=running,
                 stopping=running and self._cancel.is_set(),
