@@ -12,6 +12,7 @@ is refused and OUT is left as it was.
 import importlib
 import io
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -21,13 +22,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from playwright.sync_api import Page, ViewportSize, sync_playwright
+from playwright.sync_api import Locator, Page, ViewportSize, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "demo.gif"
 MAX_SECONDS = 30
 MAX_BYTES = 5 * 1024 * 1024
-VIEWPORT = ViewportSize(width=1200, height=800)
+VIEWPORT = ViewportSize(width=1200, height=960)
 START_WITHIN = 30  # seconds the demo has to answer
 
 
@@ -96,10 +97,34 @@ def _assemble(frames: list[tuple[bytes, float]]) -> bytes:
     return buffer.getvalue()
 
 
+CAPTION = """(text) => {
+  let bar = document.getElementById("gif-caption");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "gif-caption";
+    bar.style.cssText = "position:fixed;left:50%;bottom:14px;z-index:9999;" +
+      "transform:translateX(-50%);max-width:1000px;padding:10px 22px;border-radius:999px;" +
+      "background:#1f6feb;color:#fff;" +
+      "font:600 17px system-ui,sans-serif;box-shadow:0 6px 24px #0008;text-align:center";
+    document.body.append(bar);
+  }
+  bar.textContent = text;
+}"""
+
+
+def _scroll_to(page: Page, top: Locator, margin: int = 90) -> None:
+    """Scroll so that top sits margin pixels under the window's top."""
+    box = top.bounding_box()
+    if box is None:
+        raise GifError("an element to scroll to is not on the page")
+    page.evaluate("y => window.scrollBy(0, y)", box["y"] - margin)
+
+
 def _record(base: str) -> list[tuple[bytes, float]]:
     frames: list[tuple[bytes, float]] = []
 
-    def shot(page: Page, seconds: float) -> None:
+    def shot(page: Page, caption: str, seconds: float) -> None:
+        page.evaluate(CAPTION, caption)
         time.sleep(0.4)  # the screen settles
         frames.append((page.screenshot(), seconds))
 
@@ -109,31 +134,51 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
             page.goto(base)
             page.get_by_role("note").evaluate("banner => banner.remove()")  # no « Démo » banner
-            page.get_by_role("button", name="À revoir").click()  # the offers Triage scored
-            offer = page.get_by_text("Tilleul Transports").first
-            offer.wait_for()
-            shot(page, 4.5)
-            offer.click()  # the offer in short, its + and -
-            shot(page, 6)
+            page.get_by_role("button", name="À revoir").click()
+            page.get_by_role("button", name="Chercher les offres").click()
+            page.get_by_text("Recherche en cours").first.wait_for()
+            time.sleep(2)  # a few sites outlined
+            shot(
+                page,
+                "1 · La recherche parcourt les sites d\u2019offres, Haiku note chaque offre",
+                5,
+            )
+            page.get_by_text("Tilleul Transports").first.click()
+            decide = page.get_by_role("button", name="Déjà postulé")  # with the other decisions
+            decide.wait_for()
+            _scroll_to(page, decide, 845)
+            shot(page, "2 · L\u2019offre en bref, ses + et ses \u2212, puis vous décidez", 6)
             page.get_by_role("button", name="Candidatures").click()
             back = page.get_by_role("button", name="Retour")
-            page.get_by_text("En attente de vous").or_(back).first.wait_for()
+            waiting = page.get_by_role("heading", name=re.compile("En attente de vous"))
+            waiting.or_(back).first.wait_for()
             if back.is_visible():  # the demo may land on a trace
                 back.click()
+            waiting.wait_for()
+            _scroll_to(page, waiting)
+            shot(page, "3 · Chaque candidature montre son étape, de l\u2019offre à l\u2019envoi", 5)
             card = page.get_by_role("listitem").filter(has_text="Glycine Réseaux")
-            card.wait_for()
-            shot(page, 4)
-            card.get_by_role("button", name="Vérifier").click()  # what Review found
+            card.get_by_role("button", name="Vérifier").click()
             page.get_by_text("Points signalés par la Relecture").wait_for()
-            shot(page, 4.5)
+            shot(page, "4 · Sonnet relit le formulaire rempli, avec un regard neuf", 4.5)
             checked = page.get_by_role("button", name="Formulaire vérifié")
-            checked.scroll_into_view_if_needed()  # the form as filled in Chrome
-            shot(page, 4.5)
+            checked.evaluate("button => button.scrollIntoView({block: 'center'})")
+            shot(
+                page,
+                "5 · Vous vérifiez le formulaire tel que l\u2019extension l\u2019a rempli",
+                4.5,
+            )
             checked.click()
-            page.get_by_role("button", name="Valider la candidature").click()  # final validation
+            page.get_by_role("button", name="Valider la candidature").click()
             page.get_by_text("Validée", exact=True).wait_for()
-            page.evaluate("window.scrollTo(0, 0)")
-            shot(page, 4)
+            page.get_by_role("button", name="Retour").click()  # the board, the card at Envoi
+            waiting.wait_for()
+            _scroll_to(page, waiting)
+            shot(
+                page,
+                "6 · Validée : l\u2019envoi reste votre clic, aucun agent ne peut envoyer",
+                4.5,
+            )
         finally:
             browser.close()
     return frames

@@ -10,11 +10,15 @@ would, and writes each field's state to demo/fills/<key>.json and the screenshot
 the key is the SHA-256 of the fill plan. In the demo, once a fill is planned, its recording is
 replayed: the application moves to filled and Review runs, as after the extension's fill. A
 plan with no recording keeps no_recording as its fill_error, for a retry. Nothing is sent.
+
+A search in the demo (demo_scan) goes through the mailbox, the sites its offers came from and
+Triage, as a real one would, but reaches no network and finds nothing new.
 """
 
 import base64
 import hashlib
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -31,13 +35,27 @@ from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
 from applai.browser import FieldFilled
 from applai.filling import file_path, plan_in_background
+from applai.linkedin import Progress
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.review_form import SCREENSHOT, review_in_background
-from applai.scan import Clock
+from applai.scan import Clock, Found, ServiceReport
 
 FORMS = DEMO_DIR.parent / "forms"
 FILLS = DEMO_DIR.parent / "fills"
+SOURCES = ("alert_linkedin", "alert_wttj", "alert_hellowork", "alert_jobteaser")  # demo offers'
+SCAN_STEP_S = 1.5  # how long a demo search stays on each service, so a visitor sees it go
+
+
+def demo_scan(_: Progress, report: ServiceReport, cancel: threading.Event) -> Found:
+    """A search that shows each service it would use in turn, and finds nothing new."""
+    for service in ("mailbox", *SOURCES, "triage"):
+        report(service)
+        if cancel.wait(SCAN_STEP_S):
+            break
+    return Found()
+
+
 FILL_JS = Path(__file__).resolve().parents[2] / "extension" / "fill.js"
 NO_RECORDING = "no_recording"  # the fill_error of a plan the demo has no fill of
 _IDENTITY = [("Prénom", "text"), ("Nom", "text"), ("E-mail", "email"), ("Téléphone", "phone")]
