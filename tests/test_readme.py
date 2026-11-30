@@ -10,9 +10,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
 GIF = ROOT / "docs" / "demo.gif"
-LINK = "[Demo (serverless: the first load takes a few seconds)](https://applai-production-5a4220b3.up.railway.app)"
-# What GitHub shows without scrolling: the lines before the first table.
-FIRST_SCREEN = README[: next(i for i, line in enumerate(README) if line.startswith("|"))]
+LINK = "[▶ Try the live demo](https://applai-production-5a4220b3.up.railway.app)"
+# What GitHub shows without scrolling: the lines before the first section.
+FIRST_SCREEN = README[: next(i for i, line in enumerate(README) if line.startswith("## "))]
 
 
 def _gif(*delays_cs: int) -> bytes:
@@ -33,7 +33,7 @@ def test_the_sentence_the_gif_and_the_demo_link_show_without_scrolling():
     link = next(i for i, line in enumerate(FIRST_SCREEN) if LINK in line)
     assert sentence < image  # the GIF right under the sentence
     assert sentence < link
-    assert len(FIRST_SCREEN) <= 12  # one screen: the table comes next
+    assert len(FIRST_SCREEN) <= 12  # one screen: the sections come next
     assert re.search(r"!\[[^\]]+\]\(docs/demo\.gif\)", text)  # with an alt text
 
 

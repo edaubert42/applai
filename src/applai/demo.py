@@ -2,7 +2,8 @@
 
 demo/candidate/offers/ holds fictional offers, each an offer case of the Drafting bench
 (applai.bench.drafting). run_demo() runs the real pipeline on them in a new database: Triage
-reads each; an offer it leaves triaged with a score of at least review_min_score is accepted,
+reads each; an offer it leaves triaged with a score of at least review_min_score is accepted
+(but those after the first DECIDED, which wait in À revoir for a visitor),
 as the candidate would, its form is the demo's own (applai.demo_fill), and it is drafted
 (Drafting, the judge, CV tailoring). The others are only triaged. The candidate then acts on
 the drafted ones (run_demo): the fill of the checked ones is replayed (applai.demo_fill) and
@@ -64,6 +65,7 @@ from applai.validation import (
 
 OFFERS = DEMO_DIR / "offers"
 RECORDINGS = DEMO_DIR / "recordings.json"
+DECIDED = 10  # the candidate decides the first offers; the others wait in À revoir for a visitor
 
 
 def demo_offers(profile: Profile) -> list[tuple[str, OfferCase]]:
@@ -98,9 +100,9 @@ def _build(runner: AgentRunner, database: Engine) -> tuple[list[str], list[int]]
     profile = load_profile(DEMO_DIR)
     min_score = review_min_score(DEMO_DIR)
     failures: list[str] = []
-    for name, case in demo_offers(profile):
+    for index, (name, case) in enumerate(demo_offers(profile)):
         try:
-            _run_offer(runner, database, name, case, profile, min_score)
+            _run_offer(runner, database, name, case, profile, min_score, index < DECIDED)
         except (AgentError, TriageError, DraftingError) as error:  # they quote no offer
             failures.append(f"{name}: {error}")
     with Session(database) as session, session.begin():
@@ -193,6 +195,7 @@ def _run_offer(
     case: OfferCase,
     profile: Profile,
     min_score: int,
+    decided: bool,
 ) -> None:
     with Session(database) as session, session.begin():
         offer = Offer(user_id=LOCAL_USER_ID, url=f"https://jobs.example.org/demo/{name}",
@@ -205,6 +208,8 @@ def _run_offer(
     with Session(database) as session, session.begin():
         if session.get_one(Offer, offer_id).state != OfferState.TRIAGED or triage.score < min_score:
             return
+        if not decided:
+            return  # it waits in À revoir
         decide(session, LOCAL_USER_ID, offer_id, DecisionRequest(decision=Decision.INTERESTED),
                min_score)  # fmt: skip
         application = session.scalars(

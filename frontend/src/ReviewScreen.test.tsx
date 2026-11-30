@@ -762,20 +762,22 @@ describe("the scan bar", () => {
 
 describe("the views", () => {
   it("count their offers, and the screened-out one shows its rule or score and a Rescue button", async () => {
-    const byRule = aCard({ id: 3, title: "Directeur technique", state: "screened_out", score: null, tags: null, rule: "« Senior » dans le titre" });
+    const byRule = aCard({ id: 3, title: "Directeur technique", state: "screened_out", score: null, tags: null, rule: "title_word:Senior" });
+    const byYears = aCard({ id: 5, title: "Architecte data", state: "screened_out", score: null, tags: null, rule: "years" });
     const byScore = aCard({ id: 4, title: "Comptable", company: "Initech", state: "triaged", score: 28 });
     const calls = await openScreen(
-      reviewRoutes({ to_review: [aCard()], later: [bob], screened_out: [byRule, byScore] }),
+      reviewRoutes({ to_review: [aCard()], later: [bob], screened_out: [byRule, byYears, byScore] }),
     );
 
     expect(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 2 }) }));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 3 }) }));
 
-    expect(screen.getByText(fill(fr["screened.rule"], { rule: "« Senior » dans le titre" }))).toBeTruthy();
+    expect(screen.getByText("Premier tri : « Senior » dans le titre")).toBeTruthy();
+    expect(screen.getByText("Premier tri : trop d’expérience demandée")).toBeTruthy();
     expect(screen.getByText(fill(fr["card.score"], { n: 28 }))).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
     const rescues = screen.getAllByRole("button", { name: fr["screened.rescue"] });
-    expect(rescues).toHaveLength(2);
+    expect(rescues).toHaveLength(3);
 
     fireEvent.click(rescues[0]!);
 

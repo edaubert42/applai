@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { ApplicationTrace } from "./api";
-import { aFormReview, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
+import { aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -42,11 +42,7 @@ describe("the demo", () => {
       await heading1(w[`nav.${page}`]);
       expect((await screen.findByRole("note")).textContent).toBe(w["demo.banner"]);
     }
-    expect(w["demo.banner"]).toBe(
-      language === "fr"
-        ? "Démo : candidate fictive, agents rejoués, rien n’est envoyé"
-        : "Demo: fictional candidate, replayed agents, nothing is sent",
-    );
+    expect(w["demo.banner"]).toBe(language === "fr" ? "Démo" : "Demo");
   });
 
   it("shows no banner outside the demo", async () => {
@@ -83,6 +79,17 @@ describe("the demo", () => {
 
     await screen.findAllByRole("region");
     expect(screen.queryByRole("heading", { name: fr["trace.title"] })).toBeNull();
+  });
+
+  it("shows no services chip in the demo, which watches nothing", async () => {
+    const down = servicesRoutes({ sites: [aService({ id: "extension", state: "red" })] });
+    renderApp(false, "fr", down);
+    expect(await screen.findByText("1 en panne")).toBeTruthy();
+    cleanup();
+
+    renderApp(true, "fr", down);
+    await screen.findByRole("heading", { name: fr["trace.title"] });
+    expect(screen.queryByText("1 en panne")).toBeNull();
   });
 
   it("opens on À revoir outside the demo", async () => {

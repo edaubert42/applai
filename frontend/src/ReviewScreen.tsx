@@ -318,8 +318,13 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
 }
 
 function ScreenedOut({ cards, onRescue }: { cards: Card[]; onRescue: (card: Card) => void }) {
-  const { t } = useSettings();
+  const { t, lookup } = useSettings();
   const sourceName = useSourceName();
+  // applai.screening names a rule by its code; title_word carries the word.
+  const ruleText = (rule: string) =>
+    rule.startsWith("title_word:")
+      ? t("screened.rule.title_word", { word: rule.slice("title_word:".length) })
+      : (lookup(`screened.rule.${rule}`) ?? rule);
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">{t("screened.title")}</h2>
@@ -335,7 +340,7 @@ function ScreenedOut({ cards, onRescue }: { cards: Card[]; onRescue: (card: Card
               </p>
             </div>
             <span className="rounded-pill bg-raised px-3 py-1 text-sm">
-              {card.rule ? t("screened.rule", { rule: card.rule }) : t("card.score", { n: card.score ?? 0 })}
+              {card.rule ? t("screened.rule", { rule: ruleText(card.rule) }) : t("card.score", { n: card.score ?? 0 })}
             </span>
             <button
               type="button"
