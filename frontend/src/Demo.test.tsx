@@ -42,11 +42,7 @@ describe("the demo", () => {
       await heading1(w[`nav.${page}`]);
       expect((await screen.findByRole("note")).textContent).toBe(w["demo.banner"]);
     }
-    expect(w["demo.banner"]).toBe(
-      language === "fr"
-        ? "Démo : candidate fictive, agents rejoués, rien n’est envoyé"
-        : "Demo: fictional candidate, replayed agents, nothing is sent",
-    );
+    expect(w["demo.banner"]).toBe(language === "fr" ? "Démo" : "Demo");
   });
 
   it("shows no banner outside the demo", async () => {
