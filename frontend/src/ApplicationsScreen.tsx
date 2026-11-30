@@ -23,14 +23,15 @@ const STEPS = [
   { name: "send", states: ["validated", "sent"] },
 ] as const;
 
-/** A line of dots under the title: the steps done, the current one, the next ones. */
+/** A progress line across the card: dots joined by a line, each step named under its dot. */
 function Steps({ state }: { state: string }) {
   const { t } = useSettings();
   const current = STEPS.findIndex((step) => (step.states as readonly string[]).includes(state));
   if (current < 0) return null; // dropped, or a state with no step
   const sent = state === "sent"; // all done: none is current
+  const dot = { done: "size-3.5 bg-plus", current: "size-4 border-[3px] border-link bg-surface", next: "size-3.5 border-2 border-outline bg-surface" };
   return (
-    <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-muted">
+    <div className="flex basis-full py-1 text-sm">
       {STEPS.map((step, index) => {
         const status = sent || index < current ? "done" : index === current ? "current" : "next";
         return (
@@ -38,17 +39,23 @@ function Steps({ state }: { state: string }) {
             key={step.name}
             data-step={status}
             aria-current={status === "current" ? "step" : undefined}
-            className={`flex items-center gap-1.5 ${status === "current" ? "text-link" : ""}`}
+            className={`relative flex flex-1 flex-col items-center gap-1.5 text-center ${status === "current" ? "font-semibold text-link" : "text-muted"}`}
           >
-            <span
-              aria-hidden="true"
-              className={`size-2.5 rounded-full border border-current ${status === "next" ? "" : status === "done" ? "bg-current" : "border-2"}`}
-            />
+            {index > 0 && (
+              <span
+                aria-hidden="true"
+                data-line={sent || index <= current ? "done" : "next"}
+                className={`absolute top-[7px] right-1/2 h-0.5 w-full ${sent || index <= current ? "bg-plus" : "bg-outline"}`}
+              />
+            )}
+            <span aria-hidden="true" className="relative z-10 flex h-4 items-center">
+              <span className={`block rounded-full ${dot[status]}`} />
+            </span>
             {t(`applications.step.${step.name}`)}
           </span>
         );
       })}
-    </p>
+    </div>
   );
 }
 
@@ -331,7 +338,6 @@ function ApplicationRow({
       <div className="min-w-0 flex-1 basis-60">
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
         <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
-        {!old && row.state && <Steps state={row.state} />}
       </div>
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
       {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}
@@ -357,6 +363,7 @@ function ApplicationRow({
       <time dateTime={row.changed_at} className="text-sm text-muted">
         {formatTime(row.changed_at)}
       </time>
+      {!old && row.state && <Steps state={row.state} />}
       {row.id !== null && row.state === "drafted" && (
         <button type="button" onClick={() => onCorrect(row)} className={button}>
           {t("correct.open")}
