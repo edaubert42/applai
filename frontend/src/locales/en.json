@@ -355,6 +355,8 @@
   "cv.photo_with": "Add the photo",
   "cv.photo_without": "Remove the photo",
   "validation.open": "Check",
+  "validation.open_sent": "See what was sent",
+  "validation.sent.title": "What was sent",
   "validation.error": "The form review could not be loaded.",
   "validation.review_error": "Review failed: {error}",
   "validation.review_retry": "Run the review again",

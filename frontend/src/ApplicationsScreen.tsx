@@ -369,6 +369,11 @@ function ApplicationRow({
           {t("correct.open")}
         </button>
       )}
+      {row.id !== null && row.state === "sent" && (
+        <button type="button" onClick={() => onValidate(row)} className={button}>
+          {t("validation.open_sent")}
+        </button>
+      )}
       {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
         <button type="button" onClick={() => onValidate(row)} className={button}>
           {t("validation.open")}

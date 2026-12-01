@@ -239,6 +239,8 @@ export interface FormReview {
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
   fill_error: string | null; fill_again: boolean;
+  /** What was kept of an application sent outside ApplAI (applai.sent). */
+  sent_files: ("cv" | "cover_letter")[]; answers: string | null;
 }
 
 export interface ScanStatus {

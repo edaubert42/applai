@@ -60,6 +60,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.reread import RereadRefused
 from applai.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
+from applai.sent import sent_file
 from applai.services import ServicesStatus, services_status
 from applai.settings import SettingsError, extension_id, review_min_score
 
@@ -621,7 +622,10 @@ def application_file(
         raise HTTPException(404, "no such application")
     plan = application.fill_plan or []
     if not any(a.get("kind") == "attach" and a.get("value") == slot for a in plan):
-        raise HTTPException(404, f"The fill plan attaches no {slot}.")
+        kept = sent_file(request.app.state.data_dir, application_id, slot)
+        if kept is None:
+            raise HTTPException(404, f"The fill plan attaches no {slot}.")
+        return FileResponse(kept, media_type="application/pdf", content_disposition_type="inline")
     try:
         found = file_path(request.app.state.data_dir, application_id, slot)
     except ProfileError as error:

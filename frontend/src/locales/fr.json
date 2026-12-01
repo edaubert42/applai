@@ -355,6 +355,8 @@
   "cv.photo_with": "Mettre la photo",
   "cv.photo_without": "Retirer la photo",
   "validation.open": "Vérifier",
+  "validation.open_sent": "Voir l’envoi",
+  "validation.sent.title": "Ce qui a été envoyé",
   "validation.error": "La relecture du formulaire n’a pas pu être chargée.",
   "validation.review_error": "La relecture a échoué : {error}",
   "validation.review_retry": "Relancer la vérification",
