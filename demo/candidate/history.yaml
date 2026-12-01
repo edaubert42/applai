@@ -1,0 +1,102 @@
+# Fictional past decisions of Jeanne Dupont, before the demo's own offers.
+# Every company, answer, and date here is invented.
+
+offers:
+  - {date: 2026-02-02, title: Data engineer, company: Acanthe Logistique, decision: not_interested, reasons: [salary]}
+  - date: 2026-02-04
+    title: Analytics engineer
+    company: Bégonia Paiements
+    decision: interested
+    application:
+      outcome: sent
+      answers:
+        - {label: "Pourquoi Bégonia Paiements ?", drafted: "Six ans en ingénierie de données m'ont appris à bâtir des pipelines fiables pour des flux exigeants."}
+        - {label: "Un projet marquant", drafted: "J'ai réduit un pipeline nocturne de 6 heures à 40 minutes grâce à des chargements incrémentaux."}
+  - {date: 2026-02-06, title: Data engineer, company: Cèdre Industrie, decision: not_interested, reasons: [location]}
+  - {date: 2026-02-09, title: Analytics engineer, company: Digitalis Santé, decision: not_interested, reasons: [mission]}
+  - date: 2026-02-11
+    title: Data engineer
+    company: Érable Transports
+    decision: interested
+    application:
+      outcome: sent
+      corrected_fields: [Prétentions salariales]
+      answers:
+        - {label: "Pourquoi Érable Transports ?", drafted: "J'ai conçu la prévision des délais de livraison utilisée par 120 entrepôts logistiques."}
+        - {label: "Disponibilité", drafted: "Disponible sous un mois, autorisée à travailler en France sans visa."}
+  - {date: 2026-02-13, title: Data engineer, company: Fougère Médias, decision: not_interested, reasons: [salary]}
+  - {date: 2026-02-16, title: Analytics engineer, company: Genêt Finance, decision: not_interested, reasons: [company]}
+  - {date: 2026-02-18, title: Data engineer, company: Hêtre Distribution, decision: interested, application: {outcome: dropped, drop_reasons: [salary], drop_note: "Fourchette sous les attentes annoncées."}}
+  - {date: 2026-02-20, title: Data engineer, company: Iris Commerce, decision: not_interested, reasons: [salary, location]}
+  - {date: 2026-02-23, title: Analytics engineer, company: Jasmin Logiciels, decision: not_interested, reasons: [skills]}
+  - date: 2026-02-25
+    title: Data engineer
+    company: Laurier Énergie
+    decision: interested
+    application:
+      outcome: sent
+      answers:
+        - label: Pourquoi Laurier Énergie ?
+          drafted: Je suis passionnée par la donnée et très motivée pour rejoindre votre équipe data à Lyon.
+          edited: Je suis investie dans la donnée et motivée pour rejoindre votre équipe data à Lyon.
+        - {label: "Votre expérience en pipelines", drafted: "Chez Ventolune Énergie, j'ai ramené le traitement nocturne de 6 heures à 40 minutes."}
+  - {date: 2026-02-27, title: Data engineer, company: Magnolia Assurances, decision: not_interested, reasons: [mission]}
+  - {date: 2026-03-02, title: Analytics engineer, company: Nénuphar Voyages, decision: not_interested, reasons: [location]}
+  - date: 2026-03-04
+    title: Senior Data engineer
+    company: Olivier Réseaux
+    decision: interested
+    screened_rule: "title: Senior"
+    application:
+      outcome: sent
+      answers:
+        - {label: "Pourquoi Olivier Réseaux ?", drafted: "Six ans sur des pipelines logistique et énergie me préparent à vos volumes réseau."}
+        - {label: "Disponibilité", drafted: "Disponible sous un mois sur Lyon ou en télétravail en France."}
+  - {date: 2026-03-06, title: Data engineer, company: Peuplier Immobilier, decision: not_interested, reasons: [salary]}
+  - date: 2026-03-09
+    title: Analytics engineer
+    company: Quinoa Agri
+    decision: interested
+    application:
+      outcome: sent
+      corrected_fields: [Disponibilité]
+      answers:
+        - label: Pourquoi Quinoa Agri ?
+          drafted: Je suis passionnée par la fiabilité des flux et je serais ravie de bâtir vos pipelines incrémentaux.
+          edited: Je suis investie dans la fiabilité des flux et je souhaite bâtir vos pipelines incrémentaux.
+        - {label: "Un résultat concret", drafted: "J'ai déployé un modèle de prévision utilisé au quotidien par 120 entrepôts."}
+  - {date: 2026-03-11, title: Data engineer, company: Romarin Fret, decision: not_interested, reasons: [company]}
+  - {date: 2026-03-13, title: Data engineer, company: Sauge Télécom, decision: not_interested, reasons: [salary]}
+  - date: 2026-03-16
+    title: Analytics engineer
+    company: Thym Livraison
+    decision: interested
+    application:
+      outcome: sent
+      answers:
+        - {label: "Pourquoi Thym Livraison ?", drafted: "Mon parcours en logistique chez Brindille Logistique correspond directement à vos flux entrepôts."}
+        - {label: "Autorisation de travail", drafted: "Autorisée à travailler en France sans visa et disponible sous un mois."}
+  - {date: 2026-03-18, title: Data engineer, company: Ulex Mobilité, decision: not_interested, reasons: [location]}
+  - date: 2026-03-20
+    title: Data engineer
+    company: Valériane Cloud
+    decision: interested
+    screened_rule: max_years_required
+    application:
+      outcome: sent
+      answers:
+        - label: Pourquoi Valériane Cloud ?
+          drafted: Je suis passionnée par vos enjeux énergie, très curieuse de votre plateforme, et je serais ravie de vous rencontrer.
+          edited: Je suis investie dans vos enjeux énergie, curieuse de votre plateforme, et je souhaite vous rencontrer.
+        - {label: "Votre approche qualité", drafted: "Je privilégie des chargements incrémentaux testés et observables en production."}
+  - {date: 2026-03-22, title: Analytics engineer, company: Wistéria Santé, decision: not_interested, reasons: [mission]}
+  - {date: 2026-03-24, title: Data engineer, company: Yucca Logistique, decision: interested, application: {outcome: dropped, drop_reasons: [offer_closed]}}
+  - {date: 2026-03-25, title: Data engineer, company: Zinnia Retail, decision: not_interested, reasons: [salary]}
+  - date: 2026-03-26
+    title: Analytics engineer
+    company: Aubépine Données
+    decision: interested
+    application:
+      outcome: sent
+      answers:
+        - {label: "Pourquoi Aubépine Données ?", drafted: "Data engineer depuis six ans, je construis des pipelines fiables pour la logistique et l'énergie."}

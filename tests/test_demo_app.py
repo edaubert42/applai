@@ -184,8 +184,12 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
 ):
     def visit(client: TestClient) -> dict[str, Any]:
         board = client.get("/api/applications").json()
-        traces = {row["state"]: client.get(f"/api/applications/{row['id']}/trace").json()
-                  for group in board.values() for row in group}  # fmt: skip
+        # Keep the newest row per state (the demo's own, sorted above the backdated history).
+        traces: dict[str, Any] = {}
+        for group in board.values():
+            for row in group:
+                if row["state"] not in traces:
+                    traces[row["state"]] = client.get(f"/api/applications/{row['id']}/trace").json()
         return {"board": board, "traces": traces}
 
     seen = _run_demo(monkeypatch, visit)
@@ -194,8 +198,8 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
     # A reviewed application waits for the candidate's final validation.
     assert sorted(row["state"] for row in board["waiting"]) == ["drafted", "reviewed", "reviewed"]
     assert board["in_progress"] == []
-    assert [row["state"] for row in board["sent"]] == ["sent"]
-    assert [row["state"] for row in board["dropped"]] == ["dropped"]
+    assert {row["state"] for row in board["sent"]} == {"sent"} and len(board["sent"]) > 1
+    assert {row["state"] for row in board["dropped"]} == {"dropped"} and len(board["dropped"]) > 1
     drafted = ["triage", "drafting", "drafting_judge", "cv_tailoring"]
     answers = ["accepted", "answers_checked"]
     stages = {
@@ -220,9 +224,13 @@ def test_the_demo_serves_the_four_levels_of_insights(
     response = _run_demo(monkeypatch, lambda client: client.get("/api/control"))
 
     assert response.status_code == 200
-    levels = {level["level"]: level for level in response.json()["levels"]}
-    assert list(levels) == ["offer", "answers", "form", "application"]
-    assert all(level["status"] == "not_enough" for level in levels.values())
+    body = response.json()
+    levels = {level["level"]: level["status"] for level in body["levels"]}
+    assert levels == {
+        "offer": "autonomy", "answers": "you_check", "form": "not_enough",
+        "application": "not_enough",
+    }  # fmt: skip
+    assert body["decline_reasons"] and body["answer_changes"]
     assert isolated == []
 
 
@@ -308,8 +316,11 @@ def test_sending_answers_403_in_demo_mode_and_the_application_does_not_move(
         with Session(app.state.engine) as session:
             application = session.get_one(Application, application_id)
             assert (application.state, application.send_authorized_at) == ("validated", None)
-            sent = session.scalars(select(Label.application_id).where(Label.decision == "sent"))
-            assert list(sent) == [sent_before[0]["id"]]  # the board's own, from the build
+            sent = list(
+                session.scalars(select(Label.application_id).where(Label.decision == "sent"))
+            )
+            assert set(sent) == {row["id"] for row in sent_before}
+            assert len(sent) == len(sent_before)
             assert session.scalars(select(Label).where(Label.offer_id == offer["id"])).all() == []
         assert client.get("/api/applications").json()["sent"] == sent_before
         assert client.get("/api/review", params={"view": "screened_out"}).json()[0] == offer
@@ -375,7 +386,8 @@ def test_a_stale_recording_is_printed_at_start_and_the_demo_still_serves(
     assert "Failed: 01-data-engineer-lyon: agent triage failed: no_recording" in (
         capsys.readouterr().out
     )
-    assert sum(len(rows) for rows in board.values()) == 0  # no offer moved past its triage
+    assert board["waiting"] == [] and board["in_progress"] == []  # no demo offer moved past triage
+    assert all("/demo/history/" in r["url"] for r in board["sent"] + board["dropped"])
     assert isolated == []
 
 
@@ -491,7 +503,8 @@ def test_a_review_with_no_recording_shows_as_an_error_nothing_is_sent_and_a_retr
     board, retries, review, steps, after = _run_demo(monkeypatch, visit)
 
     assert {row["state"] for row in board["in_progress"]} == {"filled"}
-    assert board["sent"] == [] and len(board["in_progress"]) == 3
+    assert all("/demo/history/" in r["url"] for r in board["sent"])
+    assert len(board["in_progress"]) == 3
     assert "Failed: application " in capsys.readouterr().out
     assert retries == [202, 202]  # asking again is safe: it fails again, the same way
     assert (review["state"], review["problems"]) == ("filled", None)

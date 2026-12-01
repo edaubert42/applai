@@ -243,7 +243,7 @@ class DraftAnswer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
-    agent_run_id: Mapped[int] = mapped_column(ForeignKey("agent_runs.id"))
+    agent_run_id: Mapped[int | None] = mapped_column(ForeignKey("agent_runs.id"))
     kind: Mapped[str]  # question or cover_letter
     field_index: Mapped[int]  # the field of applications.form_fields it fills
     label: Mapped[str]  # the field's

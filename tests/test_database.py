@@ -344,6 +344,51 @@ def test_answer_labels_from_before_the_rejected_text_keep_working_and_show_in_th
     }  # fmt: skip
 
 
+def test_draft_answer_nullable_agent_run_migration_keeps_answer_labels(
+    tmp_path: Path, open_db: Opener
+):
+    from applai.models import DraftAnswer
+
+    engine = open_db(tmp_path)
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0030")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute(
+            "INSERT INTO offers (id, user_id, url, title, company, state, created_at, updated_at)"
+            " VALUES (1, 1, ?, 'Data engineer', 'Brindille', 'accepted', ?, ?)",
+            (OFFER_URL, "2026-11-19", "2026-11-19"),
+        )
+        conn.execute(
+            "INSERT INTO applications (id, user_id, offer_id, state, created_at, updated_at)"
+            " VALUES (1, 1, 1, 'drafted', '2026-11-19', '2026-11-19')"
+        )
+        conn.execute(
+            "INSERT INTO agent_runs (id, user_id, offer_id, application_id, agent, model,"
+            " started_at, duration_ms, outcome) VALUES (1, 1, 1, 1, 'drafting', 'opus',"
+            " '2026-11-19', 100, 'ok')"
+        )
+        conn.execute(
+            "INSERT INTO draft_answers (id, user_id, application_id, agent_run_id, kind,"
+            " field_index, label, sentences, text, status, created_at) VALUES"
+            " (1, 1, 1, 1, 'question', 0, 'Q ?', '[]', 'Texte.', 'accepted', '2026-11-19')"
+        )
+        conn.execute(
+            "INSERT INTO labels (id, user_id, offer_id, application_id, level, decision, reasons,"
+            " correction, answer_id, created_at) VALUES"
+            " (1, 1, 1, 1, 'answers', 'accepted', '[]', 0, 1, '2026-11-19')"
+        )
+    engine = open_db(tmp_path)
+    with Session(engine) as session, session.begin():
+        assert session.scalars(select(Label)).one().answer_id == 1
+        row = DraftAnswer(user_id=1, application_id=1, agent_run_id=None, kind="question",
+                          field_index=1, label="Suite ?", sentences=[], text="Autre.")  # fmt: skip
+        session.add(row)
+        session.flush()
+        assert row.agent_run_id is None
+
+
 def test_migrations_head_names_the_last_migration():
     # Two PRs that each add a migration both edit this file, so Git shows the second one
     # in conflict instead of letting both merge into two heads.
