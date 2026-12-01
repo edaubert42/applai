@@ -15,6 +15,7 @@ notion.yaml, in the data directory:
       title: <...>
       company: <...>
       status: <a status or select property>
+      sent_date: <a date property>  # optional
     sent_status: Candidature envoyée  # optional
 
 Errors name the file, the variable, the row's position or Notion's HTTP status, never a
@@ -27,17 +28,21 @@ import re
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
+from applai.applications import same_form_url
+from applai.details import IMAGE_TYPES, LOGOS_DIR, on_linkedin
+from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
 from applai.profile import DATA_DIR_VARIABLE
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
@@ -48,6 +53,8 @@ SENT_STATUS = "Candidature envoyée"
 TIMEOUT_SECONDS = 30
 _FOUND_BY_APPLAI = "an offer ApplAI found itself; only its title and company follow Notion"
 _PAGE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
+_LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
+_LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())}
 
 
 class NotionError(Exception):
@@ -63,6 +70,7 @@ class Properties(_Config):
     title: str
     company: str
     status: str
+    sent_date: Annotated[str, Field(min_length=1)] | None = None
 
 
 class NotionConfig(_Config):
@@ -199,10 +207,17 @@ def _set_write_status(data_dir: Path, *, ok: bool, error: str | None = None) -> 
 
 
 def record_sent(
-    data_dir: Path, title: str, company: str, url: str, *, base_url: str | None = None
+    data_dir: Path,
+    title: str,
+    company: str,
+    url: str,
+    *,
+    sent_on: date | None = None,
+    logo: str | None = None,
+    base_url: str | None = None,
 ) -> None:
     """Record a sent application in Notion by URL; quiet no-op when unconfigured."""
-    _write_sent(data_dir, title, company, url, base_url=base_url)
+    _write_sent(data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url)
 
 
 def write_sent_in_background(
@@ -215,8 +230,21 @@ def write_sent_in_background(
             offer = session.get(Offer, app.offer_id) if app else None
             if offer is None:
                 return
-            title, company, url = offer.title, offer.company, offer.url
-        wrote = _write_sent(data_dir, title, company, url, base_url=base_url)
+            sent_at = session.scalar(
+                select(StateChange.changed_at)
+                .where(StateChange.application_id == application_id, StateChange.to_state == "sent")
+                .order_by(StateChange.id.desc())
+                .limit(1)
+            )
+            title, company, url, logo = offer.title, offer.company, offer.url, offer.logo
+        sent_on = (
+            sent_at.replace(tzinfo=UTC).astimezone().date()
+            if sent_at is not None
+            else datetime.now().astimezone().date()
+        )
+        wrote = _write_sent(
+            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url
+        )
     except Exception as err:
         name = type(err).__name__
         msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
@@ -236,6 +264,123 @@ def _status_kind(container: dict[str, Any], name: str) -> str:
     return "select" if _prop_type(container, name) == "select" else "status"
 
 
+def _has_date(page: dict[str, Any], name: str) -> bool:
+    prop = cast(dict[str, Any], page.get("properties") or {}).get(name)
+    value = cast(dict[str, Any], prop).get("date") if isinstance(prop, dict) else None
+    return isinstance(value, dict) and bool(cast(dict[str, Any], value).get("start"))
+
+
+def _linkedin_job_id(url: str) -> str | None:
+    if not on_linkedin(url):
+        return None
+    match = _LINKEDIN_JOB.match(urlsplit(url).path)
+    return match.group(1) if match else None
+
+
+def _same_offer(a: str, b: str) -> bool:
+    li_a, li_b = _linkedin_job_id(a), _linkedin_job_id(b)
+    if li_a is not None or li_b is not None:
+        return li_a is not None and li_a == li_b
+    return same_form_url(a, b)
+
+
+def _url_filter(url: str) -> dict[str, str]:
+    job_id = _linkedin_job_id(url)
+    if job_id is not None:
+        return {"contains": job_id}
+    parts = urlsplit(url)
+    stem = parts.path.rstrip("/")
+    if stem:
+        return {"contains": f"{stem}?{parts.query}" if parts.query else stem}
+    return {"equals": url}
+
+
+def _find_existing(root: str, cfg: NotionConfig, token: str, url: str) -> dict[str, Any] | None:
+    prop = cfg.properties.url
+    flt = {"property": prop, "url": _url_filter(url)}
+    cursor: str | None = None
+    while True:
+        body: dict[str, Any] = {"filter": flt, "page_size": 100}
+        if cursor:
+            body["start_cursor"] = cursor
+        raw = _request("POST", f"{root}/v1/databases/{cfg.database_id}/query", token, body, "query")
+        results = raw.get("results")
+        for item in cast(list[Any], results) if isinstance(results, list) else ():
+            if not isinstance(item, dict):
+                continue
+            page = cast(dict[str, Any], item)
+            props = cast(dict[str, Any], page.get("properties") or {})
+            row_url = (
+                _text(props[prop]) if prop in props and isinstance(props[prop], dict) else None
+            )
+            if row_url and _same_offer(row_url, url):
+                return page
+        cursor = raw.get("next_cursor")
+        if not raw.get("has_more") or not isinstance(cursor, str) or not cursor:
+            return None
+
+
+def _logo_file(data_dir: Path, logo: str | None) -> tuple[Path, str] | None:
+    if not logo:
+        return None
+    logos = (Path(data_dir) / LOGOS_DIR).resolve()
+    try:
+        path = (logos / logo).resolve()
+        is_logo = path.parent == logos and path.is_file()
+    except (OSError, ValueError):
+        return None
+    kind = _LOGO_TYPES.get(path.suffix.lower())
+    return (path, kind) if is_logo and kind is not None else None
+
+
+def _upload_logo(root: str, token: str, path: Path, content_type: str) -> dict[str, Any]:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        raise NotionError("Notion logo upload failed: cannot read file.") from None
+    created = _request(
+        "POST",
+        f"{root}/v1/file_uploads",
+        token,
+        {"filename": path.name, "content_type": content_type},
+        "logo upload",
+    )
+    uid = created.get("id")
+    if not isinstance(uid, str) or not _PAGE_ID.fullmatch(uid):
+        raise NotionError("Notion answered with a file upload without a valid id.")
+    boundary = f"applai-{uuid.uuid4().hex}"
+    body = (
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode()
+        + payload
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    _request_raw(
+        "POST",
+        f"{root}/v1/file_uploads/{uid}/send",
+        token,
+        body,
+        f"multipart/form-data; boundary={boundary}",
+        "logo upload",
+    )
+    return {"type": "file_upload", "file_upload": {"id": uid}}
+
+
+def _try_upload_logo(
+    root: str, token: str, data_dir: Path, logo: str | None
+) -> tuple[dict[str, Any] | None, str | None]:
+    file_info = _logo_file(data_dir, logo)
+    if file_info is None:
+        return None, None
+    try:
+        return _upload_logo(root, token, *file_info), None
+    except NotionError as err:
+        return None, str(err)
+
+
 def _write_prop(db: dict[str, Any], name: str, value: str, default: str) -> dict[str, Any]:
     kind = _prop_type(db, name) or default
     if kind == "url":
@@ -247,46 +392,81 @@ def _write_prop(db: dict[str, Any], name: str, value: str, default: str) -> dict
 
 
 def _write_sent(
-    data_dir: Path, title: str, company: str, url: str, *, base_url: str | None = None
+    data_dir: Path,
+    title: str,
+    company: str,
+    url: str,
+    *,
+    sent_on: date | None = None,
+    logo: str | None = None,
+    base_url: str | None = None,
 ) -> bool:
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
         return False
     cfg = load_config(data_dir)
     root, n = (base_url or NOTION_API).rstrip("/"), cfg.properties
-    q = {"filter": {"property": n.url, "url": {"equals": url}}, "page_size": 1}
-    raw = _request("POST", f"{root}/v1/databases/{cfg.database_id}/query", token, q, "query")
-    results = raw.get("results")
-    if isinstance(results, list) and results:
-        page = cast(dict[str, Any], results[0])
+    day = (sent_on or datetime.now().astimezone().date()).isoformat()
+    page = _find_existing(root, cfg, token, url)
+    if page is not None:
         pid = page.get("id")
         if not isinstance(pid, str) or not _PAGE_ID.fullmatch(pid):
             raise NotionError("Notion answered with a page without a valid id.")
-        body = {"properties": {n.status: {_status_kind(page, n.status): {"name": cfg.sent_status}}}}
+        props: dict[str, Any] = {
+            n.status: {_status_kind(page, n.status): {"name": cfg.sent_status}}
+        }
+        if n.sent_date and not _has_date(page, n.sent_date):
+            props[n.sent_date] = {"date": {"start": day}}
+        body: dict[str, Any] = {"properties": props}
+        icon, logo_error = (
+            _try_upload_logo(root, token, data_dir, logo) if not page.get("icon") else (None, None)
+        )
+        if icon is not None:
+            body["icon"] = icon
         _request("PATCH", f"{root}/v1/pages/{pid}", token, body, "write")
+        if logo_error is not None:
+            _set_write_status(data_dir, ok=False, error=logo_error)
+            return False
         return True
     db = _request("GET", f"{root}/v1/databases/{cfg.database_id}", token, None, "query")
-    body = {
-        "parent": {"database_id": cfg.database_id},
-        "properties": {
-            n.title: _write_prop(db, n.title, title, "title"),
-            n.company: _write_prop(db, n.company, company, "rich_text"),
-            n.url: _write_prop(db, n.url, url, "url"),
-            n.status: {_status_kind(db, n.status): {"name": cfg.sent_status}},
-        },
+    props = {
+        n.title: _write_prop(db, n.title, title, "title"),
+        n.company: _write_prop(db, n.company, company, "rich_text"),
+        n.url: _write_prop(db, n.url, url, "url"),
+        n.status: {_status_kind(db, n.status): {"name": cfg.sent_status}},
     }
+    if n.sent_date:
+        props[n.sent_date] = {"date": {"start": day}}
+    icon, logo_error = _try_upload_logo(root, token, data_dir, logo)
+    body = {"parent": {"database_id": cfg.database_id}, "properties": props}
+    if icon is not None:
+        body["icon"] = icon
     _request("POST", f"{root}/v1/pages", token, body, "write")
+    if logo_error is not None:
+        _set_write_status(data_dir, ok=False, error=logo_error)
+        return False
     return True
 
 
 def _request(
     method: str, url: str, token: str, body: dict[str, Any] | None, action: str = "request"
 ) -> dict[str, Any]:
+    data = json.dumps(body).encode() if body is not None else None
+    ctype = "application/json" if body is not None else None
+    return _request_raw(method, url, token, data, ctype, action)
+
+
+def _request_raw(
+    method: str,
+    url: str,
+    token: str,
+    data: bytes | None,
+    content_type: str | None,
+    action: str = "request",
+) -> dict[str, Any]:
     headers = {"Authorization": f"Bearer {token}", "Notion-Version": NOTION_VERSION}
-    data = None
-    if body is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(body).encode()
+    if content_type is not None:
+        headers["Content-Type"] = content_type
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as response:

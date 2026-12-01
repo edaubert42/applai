@@ -1,6 +1,7 @@
 import json
 import threading
 from collections.abc import Iterator
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
@@ -40,19 +41,25 @@ PAGE_ID = "11111111-1111-4111-8111-111111111111"
 
 
 def _row(
-    url: str, title: str, company: str, status: str | None, kind: str = "status"
+    url: str,
+    title: str,
+    company: str,
+    status: str | None,
+    kind: str = "status",
+    *,
+    page_id: str = PAGE_ID,
+    sent_date: str | None = None,
 ) -> dict[str, Any]:
     """A page of the Notion database, as the API returns it."""
-    return {
-        "object": "page",
-        "id": PAGE_ID,
-        "properties": {
-            "Lien": {"type": "url", "url": url},
-            "Poste": {"type": "title", "title": [{"plain_text": title}]},
-            "Entreprise": {"type": "select", "select": {"name": company}},
-            "Statut": {"type": kind, kind: status and {"name": status}},
-        },
+    props: dict[str, Any] = {
+        "Lien": {"type": "url", "url": url},
+        "Poste": {"type": "title", "title": [{"plain_text": title}]},
+        "Entreprise": {"type": "select", "select": {"name": company}},
+        "Statut": {"type": kind, kind: status and {"name": status}},
     }
+    if sent_date is not None:
+        props["Date"] = {"type": "date", "date": {"start": sent_date} if sent_date else None}
+    return {"object": "page", "id": page_id, "properties": props}
 
 
 ROWS = [
@@ -69,6 +76,8 @@ class FakeNotion(ThreadingHTTPServer):
         self.rows = list(ROWS)
         self.answer: tuple[int, dict[str, Any]] | None = None  # replaces the rows if set
         self.write_answer: tuple[int, dict[str, Any]] | None = None
+        self.upload_answer: tuple[int, dict[str, Any]] | None = None
+        self.uploads: dict[str, bytes] = {}
         self.status_type: str = "status"
         self.property_types: dict[str, str] = {}
         self.methods: list[str] = []
@@ -92,10 +101,14 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         notion = cast(FakeNotion, self.server)
         length = int(self.headers.get("Content-Length", 0))
-        body: dict[str, Any] = json.loads(self.rfile.read(length)) if length else {}
+        raw = self.rfile.read(length) if length else b""
+        ctype = self.headers.get("Content-Type", "")
+        body: dict[str, Any] = (
+            json.loads(raw) if raw and ctype.startswith("application/json") else {}
+        )
         notion.methods.append(method)
         notion.requests.append((self.path, dict(self.headers), body))
-        status, answer = _reply(notion, method, self.path, body)
+        status, answer = _reply(notion, method, self.path, body, raw)
         content = json.dumps(answer).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -107,31 +120,60 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
-def _reply(notion: FakeNotion, method: str, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+def _reply(
+    notion: FakeNotion, method: str, path: str, body: dict[str, Any], raw: bytes = b""
+) -> tuple[int, Any]:
     if path.endswith("/query"):
         flt = body.get("filter")
         rows = notion.rows
         if flt:
-            p, u = flt["property"], flt["url"]["equals"]
-            rows = [r for r in rows if r["properties"].get(p, {}).get("url") == u]
+            p, uflt = flt["property"], flt["url"]
+            if "equals" in uflt:
+                rows = [r for r in rows if r["properties"].get(p, {}).get("url") == uflt["equals"]]
+            elif "contains" in uflt:
+                needle = uflt["contains"].lower()
+                rows = [
+                    r
+                    for r in rows
+                    if needle in (r["properties"].get(p, {}).get("url") or "").lower()
+                ]
         return notion.answer or (200, _page(rows, int(body.get("start_cursor", 0))))
     if method == "GET" and path.startswith("/v1/databases/"):
         props = {name: {"type": kind} for name, kind in notion.property_types.items()}
         props.setdefault("Statut", {"type": notion.status_type})
         return notion.answer or (200, {"object": "database", "properties": props})
+    if method == "POST" and path == "/v1/file_uploads":
+        if notion.upload_answer:
+            return notion.upload_answer
+        uid = f"fu-{len(notion.uploads) + 1}"
+        notion.uploads[uid] = b""
+        return 200, {"object": "file_upload", "id": uid, "status": "pending"}
+    if method == "POST" and path.startswith("/v1/file_uploads/") and path.endswith("/send"):
+        if notion.upload_answer:
+            return notion.upload_answer
+        uid = path.split("/")[3]
+        notion.uploads[uid] = raw
+        return 200, {"object": "file_upload", "id": uid, "status": "uploaded"}
     if forced := notion.write_answer or notion.answer:
         return forced
     if method == "POST" and path == "/v1/pages":
-        page = {
+        page: dict[str, Any] = {
             "object": "page",
             "id": f"p-{len(notion.rows) + 1}",
             "properties": body["properties"],
         }
+        if "icon" in body:
+            page["icon"] = body["icon"]
         notion.rows.append(page)
         return 200, page
-    if method == "PATCH" and path == f"/v1/pages/{PAGE_ID}":
-        notion.rows[0]["properties"].update(body["properties"])
-        return 200, notion.rows[0]
+    if method == "PATCH" and path.startswith("/v1/pages/"):
+        pid = path.removeprefix("/v1/pages/")
+        for row in notion.rows:
+            if row["id"] == pid:
+                row["properties"].update(body["properties"])
+                if "icon" in body:
+                    row["icon"] = body["icon"]
+                return 200, row
     return 404, {"object": "error", "code": "object_not_found"}
 
 
@@ -327,7 +369,10 @@ def test_record_sent_creates_a_page_when_the_offer_url_is_absent_from_notion(
     ]
     _, hdrs, qbody = notion.requests[0]
     assert hdrs["Authorization"] == f"Bearer {TOKEN}" and hdrs["Notion-Version"] == "2022-06-28"
-    assert qbody["filter"] == {"property": "Lien", "url": {"equals": ML_ENGINEER}}
+    assert qbody["filter"] == {
+        "property": "Lien",
+        "url": {"contains": "/verger-numerique/ml-engineer"},
+    }
     assert notion.requests[2][2] == {
         "parent": {"database_id": DATABASE_ID},
         "properties": {
@@ -554,3 +599,158 @@ def test_an_offer_declined_as_already_applied_writes_back_to_notion_once_and_kee
     with Session(engine) as s:
         states = s.scalars(select(Application.state).order_by(Application.offer_id)).all()
         assert states == [ApplicationState.SENT] * 2
+
+
+def test_sent_date_configured_sets_date_on_created_row_and_absent_writes_none(
+    data_dir: Path, notion: FakeNotion
+):
+    notion.rows.clear()
+    day = date(2026, 11, 28)
+    record_sent(
+        data_dir, "ML engineer", "Verger Numérique", ML_ENGINEER, sent_on=day, base_url=notion.url
+    )
+    assert "Date" not in notion.requests[-1][2]["properties"]
+
+    (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  sent_date: Date\n")
+    other = "https://jobs.example.org/verger-numerique/data-scientist"
+    record_sent(
+        data_dir, "Data scientist", "Verger Numérique", other, sent_on=day, base_url=notion.url
+    )
+    assert notion.requests[-1][2]["properties"]["Date"] == {"date": {"start": "2026-11-28"}}
+
+
+def test_existing_row_without_date_gets_it_and_existing_row_with_date_keeps_it(
+    data_dir: Path, notion: FakeNotion
+):
+    (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  sent_date: Date\n")
+    other_id = "22222222-2222-4222-8222-222222222222"
+    notion.rows = [
+        _row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer", sent_date=""),
+        _row(
+            ANALYST,
+            "Analyste données",
+            "Atelier Casoar",
+            "À préparer",
+            page_id=other_id,
+            sent_date="2026-11-10",
+        ),
+    ]
+    day = date(2026, 11, 28)
+
+    record_sent(
+        data_dir,
+        "Data engineer",
+        "Brindille Logistique",
+        DATA_ENGINEER,
+        sent_on=day,
+        base_url=notion.url,
+    )
+    assert notion.requests[-1][0] == f"/v1/pages/{PAGE_ID}"
+    assert notion.requests[-1][2]["properties"] == {
+        "Statut": {"status": {"name": "Candidature envoyée"}},
+        "Date": {"date": {"start": "2026-11-28"}},
+    }
+
+    record_sent(
+        data_dir, "Analyste données", "Atelier Casoar", ANALYST, sent_on=day, base_url=notion.url
+    )
+    assert notion.requests[-1][0] == f"/v1/pages/{other_id}"
+    assert notion.requests[-1][2]["properties"] == {
+        "Statut": {"status": {"name": "Candidature envoyée"}}
+    }
+    assert notion.rows[1]["properties"]["Date"] == {"type": "date", "date": {"start": "2026-11-10"}}
+
+
+def test_offer_with_logo_sets_page_icon_and_without_logo_writes_none(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    (data_dir / "logos").mkdir()
+    logo_bytes = b"\x89PNG\r\n\x1a\nfictional-logo"
+    (data_dir / "logos" / "verger-numerique.png").write_bytes(logo_bytes)
+    with Session(engine) as s:
+        with_logo = Offer(
+            user_id=1,
+            url=ML_ENGINEER,
+            title="ML engineer",
+            company="Verger Numérique",
+            logo="verger-numerique.png",
+        )
+        no_logo = Offer(user_id=1, url=ANALYST, title="Analyste données", company="Atelier Casoar")
+        s.add_all([with_logo, no_logo])
+        s.flush()
+        apps = [
+            Application(user_id=1, offer_id=with_logo.id, state=ApplicationState.SENT),
+            Application(user_id=1, offer_id=no_logo.id, state=ApplicationState.SENT),
+        ]
+        s.add_all(apps)
+        s.commit()
+        ids = [a.id for a in apps]
+
+    write_sent_in_background(engine, data_dir, ids[0], base_url=notion.url)
+    assert notion.rows[0]["icon"] == {"type": "file_upload", "file_upload": {"id": "fu-1"}}
+    assert logo_bytes in notion.uploads["fu-1"]
+
+    write_sent_in_background(engine, data_dir, ids[1], base_url=notion.url)
+    assert "icon" not in notion.rows[1] and len(notion.rows) == 2
+
+
+def test_linkedin_alert_url_updates_existing_row_with_canonical_url(
+    data_dir: Path, notion: FakeNotion
+):
+    other_id = "22222222-2222-4222-8222-222222222222"
+    notion.rows = [
+        _row(
+            "https://www.linkedin.com/jobs/view/1234/",
+            "Autre poste",
+            "Atelier Casoar",
+            "À préparer",
+            page_id=other_id,
+        ),
+        _row(
+            "https://www.linkedin.com/jobs/view/123/",
+            "Data engineer",
+            "Brindille Logistique",
+            "À préparer",
+        ),
+    ]
+    record_sent(
+        data_dir,
+        "Data engineer",
+        "Brindille Logistique",
+        "https://www.linkedin.com/comm/jobs/view/123/?trk=x",
+        base_url=notion.url,
+    )
+    assert len(notion.rows) == 2 and notion.methods[-1] == "PATCH"
+    assert notion.requests[-1][0] == f"/v1/pages/{PAGE_ID}"
+
+
+def test_logo_upload_failure_still_writes_row_without_icon_and_records_status_without_filename(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    (data_dir / "logos").mkdir()
+    filename = "verger-numerique-logo.png"
+    (data_dir / "logos" / filename).write_bytes(b"\x89PNG\r\n\x1a\nfictional")
+    with Session(engine) as s:
+        offer = Offer(
+            user_id=1,
+            url=ML_ENGINEER,
+            title="ML engineer",
+            company="Verger Numérique",
+            logo=filename,
+        )
+        s.add(offer)
+        s.flush()
+        application = Application(user_id=1, offer_id=offer.id, state=ApplicationState.SENT)
+        s.add(application)
+        s.commit()
+        app_id = application.id
+
+    notion.upload_answer = (500, {"object": "error", "message": "internal-secret"})
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    assert len(notion.rows) == 1 and "icon" not in notion.rows[0]
+    status = last_write_status(data_dir)
+    assert status.last_error is not None and "500" in status.last_error
+    assert filename not in status.last_error and "internal-secret" not in status.last_error
