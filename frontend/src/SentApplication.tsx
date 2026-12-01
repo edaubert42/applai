@@ -107,7 +107,16 @@ export default function SentApplication({
                       <div className="space-y-2 text-sm">
                         {fields.filter((f) => f.group === group).map((field, i) => (
                           <label key={i} className="flex items-start gap-2">
-                            <input type="checkbox" checked={field.checked === true} disabled readOnly className="mt-1 accent-primary" />
+                            {/* Drawn by hand: the browser greys a disabled box, ticked or not. */}
+                            <span className="relative mt-0.5 flex size-4 shrink-0">
+                              <input
+                                type="checkbox" checked={field.checked === true} disabled readOnly
+                                className="peer size-4 appearance-none rounded-[4px] border border-outline checked:border-primary checked:bg-primary"
+                              />
+                              <svg aria-hidden="true" viewBox="0 0 16 16" className="pointer-events-none absolute inset-0 hidden text-on-primary peer-checked:block">
+                                <path d="M4 8.5l2.5 2.5L12 5.5" fill="none" stroke="currentColor" strokeWidth={2} />
+                              </svg>
+                            </span>
                             <span className={field.checked ? "" : "text-muted"}>
                               {field.label}
                               {field.required && (
