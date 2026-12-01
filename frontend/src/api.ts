@@ -209,6 +209,18 @@ export type AnswerDecision =
   | { decision: "edit"; text: string; reason?: string }
   | { decision: "reject"; reason: string };
 
+export interface Remark {
+  answer_id: number;
+  passage: string;
+  text: string;
+  keep: boolean;
+}
+
+export interface RewriteRequest {
+  remarks?: Remark[];
+  instruction?: string;
+}
+
 export type FileSlot = "cv" | "cover_letter";
 
 export interface ReviewedField {
@@ -380,6 +392,8 @@ export const api = {
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}`, decision),
   shortCoverLetter: (id: number, answer: number) =>
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}/short`),
+  rewriteAnswers: (id: number, body: RewriteRequest) =>
+    request<Draft>("POST", `/api/applications/${id}/rewrite`, body),
   decideCvChange: (id: number, change: number, decision: AnswerDecision) =>
     request<CvChange>("POST", `/api/applications/${id}/cv/changes/${change}`, decision),
   editCvHeadline: (id: number, text: string) =>
