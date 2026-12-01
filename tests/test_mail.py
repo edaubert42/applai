@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.alerts import read_alert
 from applai.cli import main
 from applai.database import open_database
 from applai.mail import MailAuthError, Mailbox, read_alerts
@@ -101,6 +102,12 @@ class FakeMicrosoft:
         self.consent_targets: list[str] | None = None  # Google sends clicks to its consent page
         self.filters: list[str] = []  # of each listing of the mailbox
         self.bodies_read: list[str] = []
+        self.logo_requests: list[str] = []
+        self.logo_response: tuple[int, bytes, str] = (
+            200,
+            b"\x89PNG\r\n\x1a\nfictional",
+            "image/png",
+        )
         self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
@@ -108,6 +115,10 @@ class FakeMicrosoft:
             return self._sign_in(request)
         if request.url.host == "graph.microsoft.com":
             return self._graph(request)
+        if request.url.host == "media.licdn.com":
+            self.logo_requests.append(str(request.url))
+            status, content, ctype = self.logo_response
+            return httpx2.Response(status, content=content, headers={"Content-Type": ctype})
         if request.url.host == OFFER_SITE:
             return httpx2.Response(200, text="<h1>Offre</h1>")
         if (request.url.host or "").startswith("consent.google."):
@@ -491,3 +502,88 @@ def test_a_jobteaser_offer_without_a_company_line_is_read_with_an_empty_company(
         "Stage",
     )
     assert offers[1].company == "Batiroc Travaux"
+
+
+def test_read_alert_linkedin_extracts_decoded_logo_urls_and_handles_missing_logo():
+    html = _alert("linkedin").html
+    offers = read_alert("alert_linkedin", html)
+    assert len(offers) == 6
+    assert all(
+        o.logo is not None
+        and o.logo.startswith("https://media.licdn.com/dms/image/")
+        and "&amp;" not in o.logo
+        and "&v=beta&t=" in o.logo
+        for o in offers
+    )
+    assert "vistelle_team_logo" in (offers[0].logo or "")
+
+    no_img = re.sub(r"<img[^>]*media\.licdn\.com[^>]*>", "", html, count=1)
+    offers_without_first = read_alert("alert_linkedin", no_img)
+    assert len(offers_without_first) == 6
+    assert offers_without_first[0].logo is None
+    assert offers_without_first[0].company == "Vistelle"
+    assert offers_without_first[1].logo is not None
+
+
+def test_read_alerts_downloads_linkedin_logos_and_reuses_cached_company_logos(
+    tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
+):
+    logo_bytes = b"\x89PNG\r\n\x1a\nlinkedin-logo-bytes"
+    microsoft.logo_response = (200, logo_bytes, "image/png")
+    (tmp_path / "logos").mkdir()
+    cached_bytes = b"\x89PNG\r\n\x1a\nalready-cached"
+    (tmp_path / "logos" / "vistelle.png").write_bytes(cached_bytes)
+    microsoft.mails.append(_alert("linkedin"))
+
+    read_alerts(engine, _signed_in(tmp_path, microsoft))
+
+    offers = _offers(engine)
+    assert len(offers) == 6
+    assert offers[0].logo == "vistelle.png"
+    assert (tmp_path / "logos" / "vistelle.png").read_bytes() == cached_bytes
+    assert not any("vistelle_team_logo" in u for u in microsoft.logo_requests)
+    assert len(microsoft.logo_requests) == 5
+    for offer in offers[1:]:
+        assert offer.logo is not None
+        assert (tmp_path / "logos" / offer.logo).read_bytes() == logo_bytes
+
+
+@pytest.mark.parametrize(
+    "bad_response",
+    [(403, b"forbidden", "text/plain"), (200, b"<html>not an image</html>", "text/html")],
+    ids=["http-403", "non-image"],
+)
+def test_failed_linkedin_logo_download_keeps_offer_without_error_and_retries_later(
+    tmp_path: Path,
+    microsoft: FakeMicrosoft,
+    engine: Engine,
+    bad_response: tuple[int, bytes, str],
+):
+    microsoft.logo_response = bad_response
+    first = _alert("linkedin", NOW - timedelta(hours=2), id="linkedin-1")
+    microsoft.mails.append(first)
+    mailbox = _signed_in(tmp_path, microsoft)
+
+    reading = read_alerts(engine, mailbox)
+
+    assert reading.alerts == 1 and reading.offers == 6 and reading.errors == []
+    assert [m.error for m in _mails_read(engine)] == [None]
+    assert all(o.logo is None for o in _offers(engine))
+
+    # A later alert, another offer of the same company, retries downloading the logo.
+    logo_bytes = b"\x89PNG\r\n\x1a\nretried-logo"
+    microsoft.logo_response = (200, logo_bytes, "image/png")
+    microsoft.logo_requests.clear()
+    second_html = first.html.replace("0000977062", "0000999999").replace(
+        "> IA Engineer <", "> Data Engineer <"
+    )
+    microsoft.mails.append(
+        replace(first, id="linkedin-2", received=NOW - timedelta(hours=1), html=second_html)
+    )
+
+    read_alerts(engine, mailbox)
+
+    retried = next(o for o in _offers(engine) if "0000999999" in o.url)
+    assert retried.logo == "vistelle.png"
+    assert (tmp_path / "logos" / "vistelle.png").read_bytes() == logo_bytes
+    assert any("vistelle_team_logo" in u for u in microsoft.logo_requests)

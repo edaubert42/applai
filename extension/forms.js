@@ -49,7 +49,9 @@ export async function readForm(root, open = true) {
   // A visible dropdown button, or search-select with its input; a widget in another is part of it.
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
+  const shown = (el) =>
+    !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown);
   const widgetOf = (node) => {
     if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
     const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
@@ -134,9 +136,13 @@ export async function readForm(root, open = true) {
   const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
   const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
-    !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type)));
+    !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
   const years = new Set(usable.map(yearOf));
-  const controls = usable.filter((control) => !years.has(control));
+  const formOf = (control) => control.form ?? control.closest("form");
+  const visible = usable.filter((control) => !years.has(control));
+  const forms = new Set(visible.map(formOf).filter(Boolean));
+  const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
+  const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
   const kindOf = (control) => widgets.has(control) ? "select"
     : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
   const keyOf = (control) => `${kindOf(control)} ${control.name}`;

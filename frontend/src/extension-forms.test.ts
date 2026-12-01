@@ -164,3 +164,58 @@ test("the overlay runs alone as Chrome sends it", () => {
   hide();
   expect(document.getElementById("applai-overlay")).toBeNull();
 });
+
+test("readForm skips controls inside a hidden or aria-hidden ancestor", async () => {
+  document.body.innerHTML = `<form action="/apply">
+    <label for="name">Nom complet</label><input id="name" name="name">
+    <div hidden><label for="job">Métier</label><input id="job" name="Job.JobCriterionUri"></div>
+    <div aria-hidden="true"><label for="loc">Localité</label><input id="loc" name="Location.Uri"></div>
+  </form>`;
+
+  expect((await readForm(document)).map((f) => f.label)).toEqual(["Nom complet"]);
+});
+
+test("readForm keeps a hidden file input whose label is shown", async () => {
+  document.body.innerHTML = `<form action="/apply">
+    <label for="cv">CV</label><input id="cv" type="file" name="cv" hidden>
+  </form>`;
+
+  expect(await readForm(document)).toEqual([
+    { label: "CV", type: "file", required: false, options: [], section: null },
+  ]);
+});
+
+test("with several forms and only one holding a file input, readForm lists only that form's fields", async () => {
+  document.body.innerHTML = `
+    <form action="/apply">
+      <label for="name">Nom complet</label><input id="name" name="name">
+      <label for="email">E-mail</label><input id="email" type="email" name="email">
+      <label for="cv">CV</label><input id="cv" type="file" name="cv">
+    </form>
+    <form action="/alerte/create">
+      <label for="alert-email">E-mail alerte</label><input id="alert-email" type="email" name="alert_email">
+      <label><input type="checkbox" name="account"> Créer un compte</label>
+    </form>`;
+
+  expect((await readForm(document)).map((f) => [f.label, f.type])).toEqual([
+    ["Nom complet", "text"],
+    ["E-mail", "email"],
+    ["CV", "file"],
+  ]);
+});
+
+test("with several forms and no file input in either, readForm lists every shown field", async () => {
+  document.body.innerHTML = `
+    <form action="/apply">
+      <label for="name">Nom complet</label><input id="name" name="name">
+      <label for="email">E-mail</label><input id="email" type="email" name="email">
+    </form>
+    <form action="/alerte/create">
+      <label for="alert-email">E-mail alerte</label><input id="alert-email" type="email" name="alert_email">
+      <label><input type="checkbox" name="account"> Créer un compte</label>
+    </form>`;
+
+  expect((await readForm(document)).map((f) => f.label)).toEqual([
+    "Nom complet", "E-mail", "E-mail alerte", "Créer un compte",
+  ]);
+});

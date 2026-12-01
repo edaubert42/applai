@@ -27,6 +27,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.alerts import REDIRECTED, SOURCES, AlertError, read_alert
+from applai.details import LOGOS_DIR, download_logo
 from applai.models import LOCAL_USER_ID, MailRead, Offer
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import fold
@@ -62,7 +63,8 @@ class Mailbox:
     """The mailbox signed in to with client_id, its token cache in data_dir."""
 
     def __init__(self, data_dir: Path, client_id: str, http: httpx2.Client) -> None:
-        self._cache_file = Path(data_dir) / TOKEN_FILE
+        self._data_dir = Path(data_dir)
+        self._cache_file = self._data_dir / TOKEN_FILE
         # MSAL has no type hints: its objects and the dicts it returns are Any here.
         self._cache: Any = msal.SerializableTokenCache()
         if self._cache_file.exists():
@@ -120,6 +122,10 @@ class Mailbox:
         """Where a click-tracking link leads, without reading the page it leads to."""
         with self._http.stream("GET", link, follow_redirects=True) as response:
             return str(response.url)
+
+    def download_logo(self, company: str, url: str) -> str | None:
+        """The company's logo file in logos/, downloaded from url if not cached yet."""
+        return download_logo(self._http, company, [url], self._data_dir / LOGOS_DIR)
 
     def _graph(self, url: str, params: dict[str, str] | None) -> dict[str, Any]:
         headers = {
@@ -199,10 +205,11 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
                 identity = same_offer(offer.company, offer.title)
                 if url not in known and identity not in known:
                     known |= {url, identity} - {None}
+                    logo = mailbox.download_logo(offer.company, offer.logo) if offer.logo else None
                     session.add(Offer(
                         user_id=user_id, url=url, title=offer.title, company=offer.company,
                         location=offer.location, contract=offer.contract, source=source,
-                        board=offer.board,
+                        board=offer.board, logo=logo,
                         received_at=alert.received_at,
                     ))  # fmt: skip
                     reading.offers += 1

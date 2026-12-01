@@ -42,7 +42,9 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
   // Dropdown buttons and search-selects, found and opened as readForm does (forms.js).
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  const shown = (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
+  const shown = (el) =>
+    !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown);
   const widgetOf = (node) => {
     if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
     const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
@@ -88,9 +90,13 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
       : c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase();
     const keyOf = (c) => `${kindOf(c)} ${c.name}`;
     const usable = found.filter((c) => widgets.has(c) ||
-      (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled && !isButton(c)));
+      (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled && !isButton(c) && shownControl(c)));
     const years = new Set(usable.map(yearOf));
-    const controls = usable.filter((c) => !years.has(c));
+    const formOf = (c) => c.form ?? c.closest("form");
+    const visible = usable.filter((c) => !years.has(c));
+    const forms = new Set(visible.map(formOf).filter(Boolean));
+    const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
+    const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
     const sharing = new Map();
     for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
     const entries = [], groups = new Map();
