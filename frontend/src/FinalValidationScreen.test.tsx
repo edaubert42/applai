@@ -105,22 +105,29 @@ describe("FinalValidationScreen", () => {
     expect(screen.queryByRole("button", { name: words["validation.field.see_cover_letter"] })).toBeNull();
   });
 
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("shows the CV, cover letter and answers sent on a sent application, in %s", async (language, words) => {
-    Object.assign(URL, { createObjectURL: () => "blob:http://localhost/letter", revokeObjectURL: () => {} });
-    const review = aFormReview({
-      state: "sent", fields: [], problems: null, has_screenshot: false,
-      sent_files: ["cv", "cover_letter"], answers: "Pourquoi nous ?\n\nJ'ai organisé un quai de 40 portes.",
-    });
+  const SENT_ANSWERS: NonNullable<FormReview["answers"]> = {
+    letter: null,
+    questions: [{ label: "Pourquoi nous ?", answer: "J'ai organisé un quai de 40 portes." }],
+    fields: [
+      { group: "identity", label: "Prénom", value: "Camille", checked: null, required: true },
+      { group: "situation", label: "Disponibilité", value: "mars 2027", checked: null, required: false },
+      { group: "consent", label: "J'ai lu la politique de confidentialité", value: "", checked: true, required: true },
+      { group: "consent", label: "Garder mon profil 2 ans", value: "", checked: false, required: false },
+    ],
+    notes: ["Salaire non demandé par le formulaire."],
+  };
+  const pdf = () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+
+  /** Opens a sent application from its row, beside an old-workflow row that has no such button. */
+  async function openSent(review: FormReview, language: "fr" | "en", routes: Record<string, unknown>) {
+    const words = wordsOf(language);
     const sent = aRow({ id: 1, offer_id: 1, title: review.title, state: "sent" });
     const old = aRow({ id: null, offer_id: 2, title: "Cariste", state: "Envoyée", origin: "old_workflow" });
     const calls = fakeApi({
       ...reviewRoutes(),
       ...applicationsRoutes({ sent: [sent], in_progress: [old] }),
       "GET /api/applications/1/review": review,
-      "GET /api/applications/1/files/cover_letter": () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" })),
+      ...routes,
     });
     if (language === "en") localStorage.setItem("applai.language", "en");
     render(<App />);
@@ -128,23 +135,99 @@ describe("FinalValidationScreen", () => {
     const oldRow = within((await screen.findByText("Cariste")).closest("li") as HTMLElement);
     expect(oldRow.queryByRole("button", { name: words["validation.open_sent"] })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: words["validation.open_sent"] }));
+    return calls;
+  }
 
-    const section = within(await screen.findByRole("region", { name: words["validation.sent.title"] }));
-    expect(section.getByText("Pourquoi nous ?")).toBeTruthy();
-    expect(section.getByText("J'ai organisé un quai de 40 portes.")).toBeTruthy();
-    expect(section.getByRole("button", { name: words["validation.field.see_cv"] })).toBeTruthy();
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("shows a sent application's files, then its questions, then every personal field, in %s", async (language, words) => {
+    Object.assign(URL, { createObjectURL: () => "blob:http://localhost/file", revokeObjectURL: () => {} });
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    const review = aFormReview({
+      state: "sent", fields: [], problems: null, has_screenshot: false,
+      sent_files: ["cv", "cover_letter"], answers: SENT_ANSWERS,
+    });
+    const calls = await openSent(review, language, {
+      "GET /api/applications/1/files/cv": pdf, "GET /api/applications/1/files/cover_letter": pdf,
+    });
+
+    const files = await screen.findByRole("region", { name: words["validation.sent.files"] });
+    const questions = screen.getByRole("region", { name: words["validation.sent.questions"] });
+    const fields = screen.getByRole("region", { name: words["validation.sent.fields"] });
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(files.compareDocumentPosition(questions) & following).toBeTruthy();
+    expect(questions.compareDocumentPosition(fields) & following).toBeTruthy();
+
+    // The CV and the letter are previewed in the page, and each opens full screen.
+    expect(await within(files).findByTitle(words["validation.sent.cv"])).toBeTruthy();
+    expect(await within(files).findByTitle(words["validation.sent.cover_letter"])).toBeTruthy();
+    expect(calls.filter((call) => call.path.startsWith("/api/applications/1/files/")).map((c) => c.path).sort())
+      .toEqual(["/api/applications/1/files/cover_letter", "/api/applications/1/files/cv"]);
+    const fullScreen = within(files).getAllByRole("button", { name: new RegExp(words["validation.sent.full_screen"]) });
+    fireEvent.click(fullScreen[1]!);
+    expect(within(await screen.findByRole("dialog")).getByTitle(words["validation.sent.cover_letter"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: words["validation.preview.close"] }));
+
+    // A question shows its whole answer, and copies it.
+    const question = within(questions);
+    expect(question.getByRole("heading", { name: "Pourquoi nous ?" })).toBeTruthy();
+    expect(question.getByText("J'ai organisé un quai de 40 portes.")).toBeTruthy();
+    fireEvent.click(question.getByRole("button", { name: words["validation.sent.copy"] }));
+    expect(writeText).toHaveBeenCalledWith("J'ai organisé un quai de 40 portes.");
+    expect(await question.findByRole("button", { name: words["validation.sent.copied"] })).toBeTruthy();
+
+    // Every field, under its group; a group with no field shows no heading.
+    const field = within(fields);
+    for (const group of ["identity", "situation", "consent"]) {
+      expect(field.getByRole("heading", { name: words[`validation.sent.group.${group}` as keyof typeof words] })).toBeTruthy();
+    }
+    expect(field.queryByRole("heading", { name: words["validation.sent.group.links"] })).toBeNull();
+    expect(within(field.getByText("Prénom").parentElement as HTMLElement).getByText("Camille")).toBeTruthy();
+    expect(field.getByText("mars 2027")).toBeTruthy();
+    const accepted = field.getByRole("checkbox", { name: /politique de confidentialité/ }) as HTMLInputElement;
+    const refused = field.getByRole("checkbox", { name: /Garder mon profil/ }) as HTMLInputElement;
+    expect([accepted.checked, accepted.disabled, refused.checked, refused.disabled]).toEqual([true, true, false, true]);
+    expect(field.getAllByText(words["validation.sent.required"])).toHaveLength(1);
+
+    // The candidate's notes are folded and said not sent.
+    const notes = screen.getByText(words["validation.sent.notes"].replace("{count}", "1")).closest("details") as HTMLDetailsElement;
+    expect(notes.open).toBe(false);
+    expect(within(notes).getByText("Salaire non demandé par le formulaire.")).toBeTruthy();
+
     expect(screen.queryByRole("heading", { name: words["validation.problems.title"] })).toBeNull();
     expect(screen.queryByRole("heading", { name: words["validation.fields.title"] })).toBeNull();
-    fireEvent.click(section.getByRole("button", { name: words["validation.field.see_cover_letter"] }));
-    await screen.findByRole("dialog");
-    expect(calls.some((call) => call.path === "/api/applications/1/files/cover_letter")).toBe(true);
+    expect(document.body.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("shows a letter pasted in the form as text, and no section with nothing in it", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:http://localhost/file", revokeObjectURL: () => {} });
+    const letter = "Madame, Monsieur,\n\nJ'ai organisé un quai de 40 portes.";
+    const words = fr;
+    const calls = await openSent(aFormReview({
+      state: "sent", fields: [], problems: null, has_screenshot: false, sent_files: ["cv"],
+      answers: { ...SENT_ANSWERS, letter, questions: [], notes: [] },
+    }), "fr", { "GET /api/applications/1/files/cv": pdf });
+
+    const files = within(await screen.findByRole("region", { name: words["validation.sent.files"] }));
+    expect(files.getByText("Madame, Monsieur,")).toBeTruthy();
+    expect(files.queryByTitle(words["validation.sent.cover_letter"])).toBeNull();
+    expect(files.getAllByRole("button", { name: new RegExp(words["validation.sent.full_screen"]) })).toHaveLength(1);
+    expect(calls.some((call) => call.path === "/api/applications/1/files/cover_letter")).toBe(false);
+    expect(screen.queryByRole("region", { name: words["validation.sent.questions"] })).toBeNull();
+    expect(screen.queryByText(words["validation.sent.notes"].replace("{count}", "0"))).toBeNull();
     Reflect.deleteProperty(URL, "createObjectURL");
     Reflect.deleteProperty(URL, "revokeObjectURL");
   });
 
   it("shows no sent section when nothing was kept", async () => {
     const { words } = await openValidation({}, "fr", aFormReview({ state: "validated" }));
-    expect(screen.queryByRole("region", { name: words["validation.sent.title"] })).toBeNull();
+    expect(screen.queryByRole("region", { name: words["validation.sent.files"] })).toBeNull();
+    expect(screen.queryByRole("region", { name: words["validation.sent.fields"] })).toBeNull();
   });
 
   describe("PDF dialog", () => {

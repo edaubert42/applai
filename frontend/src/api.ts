@@ -236,6 +236,17 @@ export interface ReviewProblem {
 }
 
 /** GET /api/applications/{id}/review, as src/applai/review_form.py serves it. */
+/** What was sent outside ApplAI, as apply-jobs keeps it (applai.sent). */
+export interface SentAnswers {
+  letter: string | null; // pasted in a field of the form, not attached
+  questions: { label: string; answer: string }[];
+  fields: {
+    group: "identity" | "situation" | "links" | "short" | "consent";
+    label: string; value: string; checked: boolean | null; required: boolean;
+  }[];
+  notes: string[]; // the candidate's own, not sent
+}
+
 export interface FormReview {
   application_id: number; offer_id: number; title: string; company: string;
   url: string; form_url: string | null; state: string; fields: ReviewedField[];
@@ -243,7 +254,7 @@ export interface FormReview {
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
   fill_error: string | null; fill_again: boolean;
   /** What was kept of an application sent outside ApplAI (applai.sent). */
-  sent_files: ("cv" | "cover_letter")[]; answers: string | null;
+  sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
 }
 
 export interface ScanStatus {
