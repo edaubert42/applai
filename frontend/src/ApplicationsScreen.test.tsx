@@ -377,6 +377,99 @@ describe("the Applications dashboard", () => {
     expect(within(row as HTMLElement).getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
     expect(words["message.fill_again_sign_in_needed"]).toBeTruthy(); // a fill again's, on final validation
   });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("reports a form outside the extension's list with its host, open link, I applied, and URL paste, in %s", async (language, words) => {
+    const brightlake = "https://careers.brightlake.example/jobs/data-engineer/apply";
+    const lever = "https://jobs.lever.co/brightlake/data-engineer";
+    const created = aRow({
+      id: 10,
+      offer_id: 10,
+      title: "Analyste données",
+      state: "created",
+      running: "form_capture",
+      form_url: brightlake,
+      form_url_error: "form_not_allowed",
+    });
+    let board = applicationsRoutes({ in_progress: [created] })["GET /api/applications"];
+    const calls = await openScreen(
+      {
+        "GET /api/applications": () => board,
+        "PUT /api/applications/10/form-url": { form_url: lever, form_url_error: null },
+        "POST /api/applications/10/sent-outside": () => {
+          board = applicationsRoutes({ sent: [{ ...created, state: "sent" }] })["GET /api/applications"];
+          return new Response(null, { status: 204 });
+        },
+      },
+      language,
+    );
+
+    const row = within(screen.getByRole("heading", { name: "Analyste données" }).closest("li") as HTMLElement);
+    const expectedMessage = fill(words["applications.form_not_allowed_host"], { host: "careers.brightlake.example" });
+    expect(row.getByRole("alert").textContent).toBe(expectedMessage);
+    expect(row.queryByRole("status")).toBeNull();
+    const formLink = row.getByRole("link", { name: words["applications.form"] });
+    expect(formLink.getAttribute("href")).toBe(brightlake);
+    expect(formLink.getAttribute("target")).toBe("_blank");
+    expect(formLink.getAttribute("rel")).toContain("noopener");
+    expect(formLink.getAttribute("rel")).toContain("noreferrer");
+    expect(formLink.closest("details")).toBeNull();
+    const sentButton = row.getByRole("button", { name: words["applications.sent_outside.open"] });
+    expect(sentButton.closest("details")).toBeNull();
+
+    // Pasting a new form URL clears the error and removes the paste form.
+    fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
+    fireEvent.click(row.getByRole("button", { name: words["applications.form_url.save"] }));
+    await waitFor(() => expect(row.queryByText(expectedMessage)).toBeNull());
+    const updatedLink = row.getByRole("link", { name: words["applications.form"] });
+    expect(updatedLink.getAttribute("href")).toBe(lever);
+    expect(row.queryByRole("textbox", { name: words["applications.form_url.label"] })).toBeNull();
+    expect(calls.filter((call) => call.method === "PUT")).toEqual([
+      { method: "PUT", path: "/api/applications/10/form-url", body: { url: lever } },
+    ]);
+  });
+
+  it("handles I applied directly and falls back safely when form_url is missing on form_not_allowed", async () => {
+    const brightlake = "https://careers.brightlake.example/apply";
+    const withUrl = aRow({
+      id: 11,
+      offer_id: 11,
+      title: "Offre Brightlake",
+      state: "created",
+      form_url: brightlake,
+      form_url_error: "form_not_allowed",
+    });
+    const legacy = aRow({
+      id: 12,
+      offer_id: 12,
+      title: "Offre sans URL",
+      state: "created",
+      form_url: null,
+      form_url_error: "form_not_allowed",
+    });
+    let board = applicationsRoutes({ in_progress: [withUrl, legacy] })["GET /api/applications"];
+    const calls = await openScreen({
+      "GET /api/applications": () => board,
+      "POST /api/applications/11/sent-outside": () => {
+        board = applicationsRoutes({ in_progress: [legacy], sent: [{ ...withUrl, state: "sent" }] })["GET /api/applications"];
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const row11 = within(screen.getByRole("heading", { name: "Offre Brightlake" }).closest("li") as HTMLElement);
+    fireEvent.click(row11.getByRole("button", { name: fr["applications.sent_outside.open"] }));
+    expect(row11.getByText(fr["applications.sent_outside.question"])).toBeTruthy();
+    fireEvent.click(row11.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
+    const sentGroup = within(await screen.findByRole("region", { name: fill(fr["applications.group.sent"], { n: 1 }) }));
+    expect(sentGroup.getByRole("heading", { name: "Offre Brightlake" })).toBeTruthy();
+    expect(calls.some((call) => call.method === "POST" && call.path === "/api/applications/11/sent-outside")).toBe(true);
+
+    const row12 = within(screen.getByRole("heading", { name: "Offre sans URL" }).closest("li") as HTMLElement);
+    expect(row12.getByRole("alert").textContent).toBe(fr["message.form_not_allowed"]);
+    expect(row12.queryByRole("link", { name: fr["applications.form"] })).toBeNull();
+  });
 });
 
 describe("who acts next on an application", () => {

@@ -203,6 +203,39 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
     assert client.get("/api/browser/forms", headers=EXTENSION).json() == after_scan
 
 
+BRIGHTLAKE = "https://careers.brightlake.example/jobs/data-engineer/apply"
+
+
+def test_a_site_outside_the_extension_list_is_reported_at_once_keeps_url_and_clears_on_paste(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine, form_url=BRIGHTLAKE)
+    path = f"/api/browser/forms/{application_id}"
+
+    failed = client.post(f"{path}/failure", json={"reason": "not_allowed"}, headers=EXTENSION)
+    [row] = client.get("/api/applications").json()["in_progress"]
+    before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+    with Session(engine) as session, session.begin():  # even after a scan, it stays unlisted
+        done = datetime(2026, 11, 20, 11, 1)  # UTC
+        session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done, errors=[]))
+    after_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+
+    assert failed.status_code == 204
+    assert (row["state"], row["form_url"], row["form_url_error"]) == (
+        "created", BRIGHTLAKE, "form_not_allowed",
+    )  # fmt: skip
+    assert _get(engine, application_id).form_failures == 0
+    assert (before_scan, after_scan) == ([], [])
+
+    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": LEVER})
+    [updated] = client.get("/api/applications").json()["in_progress"]
+    assert pasted.status_code == 200
+    assert (updated["form_url"], updated["form_url_error"]) == (LEVER, None)
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
+        {"application_id": application_id, "url": LEVER}
+    ]
+
+
 WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
 
 

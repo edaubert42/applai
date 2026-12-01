@@ -394,13 +394,15 @@ def apply_page_failed(application_id: int, body: PageFailed, request: Request) -
 
 
 def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
-    """Created, with a form's URL and no fields, and not failed since the last scan started."""
+    """Created, with a form's URL and no fields, allowed, and not failed since the last scan
+    started."""
     failed = application.form_failed_at
     return (
         application.user_id == LOCAL_USER_ID
         and application.state == ApplicationState.CREATED
         and application.form_url is not None
         and application.form_fields is None
+        and application.form_url_error != "form_not_allowed"
         and (failed is None or (last_scan is not None and last_scan > failed))
     )
 
@@ -593,13 +595,15 @@ def _clear_page_error(application: Application, page: int) -> None:
 
 def _form_failed(application: Application, reason: str, now: datetime, page: int | None) -> None:
     """Record a form not read, asked for again after the next scan; after the last failure
-    allowed, drop its URL so the candidate pastes one. A later page of a form read page by
-    page keeps its URL, its pages and its state: the error shows until that page is posted."""
+    allowed, drop its URL so the candidate pastes one. A sign-in page or a site outside the
+    extension's list keeps its URL without counting; an unallowed site stops asking. A later
+    page of a form read page by page keeps its URL, its pages and its state: the error shows
+    until that page is posted."""
     application.form_failed_at = now.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
     if application.state != ApplicationState.CREATED:  # form_captured or answers_checked
         application.form_url_error, application.form_failed_page = f"form_{reason}", page
         return
-    if reason == "sign_in_needed":  # the candidate signs in, in the tab kept: not counted
+    if reason in ("sign_in_needed", "not_allowed"):
         application.form_url_error = f"form_{reason}"
         return
     application.form_url_error = None  # a sign-in page's: this failure is another
