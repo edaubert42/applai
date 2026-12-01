@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import zipfile
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -243,3 +244,64 @@ def test_python_m_applai_backup_without_a_database_fails_without_creating_one(da
     assert result.returncode != 0
     assert "applai.db" in result.stderr
     assert list(data_dir.iterdir()) == []
+
+
+def _data_files(data_dir: Path) -> None:
+    """The fictional candidate's files: the folders to keep, and files that stay out."""
+    for name, content in {
+        "applications/1/cv.pdf": b"%PDF cv",
+        "applications/1/cover_letter.pdf": b"%PDF letter",
+        "cv/cv.pdf": b"%PDF fixed cv",
+        "logos/brindille-logistique.png": b"png",
+        "alerts/alert.eml": b"From: alerts@example.org",
+        "ms_token.json": b"{}",
+        "profile.yaml": b"identity: {}",
+    }.items():
+        (data_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (data_dir / name).write_bytes(content)
+
+
+def test_a_copy_comes_with_a_zip_of_the_data_folders_and_nothing_else(
+    data_dir: Path, backup_dir: Path
+):
+    _data_files(data_dir)
+
+    _open(data_dir)
+
+    [copy] = _copies(backup_dir)
+    with zipfile.ZipFile(copy.with_suffix(".zip")) as archive:
+        assert {name: archive.read(name) for name in archive.namelist()} == {
+            "applications/1/cv.pdf": b"%PDF cv",
+            "applications/1/cover_letter.pdf": b"%PDF letter",
+            "cv/cv.pdf": b"%PDF fixed cv",
+            "logos/brindille-logistique.png": b"png",
+            "alerts/alert.eml": b"From: alerts@example.org",
+        }
+
+
+def test_a_zip_is_pruned_with_its_copy(data_dir: Path, backup_dir: Path):
+    old = [_fake_copy(backup_dir, timedelta(days=days)) for days in range(2, 22)]
+    for copy in old:
+        copy.with_suffix(".zip").write_bytes(b"")
+
+    _open(data_dir)
+
+    assert all(copy.with_suffix(".zip").exists() for copy in old[:13])
+    assert not any(copy.with_suffix(".zip").exists() for copy in old[13:])
+
+
+def test_a_file_that_cannot_be_read_makes_no_copy_and_a_later_open_makes_both(
+    data_dir: Path, backup_dir: Path
+):
+    _data_files(data_dir)
+    unreadable = data_dir / "applications/1/cv.pdf"
+    unreadable.chmod(0)
+
+    with pytest.raises(PermissionError):
+        _open(data_dir)
+
+    assert list(backup_dir.iterdir()) == []  # no copy, no zip, nothing partial
+    unreadable.chmod(0o600)
+    _open(data_dir)
+    [copy] = _copies(backup_dir)
+    assert copy.with_suffix(".zip").is_file()
