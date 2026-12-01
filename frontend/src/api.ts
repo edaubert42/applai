@@ -127,6 +127,7 @@ export interface RunStep {
   at: string;
   agent: string;
   model: string;
+  effort: string | null;
   duration_ms: number;
   cost_usd: number | null; // a failed run has none
   outcome: string; // "ok", or the kind of the error

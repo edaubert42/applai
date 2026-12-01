@@ -2,7 +2,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from sqlalchemy import Engine, select
@@ -30,10 +30,13 @@ SCHEMA: dict[str, Any] = {
 }
 
 
-def _spec(name: str = "triage") -> AgentSpec:
+def _spec(
+    name: str = "triage", effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+) -> AgentSpec:
     return AgentSpec(
         name=name,
         model="haiku",
+        effort=effort,
         system_prompt="Score the offer against the profile of Jeanne Dupont.",
         json_schema=SCHEMA,
         input="Offer: Data engineer at Brindille Logistique, Lyon.",
@@ -82,9 +85,10 @@ def test_a_successful_run_records_one_row_with_its_usage_and_its_offer(engine: E
 
     assert result.output == {"score": 4}
     [row] = _rows(engine)
-    assert (row.agent, row.model, row.offer_id, row.user_id) == (
+    assert (row.agent, row.model, row.effort, row.offer_id, row.user_id) == (
         "triage",
         "claude-haiku-5-5",
+        "low",
         offer_id,
         1,
     )
@@ -114,12 +118,14 @@ def test_a_run_is_recorded_running_when_it_starts_and_completed_in_the_same_row(
             hold.set()
         result = done.result(10)
 
-    assert (running.agent, running.model, running.outcome) == ("triage", "haiku", "running")
+    assert (running.agent, running.model, running.effort, running.outcome) == (
+        "triage", "haiku", "low", "running",
+    )  # fmt: skip
     assert (running.input_tokens, running.output_tokens, running.cost_usd) == (None, None, None)
     [row] = _rows(engine)
     assert (row.id, result.run_id, row.started_at) == (running.id, running.id, running.started_at)
-    assert (row.model, row.duration_ms, row.cost_usd, row.outcome) == (
-        "claude-haiku-5-5", 2345, 0.0123, "ok",
+    assert (row.model, row.effort, row.duration_ms, row.cost_usd, row.outcome) == (
+        "claude-haiku-5-5", "low", 2345, 0.0123, "ok",
     )  # fmt: skip
 
 
@@ -151,11 +157,11 @@ def test_a_failed_run_records_a_row_with_the_error_kind_and_no_result(
         runner = AgentRunner(ClaudeCLI(str(tmp_path / "no-such-claude")))
 
     with pytest.raises(AgentError) as raised:
-        runner.run_agent(_spec(), database=engine, offer_id=offer_id)
+        runner.run_agent(_spec(effort="high"), database=engine, offer_id=offer_id)
 
     assert raised.value.kind is kind
     [row] = _rows(engine)
-    assert (row.agent, row.model, row.offer_id) == ("triage", "haiku", offer_id)
+    assert (row.agent, row.model, row.effort, row.offer_id) == ("triage", "haiku", "high", offer_id)
     assert row.outcome == kind.value
     assert (row.input_tokens, row.output_tokens, row.cost_usd) == (None, None, None)
     assert row.duration_ms >= 0
@@ -168,7 +174,7 @@ def test_a_run_that_crashes_without_an_agent_error_is_recorded_too(engine: Engin
         AgentRunner(FakeBackend([])).run_agent(_spec(), database=engine, offer_id=offer_id)
 
     [row] = _rows(engine)
-    assert row.outcome == "unexpected"
+    assert (row.outcome, row.effort) == ("unexpected", "low")
 
 
 def test_trace_returns_the_runs_of_that_offer_in_order_with_their_total_cost(engine: Engine):

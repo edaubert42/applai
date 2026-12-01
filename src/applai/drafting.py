@@ -27,7 +27,7 @@ from typing import Any, NoReturn
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, RunLock, locked_subject
+from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock, locked_subject
 from applai.cv import offer_language
 from applai.cv_tailoring import store, tailor_cv
 from applai.drafting_judge import judge_answers
@@ -39,6 +39,7 @@ from applai.triage import prompt_facts
 
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
+DRAFTING_EFFORT: Effort = "high"
 QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 LETTER_TOO_LONG = "letter_too_long"  # the outcome of a run whose letter code refused
@@ -216,8 +217,8 @@ def drafting_spec(
         sent["short"] = short
     if writing_rules:
         sent["writing_rules"] = writing_rules
-    return AgentSpec(name=AGENT, model=DRAFTING_MODEL, system_prompt=SYSTEM_PROMPT,
-                     json_schema=_object(output),
+    return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
+                     system_prompt=SYSTEM_PROMPT, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 

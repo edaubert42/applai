@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, AgentSpec
+from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import Offer, OfferState, Triage
 from applai.orchestrator import Actor, move
 from applai.profile import Diffusion, Fact, FactStatus, Profile
@@ -32,6 +32,7 @@ from applai.trace import Run, record_run, utc_now
 AGENT = "triage"
 # Pinned, not an alias, so the bench measures one fixed version.
 TRIAGE_MODEL = "claude-haiku-5-5"
+TRIAGE_EFFORT: Effort = "low"
 NO_DESCRIPTION = "no_description"  # the outcome recorded for an offer with no text
 
 TAGS = ("location", "work_mode", "contract", "experience", "salary")
@@ -214,6 +215,7 @@ def triage_spec(
     return AgentSpec(
         name=AGENT,
         model=model,
+        effort=TRIAGE_EFFORT,
         system_prompt=system_prompt(profile),
         json_schema=CARD_SCHEMA,
         input=json.dumps(sent, ensure_ascii=False, indent=2),
@@ -369,6 +371,7 @@ def _record_refusal(database: Engine, offer_id: int) -> None:
         run=Run(
             agent=AGENT,
             model=TRIAGE_MODEL,
+            effort=None,
             started_at=utc_now(),
             duration_ms=0,
             input_tokens=None,

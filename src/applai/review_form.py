@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec
+from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.drafting import AnswerStatus
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -22,6 +22,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.triage import prompt_facts
 
 AGENT, REVIEW_MODEL, SCREENSHOT = "review", "claude-sonnet-5-5", "filled.png"
+REVIEW_EFFORT: Effort = "medium"
 SYSTEM_PROMPT = """\
 You review a filled job application form before the candidate checks and sends it.
 You receive JSON: the offer, identity, targets, validated facts, checked answers, and filled fields.
@@ -156,7 +157,7 @@ def review_form(
         offer_id = offer.id
 
     spec = AgentSpec(
-        name=AGENT, model=REVIEW_MODEL, system_prompt=SYSTEM_PROMPT,
+        name=AGENT, model=REVIEW_MODEL, effort=REVIEW_EFFORT, system_prompt=SYSTEM_PROMPT,
         json_schema=PROBLEMS_SCHEMA, input=json.dumps(payload, ensure_ascii=False, indent=2),
     )  # fmt: skip
     try:

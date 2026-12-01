@@ -327,6 +327,7 @@ def _spec(agent: str) -> AgentSpec:
     return AgentSpec(
         name=agent,
         model="sonnet",
+        effort="medium",
         system_prompt="Work on the form of Brindille Logistique.",
         json_schema={"type": "object"},
         input="Form of Brindille Logistique",

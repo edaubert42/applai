@@ -21,7 +21,7 @@ from typing import Any, cast
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, AgentSpec
+from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.cv import (
     CV_DIR,
     PHOTO_FILE,
@@ -43,6 +43,7 @@ from applai.triage import prompt_facts
 
 AGENT = "cv_tailoring"
 CV_TAILORING_MODEL = "claude-opus-5-5"  # pinned, like Drafting
+CV_TAILORING_EFFORT: Effort = "high"
 REFUSED = "refused"  # the outcome of a run code refused a part of, followed by the reasons
 # Codes the page words (frontend/src/locales, "message.<code>"), with a detail after ":".
 UNTAILORED = "cv_untailored"
@@ -237,8 +238,8 @@ def _ask(
         "photo_rule": profile.cv_photo_rule,
         "grammatical_gender": profile.identity.grammatical_gender,
     }
-    spec = AgentSpec(name=AGENT, model=CV_TAILORING_MODEL, system_prompt=SYSTEM_PROMPT,
-                     json_schema=SCHEMA,
+    spec = AgentSpec(name=AGENT, model=CV_TAILORING_MODEL, effort=CV_TAILORING_EFFORT,
+                     system_prompt=SYSTEM_PROMPT, json_schema=SCHEMA,
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id

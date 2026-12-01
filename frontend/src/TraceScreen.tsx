@@ -35,13 +35,14 @@ export default function TraceScreen({ row, onBack }: { row: Row; onBack: () => v
   const mark = "rounded-pill px-3 py-1 text-sm font-semibold";
 
   function run(step: RunStep) {
+    const model = step.effort ? `${modelName(step.model)} (${step.effort})` : modelName(step.model);
     return (
       <>
         <span className={`${mark} bg-raised`}>{t("trace.mark.agent")}</span>
         <div className="min-w-0 flex-1 basis-60">
           <p className="font-semibold">{lookup(`trace.agent.${step.agent}`) ?? step.agent}</p>
           <p className="text-sm text-muted">
-            {[modelName(step.model), duration(step.duration_ms), step.cost_usd !== null && cost(step.cost_usd)]
+            {[model, duration(step.duration_ms), step.cost_usd !== null && cost(step.cost_usd)]
               .filter(Boolean)
               .join(" · ")}
           </p>

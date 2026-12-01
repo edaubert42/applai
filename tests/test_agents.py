@@ -1,3 +1,4 @@
+import itertools
 import json
 import sys
 import threading
@@ -33,6 +34,7 @@ SCHEMA: dict[str, Any] = {
 SPEC = AgentSpec(
     name="triage",
     model="haiku",
+    effort="low",
     system_prompt="Score the offer against the profile of Jeanne Dupont.",
     json_schema=SCHEMA,
     input=f"Offer: Data engineer at Brindille Logistique, Lyon. Note: {SECRET}",
@@ -145,6 +147,8 @@ def test_run_agent_runs_the_cli_with_exactly_that_command_line_and_reads_its_out
         json.dumps(SCHEMA),
         "--model",
         "haiku",
+        "--effort",
+        "low",
         "--strict-mcp-config",
     ]
     assert call["stdin"] == SPEC.input
@@ -194,6 +198,50 @@ def test_a_spec_cannot_add_a_tool(addition: dict[str, Any]):
 
     with pytest.raises(ValidationError):
         AgentSpec(**fields)
+
+
+def test_a_spec_requires_a_valid_effort():
+    without_effort = SPEC.model_dump(exclude={"effort"})
+    with pytest.raises(ValidationError):
+        AgentSpec.model_validate(without_effort)
+    with pytest.raises(ValidationError):
+        AgentSpec.model_validate(SPEC.model_dump() | {"effort": "extreme"})
+    for effort in ("low", "medium", "high", "xhigh", "max"):
+        assert AgentSpec.model_validate(SPEC.model_dump() | {"effort": effort}).effort == effort
+
+
+def test_drafting_command_passes_opus_and_high_effort():
+    from applai.drafting import drafting_spec
+    from applai.profile import load_profile
+
+    profile = load_profile(Path(__file__).parents[1] / "demo" / "candidate")
+    spec = drafting_spec(
+        offer={"title": "Data engineer", "company": "Pivoine Analytics"},
+        fields=[{"label": "Pourquoi ce poste ?", "type": "textarea"}],
+        questions=[0],
+        letter=None,
+        profile=profile,
+    )
+
+    command = ClaudeCLI().command(spec)
+    pairs = list(itertools.pairwise(command))
+    assert ("--model", "claude-opus-5-5") in pairs
+    assert ("--effort", "high") in pairs
+
+
+def test_every_agent_pins_its_effort():
+    from applai import capture, cv_tailoring, drafting, drafting_judge, filling, review_form, triage
+
+    assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-5", "high")
+    assert (cv_tailoring.CV_TAILORING_MODEL, cv_tailoring.CV_TAILORING_EFFORT) == (
+        "claude-opus-5-5",
+        "high",
+    )
+    assert triage.TRIAGE_EFFORT == "low"
+    assert capture.FORM_EFFORT == "medium"
+    assert filling.FILLING_EFFORT == "medium"
+    assert review_form.REVIEW_EFFORT == "medium"
+    assert drafting_judge.JUDGE_EFFORT == "medium"
 
 
 @pytest.mark.parametrize(
@@ -375,6 +423,7 @@ def test_the_real_claude_cli_answers_a_tiny_schema():
     spec = AgentSpec(
         name="adder",
         model="haiku",
+        effort="low",
         system_prompt="Add the two numbers you are given.",
         json_schema={
             "type": "object",
