@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  api,
-  type AnswerChange,
-  type BenchResults,
-  type Control,
-  type DeclineReason,
-  type LevelRate,
-} from "./api";
+import { api, type AnswerChange, type BenchResults, type Control, type DeclineReason, type LevelRate } from "./api";
 import { modelName } from "./service-state";
 import { useSettings, type MessageKey } from "./settings";
 
@@ -81,25 +74,12 @@ function useLoaded<T>(load: () => Promise<T>): { data: T | null; failed: boolean
   return { data, failed };
 }
 
-function formatMoney(
-  t: (key: MessageKey, values?: Record<string, string | number>) => string,
-  language: string,
-  usd: number,
-): string {
-  const amount = usd.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-  return t("insights.costs.money", { amount });
+function formatMoney(t: (key: MessageKey, values?: Record<string, string | number>) => string, language: string, usd: number): string {
+  return t("insights.costs.money", { amount: usd.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 3 }) });
 }
 
-function ThresholdBar({
-  rate,
-  threshold,
-  barClass,
-  thresholdLabel,
-}: {
-  rate: number;
-  threshold: number;
-  barClass: string;
-  thresholdLabel: string;
+function ThresholdBar({ rate, threshold, barClass, thresholdLabel }: {
+  rate: number; threshold: number; barClass: string; thresholdLabel: string;
 }) {
   return (
     <div className="relative h-2 min-w-32 flex-1 rounded-pill bg-raised">
@@ -265,12 +245,8 @@ function BenchSection() {
           {bench.triage.map((entry) => {
             const recallPct = Math.round(entry.recall * 100);
             const passed = entry.recall >= bench.recall_threshold;
-            const casesKey = new Intl.PluralRules(language).select(entry.cases) === "one"
-              ? "insights.bench.cases.one"
-              : "insights.bench.cases.other";
-            const precision = entry.precision === null
-              ? t("insights.bench.precision_none")
-              : t("insights.bench.precision", { rate: Math.round(entry.precision * 100) });
+            const casesKey = new Intl.PluralRules(language).select(entry.cases) === "one" ? "insights.bench.cases.one" : "insights.bench.cases.other";
+            const precision = entry.precision === null ? t("insights.bench.precision_none") : t("insights.bench.precision", { rate: Math.round(entry.precision * 100) });
             return (
               <li key={entry.model} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-block border border-border bg-surface px-5 py-4">
                 <div className="w-44">

@@ -9,18 +9,8 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const words = { fr, en };
 
-function openInsights(
-  language: "fr" | "en",
-  control: unknown = aControl(),
-  costs: unknown = aCosts(),
-  bench: unknown = aBench(),
-) {
-  fakeApi({
-    ...reviewRoutes(),
-    "GET /api/control": control,
-    "GET /api/costs": costs,
-    "GET /api/bench": bench,
-  });
+function openInsights(language: "fr" | "en", control: unknown = aControl(), costs: unknown = aCosts(), bench: unknown = aBench()) {
+  fakeApi({ ...reviewRoutes(), "GET /api/control": control, "GET /api/costs": costs, "GET /api/bench": bench });
   if (language === "en") localStorage.setItem("applai.language", "en");
   const rendered = render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words[language]["nav.insights"] }));
@@ -209,9 +199,7 @@ describe("the Insights tab", () => {
     openInsights("fr");
 
     const section = await screen.findByRole("region", { name: "Bench" });
-    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Coût" }))).toBe(
-      Node.DOCUMENT_POSITION_PRECEDING,
-    );
+    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Coût" }))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
     const rows = within(section).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(["Haiku 5.5", "Sonnet 5.5"]);
     const [haiku] = rows as [HTMLElement, HTMLElement];
