@@ -49,6 +49,7 @@ def _application(
     changed_at: datetime = datetime(2026, 11, 10, 9, 0),
     user_id: int = 1,
     contract: str | None = None,
+    logo: str | None = None,
 ) -> int:
     """An application of the fictional Brindille Logistique, and its latest state change.
 
@@ -61,6 +62,7 @@ def _application(
             title=slug.replace("-", " ").capitalize(),
             company="Brindille Logistique",
             contract=contract,
+            logo=logo,
             state="accepted",
         )
         session.add(offer)
@@ -174,7 +176,16 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "reasons": [],
         "tab_open": None,
         "contract_type": None,
+        "logo": None,
     }
+
+
+def test_a_row_carries_its_offers_logo_as_the_review_cards_do(engine: Engine, client: TestClient):
+    _application(engine, "chef-de-quai", "sent", logo="brindille-logistique.png")
+
+    [row] = _board(client)["sent"]
+
+    assert row["logo"] == "brindille-logistique.png"
 
 
 def test_a_row_carries_its_offers_contract_type_as_the_review_cards_do(
@@ -263,6 +274,7 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "reasons": [],
         "tab_open": None,
         "contract_type": None,
+        "logo": None,
     }
     assert board["in_progress"][1]["origin"] == "applai"
     assert board["sent"] == []

@@ -159,7 +159,17 @@ describe("the Applications dashboard", () => {
     }
   });
 
-  it("joins the dots by a line filled up to the current step, all of it on a sent application", async () => {
+  it("shows the company's logo on its row, its initials when it has none", async () => {
+    const withLogo = aRow({ id: 1, offer_id: 1, title: "Chef de quai", state: "sent", logo: "brindille-logistique.png" });
+    const without = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "drafted" });
+    await openScreen(applicationsRoutes({ sent: [withLogo], waiting: [without] }));
+
+    const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
+    expect(row("Chef de quai").getByRole("img").getAttribute("src")).toBe("/api/logos/brindille-logistique.png");
+    expect(row("Magasinier").queryByRole("img")).toBeNull();
+  });
+
+  it("joins the dots by a line filled up to the current step", async () => {
     await openScreen();
     const lines = (title: string) =>
       Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>("[data-line]"))
@@ -167,19 +177,16 @@ describe("the Applications dashboard", () => {
 
     expect(lines("Chef de quai")).toEqual(["done", "next", "next", "next"]); // drafted: step 2
     expect(lines("Analyste logistique")).toEqual(["done", "done", "done", "next"]); // form_checked: step 4
-    expect(lines("Agent de transit")).toEqual(["done", "done", "done", "done"]); // sent
   });
 
-  it("shows all 5 steps done on a sent application, and no line on a dropped one or an old-workflow one", async () => {
+  it("shows no line on a sent application, a dropped one or an old-workflow one", async () => {
     const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "sent", origin: "old_workflow" });
     const dropped = aRow({ id: 5, offer_id: 5, title: "Offre abandonnée", state: "dropped", reasons: ["salary"] });
     await openScreen(applicationsRoutes({ in_progress: [old], sent: groups.sent, dropped: [dropped] }));
 
     const marks = (title: string) =>
       within(screen.getByText(title).closest("li") as HTMLElement).queryAllByText(/./, { selector: "[data-step]" });
-    const sent = marks("Agent de transit");
-    expect(sent.map((mark) => mark.dataset.step)).toEqual(Array(5).fill("done"));
-    expect(sent.some((mark) => mark.hasAttribute("aria-current"))).toBe(false);
+    expect(marks("Agent de transit")).toHaveLength(0);
     expect(marks("Offre abandonnée")).toHaveLength(0);
     expect(marks("Gestionnaire de flotte")).toHaveLength(0);
   });
