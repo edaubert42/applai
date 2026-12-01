@@ -771,6 +771,34 @@ def services(request: Request, session: _Session) -> ServicesStatus:
     )
 
 
+@api.get("/writing-rules")
+def list_writing_rules(session: _Session) -> list[correct.WritingRuleView]:
+    """The candidate's writing rules, newest first."""
+    return correct.writing_rules(session, LOCAL_USER_ID)
+
+
+@api.patch("/writing-rules/{rule_id}")
+def update_writing_rule(
+    rule_id: int, body: correct.WritingRuleUpdate, session: _Session
+) -> correct.WritingRuleView:
+    """Edit the text of one writing rule of the candidate."""
+    try:
+        with session.begin():
+            return correct.edit_writing_rule(session, LOCAL_USER_ID, rule_id, body)
+    except correct.NotFound:
+        raise HTTPException(404, "no such writing rule") from None
+
+
+@api.delete("/writing-rules/{rule_id}", status_code=204)
+def remove_writing_rule(rule_id: int, session: _Session) -> None:
+    """Delete one writing rule of the candidate."""
+    try:
+        with session.begin():
+            correct.delete_writing_rule(session, LOCAL_USER_ID, rule_id)
+    except correct.NotFound:
+        raise HTTPException(404, "no such writing rule") from None
+
+
 @api.post("/scan", status_code=202)
 def start_scan(scanner: _Scanner) -> ScanStarted:
     """Start a scan by hand: 409 while one runs, 429 too soon after one without errors."""

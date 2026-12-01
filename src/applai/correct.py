@@ -12,11 +12,12 @@ on the CV, whose labels stay. Functions write in the caller's session and do not
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -32,7 +33,7 @@ from applai.drafting import (
     redraft_answer,
     sentence_text,
 )
-from applai.models import Application, CvChange, DraftAnswer, Label, Offer
+from applai.models import Application, CvChange, DraftAnswer, Label, Offer, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 
@@ -346,13 +347,15 @@ def _rewrite_key(req: RewriteRequest) -> str:
 
 
 def _set_draft_error(
-    database: Engine, application_id: int, error: str, key: str, done: set[int]
-) -> None:
+    database: Engine, application_id: int, error: str, key: str, done: set[int],
+    rules_saved: bool = False,
+) -> None:  # fmt: skip
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         if application.state == ApplicationState.DRAFTED:
             application.draft_error = error
-            application.rewrite_state = {"key": key, "done": sorted(done)} if done else None
+            state = {"key": key, "done": sorted(done), "rules_saved": rules_saved}
+            application.rewrite_state = state if done or rules_saved else None
 
 
 def _answer_label(
@@ -374,13 +377,15 @@ def rewrite(
     """Draft again each text with a remark (or every text given only an instruction).
 
     Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
-    its text. Each remark is stored as a correction label at the answers level once its text
-    succeeds; on failure, that text keeps its previous version, draft_error shows on the
-    application, and posting the same rewrite again skips texts already rewritten.
+    its text. Kept remarks become writing rules before Drafting runs, so a failed Drafting
+    run still keeps them and posting the same rewrite again creates no duplicate rule. Each
+    remark is stored as a correction label at the answers level once its text succeeds; on
+    failure, that text keeps its previous version, draft_error shows on the application, and
+    posting the same rewrite again skips texts already rewritten.
     """
     with runner.lock(DRAFTING, application_id=application_id):
         key = _rewrite_key(request)
-        with Session(database) as session:
+        with Session(database) as session, session.begin():
             application = _application(session, user_id, application_id)
             if application.state != ApplicationState.DRAFTED:
                 raise GateRefused(
@@ -389,7 +394,9 @@ def rewrite(
             current = _answers(session, application)
             by_id = {answer.id: answer for answer in current}
             state = application.rewrite_state
-            done: set[int] = set(state["done"]) if state and state.get("key") == key else set()
+            same = bool(state and state.get("key") == key)
+            done: set[int] = set(state["done"]) if same and state else set()
+            rules_saved = bool(state.get("rules_saved")) if same and state else False
             by_answer: dict[int, list[Remark]] = {}
             for remark in request.remarks:
                 answer = session.get(DraftAnswer, remark.answer_id)
@@ -403,6 +410,14 @@ def rewrite(
                 shown = by_id[aid].edited_text or by_id[aid].text
                 if any(r.passage not in shown for r in by_answer.get(aid, ())):
                     raise InvalidPassage(f"Passage not found in answer {aid}.")
+            kept = [r for r in request.remarks if r.keep]
+            if kept and not rules_saved:
+                session.add_all(
+                    WritingRule(user_id=user_id, application_id=application.id,
+                                passage=r.passage, text=r.text) for r in kept
+                )  # fmt: skip
+                rules_saved = True
+                application.rewrite_state = {"key": key, "done": sorted(done), "rules_saved": True}
         errors: list[str] = []
         for aid in remaining:
             items = by_answer.get(aid, [])
@@ -420,7 +435,9 @@ def rewrite(
                                         request.instruction)]
                 )  # fmt: skip
                 session.add_all(labels)
-                app.rewrite_state = {"key": key, "done": sorted(done | {answer.id})}
+                app.rewrite_state = {
+                    "key": key, "done": sorted(done | {answer.id}), "rules_saved": rules_saved,
+                }  # fmt: skip
 
             try:
                 redraft_answer(
@@ -431,17 +448,92 @@ def rewrite(
             except (AgentError, DraftingError) as error:
                 errors.append(str(error))
             except Exception as error:
-                _set_draft_error(database, application_id, type(error).__name__, key, done)
+                _set_draft_error(
+                    database, application_id, type(error).__name__, key, done, rules_saved
+                )
                 raise
         if errors:
             message = "; ".join(errors)
-            _set_draft_error(database, application_id, message, key, done)
+            _set_draft_error(database, application_id, message, key, done, rules_saved)
             raise DraftingError(message)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
             if application.state == ApplicationState.DRAFTED:
                 application.draft_error = application.rewrite_state = None
             return draft(session, user_id, application_id, profile)
+
+
+class WritingRuleView(BaseModel):
+    """One writing rule as Settings shows it: passage, text, date, and its application."""
+
+    id: int
+    passage: str
+    text: str
+    application_id: int
+    title: str
+    company: str
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def _utc(self, value: datetime) -> str:
+        return value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class WritingRuleUpdate(BaseModel):
+    """The edited text of a writing rule."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "WritingRuleUpdate":
+        self.text = self.text.strip()
+        if not self.text:
+            raise ValueError("a writing rule needs a non-empty text")
+        return self
+
+
+def _rule_view(rule: WritingRule, offer: Offer) -> WritingRuleView:
+    return WritingRuleView(id=rule.id, passage=rule.passage, text=rule.text,
+                           application_id=rule.application_id, title=offer.title,
+                           company=offer.company, created_at=rule.created_at)  # fmt: skip
+
+
+def writing_rules(session: Session, user_id: int) -> list[WritingRuleView]:
+    """The candidate's writing rules, newest first."""
+    rows = session.execute(
+        select(WritingRule, Offer)
+        .join(Application, WritingRule.application_id == Application.id)
+        .join(Offer, Application.offer_id == Offer.id)
+        .where(WritingRule.user_id == user_id)
+        .order_by(WritingRule.created_at.desc(), WritingRule.id.desc())
+    ).all()
+    return [_rule_view(rule, offer) for rule, offer in rows]
+
+
+def _rule(session: Session, user_id: int, rule_id: int) -> WritingRule:
+    rule = session.get(WritingRule, rule_id)
+    if rule is None or rule.user_id != user_id:
+        raise NotFound(rule_id)
+    return rule
+
+
+def edit_writing_rule(
+    session: Session, user_id: int, rule_id: int, request: WritingRuleUpdate
+) -> WritingRuleView:
+    """Replace the text of one writing rule of the candidate. Raises NotFound."""
+    rule = _rule(session, user_id, rule_id)
+    rule.text = request.text
+    session.flush()
+    offer = session.get_one(Offer, session.get_one(Application, rule.application_id).offer_id)
+    return _rule_view(rule, offer)
+
+
+def delete_writing_rule(session: Session, user_id: int, rule_id: int) -> None:
+    """Delete one writing rule of the candidate. Raises NotFound."""
+    session.delete(_rule(session, user_id, rule_id))
+    session.flush()
 
 
 class HeadlineRequest(BaseModel):

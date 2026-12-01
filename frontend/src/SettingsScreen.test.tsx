@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { aService, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
+import { aService, aWritingRule, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -14,7 +14,7 @@ const services = {
   applai: [aService({ id: "scan" })],
 };
 
-async function openPage(language: "fr" | "en" = "fr", routes = servicesRoutes(services)) {
+async function openPage(language: "fr" | "en" = "fr", routes: Parameters<typeof fakeApi>[0] = servicesRoutes(services)) {
   const calls = fakeApi({ ...reviewRoutes(), ...routes });
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
@@ -160,5 +160,70 @@ describe("the Settings page", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.error"]);
+  });
+
+  it.each(["fr", "en"] as const)("lists writing rules newest first, edits and deletes them in %s", async (language) => {
+    const newer = aWritingRule({ id: 2, passage: "très motivé", text: "rester factuel", company: "Pivoine Analytics" });
+    const older = aWritingRule({ id: 1, passage: "passionné par", text: "jamais ce genre de formule" });
+    const { calls, words } = await openPage(language, {
+      ...servicesRoutes(services, [newer, older]),
+      "PATCH /api/writing-rules/2": { ...newer, text: "éviter les formules vagues" },
+      "DELETE /api/writing-rules/1": new Response(null, { status: 204 }),
+    });
+
+    const section = within((await screen.findByRole("heading", { level: 2, name: words["settings.rules"] })).closest("section") as HTMLElement);
+    const items = section.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain("très motivé");
+    expect(items[0]?.textContent).toContain("Pivoine Analytics");
+    expect(items[1]?.textContent).toContain("passionné par");
+
+    fireEvent.click(within(items[0] as HTMLElement).getByRole("button", { name: words["settings.rules.edit"] }));
+    fireEvent.change(section.getByLabelText(words["settings.rules.text"]), { target: { value: "éviter les formules vagues" } });
+    fireEvent.click(section.getByRole("button", { name: words["settings.rules.save"] }));
+    await vi.waitFor(() => expect(section.queryByLabelText(words["settings.rules.text"])).toBeNull());
+    expect(section.getByText("éviter les formules vagues")).toBeTruthy();
+
+    fireEvent.click(within(section.getAllByRole("listitem")[1] as HTMLElement).getByRole("button", { name: words["settings.rules.delete"] }));
+    await vi.waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(1));
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([
+      { method: "PATCH", path: "/api/writing-rules/2", body: { text: "éviter les formules vagues" } },
+      { method: "DELETE", path: "/api/writing-rules/1", body: undefined },
+    ]);
+  });
+
+  it("shows an error when writing rules fail to load, edit or delete, and keeps state for retry", async () => {
+    await openPage("fr", { "GET /api/services": services, "GET /api/writing-rules": new Response("err", { status: 500 }) });
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.rules.error"]);
+    cleanup();
+
+    const rule = aWritingRule();
+    let failPatch = true;
+    let failDelete = true;
+    await openPage("fr", {
+      ...servicesRoutes(services, [rule]),
+      "PATCH /api/writing-rules/1": () => (failPatch ? new Response("err", { status: 500 }) : { ...rule, text: "style direct" }),
+      "DELETE /api/writing-rules/1": () => (failDelete ? new Response("err", { status: 500 }) : new Response(null, { status: 204 })),
+    });
+    const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
+    await section.findByText(rule.text);
+
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.edit"] }));
+    fireEvent.change(section.getByLabelText(fr["settings.rules.text"]), { target: { value: "style direct" } });
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.save"] }));
+    expect((await section.findByRole("alert")).textContent).toBe(fr["settings.rules.action_failed"]);
+
+    failPatch = false;
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.save"] }));
+    await vi.waitFor(() => expect(section.queryByLabelText(fr["settings.rules.text"])).toBeNull());
+    expect(section.getByText("style direct")).toBeTruthy();
+
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.delete"] }));
+    expect((await section.findByRole("alert")).textContent).toBe(fr["settings.rules.action_failed"]);
+    expect(section.getByText("style direct")).toBeTruthy();
+
+    failDelete = false;
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.delete"] }));
+    expect(await section.findByText(fr["settings.rules.none"])).toBeTruthy();
   });
 });

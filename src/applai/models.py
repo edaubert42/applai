@@ -358,6 +358,24 @@ class Label(Base):
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 
+class WritingRule(Base):
+    """A writing rule kept from a candidate's remark on a drafted text (applai.correct).
+
+    Drafting receives every rule for every later draft and rewrite, while ADR 0008 still
+    holds: a rule never allows a sentence without a valid fact. The candidate lists, edits
+    and deletes their rules in Settings.
+    """
+
+    __tablename__ = "writing_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    passage: Mapped[str]
+    text: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=_utc_now)
+
+
 MOVE_OPTION = "applai_move"  # the execution option move() marks its own UPDATE with
 _REFUSED = "a state changes only through applai.orchestrator.move()."
 
