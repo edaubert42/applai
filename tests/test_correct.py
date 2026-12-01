@@ -922,7 +922,8 @@ def test_patch_then_delete_edit_and_remove_a_general_rule(engine: Engine, client
     edited = client.patch(f"/api/writing-rules/{rule_id}", json={"text": "Partir de la lettre."})
 
     assert edited.status_code == 200
-    assert (edited.json()["text"], edited.json()["application_id"]) == ("Partir de la lettre.", None)
+    body = edited.json()
+    assert (body["text"], body["application_id"]) == ("Partir de la lettre.", None)
     assert _rules_in_db(engine) == [(None, "", "Partir de la lettre.")]
     assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 204
     assert _rules_in_db(engine) == [] and client.get("/api/writing-rules").json() == []
