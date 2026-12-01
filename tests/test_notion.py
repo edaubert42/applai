@@ -75,6 +75,7 @@ class FakeNotion(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.rows = list(ROWS)
         self.answer: tuple[int, dict[str, Any]] | None = None  # replaces the rows if set
+        self.cursor_answers: dict[str, tuple[int, dict[str, Any]]] = {}
         self.write_answer: tuple[int, dict[str, Any]] | None = None
         self.upload_answer: tuple[int, dict[str, Any]] | None = None
         self.uploads: dict[str, bytes] = {}
@@ -124,6 +125,9 @@ def _reply(
     notion: FakeNotion, method: str, path: str, body: dict[str, Any], raw: bytes = b""
 ) -> tuple[int, Any]:
     if path.endswith("/query"):
+        cursor = body.get("start_cursor")
+        if isinstance(cursor, str) and cursor in notion.cursor_answers:
+            return notion.cursor_answers[cursor]
         flt = body.get("filter")
         rows = notion.rows
         if flt:
@@ -170,7 +174,7 @@ def _reply(
         pid = path.removeprefix("/v1/pages/")
         for row in notion.rows:
             if row["id"] == pid:
-                row["properties"].update(body["properties"])
+                row["properties"].update(body.get("properties", {}))
                 if "icon" in body:
                     row["icon"] = body["icon"]
                 return 200, row
@@ -361,19 +365,17 @@ def test_record_sent_creates_a_page_when_the_offer_url_is_absent_from_notion(
 ):
     notion.status_type = kind
     record_sent(data_dir, "ML engineer", "Verger Numérique", ML_ENGINEER, base_url=notion.url)
-    assert notion.methods == ["POST", "GET", "POST"]
+    assert notion.methods == ["POST", "POST", "GET", "POST"]
     assert [p for p, _, _ in notion.requests] == [
+        f"/v1/databases/{DATABASE_ID}/query",
         f"/v1/databases/{DATABASE_ID}/query",
         f"/v1/databases/{DATABASE_ID}",
         "/v1/pages",
     ]
     _, hdrs, qbody = notion.requests[0]
     assert hdrs["Authorization"] == f"Bearer {TOKEN}" and hdrs["Notion-Version"] == "2022-06-28"
-    assert qbody["filter"] == {
-        "property": "Lien",
-        "url": {"contains": "/verger-numerique/ml-engineer"},
-    }
-    assert notion.requests[2][2] == {
+    assert "filter" not in qbody
+    assert notion.requests[-1][2] == {
         "parent": {"database_id": DATABASE_ID},
         "properties": {
             "Poste": {"title": [{"text": {"content": "ML engineer"}}]},
@@ -398,7 +400,7 @@ def test_record_sent_matches_database_schema_types_when_creating_a_page(
         "Statut": "status",
     }
     record_sent(data_dir, "ML engineer", "Verger Numérique", ML_ENGINEER, base_url=notion.url)
-    assert notion.requests[2][2] == {
+    assert notion.requests[-1][2] == {
         "parent": {"database_id": DATABASE_ID},
         "properties": {
             "Poste": {"rich_text": [{"text": {"content": "ML engineer"}}]},
@@ -754,3 +756,216 @@ def test_logo_upload_failure_still_writes_row_without_icon_and_records_status_wi
     status = last_write_status(data_dir)
     assert status.last_error is not None and "500" in status.last_error
     assert filename not in status.last_error and "internal-secret" not in status.last_error
+
+
+def test_same_company_and_role_with_different_url_updates_existing_row(
+    data_dir: Path, notion: FakeNotion
+):
+    notion.rows = [
+        _row(
+            "https://careers.brightlake.example.org/data-engineer",
+            "Data Engineer (H/F)",
+            "Brightlake",
+            "À préparer",
+        )
+    ]
+    record_sent(
+        data_dir,
+        "Data Engineer",
+        "Brightlake SAS",
+        "https://board.example.org/jobs/brightlake-data-engineer",
+        base_url=notion.url,
+    )
+    assert len(notion.rows) == 1
+    assert notion.methods[-1] == "PATCH"
+    assert notion.requests[-1][0] == f"/v1/pages/{PAGE_ID}"
+    assert notion.requests[-1][2]["properties"]["Statut"] == {
+        "status": {"name": "Candidature envoyée"}
+    }
+
+
+def test_parenthetical_client_company_name_matches_existing_row(data_dir: Path, notion: FakeNotion):
+    notion.rows = [
+        _row(
+            "https://careers.nordwind.example.org/data-engineer",
+            "Data Engineer",
+            "Nordwind Conseil (client : Brightlake)",
+            "À préparer",
+        )
+    ]
+    record_sent(
+        data_dir,
+        "Data Engineer",
+        "Brightlake",
+        "https://board.example.org/jobs/brightlake-de",
+        base_url=notion.url,
+    )
+    assert len(notion.rows) == 1
+    assert notion.methods[-1] == "PATCH"
+    assert notion.requests[-1][0] == f"/v1/pages/{PAGE_ID}"
+
+
+def test_different_role_at_same_company_creates_new_row_and_leaves_existing_untouched(
+    data_dir: Path, notion: FakeNotion
+):
+    notion.rows = [
+        _row(
+            "https://careers.brightlake.example.org/data-analyst",
+            "Data Analyst",
+            "Brightlake",
+            "À préparer",
+        )
+    ]
+    record_sent(
+        data_dir,
+        "Data Engineer",
+        "Brightlake",
+        "https://board.example.org/jobs/brightlake-de",
+        base_url=notion.url,
+    )
+    assert len(notion.rows) == 2
+    assert "PATCH" not in notion.methods
+    assert notion.requests[-1][0] == "/v1/pages"
+    assert notion.rows[0]["properties"]["Statut"] == {
+        "type": "status",
+        "status": {"name": "À préparer"},
+    }
+
+
+def test_several_matching_rows_write_nothing_and_retry_after_archive_updates_once(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    second_id = "22222222-2222-4222-8222-222222222222"
+    notion.rows = [
+        _row(
+            "https://careers.brightlake.example.org/de-1",
+            "Data Engineer (H/F)",
+            "Brightlake",
+            "À préparer",
+            page_id=PAGE_ID,
+        ),
+        _row(
+            "https://careers.brightlake.example.org/de-2",
+            "Data Engineer Senior",
+            "Brightlake SAS",
+            "À préparer",
+            page_id=second_id,
+        ),
+    ]
+    with Session(engine) as s:
+        offer = Offer(
+            user_id=1,
+            url="https://board.example.org/jobs/brightlake-de",
+            title="Data Engineer",
+            company="Brightlake",
+        )
+        s.add(offer)
+        s.flush()
+        application = Application(user_id=1, offer_id=offer.id, state=ApplicationState.SENT)
+        s.add(application)
+        s.commit()
+        app_id = application.id
+
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    assert "PATCH" not in notion.methods
+    assert "/v1/pages" not in [p for p, _, _ in notion.requests]
+    assert len(notion.rows) == 2
+    status = last_write_status(data_dir)
+    assert status.last_error is not None
+    assert "several Notion rows match this offer" in status.last_error
+    assert "Brightlake" not in status.last_error
+    assert "Data Engineer" not in status.last_error
+    with Session(engine) as s:
+        assert s.get_one(Application, app_id).state == ApplicationState.SENT
+
+    # Owner archives one of the duplicate rows in Notion.
+    notion.rows.pop(0)
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    assert notion.methods.count("PATCH") == 1
+    assert notion.requests[-1][0] == f"/v1/pages/{second_id}"
+    assert len(notion.rows) == 1
+    status = last_write_status(data_dir)
+    assert status.last_error is None and status.last_ok_at is not None
+
+
+def test_keep_statuses_preserves_matched_row_status_while_updating_rest(
+    data_dir: Path, notion: FakeNotion
+):
+    (data_dir / "notion.yaml").write_text(
+        f"{NOTION_YAML}  sent_date: Date\nkeep_statuses:\n  - Refusée\n  - Entretien\n"
+    )
+    notion.rows = [
+        _row(DATA_ENGINEER, "Data Engineer", "Brightlake", "Entretien", sent_date=""),
+    ]
+    day = date(2026, 11, 28)
+    record_sent(
+        data_dir, "Data Engineer", "Brightlake", DATA_ENGINEER, sent_on=day, base_url=notion.url
+    )
+    assert notion.methods[-1] == "PATCH"
+    assert notion.requests[-1][2]["properties"] == {"Date": {"date": {"start": "2026-11-28"}}}
+    assert notion.rows[0]["properties"]["Statut"] == {
+        "type": "status",
+        "status": {"name": "Entretien"},
+    }
+
+    # Without keep_statuses in the config, the status changes as today.
+    (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  sent_date: Date\n")
+    record_sent(
+        data_dir, "Data Engineer", "Brightlake", DATA_ENGINEER, sent_on=day, base_url=notion.url
+    )
+    assert notion.requests[-1][2]["properties"]["Statut"] == {
+        "status": {"name": "Candidature envoyée"}
+    }
+
+
+def test_second_page_query_failure_writes_nothing_and_retry_updates_once(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    second_id = "22222222-2222-4222-8222-222222222222"
+    notion.rows = [
+        _row(ANALYST, "Analyste données", "Atelier Casoar", "Entretien", page_id=PAGE_ID),
+        _row(
+            "https://careers.brightlake.example.org/de",
+            "Data Engineer",
+            "Brightlake",
+            "À préparer",
+            page_id=second_id,
+        ),
+    ]
+    with Session(engine) as s:
+        offer = Offer(
+            user_id=1,
+            url="https://board.example.org/jobs/brightlake-de",
+            title="Data Engineer",
+            company="Brightlake",
+        )
+        s.add(offer)
+        s.flush()
+        application = Application(user_id=1, offer_id=offer.id, state=ApplicationState.SENT)
+        s.add(application)
+        s.commit()
+        app_id = application.id
+
+    notion.cursor_answers["1"] = (500, {"object": "error", "message": "upstream-secret"})
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    assert len(notion.rows) == 2
+    assert "PATCH" not in notion.methods
+    assert "/v1/pages" not in [p for p, _, _ in notion.requests]
+    status = last_write_status(data_dir)
+    assert status.last_error is not None and "500" in status.last_error
+    assert "upstream-secret" not in status.last_error
+    assert "Brightlake" not in status.last_error
+    with Session(engine) as s:
+        assert s.get_one(Application, app_id).state == ApplicationState.SENT
+
+    notion.cursor_answers.clear()
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    assert len(notion.rows) == 2
+    assert notion.methods.count("PATCH") == 1
+    assert notion.requests[-1][0] == f"/v1/pages/{second_id}"
+    status = last_write_status(data_dir)
+    assert status.last_error is None and status.last_ok_at is not None

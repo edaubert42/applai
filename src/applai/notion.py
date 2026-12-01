@@ -5,7 +5,7 @@ row, keyed by its URL, with origin old_workflow and the row's Notion status copi
 text. Read only. It creates no application and changes no state: it never calls move(),
 so the gates stay the candidate's (ADR 0003). An offer ApplAI found itself keeps its
 origin; only its title and company follow Notion. record_sent() writes a sent application
-back to Notion, keyed by URL (updating an existing row or creating one).
+back to Notion, updating the matching offer row (by URL, or by company and role) or creating one.
 
 notion.yaml, in the data directory:
 
@@ -17,6 +17,7 @@ notion.yaml, in the data directory:
       status: <a status or select property>
       sent_date: <a date property>  # optional
     sent_status: Candidature envoyée  # optional
+    keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
 
 Errors name the file, the variable, the row's position or Notion's HTTP status, never a
 value: rows and properties are the candidate's data (ADR 0001), and the token is a secret.
@@ -26,6 +27,7 @@ import json
 import os
 import re
 import threading
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
@@ -55,6 +57,11 @@ _FOUND_BY_APPLAI = "an offer ApplAI found itself; only its title and company fol
 _PAGE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
 _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
 _LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())}
+_LEGAL_SUFFIXES = frozenset({"sas", "sa", "sarl", "inc", "ltd", "gmbh"})
+_PAREN = re.compile(r"\(([^)]*)\)")
+_DOT_ABBREV = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
+_GENDER_MARKER = re.compile(r"\b(?:h|f|m)(?:\s*[/\-]\s*(?:h|f|m|x)){1,2}\b")
+_AMBIGUOUS_MATCH = "several Notion rows match this offer"
 
 
 class NotionError(Exception):
@@ -78,6 +85,7 @@ class NotionConfig(_Config):
     database_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
     properties: Properties
     sent_status: Annotated[str, Field(min_length=1)] = SENT_STATUS
+    keep_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -284,40 +292,68 @@ def _same_offer(a: str, b: str) -> bool:
     return same_form_url(a, b)
 
 
-def _url_filter(url: str) -> dict[str, str]:
-    job_id = _linkedin_job_id(url)
-    if job_id is not None:
-        return {"contains": job_id}
-    parts = urlsplit(url)
-    stem = parts.path.rstrip("/")
-    if stem:
-        return {"contains": f"{stem}?{parts.query}" if parts.query else stem}
-    return {"equals": url}
+def _prop_text(page: dict[str, Any], name: str) -> str | None:
+    prop = cast(dict[str, Any], page.get("properties") or {}).get(name)
+    return _text(cast(dict[str, Any], prop)) if isinstance(prop, dict) else None
 
 
-def _find_existing(root: str, cfg: NotionConfig, token: str, url: str) -> dict[str, Any] | None:
-    prop = cfg.properties.url
-    flt = {"property": prop, "url": _url_filter(url)}
-    cursor: str | None = None
-    while True:
-        body: dict[str, Any] = {"filter": flt, "page_size": 100}
-        if cursor:
-            body["start_cursor"] = cursor
-        raw = _request("POST", f"{root}/v1/databases/{cfg.database_id}/query", token, body, "query")
-        results = raw.get("results")
-        for item in cast(list[Any], results) if isinstance(results, list) else ():
-            if not isinstance(item, dict):
-                continue
-            page = cast(dict[str, Any], item)
-            props = cast(dict[str, Any], page.get("properties") or {})
-            row_url = (
-                _text(props[prop]) if prop in props and isinstance(props[prop], dict) else None
+def _plain(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    ).lower()
+
+
+def _norm_company(text: str) -> str:
+    words = re.findall(r"[a-z0-9]+", _DOT_ABBREV.sub(r"\1", _plain(text)))
+    while words and words[-1] in _LEGAL_SUFFIXES:
+        words.pop()
+    return " ".join(words)
+
+
+def _company_names(company: str) -> set[str]:
+    names: set[str] = set()
+    if outer := _norm_company(_PAREN.sub(" ", company)):
+        names.add(outer)
+    for inner in _PAREN.findall(company):
+        if norm := _norm_company(inner):
+            names.add(norm)
+        if ":" in inner and (after := _norm_company(inner.rsplit(":", 1)[1])):
+            names.add(after)
+    return names
+
+
+def _role_words(role: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", _GENDER_MARKER.sub(" ", _plain(role))))
+
+
+def _same_company_and_role(
+    row_company: str | None, row_title: str | None, company: str, title: str
+) -> bool:
+    if not row_company or not row_title:
+        return False
+    if not (_company_names(row_company) & _company_names(company)):
+        return False
+    ra, rb = _role_words(row_title), _role_words(title)
+    return bool(ra and rb) and (ra <= rb or rb <= ra)
+
+
+def _find_existing(
+    root: str, cfg: NotionConfig, token: str, url: str, company: str, title: str
+) -> dict[str, Any] | None:
+    n = cfg.properties
+    pages = _pages(cfg, token, root)
+    matches = [p for p in pages if (row_url := _prop_text(p, n.url)) and _same_offer(row_url, url)]
+    if not matches:
+        matches = [
+            p
+            for p in pages
+            if _same_company_and_role(
+                _prop_text(p, n.company), _prop_text(p, n.title), company, title
             )
-            if row_url and _same_offer(row_url, url):
-                return page
-        cursor = raw.get("next_cursor")
-        if not raw.get("has_more") or not isinstance(cursor, str) or not cursor:
-            return None
+        ]
+    if len(matches) > 1:
+        raise NotionError(_AMBIGUOUS_MATCH)
+    return matches[0] if matches else None
 
 
 def _logo_file(data_dir: Path, logo: str | None) -> tuple[Path, str] | None:
@@ -407,23 +443,27 @@ def _write_sent(
     cfg = load_config(data_dir)
     root, n = (base_url or NOTION_API).rstrip("/"), cfg.properties
     day = (sent_on or datetime.now().astimezone().date()).isoformat()
-    page = _find_existing(root, cfg, token, url)
+    page = _find_existing(root, cfg, token, url, company, title)
     if page is not None:
         pid = page.get("id")
         if not isinstance(pid, str) or not _PAGE_ID.fullmatch(pid):
             raise NotionError("Notion answered with a page without a valid id.")
-        props: dict[str, Any] = {
-            n.status: {_status_kind(page, n.status): {"name": cfg.sent_status}}
-        }
+        props: dict[str, Any] = {}
+        current_status = _prop_text(page, n.status)
+        if current_status is None or current_status not in cfg.keep_statuses:
+            props[n.status] = {_status_kind(page, n.status): {"name": cfg.sent_status}}
         if n.sent_date and not _has_date(page, n.sent_date):
             props[n.sent_date] = {"date": {"start": day}}
-        body: dict[str, Any] = {"properties": props}
         icon, logo_error = (
             _try_upload_logo(root, token, data_dir, logo) if not page.get("icon") else (None, None)
         )
+        body: dict[str, Any] = {}
+        if props:
+            body["properties"] = props
         if icon is not None:
             body["icon"] = icon
-        _request("PATCH", f"{root}/v1/pages/{pid}", token, body, "write")
+        if body:
+            _request("PATCH", f"{root}/v1/pages/{pid}", token, body, "write")
         if logo_error is not None:
             _set_write_status(data_dir, ok=False, error=logo_error)
             return False
