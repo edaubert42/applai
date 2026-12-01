@@ -269,3 +269,74 @@ def test_the_french_sentences_say_vous_and_the_glossary_s_words():
     words, bare = r"\b(Choisis|scans?|workflow)\b", r"(?<![(\w])(APPLAI_\w+|extension_id)"
     wrong = re.compile(f"{words}|{bare}", re.IGNORECASE)
     assert [k for k, v in _messages("fr").items() if wrong.search(v)] == []
+
+
+def _ext_row(client: TestClient) -> dict[str, object]:
+    response = client.get("/api/services")
+    assert response.status_code == 200
+    return next(row for row in response.json()["sites"] if row["id"] == "extension")
+
+
+def _poll(client: TestClient, path: str, version: str | None = None) -> None:
+    headers = {"X-ApplAI-Extension": version} if version is not None else {}
+    assert client.get(path, headers=headers).status_code == 200
+
+
+def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from applai import browser
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")
+    monkeypatch.setattr(browser, "EXTENSION_MANIFEST", manifest)
+    (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        # Never polled yet: red + reload_extension (unchanged).
+        assert (_ext_row(client)["state"], _ext_row(client)["hint"]) == ("red", "reload_extension")
+
+        # Older version (numeric semver: 0.9.0 < 0.10.0) -> orange + reload_extension.
+        _poll(client, "/api/browser/pages", "0.9.0")
+        row = _ext_row(client)
+        assert (row["state"], row["hint"], row["connected"]) == ("orange", "reload_extension", True)
+
+        # Missing header counts as outdated -> orange + reload_extension.
+        _poll(client, "/api/browser/pages")
+        row = _ext_row(client)
+        assert (row["state"], row["hint"], row["connected"]) == ("orange", "reload_extension", True)
+
+        # Current version -> usual green status; /api/browser/status never overwrites it.
+        _poll(client, "/api/browser/pages", "0.10.0")
+        _poll(client, "/api/browser/status")
+        row = _ext_row(client)
+        assert (row["state"], row["hint"], row["connected"]) == ("green", None, True)
+
+        # Reloaded extension hitting another extension route updates the version immediately.
+        _poll(client, "/api/browser/pages", "0.2.0")
+        assert _ext_row(client)["state"] == "orange"
+        _poll(client, "/api/browser/forms", "0.10.0")
+        assert (_ext_row(client)["state"], _ext_row(client)["hint"]) == ("green", None)
+
+
+def test_outdated_extension_with_site_failure_stays_red_with_reload_hint(data_dir: Path):
+    (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    failed = _offer(
+        "jt-fail",
+        "alert_jobteaser",
+        url="https://ecole.jobteaser.com/offers/99",
+        detail_error="HTTP 403",
+        page_failed_at=_utc(NOON - timedelta(minutes=5)),
+    )
+    engine = open_database(data_dir)
+    with Session(engine) as s:
+        s.add(failed)
+        s.commit()
+    engine.dispose()
+
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _poll(client, "/api/browser/pages", "0.2.0")
+        row = _ext_row(client)
+        assert (row["state"], row["hint"], row["connected"]) == ("red", "reload_extension", True)

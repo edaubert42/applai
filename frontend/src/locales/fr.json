@@ -286,7 +286,7 @@
   "settings.service.backup": "Sauvegarde",
   "settings.service.notion": "Notion",
   "settings.hint.set_extension_id": "Indiquez l’identifiant de l’extension ApplAI dans le fichier de réglages (extension_id dans settings.yaml).",
-  "settings.hint.reload_extension": "Rechargez l’extension ApplAI dans Chrome.",
+  "settings.hint.reload_extension": "Rechargez l’extension ApplAI dans chrome://extensions.",
   "settings.hint.open_site": "Ouvrez le site dans votre Chrome pour que l’extension le lise.",
   "settings.hint.connect_linkedin": "Pour connecter LinkedIn, indiquez la commande qui lance son service (APPLAI_LINKEDIN_MCP).",
   "settings.hint.check_linkedin": "Vérifiez la session LinkedIn.",

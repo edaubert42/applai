@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from applai.alerts import SOURCES
 from applai.backup import BackupError, last_backup_at
-from applai.browser import CONNECTED_FOR
+from applai.browser import CONNECTED_FOR, extension_outdated
 from applai.details import offer_removed, on_linkedin, read_by_extension
 from applai.drafting import INVALID_CITATION
 from applai.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
@@ -99,6 +99,7 @@ def services_status(
     asked: _Dt,
     scanner: Scanner | None,
     watch: Watch | None,
+    ext_version: str | None = None,
 ) -> ServicesStatus:
     """Compute the health of every service ApplAI depends on."""
     local_now = clock()
@@ -106,7 +107,7 @@ def services_status(
     q = select(Scan).where(Scan.user_id == uid)
     scans = list(session.scalars(q.order_by(Scan.started_at.desc(), Scan.id.desc()).limit(20)))
     return ServicesStatus(
-        sites=_sites(session, uid, data_dir, local_now, now, asked),
+        sites=_sites(session, uid, data_dir, local_now, now, asked, ext_version),
         agents=_agents(session, uid, now),
         mailbox=[_mailbox(session, uid, data_dir, now, watch, scans)],
         applai=_applai(session, uid, data_dir, now, scanner, scans),
@@ -129,7 +130,13 @@ def _site_health(
 
 
 def _sites(
-    s: Session, uid: int, data_dir: Path, local_now: datetime, now: datetime, asked: datetime | None
+    s: Session,
+    uid: int,
+    data_dir: Path,
+    local_now: datetime,
+    now: datetime,
+    asked: datetime | None,
+    ext_version: str | None = None,
 ) -> list[dict[str, Any]]:
     offers = list(
         s.scalars(
@@ -150,13 +157,16 @@ def _sites(
         ext=True,
         conn=conn and not ext_err,
     )
+    outdated = conn and extension_outdated(ext_version)
+    if outdated and est == "green":
+        est = "orange"
     ehint = ext_err or (
         None
         if est == "green"
         else "set_extension_id"
         if not ext_id
         else "reload_extension"
-        if not conn
+        if not conn or outdated
         else "open_site"
     )
     rows = [_row("extension", est, eread, ext_err or emsg, efail, ehint, connected=conn)]

@@ -54,6 +54,8 @@ jobs:
           else
             python3 tools/pr_size.py HEAD^1
           fi
+      - name: Extension version bumped when extension runtime files changed
+        run: python3 tools/extension_version.py HEAD^1
 
   privacy:
     runs-on: ubuntu-latest

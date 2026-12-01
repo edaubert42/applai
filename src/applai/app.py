@@ -777,7 +777,14 @@ def services(request: Request, session: _Session) -> ServicesStatus:
     """The state of every service ApplAI depends on, by category."""
     s = request.app.state
     return services_status(
-        session, LOCAL_USER_ID, s.data_dir, s.clock, s.extension_asked_at, s.scanner, s.watch
+        session,
+        LOCAL_USER_ID,
+        s.data_dir,
+        s.clock,
+        s.extension_asked_at,
+        s.scanner,
+        s.watch,
+        s.extension_version,
     )
 
 
@@ -935,6 +942,7 @@ def create_app(
         trace.interrupt_runs(engine)  # before the scanner starts a run of this process
         app.state.scanner = None
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
+        app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
         if watch is not None and not demo:
             app.state.scanner = Scanner(
