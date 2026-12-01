@@ -28,7 +28,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai import correct, demo_fill
+from applai import correct, demo_fill, demo_history
 from applai.agents import (
     AgentError,
     AgentResult,
@@ -88,6 +88,7 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     whose fill is replayed and reviewed, and drop the last. The first of those goes on through
     the form check, final validation and sent, as the candidate's labels: nothing is sent.
     """
+    demo_history.seed_history(database)
     failures, checked = _build(runner, database)
     _fill(runner, database, data_dir, checked)
     _send_first(database, checked)

@@ -28,6 +28,7 @@ from applai.app import create_app
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.cv import CvError, render_cv
 from applai.database import DatabaseError, open_database
+from applai.demo_history import DemoHistoryError
 from applai.details import watch_client
 from applai.linkedin import COMMAND_VARIABLE
 from applai.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
@@ -109,7 +110,9 @@ def main(
             return
         with httpx2.Client() if http is None else nullcontext(http) as client:
             _mail(arguments.mail_command, client)
-    except (MailError, DatabaseError, ProfileError, RecordingsError, BenchError) as error:
+    except (
+        MailError, DatabaseError, ProfileError, RecordingsError, BenchError, DemoHistoryError
+    ) as error:  # fmt: skip
         raise SystemExit(str(error)) from None
 
 
