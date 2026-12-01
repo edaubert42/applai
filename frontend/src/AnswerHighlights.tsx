@@ -40,6 +40,13 @@ function splitParagraphs(text: string): TextSpan[] {
 }
 
 function pointOffset(container: HTMLElement, node: Node, offset: number): number | null {
+  if (node === container) {
+    const paragraphs = container.querySelectorAll<HTMLElement>("[data-p-start]");
+    const target = paragraphs.item(offset);
+    if (target) return Number(target.dataset.pStart);
+    const last = paragraphs.item(paragraphs.length - 1);
+    return last ? Number(last.dataset.pStart) + (last.textContent?.length ?? 0) : null;
+  }
   const p = (node instanceof HTMLElement ? node : node.parentElement)?.closest<HTMLElement>("[data-p-start]");
   if (!p || !container.contains(p)) return null;
   const pStart = Number(p.dataset.pStart);
@@ -160,10 +167,26 @@ export default function AnswerHighlights({
   const [pending, setPending] = useState<TextSpan | null>(null);
   const [remarkText, setRemarkText] = useState("");
   const [keep, setKeep] = useState(true);
+  const [prevText, setPrevText] = useState(text);
+  const [prevDisabled, setPrevDisabled] = useState(disabled);
+
+  if (prevText !== text) {
+    setPrevText(text);
+    setCursor(null);
+    setPending(null);
+    setRemarkText("");
+  }
+  if (prevDisabled !== disabled) {
+    setPrevDisabled(disabled);
+    if (disabled) {
+      setPending(null);
+      setRemarkText("");
+    }
+  }
 
   useEffect(() => {
-    if (pending) inputRef.current?.focus();
-  }, [pending]);
+    if (pending && !disabled) inputRef.current?.focus();
+  }, [pending, disabled]);
 
   function openBubble(span: TextSpan) {
     setPending(span);
@@ -205,7 +228,9 @@ export default function AnswerHighlights({
     }
   }
 
-  const active = pending ?? (cursor && cursor.anchor !== cursor.focus ? trimSpan(text, cursor.anchor, cursor.focus) : null);
+  const active = disabled
+    ? null
+    : (pending ?? (cursor && cursor.anchor !== cursor.focus ? trimSpan(text, cursor.anchor, cursor.focus) : null));
   const field = "min-h-11 w-full rounded-block border border-outline bg-surface px-4 py-2";
 
   return (
@@ -227,14 +252,14 @@ export default function AnswerHighlights({
         ))}
       </div>
 
-      {pending && (
+      {pending && !disabled && (
         <form
           role="dialog"
           aria-label={t("correct.remark_bubble")}
           onSubmit={(event) => {
             event.preventDefault();
             const trimmed = remarkText.trim();
-            if (!trimmed) return;
+            if (disabled || !trimmed) return;
             onAddRemark({ answer_id: answerId, passage: pending.passage, start: pending.start, end: pending.end, text: trimmed, keep });
             setCursor({ anchor: pending.end, focus: pending.end });
             closeBubble();
@@ -257,7 +282,7 @@ export default function AnswerHighlights({
             <span>{t("correct.remark_keep")}</span>
           </label>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={!remarkText.trim()} className={button}>{t("correct.save")}</button>
+            <button type="submit" disabled={disabled || !remarkText.trim()} className={button}>{t("correct.save")}</button>
             <button type="button" onClick={closeBubble} className={button}>{t("correct.cancel")}</button>
           </div>
         </form>

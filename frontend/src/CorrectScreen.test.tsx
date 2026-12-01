@@ -710,4 +710,30 @@ describe("highlight remarks and rewrite", () => {
     await screen.findByText("Direct.");
     expect(calls.find((c) => c.path.endsWith("/rewrite"))?.body).toEqual({ instruction: "Ton plus direct" });
   });
+
+  it("closes an open bubble when editing or when the answer text changes, and handles container-level selections", async () => {
+    const shortLetter: Answer = { ...second, text: "Version courte.", sentences: [{ text: "Version courte.", facts: [] }] };
+    const { words } = await openCorrect({ "POST /api/applications/1/draft/2/short": shortLetter });
+    const letter = answerNamed("Lettre de motivation");
+    const area = letter.getByRole("region", { name: words["correct.highlight_area"].replace("{label}", "Lettre de motivation") });
+
+    const range = document.createRange();
+    range.setStart(area, 0);
+    range.setEnd(area, 1);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    fireEvent.mouseUp(area);
+    expect(within(letter.getByRole("dialog", { name: words["correct.remark_bubble"] })).getByText(words["correct.remark_passage"].replace("{passage}", second.text))).toBeTruthy();
+
+    fireEvent.click(letter.getByRole("button", { name: words["correct.edit"] }));
+    expect(letter.queryByRole("dialog")).toBeNull();
+    fireEvent.click(letter.getByRole("button", { name: words["correct.cancel"] }));
+    expect(letter.queryByRole("dialog")).toBeNull();
+
+    selectPassage(area, "Votre quai");
+    expect(letter.getByRole("dialog", { name: words["correct.remark_bubble"] })).toBeTruthy();
+    fireEvent.click(letter.getByRole("button", { name: words["correct.short"] }));
+    await letter.findByText("Version courte.");
+    expect(letter.queryByRole("dialog")).toBeNull();
+  });
 });

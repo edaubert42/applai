@@ -49,16 +49,13 @@ export default function CorrectScreen({
   /** An answer, as the API returned it after a decision: the others are left as they are. */
   function replace(answer: Answer) {
     setRefused(false);
-    setDraft((old) => {
-      if (!old) return old;
-      const previous = old.answers.find((a) => a.id === answer.id);
-      const oldText = previous ? (previous.edited_text ?? previous.text) : null;
-      const newText = answer.edited_text ?? answer.text;
-      if (oldText !== newText) {
-        setRemarks((current) => current.filter((r) => r.answer_id !== answer.id));
-      }
-      return { ...old, answers: old.answers.map((a) => (a.id === answer.id ? answer : a)) };
-    });
+    const previous = draft?.answers.find((a) => a.id === answer.id);
+    const oldText = previous ? (previous.edited_text ?? previous.text) : null;
+    const newText = answer.edited_text ?? answer.text;
+    if (oldText !== newText) {
+      setRemarks((current) => current.filter((r) => r.answer_id !== answer.id));
+    }
+    setDraft((old) => old && { ...old, answers: old.answers.map((a) => (a.id === answer.id ? answer : a)) });
   }
 
   function addRemark(remark: Omit<LocalRemark, "id">) {
