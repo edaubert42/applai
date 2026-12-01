@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
+  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
 } from "./api";
 
 export interface Call {
@@ -250,6 +250,18 @@ export function aCosts(overrides: Partial<Costs> = {}): Costs {
       { agent: "drafting", model: "claude-opus-5-5", runs: 12, cost_usd: 1.5 },
       { agent: "review", model: "claude-sonnet-5-5", runs: 5, cost_usd: 0.28 },
       { agent: "triage", model: "claude-haiku-5-5", runs: 10, cost_usd: 0.02 },
+    ],
+    ...overrides,
+  };
+}
+
+/** Measured Triage bench results for Haiku and Sonnet. */
+export function aBench(overrides: Partial<BenchResults> = {}): BenchResults {
+  return {
+    recall_threshold: 0.9,
+    triage: [
+      { model: "claude-haiku-5-5", cases: 34, runs: 102, recall: 0.91, precision: 0.85, cost_per_offer_usd: 0.002, date: "2026-11-30" },
+      { model: "claude-sonnet-5-5", cases: 34, runs: 102, recall: 0.94, precision: 0.88, cost_per_offer_usd: 0.012, date: "2026-11-30" },
     ],
     ...overrides,
   };

@@ -13,6 +13,7 @@ from applai.bench.drafting import run_drafting_bench
 from applai.bench.triage import BenchError, run_triage_bench
 from applai.profile import DATA_DIR_VARIABLE, ProfileError
 from applai.settings import SettingsError
+from applai.triage import TRIAGE_MODEL
 
 
 def _score(text: str) -> int:
@@ -37,6 +38,10 @@ def main(argv: Sequence[str] | None = None, backend: Backend | None = None) -> N
         type=_score,
         help="the lowest median score of a proposed offer; default: review_min_score",
     )
+    triage.add_argument(
+        "--model",
+        help=f"the model Triage runs with; default: {TRIAGE_MODEL}",
+    )
     benches.add_parser("drafting", help="the Drafting agent's citations and the judge's kappa")
     arguments = parser.parse_args(argv)
     backend = ClaudeCLI() if backend is None else backend
@@ -45,7 +50,10 @@ def main(argv: Sequence[str] | None = None, backend: Backend | None = None) -> N
             passed = run_drafting_bench(backend)
         else:
             passed = run_triage_bench(
-                backend, private=arguments.private, min_score=arguments.min_score
+                backend,
+                private=arguments.private,
+                min_score=arguments.min_score,
+                model=arguments.model,
             )
     except (BenchError, ProfileError, SettingsError) as error:
         raise SystemExit(str(error)) from None

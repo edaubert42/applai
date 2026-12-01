@@ -140,7 +140,7 @@ _Avoid_: Preferences, criteria, goals
 
 ## Evaluation
 
-**Bench** (« Banc »):
+**Bench** (« Bench »):
 The fixed set of cases every agent version is measured on.
 _Avoid_: Test suite, evals, benchmark
 

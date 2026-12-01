@@ -192,7 +192,12 @@ def prompt_facts(profile: Profile) -> list[Fact]:
 
 
 def triage_spec(
-    title: str, company: str, description: str, profile: Profile, summary: Summary | None = None
+    title: str,
+    company: str,
+    description: str,
+    profile: Profile,
+    summary: Summary | None = None,
+    model: str = TRIAGE_MODEL,
 ) -> AgentSpec:
     """What the Triage agent is sent for one offer: the offer, the targets and the facts.
 
@@ -208,7 +213,7 @@ def triage_spec(
     }
     return AgentSpec(
         name=AGENT,
-        model=TRIAGE_MODEL,
+        model=model,
         system_prompt=system_prompt(profile),
         json_schema=CARD_SCHEMA,
         input=json.dumps(sent, ensure_ascii=False, indent=2),

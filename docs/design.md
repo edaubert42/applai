@@ -33,6 +33,7 @@ The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on e
 - **Pages**: À revoir / To review, Candidatures / Applications, Insights, Réglages / Settings. Each has its title.
 - **Insights**, one column of 860 px: the section Autonomie, one `surface` block per level (offer, answers, form, full application): its name, a bar of its correction rate on `raised` with a mark at the threshold, « 8 % · 24 vérifiées » in `muted`, and a pill « Autonome » (`plus`), « Tu vérifies » (`unknown`) or « Pas encore assez » (`muted` on `raised`).
   Below it, the section Coût: five figures (offers read, applications prepared, sent, estimated total, cost per application prepared), a line « 1,4 retouche par candidature, 0,09 $ », then one block per agent and model, most expensive first, with a bar of its cost; Triage adds its cost per offer read.
+  Below it, the section Bench: one block per measured Triage model from `bench/results/triage.json` (model, cases and date, recall bar against its threshold, precision, cost per offer), or « Aucune mesure pour l’instant. » / « No measure yet. » when empty.
 - **Settings**: dark and French by default; the candidate's choice is kept in `localStorage`.
 - **Strings**: all in `frontend/src/locales/{fr,en}.json`; the lint fails on a literal string in JSX.
 
