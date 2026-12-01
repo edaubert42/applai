@@ -99,6 +99,8 @@ export interface Row {
   tab_open: boolean | null;
   /** The offer's contract type, as on its review card. */
   contract_type: Card["contract_type"];
+  /** The company's logo file, as on its review card. */
+  logo: string | null;
 }
 
 export interface BrowserStatus {

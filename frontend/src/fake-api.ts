@@ -92,6 +92,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     reasons: [],
     tab_open: null,
     contract_type: null,
+    logo: null,
     ...overrides,
   };
 }
