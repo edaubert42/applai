@@ -10,10 +10,10 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const words = { fr, en };
 
-const triage: RunStep = { kind: "run", at: "2026-11-10T09:00:00Z", agent: "triage", model: "claude-haiku-5-5", duration_ms: 1500, cost_usd: 0.002, outcome: "ok" };
+const triage: RunStep = { kind: "run", at: "2026-11-10T09:00:00Z", agent: "triage", model: "claude-haiku-5-5", effort: "low", duration_ms: 1500, cost_usd: 0.002, outcome: "ok" };
 const accepted: GateStep = { kind: "gate", at: "2026-11-10T09:05:00Z", to_state: "accepted", decision: "interested", corrections: 0, reasons: [], rejections: [] };
-const timedOut: RunStep = { kind: "run", at: "2026-11-10T09:10:00Z", agent: "drafting", model: "claude-opus-5-5", duration_ms: 60000, cost_usd: null, outcome: "timeout" };
-const drafted: RunStep = { kind: "run", at: "2026-11-10T09:12:00Z", agent: "drafting", model: "claude-opus-5-5", duration_ms: 75000, cost_usd: 0.4, outcome: "ok" };
+const timedOut: RunStep = { kind: "run", at: "2026-11-10T09:10:00Z", agent: "drafting", model: "claude-opus-5-5", effort: "high", duration_ms: 60000, cost_usd: null, outcome: "timeout" };
+const drafted: RunStep = { kind: "run", at: "2026-11-10T09:12:00Z", agent: "drafting", model: "claude-opus-5-5", effort: "high", duration_ms: 75000, cost_usd: 0.4, outcome: "ok" };
 const answers: GateStep = { kind: "gate", at: "2026-11-10T09:30:00Z", to_state: "answers_checked", decision: null, corrections: 2, reasons: [], rejections: [] };
 
 const TRACE: ApplicationTrace = {
@@ -42,14 +42,14 @@ describe("the trace of an application", () => {
     const { calls, w } = await openTrace(TRACE, language);
 
     await screen.findByRole("heading", { name: w["trace.title"] });
+    const steps = await screen.findAllByRole("listitem");
     expect(calls.map((call) => `${call.method} ${call.path}`)).toContain("GET /api/applications/7/trace");
-    const steps = screen.getAllByRole("listitem");
     expect(steps).toHaveLength(5);
     const marks = steps.map((step) => (within(step).queryByText(w["trace.mark.you"]) ? "you" : within(step).queryByText(w["trace.mark.agent"]) ? "agent" : "none"));
     expect(marks).toEqual(["agent", "you", "agent", "agent", "you"]);
     expect(text(steps[0])).toContain(w["trace.agent.triage"]);
-    expect(text(steps[0])).toContain("Haiku 5.5");
-    expect(text(steps[3])).toContain("Opus 5.5");
+    expect(text(steps[0])).toContain("Haiku 5.5 (low)");
+    expect(text(steps[3])).toContain("Opus 5.5 (high)");
     expect(text(steps[3])).toContain("1 min 15 s");
     expect(text(steps[3])).toMatch(/0[.,]40/);
     expect(text(steps[1])).toContain(w["trace.gate.accepted"]);
@@ -98,6 +98,15 @@ describe("the trace of an application", () => {
       fr["trace.short"] + "Madame, Monsieur,\n\nUne longue lettre.",
       fr["trace.rejected"].replace("{reason}", "Trop vague."),
     ]);
+  });
+
+  it("omits effort when a run has none", async () => {
+    await openTrace({ ...TRACE, steps: [{ ...triage, effort: null }, drafted] });
+
+    const steps = await screen.findAllByRole("listitem");
+    expect(text(steps[0])).toContain("Haiku 5.5 · 1.5 s");
+    expect(text(steps[0])).not.toContain("(");
+    expect(text(steps[1])).toContain("Opus 5.5 (high) · 1 min 15 s");
   });
 
   it("shows only the offer's Triage and the acceptance for an application with no run yet", async () => {

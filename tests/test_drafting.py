@@ -124,8 +124,8 @@ def test_an_open_question_gets_a_stored_answer_and_the_application_is_drafted(
     assert (answer.application_id, answer.agent_run_id) == (application_id, run.id)
     assert (answer.kind, answer.field_index, answer.label) == ("question", 4, QUESTION["label"])
     assert (answer.sentences, answer.text, answer.status) == (_sentences("F3"), SENTENCE, "pending")
-    assert (run.agent, run.model, run.application_id, run.outcome) == (
-        "drafting", DRAFTING_MODEL, application_id, "ok",
+    assert (run.agent, run.model, run.effort, run.application_id, run.outcome) == (
+        "drafting", DRAFTING_MODEL, "high", application_id, "ok",
     )  # fmt: skip
     assert (change.from_state, change.to_state, change.actor) == (
         "form_captured", "drafted", "drafting",
@@ -175,7 +175,7 @@ def test_the_judge_checks_each_sentence_against_its_cited_facts_and_its_flags_ar
         ]  # fmt: skip
     # Each sentence reaches the judge with the text of the facts it cites, and no other fact.
     judge = backend.specs[1]
-    assert (judge.name, judge.model) == ("drafting_judge", JUDGE_MODEL)
+    assert (judge.name, judge.model, judge.effort) == ("drafting_judge", JUDGE_MODEL, "medium")
     facts = {fact.id: fact.text for fact in profile.facts}
     assert all(sentence["text"] in judge.input for sentence in TWO_SENTENCES)
     assert facts["F2"] in judge.input and facts["F3"] in judge.input

@@ -99,6 +99,8 @@ export interface Row {
   tab_open: boolean | null;
   /** The offer's contract type, as on its review card. */
   contract_type: Card["contract_type"];
+  /** The company's logo file, as on its review card. */
+  logo: string | null;
 }
 
 export interface BrowserStatus {
@@ -127,6 +129,7 @@ export interface RunStep {
   at: string;
   agent: string;
   model: string;
+  effort: string | null;
   duration_ms: number;
   cost_usd: number | null; // a failed run has none
   outcome: string; // "ok", or the kind of the error
@@ -239,6 +242,8 @@ export interface FormReview {
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
   fill_error: string | null; fill_again: boolean;
+  /** What was kept of an application sent outside ApplAI (applai.sent). */
+  sent_files: ("cv" | "cover_letter")[]; answers: string | null;
 }
 
 export interface ScanStatus {

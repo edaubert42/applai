@@ -53,6 +53,7 @@ class Row(BaseModel):
     tab_open: bool | None = None
     # permanent, fixed_term, internship or apprenticeship, as the review cards have it
     contract_type: str | None = None
+    logo: str | None = None  # the company's logo file in logos/, as the review cards have it
 
     @field_serializer("changed_at")
     def _utc(self, value: datetime) -> str:
@@ -138,6 +139,7 @@ def board(
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract),
+                logo=offer.logo,
             ),
         )
         for application, offer, changed_at in applications
@@ -162,6 +164,7 @@ def board(
                 origin=OfferOrigin.OLD_WORKFLOW,
                 changed_at=offer.updated_at,
                 contract_type=offer_contract_type(offer.title, offer.contract),
+                logo=offer.logo,
             ),
         )
         for offer in old_workflow

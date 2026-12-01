@@ -286,6 +286,7 @@ class AgentRun(Base):
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"))
     agent: Mapped[str]
     model: Mapped[str]  # the model that ran, or the spec's when the run failed
+    effort: Mapped[str | None]  # pinned effort for the run; none for older runs or refusals
     started_at: Mapped[datetime]
     duration_ms: Mapped[int]
     input_tokens: Mapped[int | None]  # cached input included

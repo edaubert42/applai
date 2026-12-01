@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, AgentSpec
+from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.details import on_linkedin, read_by_extension
 from applai.models import Application, Offer
 
@@ -47,6 +47,7 @@ _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job'
 
 FORM_AGENT = "form_capture"
 FORM_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one fixed version
+FORM_EFFORT: Effort = "medium"
 MAX_LABEL, MAX_OPTIONS, MAX_FIELDS = 1000, 500, 500  # as extension/forms.js keeps them
 type FieldType = Literal[
     "text", "email", "phone", "file", "select", "radio", "checkbox", "textarea"
@@ -120,6 +121,7 @@ def fields_spec(text: str) -> AgentSpec:
     return AgentSpec(
         name=FORM_AGENT,
         model=FORM_MODEL,
+        effort=FORM_EFFORT,
         system_prompt=_SYSTEM_PROMPT,
         json_schema=FIELDS_SCHEMA,
         input=json.dumps({"page_text": text}, ensure_ascii=False),

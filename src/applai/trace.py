@@ -34,6 +34,7 @@ class Run(BaseModel):
 
     agent: str
     model: str
+    effort: str | None = None
     started_at: datetime
     duration_ms: int
     input_tokens: int | None
@@ -65,6 +66,7 @@ class RunStep(_Step):
     kind: Literal["run"] = "run"
     agent: str
     model: str
+    effort: str | None = None
     duration_ms: int
     cost_usd: float | None
     outcome: str
@@ -176,8 +178,8 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
     runs = trace(database, offer_id).runs
     steps: list[RunStep | GateStep] = [
         RunStep(
-            at=run.started_at, agent=run.agent, model=run.model, duration_ms=run.duration_ms,
-            cost_usd=run.cost_usd, outcome=run.outcome,
+            at=run.started_at, agent=run.agent, model=run.model, effort=run.effort,
+            duration_ms=run.duration_ms, cost_usd=run.cost_usd, outcome=run.outcome,
         )
         for run in runs
     ]  # fmt: skip
@@ -260,6 +262,7 @@ def trace(database: Engine, offer_id: int) -> Trace:
             Run(
                 agent=row.agent,
                 model=row.model,
+                effort=row.effort,
                 started_at=row.started_at,
                 duration_ms=row.duration_ms,
                 input_tokens=row.input_tokens,

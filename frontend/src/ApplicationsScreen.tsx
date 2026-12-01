@@ -21,13 +21,22 @@ function isWorking(row: Row): boolean {
   return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
 }
 
+function formHost(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 /** The five steps of a card's line, each with the states it covers. */
 const STEPS = [
   { name: "form", states: ["created", "form_captured"] },
   { name: "texts", states: ["drafted"] },
   { name: "fill", states: ["answers_checked", "filled"] },
   { name: "check", states: ["reviewed", "form_checked"] },
-  { name: "send", states: ["validated", "sent"] },
+  { name: "send", states: ["validated"] },
 ] as const;
 
 /** A progress line across the card: dots joined by a line, each step named under its dot. */
@@ -35,12 +44,11 @@ function Steps({ state }: { state: string }) {
   const { t } = useSettings();
   const current = STEPS.findIndex((step) => (step.states as readonly string[]).includes(state));
   if (current < 0) return null; // dropped, or a state with no step
-  const sent = state === "sent"; // all done: none is current
   const dot = { done: "size-3.5 bg-plus", current: "size-4 border-[3px] border-link bg-surface", next: "size-3.5 border-2 border-outline bg-surface" };
   return (
     <div className="flex basis-full py-1 text-sm">
       {STEPS.map((step, index) => {
-        const status = sent || index < current ? "done" : index === current ? "current" : "next";
+        const status = index < current ? "done" : index === current ? "current" : "next";
         return (
           <span
             key={step.name}
@@ -51,8 +59,8 @@ function Steps({ state }: { state: string }) {
             {index > 0 && (
               <span
                 aria-hidden="true"
-                data-line={sent || index <= current ? "done" : "next"}
-                className={`absolute top-[7px] right-1/2 h-0.5 w-full ${sent || index <= current ? "bg-plus" : "bg-outline"}`}
+                data-line={index <= current ? "done" : "next"}
+                className={`absolute top-[7px] right-1/2 h-0.5 w-full ${index <= current ? "bg-plus" : "bg-outline"}`}
               />
             )}
             <span aria-hidden="true" className="relative z-10 flex h-4 items-center">
@@ -232,9 +240,20 @@ function ApplicationRow({
   // A form read page by page: a page not read, or not planned, before or after the answers gate.
   const pageError = row.state === "form_captured" || row.state === "answers_checked" ? row.form_url_error : null;
   const fillError = row.state === "answers_checked" || row.state === "form_captured" ? row.fill_error : null;
+  // The form's URL the finder recorded, or the one the candidate pasted since.
+  const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
+  const formUrl = savedFormUrl ?? row.form_url;
+  const formError = savedFormUrl !== null ? null : row.form_url_error;
+  const [pasted, setPasted] = useState("");
+  // What the last paste failed on: the end of its message's key.
+  const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
+  const id = row.id;
+  // A form on a site outside the extension's list: keep its URL, report its host, and offer manual steps.
+  const notAllowed = row.state === "created" && formError === "form_not_allowed";
+  const host = notAllowed ? formHost(formUrl) : null;
   // A Workday sign-in page: the candidate signs in, in the tab the extension kept; the URL stays.
   const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
-  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn;
+  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || notAllowed;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
     row.state === "form_captured" && row.draft_error !== null
@@ -249,15 +268,7 @@ function ApplicationRow({
     error.startsWith("interrupted_") ? serverMessage(error, lookup) : t(key, { error: serverMessage(error, lookup) });
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
-  // The form's URL the finder recorded, or the one the candidate pasted since.
-  const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
-  const formUrl = savedFormUrl ?? row.form_url;
-  const formError = savedFormUrl !== null ? null : row.form_url_error;
-  const [pasted, setPasted] = useState("");
-  // What the last paste failed on: the end of its message's key.
-  const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
-  const id = row.id;
-  const canPaste = id !== null && row.state === "created" && !formUrl;
+  const canPaste = id !== null && row.state === "created" && (!formUrl || notAllowed);
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
@@ -361,7 +372,7 @@ function ApplicationRow({
 
   return (
     <li className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
-      <Logo card={{ company: row.company, logo: null }} className="size-10 shrink-0 rounded-xl" />
+      <Logo card={row} className="size-10 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 basis-60">
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
         <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
@@ -390,10 +401,15 @@ function ApplicationRow({
       <time dateTime={row.changed_at} className="text-sm text-muted">
         {formatTime(row.changed_at)}
       </time>
-      {!old && row.state && <Steps state={row.state} />}
+      {!old && row.state && row.state !== "sent" && <Steps state={row.state} />}
       {row.id !== null && row.state === "drafted" && (
         <button type="button" onClick={() => onCorrect(row)} className={button}>
           {t("correct.open")}
+        </button>
+      )}
+      {row.id !== null && row.state === "sent" && (
+        <button type="button" onClick={() => onValidate(row)} className={button}>
+          {t("validation.open_sent")}
         </button>
       )}
       {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
@@ -422,7 +438,7 @@ function ApplicationRow({
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
           </a>
-          {formUrl && (
+          {formUrl && !notAllowed && (
             <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
               {t("applications.form")}
             </a>
@@ -432,7 +448,7 @@ function ApplicationRow({
               {t("trace.open")}
             </button>
           )}
-          {canDrop && !confirmSent && (
+          {canDrop && !confirmSent && !notAllowed && (
             <button type="button" onClick={() => setConfirmSent(true)} className={button}>
               {t("applications.sent_outside.open")}
             </button>
@@ -461,6 +477,23 @@ function ApplicationRow({
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.drop_failed")}
         </p>
+      )}
+      {notAllowed && (
+        <div className="flex basis-full flex-wrap items-center gap-3">
+          <p role="alert" className="basis-full text-sm text-minus">
+            {host ? t("applications.form_not_allowed_host", { host }) : serverMessage("form_not_allowed", lookup)}
+          </p>
+          {formUrl && (
+            <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
+              {t("applications.form")}
+            </a>
+          )}
+          {canDrop && !confirmSent && (
+            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+              {t("applications.sent_outside.open")}
+            </button>
+          )}
+        </div>
       )}
       {canDrop && confirmSent && (
         <div className="flex basis-full flex-wrap items-center gap-3">
@@ -517,7 +550,7 @@ function ApplicationRow({
       )}
       {canPaste && (
         <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          {formError && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
+          {formError && !notAllowed && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
           <input
             type="url"
             required

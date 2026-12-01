@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec
+from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.alerts import SITE_NAMES
 from applai.cv import CvError, offer_contract_type, offer_language, render_cv, source_dump
 from applai.cv_tailoring import chosen_source, tailored_pdf
@@ -56,6 +56,7 @@ from applai.triage import prompt_facts
 
 AGENT = "filling"
 FILLING_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
+FILLING_EFFORT: Effort = "medium"
 CV = "cv"  # the file slots: CV and COVER_LETTER (GET /api/browser/fills/{id}/files/{slot})
 type Slot = Literal["cv", "cover_letter"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
@@ -287,8 +288,8 @@ def choices_spec(
             "values": _object({str(k): _value_schema(fields[s.start + k])
                                for k in s.sent(fields)}),
         })} for n, s in enumerate(found)})  # fmt: skip
-    return AgentSpec(name=AGENT, model=FILLING_MODEL, system_prompt=SYSTEM_PROMPT,
-                     json_schema=_object(schema),
+    return AgentSpec(name=AGENT, model=FILLING_MODEL, effort=FILLING_EFFORT,
+                     system_prompt=SYSTEM_PROMPT, json_schema=_object(schema),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 

@@ -60,6 +60,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.reread import RereadRefused
 from applai.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
+from applai.sent import sent_file
 from applai.services import ServicesStatus, services_status
 from applai.settings import SettingsError, extension_id, review_min_score
 
@@ -621,7 +622,10 @@ def application_file(
         raise HTTPException(404, "no such application")
     plan = application.fill_plan or []
     if not any(a.get("kind") == "attach" and a.get("value") == slot for a in plan):
-        raise HTTPException(404, f"The fill plan attaches no {slot}.")
+        kept = sent_file(request.app.state.data_dir, application_id, slot)
+        if kept is None:
+            raise HTTPException(404, f"The fill plan attaches no {slot}.")
+        return FileResponse(kept, media_type="application/pdf", content_disposition_type="inline")
     try:
         found = file_path(request.app.state.data_dir, application_id, slot)
     except ProfileError as error:
@@ -777,7 +781,14 @@ def services(request: Request, session: _Session) -> ServicesStatus:
     """The state of every service ApplAI depends on, by category."""
     s = request.app.state
     return services_status(
-        session, LOCAL_USER_ID, s.data_dir, s.clock, s.extension_asked_at, s.scanner, s.watch
+        session,
+        LOCAL_USER_ID,
+        s.data_dir,
+        s.clock,
+        s.extension_asked_at,
+        s.scanner,
+        s.watch,
+        s.extension_version,
     )
 
 
@@ -935,6 +946,7 @@ def create_app(
         trace.interrupt_runs(engine)  # before the scanner starts a run of this process
         app.state.scanner = None
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
+        app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
         if watch is not None and not demo:
             app.state.scanner = Scanner(

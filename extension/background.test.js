@@ -126,7 +126,7 @@ async function readGoogle(options) {
 
 test("a Google page is read in an inactive tab, where its jobs are drawn, never fetched", async () => {
   assert.deepEqual(await readGoogle(), [
-    [`${APPLAI}/api/browser/pages`, {}],
+    [`${APPLAI}/api/browser/pages`, ASKED],
     ["open", { url: GOOGLE, active: false }],
     ["run", { tabId: 3 }],
     ["close", 3],
@@ -157,7 +157,9 @@ test("it fetches no page outside JobTeaser and Google, whatever ApplAI asks", as
 
 const LEVER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer/apply";
 const FIELDS = [{ label: "CV", type: "file", required: true, options: [] }];
-const SENT = { method: "POST", headers: { "Content-Type": "application/json" } };
+const VERSION = { "X-ApplAI-Extension": manifest.version };
+const ASKED = { headers: VERSION };
+const SENT = { method: "POST", headers: { "Content-Type": "application/json", ...VERSION } };
 
 // Tab groups and the overlay, faked. Every group and overlay call goes to the log in order with the
 // other calls; the helpers below return the other calls alone, and the log as `.log`.
@@ -235,7 +237,7 @@ async function readFormsWith(forms, options, answer = 204) {
 
 test("it opens each form in an inactive tab, reads it there, closes the tab and posts its fields", async () => {
   assert.deepEqual(await readFormsWith([{ application_id: 5, url: LEVER }]), [
-    [`${APPLAI}/api/browser/forms`, {}],
+    [`${APPLAI}/api/browser/forms`, ASKED],
     ["open", { url: LEVER, active: false }],
     ["run", { tabId: 3 }, readForm],
     ["run", { tabId: 3 }, turnPage, [false]], // whether its page turns: no, it is read at once
@@ -258,7 +260,7 @@ test("it opens no form outside its hosts, and reports a form that does not load"
   const loading = await readFormsWith([{ application_id: 6, url: LEVER }], { status: "loading" });
 
   assert.deepEqual(outside, [
-    [`${APPLAI}/api/browser/forms`, {}],
+    [`${APPLAI}/api/browser/forms`, ASKED],
     [`${APPLAI}/api/browser/forms/5/failure`, { ...SENT, body: JSON.stringify({ reason: "not_allowed" }) }],
   ]);
   assert.deepEqual(loading.slice(1), [
@@ -435,7 +437,7 @@ test("fillForms posts without screenshot on capture failure, and reports load or
   assert.deepEqual(noShot.at(-1), [`${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED }) }]);
   const outside = await fillFormsWith([{ application_id: 13, url: "https://jobs.example.org/apply", actions: PLAN }]);
   assert.deepEqual(outside, [
-    [`${APPLAI}/api/browser/fills`, {}],
+    [`${APPLAI}/api/browser/fills`, ASKED],
     [`${APPLAI}/api/browser/fills/13/failure`, { ...SENT, body: JSON.stringify({ reason: "not_allowed" }) }],
   ]);
   const loading = await fillFormsWith([{ application_id: 14, url: LEVER, actions: PLAN }], { status: "loading" });
@@ -695,6 +697,7 @@ async function sendFormsWith(
   const calls = [];
   const fake = faked(calls, { groups });
   const chrome = {
+    runtime: { getManifest: () => manifest },
     tabGroups: fake.tabGroups,
     storage: {
       // chrome.storage.local: what it holds (`stored`) survives a service-worker restart
@@ -872,6 +875,7 @@ test("sendForms shows the frame while it submits, and removes it whether or not 
 async function reportTabsWith(tabs, { groups = IN_GROUP, queryGroups, postStatus = 204 } = {}) {
   const calls = [];
   const chrome = {
+    runtime: { getManifest: () => manifest },
     tabGroups: { query: queryGroups ?? (async ({ title }) => groups.filter((g) => g.title === title)) },
     tabs: { query: async () => tabs },
   };
@@ -1110,4 +1114,32 @@ test("a page whose background does not answer relays without an error", async ()
 
 test("the manifest runs the wake relay on ApplAI's page only", () => {
   assert.deepEqual(manifest.content_scripts, [{ matches: ["http://127.0.0.1/*"], js: ["wake.js"] }]);
+});
+
+test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's version, never external sites", async () => {
+  const seen = [];
+  const chrome = { runtime: { getManifest: () => manifest } };
+  const record = (handler) => async (url, init) => {
+    seen.push([url, init?.headers?.["X-ApplAI-Extension"]]);
+    return handler(url, init);
+  };
+  const ok = (body) => new Response(body, { status: body ? 200 : 204 });
+  await readPages(record(async (u) => (u.endsWith("/pages") ? Response.json([{ offer_id: 7, url: OFFER }]) : ok(u.startsWith(APPLAI) ? null : "<html>offer</html>"))), chrome, async () => {});
+  await readApplyPages(record(async (u) => (u.endsWith("/apply-links") ? Response.json([{ application_id: 3, url: LINKEDIN }]) : ok(u.startsWith(APPLAI) ? null : "<html>li</html>"))), chrome);
+  await readForms(record(async (u) => (u.endsWith("/forms") ? Response.json([{ application_id: 5, url: LEVER }]) : ok(null))), chromeWith([], {}), async () => {});
+  await fillForms(record(async (u) => (u.endsWith("/fills") ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }]) : u.includes("/files/cv") ? ok(new Uint8Array([37, 80, 68, 70])) : ok(null))), fillChromeWith([], {}), async () => {});
+  const fake = faked([], {});
+  await sendForms(record(async (u) => (u.endsWith("/sends") ? Response.json([{ application_id: 22, url: LEVER }]) : ok(null))), {
+    ...chrome, ...fake, storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    tabs: { ...fake.tabs, query: async () => [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], get: async (id) => ({ id, status: "complete", url: LEVER }) },
+    scripting: { executeScript: async ({ func }) => [{ result: func === isConfirmed ? true : { ok: true, beforeText: "Form" } }] },
+  }, async () => {}, new Map());
+  await reportTabs(record(async () => ok(null)), { ...chrome, tabGroups: { query: async () => IN_GROUP }, tabs: { query: async () => [{ id: 1, url: LEVER, groupId: 100 }] } });
+  await resumeOnLoad(10, { status: "complete" }, { ...chrome, storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 } }) } }, scripting: { executeScript: async () => [{ result: false }] } }, async () => {}, record(async () => ok(null)));
+
+  const applaiCalls = seen.filter(([u]) => u.startsWith(APPLAI));
+  const externalCalls = seen.filter(([u]) => !u.startsWith(APPLAI));
+  assert.ok(applaiCalls.some(([u]) => u.includes("/files/cv")) && applaiCalls.some(([u]) => u.includes("/signed-in/")) && externalCalls.length >= 2);
+  for (const [url, version] of applaiCalls) assert.equal(version, manifest.version, url);
+  for (const [url, version] of externalCalls) assert.equal(version, undefined, url);
 });

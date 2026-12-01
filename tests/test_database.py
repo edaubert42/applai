@@ -389,6 +389,61 @@ def test_draft_answer_nullable_agent_run_migration_keeps_answer_labels(
         assert row.agent_run_id is None
 
 
+def test_agent_run_effort_migration_keeps_existing_runs_and_downgrades_cleanly(
+    tmp_path: Path, open_db: Opener
+):
+    from applai.models import AgentRun, DraftAnswer
+
+    engine = open_db(tmp_path)
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0031")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute(
+            "INSERT INTO offers (id, user_id, url, title, company, state, created_at, updated_at)"
+            " VALUES (1, 1, ?, 'Data engineer', 'Brindille', 'accepted', ?, ?)",
+            (OFFER_URL, "2026-11-19", "2026-11-19"),
+        )
+        conn.execute(
+            "INSERT INTO applications (id, user_id, offer_id, state, created_at, updated_at)"
+            " VALUES (1, 1, 1, 'drafted', '2026-11-19', '2026-11-19')"
+        )
+        conn.execute(
+            "INSERT INTO agent_runs (id, user_id, offer_id, application_id, agent, model,"
+            " started_at, duration_ms, outcome) VALUES (1, 1, 1, 1, 'drafting', 'claude-opus-5-5',"
+            " '2026-11-19', 100, 'ok')"
+        )
+        conn.execute(
+            "INSERT INTO draft_answers (id, user_id, application_id, agent_run_id, kind,"
+            " field_index, label, sentences, text, status, created_at) VALUES"
+            " (1, 1, 1, 1, 'question', 0, 'Q ?', '[]', 'Texte.', 'accepted', '2026-11-19')"
+        )
+
+    engine = open_db(tmp_path)
+    with Session(engine) as session, session.begin():
+        old = session.get_one(AgentRun, 1)
+        assert old.effort is None
+        session.add(AgentRun(
+            user_id=1, offer_id=1, application_id=1, agent="drafting", model="claude-opus-5-5",
+            effort="high", started_at=datetime(2026, 11, 20), duration_ms=200, outcome="ok",
+        ))  # fmt: skip
+    with Session(engine) as session:
+        assert [r.effort for r in session.scalars(select(AgentRun).order_by(AgentRun.id))] == [
+            None, "high",
+        ]  # fmt: skip
+        assert session.get_one(DraftAnswer, 1).agent_run_id == 1
+
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0031")
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(agent_runs)")]
+        assert "effort" not in columns
+        assert conn.execute("SELECT COUNT(*) FROM agent_runs").fetchone()[0] == 2
+        run_id = conn.execute("SELECT agent_run_id FROM draft_answers WHERE id = 1").fetchone()[0]
+        assert run_id == 1
+
+
 def test_migrations_head_names_the_last_migration():
     # Two PRs that each add a migration both edit this file, so Git shows the second one
     # in conflict instead of letting both merge into two heads.
