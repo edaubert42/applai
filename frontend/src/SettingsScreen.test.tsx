@@ -149,7 +149,9 @@ describe("the Settings page", () => {
     const language = group(fr["settings.language"]);
     expect(language.map((button) => button.textContent)).toEqual([fr["language.fr"], fr["language.en"]]);
     expect(language.map(pressed)).toEqual(["true", "false"]);
-    expect(main.getAllByRole("button")).toHaveLength(4);
+    expect(main.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.rules.add"],
+    ]);
     expect(main.queryAllByRole("link")).toEqual([]);
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
@@ -190,6 +192,57 @@ describe("the Settings page", () => {
       { method: "PATCH", path: "/api/writing-rules/2", body: { text: "éviter les formules vagues" } },
       { method: "DELETE", path: "/api/writing-rules/1", body: undefined },
     ]);
+  });
+
+  it.each(["fr", "en"] as const)("shows a general rule as such and adds one through the field in %s", async (language) => {
+    const fromRemark = aWritingRule({ id: 1 });
+    const general = aWritingRule({ id: 2, passage: "", text: "partir de la lettre de base", application_id: null, title: null, company: null });
+    const added = aWritingRule({ id: 3, passage: "", text: "écrire « Cordialement, »", application_id: null, title: null, company: null });
+    const { calls, words } = await openPage(language, {
+      ...servicesRoutes(services, [general, fromRemark]),
+      "POST /api/writing-rules": added,
+    });
+
+    const section = within((await screen.findByRole("heading", { level: 2, name: words["settings.rules"] })).closest("section") as HTMLElement);
+    const items = section.getAllByRole("listitem");
+    expect(items[0]?.textContent).toContain(words["settings.rules.general"]);
+    expect(items[0]?.textContent).not.toContain("«  »");
+    expect(items[1]?.textContent).not.toContain(words["settings.rules.general"]);
+    expect(items[1]?.textContent).toContain("Brindille Logistique");
+
+    const add = section.getByRole("button", { name: words["settings.rules.add"] }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(section.getByLabelText(words["settings.rules.new"]), { target: { value: "  écrire « Cordialement, » " } });
+    fireEvent.click(add);
+    await vi.waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(3));
+    expect(section.getAllByRole("listitem")[0]?.textContent).toContain("écrire « Cordialement, »");
+    expect((section.getByLabelText(words["settings.rules.new"]) as HTMLTextAreaElement).value).toBe("");
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([
+      { method: "POST", path: "/api/writing-rules", body: { text: "écrire « Cordialement, »" } },
+    ]);
+  });
+
+  it("keeps the new rule's text and adds it once when adding fails then is retried", async () => {
+    const added = aWritingRule({ id: 3, passage: "", text: "style direct", application_id: null, title: null, company: null });
+    let fail = true;
+    const { calls } = await openPage("fr", {
+      ...servicesRoutes(services, []),
+      "POST /api/writing-rules": () => (fail ? new Response("err", { status: 500 }) : added),
+    });
+    const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
+    await section.findByText(fr["settings.rules.none"]);
+
+    fireEvent.change(section.getByLabelText(fr["settings.rules.new"]), { target: { value: "style direct" } });
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.add"] }));
+    expect((await section.findByRole("alert")).textContent).toBe(fr["settings.rules.action_failed"]);
+    expect(section.queryAllByRole("listitem")).toHaveLength(0);
+    expect((section.getByLabelText(fr["settings.rules.new"]) as HTMLTextAreaElement).value).toBe("style direct");
+
+    fail = false;
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.add"] }));
+    await vi.waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(1));
+    expect(section.queryByRole("alert")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
   });
 
   it("shows an error when writing rules fail to load, edit or delete, and keeps state for retry", async () => {
