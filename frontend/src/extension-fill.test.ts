@@ -216,3 +216,38 @@ test("fillForm leaves a planned field changed when its label is on no field or o
     { field: 4, unfilled: "changed" },
   ]);
 });
+
+test("fillForm targets only the application form when another shown form sits on the page", async () => {
+  document.body.innerHTML = `
+    <form action="/alerte/create">
+      <label for="alert-email">E-mail</label><input id="alert-email" type="email" name="alert_email">
+      <label><input id="alert-consent" type="checkbox" name="account"> Créer un compte</label>
+    </form>
+    <form action="/apply">
+      <label for="name">Nom complet</label><input id="name" name="name">
+      <label for="email">E-mail</label><input id="email" type="email" name="email">
+      <label for="cv">CV</label><input id="cv" type="file" name="cv" hidden>
+    </form>`;
+
+  const fields = await readForm(document);
+  expect(fields.map((f) => f.label)).toEqual(["Nom complet", "E-mail", "CV"]);
+
+  const filled = await fillForm(
+    [
+      { field: 1, label: fields[1]?.label ?? "", kind: "fill", value: "camille.moreau@example.org" },
+      { field: 2, label: fields[2]?.label ?? "", kind: "attach", value: "cv" },
+    ],
+    FILES,
+    document,
+  );
+
+  expect((document.querySelector("#email") as HTMLInputElement).value).toBe("camille.moreau@example.org");
+  expect((document.querySelector("#cv") as HTMLInputElement).files?.[0]?.name).toBe("cv-camille.pdf");
+  expect((document.querySelector("#alert-email") as HTMLInputElement).value).toBe("");
+  expect((document.querySelector("#alert-consent") as HTMLInputElement).checked).toBe(false);
+  expect(filled).toEqual([
+    { field: 0, value: "" },
+    { field: 1, value: "camille.moreau@example.org" },
+    { field: 2, file: "cv-camille.pdf" },
+  ]);
+});
