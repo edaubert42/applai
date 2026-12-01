@@ -111,6 +111,70 @@ def test_push_screenshots_manages_orphan_branch_and_rejects_empty_png(tmp_path: 
     assert git("rev-parse", "screenshots")[0] == sha2
 
 
+def test_push_target_and_attach_target_publish_issue_png_and_update_issue_body(tmp_path: Path):
+    bare, target = tmp_path / "r.git", tmp_path / "target.png"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    target.write_bytes(PNG_1X1)
+
+    def git(*args: str) -> list[str]:
+        cmd = ["git", "--git-dir", str(bare), *args]
+        return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.splitlines()
+
+    sha = screenshot.push_target(378, target, remote=str(bare))
+    assert git("ls-tree", "-r", "--name-only", "screenshots") == ["issue-378/target.png"]
+    bad = tmp_path / "bad.png"
+    bad.write_bytes(b"not a png")
+    with pytest.raises(screenshot.ScreenshotError, match="PNG"):
+        screenshot.push_target(378, bad, remote=str(bare))
+    assert git("rev-parse", "screenshots")[0] == sha
+
+    issue_body = (
+        "## What to build\nHi.\n\n## Target\n\n<!-- Optional -->\n\n## Difficulty\nNormal.\n"
+    )
+    patched: list[str] = []
+
+    def fake_gh(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "-X" not in cmd:
+            return subprocess.CompletedProcess(cmd, 0, issue_body, "")
+        patched.append(json.loads(kwargs["input"])["body"])
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+
+    link = f"![Target](https://raw.githubusercontent.com/o/r/{sha}/issue-378/target.png)"
+    screenshot.attach_target(fake_gh, 378, link)
+    assert len(patched) == 1 and link in patched[0] and "## Difficulty" in patched[0]
+    issue_body = patched[0]
+    screenshot.attach_target(fake_gh, 378, link)  # retry is idempotent
+    assert patched[-1].count("## Target") == 1 and patched[-1].count(link) == 1
+    with pytest.raises(screenshot.ScreenshotError, match="HTTP 403"):
+        screenshot.attach_target(_stub(1, err="HTTP 403"), 378, link)
+
+
+def test_target_cli_falls_back_to_github_token_and_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    target = tmp_path / "target.png"
+    target.write_bytes(PNG_1X1)
+    seen: dict[str, Any] = {}
+
+    def fake_push(issue: int, png: Path, *, remote: str, token: str | None = None) -> str:
+        seen.update(issue=issue, png=png, remote=remote, token=token)
+        return "abc1234"
+
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-example")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(screenshot, "push_target", fake_push)
+    assert screenshot.main(["--target", "378", str(target), "--root", str(tmp_path)]) == 0
+    assert seen == {
+        "issue": 378,
+        "png": target,
+        "remote": "https://github.com/o/r.git",
+        "token": "tok-example",
+    }
+    assert "o/r/abc1234/issue-378/target.png" in capsys.readouterr().out
+
+
 def test_upsert_comment_updates_one_comment_and_replaces_stale_images_on_failure():
     calls: list[list[str]] = []
     existing: list[dict[str, Any]] = []

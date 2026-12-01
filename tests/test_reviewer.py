@@ -23,3 +23,45 @@ def test_a_bug_blocks_even_when_rare_so_the_fixer_fixes_it():
 
 def test_claude_md_gives_the_same_rule():
     assert "A bug blocks, even a rare one" in (ROOT / "CLAUDE.md").read_text()
+
+
+def test_reviewer_prompt_checks_target_against_after_only_when_issue_has_target():
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    steps = workflow["jobs"]["review"]["steps"]
+    target_step = next(s for s in steps if s.get("id") == "target")
+    assert target_step["if"] == "steps.scope.outputs.mode != 'skip'"
+    assert "tools/review_target.py" in target_step["run"]
+
+    prompt = _prompt()
+    assert "steps.target.outputs.has_target == 'true'" in prompt
+    assert "target.png" in prompt and "after.png" in prompt
+    assert "|| ''" in prompt  # says nothing about target/After when issue has no ## Target
+    # Target check belongs to step 1 (Spec).
+    step1 = prompt.split("1. Spec:", 1)[1].split("\n", 1)[0]
+    assert "steps.target.outputs.has_target == 'true'" in step1
+    assert "layout, elements and states" in step1
+    assert "blocks the merge" in step1
+
+
+def test_claude_md_documents_target_image_steps_in_at_most_four_lines():
+    text = (ROOT / "CLAUDE.md").read_text()
+    section = text.split("## Agents that build ApplAI", 1)[1]
+    blocks = [b.strip() for b in section.split("\n\n") if "tools/screenshot.py --html" in b]
+    assert len(blocks) == 1
+    lines = [line for line in blocks[0].splitlines() if line.strip()]
+    assert len(lines) <= 4
+    joined = " ".join(lines)
+    assert "HTML" in joined
+    assert "screenshots" in joined
+    assert "issue-<n>/target.png" in joined
+    assert "## Target" in joined
+
+
+def test_answerer_can_draw_and_attach_a_target_image_when_coder_asks():
+    coder_wf = yaml.safe_load((ROOT / ".github/workflows/agent-coder.yml").read_text())
+    agents = [
+        s for s in coder_wf["jobs"]["code"]["steps"] if "claude-code-action" in s.get("uses", "")
+    ]
+    answerer = agents[1]["with"]
+    assert "tools/screenshot.py" in answerer["claude_args"]
+    assert "## Target" in answerer["prompt"] and "tools/screenshot.py" in answerer["prompt"]

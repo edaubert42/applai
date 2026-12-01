@@ -14,7 +14,9 @@ The owner speaks up only if one does not suit them; silence means accepted. -->
 
 ## How to test
 
-<!-- At most 3 lines. -->
+<!-- At most 3 lines. Keep the Screen line only when the issue has a `## Target`. -->
+
+Screen: matches the target / differs because …
 
 ## Bench impact
 
