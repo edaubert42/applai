@@ -45,7 +45,7 @@ EXPECTED = {
         (None, "Software Engineer - Stagiaire/Alternant", "Grillon IA", "Paris", "Stage"),
         (None, "Data Engineer - Stage", "Mésange Robotique", "Paris", "Stage"),
     ]),
-    "hellowork": (12, [
+    "hellowork": (11, [  # one listed twice in the alert
         (None, "Responsible ai Engineer H/F", "Strateo France", "Paris - 75", "CDI"),
         (None, "Data & ai Product & Process Design Expert H/F", "Pointcarré", "Paris - 75", "CDI"),
     ]),
@@ -60,7 +60,7 @@ EXPECTED = {
         ("https://lesjeudis.com/offers/0000x00x-0x00-000x-x00x-00xxxx364517",
          "Consultant junior AI Engineer - F/H/N", "Octaval Conseil", "Paris", None),
     ]),
-    "google": (4, [
+    "google": (3, [  # one listed in two places
         (None, "Data Engineer Junior - Plateforme Média F/H", "Héron Data", "Paris, France", None),
         (None, "Analytics Engineer", "Banque Ortolan", "Île-de-France, France", None),
     ]),
@@ -302,6 +302,25 @@ def test_an_offer_whose_url_is_known_is_not_created_again(
     assert [(o.url, o.title, o.state) for o in offers[:1]] == [(known, "AI Engineer", "triaged")]
 
 
+def test_an_offer_known_from_another_site_is_not_created_again(
+    tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
+):
+    linkedin = "https://www.linkedin.com/comm/jobs/view/0000123400/"
+    with Session(engine) as session:
+        session.add(Offer(user_id=1, url=linkedin, title="Consultant Junior AI Engineer",
+                          company="OCTAVAL conseil", location="Paris (Hybride)",
+                          state="triaged"))  # fmt: skip
+        session.commit()
+    microsoft.mails.append(_alert("lesjeudis"))  # as "Consultant junior AI Engineer - F/H/N"
+
+    read_alerts(engine, _signed_in(tmp_path, microsoft))
+
+    offers = _offers(engine)
+    assert [o.company for o in offers].count("Octaval Conseil") == 0
+    assert (offers[0].url, offers[0].state) == (linkedin, "triaged")
+    assert len(offers) == 5
+
+
 def test_reading_starts_after_the_last_mail_read_and_catches_up(
     tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
 ):
@@ -402,7 +421,7 @@ def test_offers_that_differ_only_by_their_query_stay_two_offers_without_the_trac
     assert all("utm_source" not in url and "#" not in url for url in urls)
 
 
-def test_two_google_offers_with_the_same_title_and_company_in_two_places_stay_two_offers(
+def test_the_same_title_and_company_in_two_places_is_one_offer_the_first_listed(
     tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
 ):
     microsoft.mails.append(_alert("google"))
@@ -412,9 +431,7 @@ def test_two_google_offers_with_the_same_title_and_company_in_two_places_stay_tw
     same = [offer for offer in _offers(engine) if offer.company == "Pinson Médias"]
     assert [(offer.title, offer.location) for offer in same] == [
         ("Data Engineer Streaming - Paris (H/F)", "Saint-Denis, France"),
-        ("Data Engineer Streaming - Paris (H/F)", "Nanterre, France"),
     ]
-    assert same[0].url != same[1].url
 
 
 def test_a_google_offer_behind_a_consent_page_has_googles_page_for_its_url(
@@ -428,7 +445,7 @@ def test_a_google_offer_behind_a_consent_page_has_googles_page_for_its_url(
 
     urls = [offer.url for offer in _offers(engine)]
     assert len(targets) == 4
-    assert urls == targets
+    assert urls == targets[:3]  # the fourth is the third's offer in another place
     assert not any("consent" in url for url in urls)
 
 
@@ -440,7 +457,7 @@ def test_an_offer_keeps_the_board_its_google_alert_names(
     read_alerts(engine, _signed_in(tmp_path, microsoft))
 
     boards = [offer.board for offer in _offers(engine)]
-    assert boards == ["WhatJobs", "Jobijoba", "Jobijoba", "Jobijoba"]
+    assert boards == ["WhatJobs", "Jobijoba", "Jobijoba"]
 
 
 def test_a_google_alert_is_read_as_graph_returns_it_without_spaces_in_its_styles(
@@ -451,7 +468,7 @@ def test_a_google_alert_is_read_as_graph_returns_it_without_spaces_in_its_styles
 
     read_alerts(engine, _signed_in(tmp_path, microsoft))
 
-    assert len(_offers(engine)) == 4
+    assert len(_offers(engine)) == EXPECTED["google"][0]
 
 
 def test_a_jobteaser_offer_without_a_company_line_is_read_with_an_empty_company(

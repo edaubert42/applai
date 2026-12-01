@@ -13,6 +13,7 @@ the reader does not know, and the alert's other offers are kept.
 """
 
 import os
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 from applai.alerts import REDIRECTED, SOURCES, AlertError, read_alert
 from applai.models import LOCAL_USER_ID, MailRead, Offer
 from applai.profile import DATA_DIR_VARIABLE
+from applai.text import fold
 
 CLIENT_ID_VARIABLE = "APPLAI_MS_CLIENT_ID"
 TOKEN_FILE = "ms_token.json"
@@ -148,6 +150,9 @@ class Mailbox:
             file.write(self._cache.serialize())
 
 
+_GENDER_MARK = re.compile(r"(?: [hfmnxd]){2,}(?= )")  # " h f", " f h n" once folded
+
+
 @dataclass
 class Reading:
     alerts: int = 0
@@ -167,6 +172,8 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
             MailRead.user_id == user_id, MailRead.received_at >= since
         )))  # fmt: skip
         known = set(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
+        rows = session.execute(select(Offer.company, Offer.title).where(Offer.user_id == user_id))
+        known |= {same_offer(company, title) for company, title in rows} - {None}
         for alert in mailbox.alerts(since):
             if alert.message_id in read:
                 continue
@@ -189,8 +196,9 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
                 # The path names the offer in an alert's own links; where a redirect leads, the
                 # site is not known, and its query may be what names the offer.
                 url = _without_tracking(link, whole_query=source not in REDIRECTED)
-                if url not in known:
-                    known.add(url)
+                identity = same_offer(offer.company, offer.title)
+                if url not in known and identity not in known:
+                    known |= {url, identity} - {None}
                     session.add(Offer(
                         user_id=user_id, url=url, title=offer.title, company=offer.company,
                         location=offer.location, contract=offer.contract, source=source,
@@ -206,6 +214,13 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
             read.add(alert.message_id)
             reading.alerts += 1
     return reading
+
+
+def same_offer(company: str, title: str) -> str | None:
+    """What makes two listings one offer, whatever the site or the place: the same company and
+    the same title, without case, accents or gender marks (H/F). None without a company."""
+    words = _GENDER_MARK.sub("", f" {fold(title)} ").strip()
+    return f"{fold(company)}|{words}" if fold(company) else None
 
 
 def _sender(message: dict[str, Any]) -> str:
