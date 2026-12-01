@@ -60,3 +60,23 @@ def test_check_runs_when_the_description_is_edited_and_on_every_push():
     assert {"opened", "edited", "synchronize", "reopened"} <= set(types)
     steps = workflow["jobs"]["description"]["steps"]
     assert any("tools/pr_description.py" in step.get("run", "") for step in steps)
+
+
+def test_task_template_has_optional_screen_and_target_sections():
+    import review_target
+    import screenshot
+
+    task = (Path(__file__).parents[1] / ".github/ISSUE_TEMPLATE/task.md").read_text()
+    assert "## Screen" in task and "## Target" in task
+    for name in screenshot.SCREENS:
+        assert name in task
+    assert screenshot.screen_from_issue(task) == screenshot.DEFAULT_SCREEN
+    assert review_target.target_url_from_issue(task) is None
+
+
+def test_pr_template_has_screen_line_and_pr_description_passes_without_it(tmp_path: Path):
+    template = (Path(__file__).parents[1] / ".github/pull_request_template.md").read_text()
+    how_to_test = template.split("## How to test", 1)[1].split("\n## ", 1)[0]
+    assert "Screen: matches the target / differs because" in how_to_test
+    body = "Closes #12\n\n## What\nAn outcome.\n\n## How to test\n`uv run pytest`\n"
+    assert main(_write(tmp_path, body)) == 0

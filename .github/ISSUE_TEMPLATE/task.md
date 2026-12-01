@@ -14,6 +14,14 @@ about: One vertical slice an agent or a human can build in one PR
 - [ ]
 - [ ]
 
+## Screen
+
+<!-- Optional, for frontend changes: one of review, applications, validation, correct, trace, settings, insights (tools/screenshot.py). -->
+
+## Target
+
+<!-- Optional: image of the screen to match (`![Target](...)`). -->
+
 ## Difficulty
 
 <!-- Normal, or `hard` (add the label) when a criterion of CLAUDE.md "Agents that build ApplAI" holds. Say which one. -->

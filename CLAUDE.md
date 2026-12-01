@@ -49,6 +49,11 @@ The owner questions a `hard` issue (numbered questions, a recommended answer eac
 
 Whoever writes or labels an issue first reads the code each acceptance criterion touches, and puts in that questioning the questions the coder would ask: a state or transition that does not exist, a criterion an ADR contradicts, a step the issue leaves to no one.
 
+Target image for a frontend issue (optional):
+1. Draw the mock-up in an HTML file and render it: `uv run python tools/screenshot.py --html /tmp/mock.html /tmp/target.png`.
+2. Push it to the `screenshots` branch as `issue-<n>/target.png` (`uv run python tools/screenshot.py --target <n> /tmp/target.png`) and link the image in `## Target`.
+3. When a hand-written frontend issue omits `## Target` and the coder asks, the answerer draws and attaches it.
+
 | Agent | Normal | `hard` |
 |---|---|---|
 | Coder | Sonnet 5.5, effort high | Opus 5.5, effort high |

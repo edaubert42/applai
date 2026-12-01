@@ -49,6 +49,22 @@ jobs:
           echo "Review: $mode since ${previous:-the start}."
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Fetch target and After screenshots
+        id: target
+        if: steps.scope.outputs.mode != 'skip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=$(python3 tools/review_target.py "$PR" "$HEAD_SHA" "$RUNNER_TEMP")
+          echo "Target image check: $status."
+          if [ "$status" = ready ]; then
+            echo "has_target=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_target=false" >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.scope.outputs.mode != 'skip'
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - if: steps.scope.outputs.mode != 'skip'
@@ -71,7 +87,7 @@ jobs:
             ${{ steps.scope.outputs.mode == 'delta' && format('You reviewed this PR at commit {0}. Review only its commits since: `git log -p --first-parent --no-merges {0}..{1}`. Check that the findings of your last verdict are fixed, and report only findings in those commits: the rest was already accepted.', steps.scope.outputs.previous, github.event.pull_request.head.sha) || 'Review the whole PR.' }}
 
             Read the diff, the issue it closes, CLAUDE.md and what it points to. Check, in this order:
-            1. Spec: every acceptance criterion of the issue is met and covered by a test; nothing outside the issue's scope.
+            1. Spec: every acceptance criterion of the issue is met and covered by a test; nothing outside the issue's scope.${{ steps.target.outputs.has_target == 'true' && format(' Also read the target image ({0}/target.png) and the After screenshot ({0}/after.png) and check that the screen matches the target: layout, elements and states the target shows (text, data and exact pixels may differ); a mismatch blocks the merge.', runner.temp) || '' }}
             2. Tests prove something: each test would fail if the behaviour it names broke. Flag tests that check
                a mock, restate the implementation, or replace the database with a fake.
             3. Rules of CLAUDE.md and the ADRs; words from GLOSSARY.md.

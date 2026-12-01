@@ -1,6 +1,7 @@
 """Capture desktop PNG screenshots of `applai demo` or local HTML, and publish PR diffs.
 
 Usage: python3 tools/screenshot.py SCREEN [OUT] | --html FILE [OUT] | --screen
+       | --target ISSUE PNG [--repo OWNER/REPO] [--attach]
        | --publish PR REPO HEAD SCREEN BEFORE AFTER | --comment-error PR HEAD SCREEN REASON
 """
 
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import re
 import subprocess
@@ -29,6 +31,8 @@ DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-scr
 VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
 _SECTION = re.compile(r"^##\s+Screen\s*$(.*?)(?=^##\s+|\Z)", re.M | re.S | re.I)
+_TARGET_SECTION = re.compile(r"^##\s+Target\s*$.*?(?=^##\s+|\Z)", re.M | re.S | re.I)
+_ORIGIN_REPO = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?$")
 _SETTLE_JS = (
     "async () => { await document.fonts.ready; await Promise.all(Array.from(document.images)"
     ".map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))); }"
@@ -161,12 +165,17 @@ def _git(
     )
 
 
-def push_screenshots(
-    pr: int, before: Path, after: Path, *, remote: str, token: str | None = None, attempts: int = 3
+def _push_files(
+    folder_name: str,
+    files: dict[str, bytes],
+    message: str,
+    *,
+    remote: str,
+    token: str | None = None,
+    attempts: int = 3,
 ) -> str:
-    before_bytes, after_bytes = before.read_bytes(), after.read_bytes()
-    _check_png(before_bytes)
-    _check_png(after_bytes)
+    for data in files.values():
+        _check_png(data)
     env = dict(os.environ)
     if token and remote.startswith("https://github.com/"):
         auth = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
@@ -187,15 +196,15 @@ def push_screenshots(
                 _git(repo, env, "checkout", "-q", "--orphan", BRANCH)
             else:
                 raise ScreenshotError(f"could not reach {BRANCH}: {fetched.stderr.strip()}")
-            folder = repo / f"pr-{pr}"
+            folder = repo / folder_name
             folder.mkdir(exist_ok=True)
-            (folder / "before.png").write_bytes(before_bytes)
-            (folder / "after.png").write_bytes(after_bytes)
-            _git(repo, env, "add", f"pr-{pr}")
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+            _git(repo, env, "add", folder_name)
             if _git(repo, env, "diff", "--cached", "--quiet", check=False).returncode != 0:
                 _git(
                     repo, env, "-c", f"user.name={BOT}", "-c", f"user.email={email}",
-                    "commit", "-q", "-m", f"PR #{pr} screenshots",
+                    "commit", "-q", "-m", message,
                 )  # fmt: skip
             sha = _git(repo, env, "rev-parse", "HEAD").stdout.strip()
             pushed = _git(repo, env, "push", remote, f"HEAD:refs/heads/{BRANCH}", check=False)
@@ -203,6 +212,54 @@ def push_screenshots(
                 return sha
             last_err = pushed.stderr.strip()
     raise ScreenshotError(f"push to {BRANCH} failed: {last_err}")
+
+
+def push_screenshots(
+    pr: int, before: Path, after: Path, *, remote: str, token: str | None = None, attempts: int = 3
+) -> str:
+    files = {"before.png": before.read_bytes(), "after.png": after.read_bytes()}
+    return _push_files(
+        f"pr-{pr}", files, f"PR #{pr} screenshots", remote=remote, token=token, attempts=attempts
+    )
+
+
+def push_target(
+    issue: int, png: Path, *, remote: str, token: str | None = None, attempts: int = 3
+) -> str:
+    return _push_files(
+        f"issue-{issue}", {"target.png": png.read_bytes()}, f"Issue #{issue} target",
+        remote=remote, token=token, attempts=attempts,
+    )  # fmt: skip
+
+
+def attach_target(run: Run, issue: int, markdown_link: str) -> None:
+    ep = f"repos/{{owner}}/{{repo}}/issues/{issue}"
+    if (read := run(["gh", "api", ep, "--jq", ".body"], capture_output=True, text=True)).returncode:
+        raise ScreenshotError(f"could not read issue #{issue}: {read.stderr.strip()}")
+    body, block = read.stdout, f"## Target\n\n{markdown_link}\n\n"
+    updated = (
+        _TARGET_SECTION.sub(lambda _: block, body, count=1).rstrip() + "\n"
+        if _TARGET_SECTION.search(body)
+        else body.rstrip() + f"\n\n{block.rstrip()}\n"
+    )
+    patch = run(
+        ["gh", "api", "-X", "PATCH", ep, "--input", "-"],
+        input=json.dumps({"body": updated}), capture_output=True, text=True,
+    )  # fmt: skip
+    if patch.returncode != 0:
+        raise ScreenshotError(f"could not update issue #{issue}: {patch.stderr.strip()}")
+
+
+def _resolve_repo_and_remote(repo_arg: str | None, root: Path) -> tuple[str, str]:
+    origin = _git(root, dict(os.environ), "config", "--get", "remote.origin.url", check=False)
+    url = origin.stdout.strip() if origin.returncode == 0 else ""
+    repo = repo_arg or os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or ""
+    if not repo and (match := _ORIGIN_REPO.search(url)):
+        repo = match.group(1)
+    if not repo:
+        raise ScreenshotError("could not determine owner/repo; pass --repo OWNER/REPO")
+    remote = f"https://github.com/{repo}.git" if os.environ.get("GH_TOKEN") or not url else url
+    return repo, remote
 
 
 def comment_body(
@@ -245,6 +302,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--html", type=Path)
     p.add_argument("--root", type=Path, default=ROOT)
     p.add_argument("--screen", action="store_true")
+    p.add_argument("--target", nargs=2, metavar=("ISSUE", "PNG"))
+    p.add_argument("--repo")
+    p.add_argument("--attach", action="store_true")
     p.add_argument("--publish", nargs=6)
     p.add_argument("--comment-error", nargs=4)
     p.add_argument("pos", nargs="*")
@@ -252,6 +312,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if a.screen:
             print(resolve_screen(subprocess.run, os.environ.get("PR_BODY", "")))
+        elif a.target:
+            issue, png = int(a.target[0]), Path(a.target[1])
+            repo, remote = _resolve_repo_and_remote(a.repo, a.root)
+            sha = push_target(issue, png, remote=remote, token=os.environ.get("GH_TOKEN"))
+            link = f"![Target](https://raw.githubusercontent.com/{repo}/{sha}/issue-{issue}/target.png)"
+            if a.attach:
+                attach_target(subprocess.run, issue, link)
+            print(link)
         elif a.publish:
             pr_s, repo, head, screen, before_s, after_s = a.publish
             pr, remote = int(pr_s), f"https://github.com/{repo}.git"
