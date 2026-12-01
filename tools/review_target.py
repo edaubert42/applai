@@ -112,12 +112,9 @@ def _fetch_image(url: str, *, hosts: frozenset[str], token: str | None) -> bytes
             data = resp.read(MAX_BYTES + 1)
     except (HTTPError, URLError, TimeoutError, OSError) as error:
         raise ReviewTargetError(f"could not download {url}: {error}") from error
-    valid = len(data) >= 24 and (
-        data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff"))
-        or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")
-    )
+    valid = len(data) >= 24 and data.startswith(b"\x89PNG\r\n\x1a\n")
     if len(data) > MAX_BYTES or not valid:
-        raise ReviewTargetError(f"response from {url} is not a valid image")
+        raise ReviewTargetError(f"response from {url} is not a valid PNG")
     return data
 
 

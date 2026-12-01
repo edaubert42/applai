@@ -250,6 +250,10 @@ def attach_target(run: Run, issue: int, markdown_link: str) -> None:
         raise ScreenshotError(f"could not update issue #{issue}: {patch.stderr.strip()}")
 
 
+def _gh_token() -> str | None:
+    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+
+
 def _resolve_repo_and_remote(repo_arg: str | None, root: Path) -> tuple[str, str]:
     origin = _git(root, dict(os.environ), "config", "--get", "remote.origin.url", check=False)
     url = origin.stdout.strip() if origin.returncode == 0 else ""
@@ -258,7 +262,7 @@ def _resolve_repo_and_remote(repo_arg: str | None, root: Path) -> tuple[str, str
         repo = match.group(1)
     if not repo:
         raise ScreenshotError("could not determine owner/repo; pass --repo OWNER/REPO")
-    remote = f"https://github.com/{repo}.git" if os.environ.get("GH_TOKEN") or not url else url
+    remote = f"https://github.com/{repo}.git" if _gh_token() or not url else url
     return repo, remote
 
 
@@ -315,7 +319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif a.target:
             issue, png = int(a.target[0]), Path(a.target[1])
             repo, remote = _resolve_repo_and_remote(a.repo, a.root)
-            sha = push_target(issue, png, remote=remote, token=os.environ.get("GH_TOKEN"))
+            sha = push_target(issue, png, remote=remote, token=_gh_token())
             link = f"![Target](https://raw.githubusercontent.com/{repo}/{sha}/issue-{issue}/target.png)"
             if a.attach:
                 attach_target(subprocess.run, issue, link)
@@ -324,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             pr_s, repo, head, screen, before_s, after_s = a.publish
             pr, remote = int(pr_s), f"https://github.com/{repo}.git"
             sha = push_screenshots(
-                pr, Path(before_s), Path(after_s), remote=remote, token=os.environ.get("GH_TOKEN")
+                pr, Path(before_s), Path(after_s), remote=remote, token=_gh_token()
             )
             upsert_comment(
                 subprocess.run, pr, comment_body(screen, head, repo=repo, pr=pr, shot_sha=sha)

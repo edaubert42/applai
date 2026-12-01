@@ -149,6 +149,32 @@ def test_push_target_and_attach_target_publish_issue_png_and_update_issue_body(t
         screenshot.attach_target(_stub(1, err="HTTP 403"), 378, link)
 
 
+def test_target_cli_falls_back_to_github_token_and_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    target = tmp_path / "target.png"
+    target.write_bytes(PNG_1X1)
+    seen: dict[str, Any] = {}
+
+    def fake_push(issue: int, png: Path, *, remote: str, token: str | None = None) -> str:
+        seen.update(issue=issue, png=png, remote=remote, token=token)
+        return "abc1234"
+
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-example")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(screenshot, "push_target", fake_push)
+    assert screenshot.main(["--target", "378", str(target), "--root", str(tmp_path)]) == 0
+    assert seen == {
+        "issue": 378,
+        "png": target,
+        "remote": "https://github.com/o/r.git",
+        "token": "tok-example",
+    }
+    assert "o/r/abc1234/issue-378/target.png" in capsys.readouterr().out
+
+
 def test_upsert_comment_updates_one_comment_and_replaces_stale_images_on_failure():
     calls: list[list[str]] = []
     existing: list[dict[str, Any]] = []

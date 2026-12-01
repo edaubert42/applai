@@ -148,7 +148,10 @@ def test_prepare_fails_loudly_leaves_no_partial_files_and_retries_safely(tmp_pat
         ok = json.dumps(
             _bot(f"<!-- applai-screenshots -->\n(`{SHA[:7]}`)\n![After]({srv.base}/a.png)")
         )
-        with pytest.raises(review_target.ReviewTargetError, match="valid image"):
+        with pytest.raises(review_target.ReviewTargetError, match="valid PNG"):
+            prep(_stub(issue, ok))
+        srv.routes["/a.png"] = (200, b"\xff\xd8\xff" + b"\x00" * 30)  # JPEG rejected for .png path
+        with pytest.raises(review_target.ReviewTargetError, match="valid PNG"):
             prep(_stub(issue, ok))
         assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
 
