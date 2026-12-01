@@ -7,6 +7,7 @@ import { signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
+const VERSION_HEADER = "X-ApplAI-Extension";
 const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
@@ -21,7 +22,7 @@ const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
   try {
-    const asked = await fetch(`${APPLAI}/api/browser/pages`, {});
+    const asked = await applaiFetch(fetch, browser, "/api/browser/pages");
     if (!asked.ok) return;
     pages = await asked.json();
   } catch {
@@ -42,17 +43,17 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
     } catch {
       [path, body] = ["/failure", {}]; // not fetched
     }
-    await send(fetch, `/api/browser/pages/${offer_id}${path}`, body);
+    await send(fetch, browser, `/api/browser/pages/${offer_id}${path}`, body);
   }
 }
 
 // Ask ApplAI for the LinkedIn job pages whose Postuler link it needs, fetch each once with the
 // browser's cookies (no click, no tab), send back its HTML, or the failure: ApplAI never asks
 // twice. A page LinkedIn redirects, to its sign-in, is a failure with no status.
-export async function readApplyPages(fetch = globalThis.fetch) {
+export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome) {
   let pages;
   try {
-    const asked = await fetch(`${APPLAI}/api/browser/apply-links`, {});
+    const asked = await applaiFetch(fetch, browser, "/api/browser/apply-links");
     if (!asked.ok) return;
     pages = await asked.json();
   } catch {
@@ -68,7 +69,7 @@ export async function readApplyPages(fetch = globalThis.fetch) {
     } catch {
       [path, body] = ["/failure", {}]; // not fetched
     }
-    await send(fetch, `/api/browser/apply-links/${application_id}${path}`, body);
+    await send(fetch, browser, `/api/browser/apply-links/${application_id}${path}`, body);
   }
 }
 
@@ -102,7 +103,7 @@ function leftTheOffer(page, url) {
 export async function readForms(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let forms;
   try {
-    const asked = await fetch(`${APPLAI}/api/browser/forms`, {});
+    const asked = await applaiFetch(fetch, browser, "/api/browser/forms");
     if (!asked.ok) return;
     forms = await asked.json();
   } catch {
@@ -119,10 +120,10 @@ export async function readForms(fetch = globalThis.fetch, browser = globalThis.c
       const reason = known.includes(error?.message) ? error.message : "not_read";
       [path, body] = ["/failure", page ? { reason, page } : { reason }];
     }
-    const sent = await send(fetch, `/api/browser/forms/${application_id}${path}`, body);
+    const sent = await send(fetch, browser, `/api/browser/forms/${application_id}${path}`, body);
     if (sent?.status === 422) {
       // ApplAI refused the fields: a failure, not a form to open again every minute
-      await send(fetch, `/api/browser/forms/${application_id}/failure`, page ? { reason: "not_read", page } : { reason: "not_read" });
+      await send(fetch, browser, `/api/browser/forms/${application_id}/failure`, page ? { reason: "not_read", page } : { reason: "not_read" });
     }
     // Page 1's tab is kept for the fill only once ApplAI has taken the post.
     if (!page && body.page && !sent?.ok) await dropTab(application_id, browser);
@@ -215,7 +216,7 @@ export async function resumeOnLoad(tabId, info, browser, resume, fetch = globalT
     if (!key) return;
     const [found] = await browser.scripting.executeScript({ target: { tabId }, func: signInShown });
     if (found?.result) return;
-    await send(fetch, `/api/browser/signed-in/${key.slice("page-tab:".length)}`, {});
+    await send(fetch, browser, `/api/browser/signed-in/${key.slice("page-tab:".length)}`, {});
     await resume();
   } catch { /* the tab is gone or not scriptable: it waits for the next scan, or Retry */ }
 }
@@ -291,7 +292,7 @@ async function fieldsIn(tab, browser, wait) {
 export async function fillForms(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let fills;
   try {
-    const asked = await fetch(`${APPLAI}/api/browser/fills`, {});
+    const asked = await applaiFetch(fetch, browser, "/api/browser/fills");
     if (!asked.ok) return;
     fills = await asked.json();
   } catch { return; }
@@ -312,16 +313,16 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
       const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed"];
       [path, body] = ["/failure", { reason: known.includes(error?.message) ? error.message : "not_filled" }];
     }
-    const sent = await send(fetch, `/api/browser/fills/${application_id}${path}`, body);
+    const sent = await send(fetch, browser, `/api/browser/fills/${application_id}${path}`, body);
     if (sent?.status === 422) {
-      await send(fetch, `/api/browser/fills/${application_id}/failure`, { reason: "not_filled" });
+      await send(fetch, browser, `/api/browser/fills/${application_id}/failure`, { reason: "not_filled" });
     }
   }
 }
 
 async function fillIn(applicationId, url, actions, captured, fetch, browser, wait, again) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
-  const files = await fetchFiles(applicationId, actions, fetch);
+  const files = await fetchFiles(applicationId, actions, fetch, browser);
   const key = pageTabKey(applicationId);
   const stored = (await browser.storage.local.get(key).catch(() => ({})))[key];
   const tab = (stored ? await browser.tabs.get(stored.tabId).catch(() => null) : null) ?? (await browser.tabs.create({ url, active: false }));
@@ -353,7 +354,7 @@ async function fillIn(applicationId, url, actions, captured, fetch, browser, wai
 // A page filled and turned, or the final page: its tab stays open, filled or failed (ADR 0003).
 async function fillPage(applicationId, url, page, actions, captured, fetch, browser, wait, again) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
-  const files = await fetchFiles(applicationId, actions, fetch);
+  const files = await fetchFiles(applicationId, actions, fetch, browser);
   const [tab, fields, found] = await onPage(applicationId, url, page, browser, wait, async (tab) => {
     const fields = await filledIn(tab, actions, files, captured, browser, wait);
     const found = await turned(tab, browser, wait);
@@ -407,7 +408,7 @@ export async function sendForms(
 ) {
   let sends;
   try {
-    const asked = await fetch(`${APPLAI}/api/browser/sends`, {});
+    const asked = await applaiFetch(fetch, browser, "/api/browser/sends");
     if (!asked.ok) return;
     sends = await asked.json();
   } catch { return; }
@@ -438,7 +439,7 @@ export async function sendForms(
       pending.set(application_id, report);
       await browser.storage.local.set({ [key]: report }).catch(() => {}); // kept in memory meanwhile
     }
-    const posted = await send(fetch, `/api/browser/sends/${application_id}${report.path}`, report.body);
+    const posted = await send(fetch, browser, `/api/browser/sends/${application_id}${report.path}`, report.body);
     if (posted && (posted.ok || posted.status === 404 || posted.status === 409)) {
       pending.delete(application_id);
       await browser.storage.local.remove(key).catch(() => {}); // posted again next pass, then removed
@@ -458,7 +459,7 @@ export async function reportTabs(fetch = globalThis.fetch, browser = globalThis.
   } catch {
     return;
   }
-  await send(fetch, "/api/browser/tabs", { urls });
+  await send(fetch, browser, "/api/browser/tabs", { urls });
 }
 
 // The tabs in the ApplAI tab group, and only those. Throws when the groups cannot be listed.
@@ -530,11 +531,11 @@ function sameFormUrl(a, b) {
   } catch { return a === b; }
 }
 
-async function fetchFiles(applicationId, actions, fetch) {
+async function fetchFiles(applicationId, actions, fetch, browser) {
   const slots = [...new Set(actions.filter((a) => a.kind === "attach").map((a) => String(a.value)))];
   const files = {};
   for (const slot of slots) {
-    const res = await fetch(`${APPLAI}/api/browser/fills/${applicationId}/files/${slot}`, {});
+    const res = await applaiFetch(fetch, browser, `/api/browser/fills/${applicationId}/files/${slot}`);
     if (!res.ok) throw new Error("not_filled");
     const match = (res.headers?.get("Content-Disposition") ?? "").match(/filename="?([^";]+)"?/i);
     let bin = "";
@@ -556,9 +557,15 @@ async function captureTab(tab, browser) {
   }
 }
 
-async function send(fetch, path, body) {
+function applaiFetch(fetch, browser, path, options = {}) {
+  const version = browser?.runtime?.getManifest?.()?.version;
+  const headers = { ...options.headers, ...(version ? { [VERSION_HEADER]: version } : {}) };
+  return fetch(`${APPLAI}${path}`, Object.keys(headers).length ? { ...options, headers } : options);
+}
+
+async function send(fetch, browser, path, body) {
   try {
-    return await fetch(`${APPLAI}${path}`, {
+    return await applaiFetch(fetch, browser, path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

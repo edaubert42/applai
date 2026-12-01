@@ -67,14 +67,16 @@ post within CONNECTED_FOR the answer is unknown, not closed.
 """
 
 import base64
+import json
 import mimetypes
+import re
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, func, select
@@ -120,7 +122,47 @@ MAX_TABS = 500  # tabs posted at once
 # Why a form was not read, as the extension reports it, in the error the dashboard shows.
 MAX_SCREENSHOT = 20_000_000  # characters of base64: a full page's PNG
 # Why a form was not filled, as the extension reports it, in the error the dashboard shows.
-router = APIRouter(prefix="/api/browser")
+EXTENSION_HEADER = "X-ApplAI-Extension"
+EXTENSION_MANIFEST = Path(__file__).resolve().parents[2] / "extension" / "manifest.json"
+_VERSION = re.compile(r"\d+(?:\.\d+)*")
+
+
+def parse_version(raw: str | None) -> tuple[int, ...] | None:
+    """Parse a dotted numeric version like '0.3.1' as an int tuple, or None when invalid."""
+    text = (raw or "").strip()
+    if not _VERSION.fullmatch(text):
+        return None
+    return tuple(int(part) for part in text.split("."))
+
+
+def shipped_extension_version(manifest: Path | None = None) -> tuple[int, ...]:
+    """The version in extension/manifest.json, parsed for numeric comparison."""
+    path = manifest or EXTENSION_MANIFEST
+    data: Any = json.loads(path.read_text(encoding="utf-8"))
+    raw: Any = cast(dict[str, Any], data).get("version") if isinstance(data, dict) else None
+    parsed = parse_version(raw if isinstance(raw, str) else None)
+    if parsed is None:
+        raise ValueError(f"Invalid extension version in {path}")
+    return parsed
+
+
+def extension_outdated(version: str | None, manifest: Path | None = None) -> bool:
+    """Whether the extension's last version is missing, invalid, or older than shipped."""
+    parsed = parse_version(version)
+    if parsed is None:
+        return True
+    shipped = shipped_extension_version(manifest)
+    width = max(len(parsed), len(shipped))
+    return (*parsed, *(0,) * (width - len(parsed))) < (*shipped, *(0,) * (width - len(shipped)))
+
+
+def _record_extension_version(request: Request) -> None:
+    """Remember X-ApplAI-Extension on extension routes, never on /api/browser/status."""
+    if request.url.path != f"{router.prefix}/status":
+        request.app.state.extension_version = request.headers.get(EXTENSION_HEADER)
+
+
+router = APIRouter(prefix="/api/browser", dependencies=[Depends(_record_extension_version)])
 
 
 class PageToRead(BaseModel):
