@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, draft_application
+from applai.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 from applai.drafting_judge import JUDGE_MODEL
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
@@ -708,3 +708,153 @@ def test_rewrite_refuses_empty_body_unknown_ids_wrong_state_watch_off_and_concur
             client.post(f"/api/applications/{app_id}/draft/{aid}", json={"decision": "accept"})
         assert client.post(f"/api/applications/{app_id}/answers-checked").status_code == 204
         assert client.post(url, json={"instruction": "ton plus direct"}).status_code == 409
+
+
+def _form_captured(engine: Engine, company: str = "Brindille Logistique") -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
+                      title="Data engineer", company=company, state="accepted")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        app = Application(user_id=1, offer_id=offer.id, state="form_captured", form_fields=FIELDS)
+        session.add(app)
+        session.flush()
+        return app.id
+
+
+def test_rewrite_with_kept_and_unkept_remarks_creates_one_writing_rule(
+    data_dir: Path, engine: Engine
+):
+    app_id, [first, _] = _drafted(engine)
+    backend = FakeBackend([_result({"0": [{"text": FORECAST, "facts": ["F3"]}]}), _supported()])
+    payload = {"remarks": [
+        {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
+        {"answer_id": first, "passage": "six ans", "text": "trop court", "keep": False},
+    ]}  # fmt: skip
+
+    with _client_with(data_dir, backend) as client:
+        res = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        rules = client.get("/api/writing-rules")
+
+    assert (res.status_code, rules.status_code) == (200, 200)
+    [rule] = rules.json()
+    assert (rule["passage"], rule["text"], rule["application_id"], rule["company"]) == (
+        "data engineer", "jamais cette formule", app_id, "Pivoine Analytics",
+    )  # fmt: skip
+    assert rule["title"] == "Data engineer" and rule["created_at"].endswith("Z")
+
+
+def test_next_first_draft_and_rewrite_of_another_application_send_writing_rules(
+    data_dir: Path, engine: Engine
+):
+    app1, [first, _] = _drafted(engine)
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    with _client_with(data_dir, FakeBackend([ok, _supported()])) as client:
+        r = client.post(f"/api/applications/{app1}/rewrite", json={"remarks": [
+            {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
+        ]})  # fmt: skip
+        assert r.status_code == 200
+
+    app2 = _form_captured(engine)
+    draft_backend = FakeBackend([DRAFTED, _supported(2)])
+    draft_application(AgentRunner(draft_backend), engine, app2, load_profile(DEMO_DIR))
+    expected = [{"passage": "data engineer", "text": "jamais cette formule"}]
+    spec = next(s for s in draft_backend.specs if s.name == "drafting")
+    assert json.loads(spec.input)["writing_rules"] == expected
+    assert "writing_rules" in SYSTEM_PROMPT and "fact" in SYSTEM_PROMPT.lower()
+
+    again_b = FakeBackend([ok, _supported(), REDRAFT, _supported()])
+    with _client_with(data_dir, again_b) as client:
+        assert client.post(f"/api/applications/{app2}/rewrite",
+                           json={"instruction": "ton plus direct"}).status_code == 200  # fmt: skip
+    rewrite_spec = next(s for s in again_b.specs if s.name == "drafting")
+    assert json.loads(rewrite_spec.input)["writing_rules"] == expected
+
+
+def test_edited_rule_sends_new_text_and_deleted_rule_is_no_longer_sent(
+    data_dir: Path, engine: Engine
+):
+    app1, [first, _] = _drafted(engine)
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    with _client_with(data_dir, FakeBackend([ok, _supported()])) as client:
+        client.post(f"/api/applications/{app1}/rewrite", json={"remarks": [
+            {"answer_id": first, "passage": "data engineer", "text": "formule creuse"},
+            {"answer_id": first, "passage": "six ans", "text": "donne des exemples"},
+        ]})  # fmt: skip
+        listed = client.get("/api/writing-rules").json()
+        assert [r["passage"] for r in listed] == ["six ans", "data engineer"]
+        first_id, second_id = listed[1]["id"], listed[0]["id"]
+
+        ed = client.patch(f"/api/writing-rules/{first_id}", json={"text": "jamais cette formule"})
+        assert ed.status_code == 200 and ed.json()["text"] == "jamais cette formule"
+
+        b2 = FakeBackend([DRAFTED, _supported(2)])
+        draft_application(AgentRunner(b2), engine, _form_captured(engine), load_profile(DEMO_DIR))
+        sent2 = json.loads(next(s for s in b2.specs if s.name == "drafting").input)["writing_rules"]
+        assert sent2 == [
+            {"passage": "data engineer", "text": "jamais cette formule"},
+            {"passage": "six ans", "text": "donne des exemples"},
+        ]
+
+        assert client.delete(f"/api/writing-rules/{first_id}").status_code == 204
+        b3 = FakeBackend([DRAFTED, _supported(2)])
+        draft_application(AgentRunner(b3), engine, _form_captured(engine), load_profile(DEMO_DIR))
+        sent3 = json.loads(next(s for s in b3.specs if s.name == "drafting").input)["writing_rules"]
+        assert sent3 == [{"passage": "six ans", "text": "donne des exemples"}]
+
+        assert client.delete(f"/api/writing-rules/{second_id}").status_code == 204
+        b4 = FakeBackend([DRAFTED, _supported(2)])
+        draft_application(AgentRunner(b4), engine, _form_captured(engine), load_profile(DEMO_DIR))
+        assert "writing_rules" not in json.loads(
+            next(s for s in b4.specs if s.name == "drafting").input
+        )
+
+
+def test_failed_rewrite_keeps_rules_and_retry_creates_no_duplicate(data_dir: Path, engine: Engine):
+    app_id, [first, _] = _drafted(engine)
+    err = AgentError("drafting", FailureKind.EXIT, "code 1")
+    bad = _result({"0": [{"text": FORECAST, "facts": ["F99"]}]})
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    payload = {"remarks": [
+        {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
+        {"answer_id": first, "passage": "six ans", "text": "trop court", "keep": False},
+    ]}  # fmt: skip
+
+    with _client_with(data_dir, FakeBackend([err, bad, ok, _supported()])) as client:
+        inv = client.post(f"/api/applications/{app_id}/rewrite", json={"remarks": [
+            {"answer_id": first, "passage": "absent", "text": "nope"},
+        ]})  # fmt: skip
+        assert inv.status_code == 422 and client.get("/api/writing-rules").json() == []
+        f1 = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        after1 = client.get("/api/writing-rules").json()
+        draft1 = client.get(f"/api/applications/{app_id}/draft").json()
+        f2 = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        after2 = client.get("/api/writing-rules").json()
+        res = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
+        after3 = client.get("/api/writing-rules").json()
+
+    assert (f1.status_code, f2.status_code, res.status_code) == (502, 502, 200)
+    assert draft1["draft_error"] and res.json()["draft_error"] is None
+    assert len(after1) == len(after2) == len(after3) == 1
+    assert (after3[0]["passage"], after3[0]["text"]) == ("data engineer", "jamais cette formule")
+
+
+def test_writing_rules_api_refuses_unknown_ids_and_blank_edit(data_dir: Path, engine: Engine):
+    app_id, [first, _] = _drafted(engine)
+    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
+    with _client_with(data_dir, FakeBackend([ok, _supported()])) as client:
+        client.post(f"/api/applications/{app_id}/rewrite", json={"remarks": [
+            {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
+        ]})  # fmt: skip
+        rule_id = client.get("/api/writing-rules").json()[0]["id"]
+        codes = (
+            client.patch("/api/writing-rules/999", json={"text": "x"}).status_code,
+            client.delete("/api/writing-rules/999").status_code,
+            client.patch(f"/api/writing-rules/{rule_id}", json={"text": "   "}).status_code,
+        )
+        assert codes == (404, 404, 422)
+        assert client.get("/api/writing-rules").json()[0]["text"] == "jamais cette formule"
+        ed = client.patch(f"/api/writing-rules/{rule_id}", json={"text": "style direct"})
+        assert ed.status_code == 200
+        assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 204
+        assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 404

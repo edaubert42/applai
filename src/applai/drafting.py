@@ -31,7 +31,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, RunLock, locked_su
 from applai.cv import offer_language
 from applai.cv_tailoring import store, tailor_cv
 from applai.drafting_judge import judge_answers
-from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
+from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
 from applai.text import fold
@@ -94,6 +94,9 @@ the candidate's targets, base answers, and the facts about the candidate you may
   following every remark and instruction.
 - short, when given: write the cover_letter again as a shorter version, 150 to 200 words in
   all, keeping 3 to 4 paragraphs, cited sentences, and no address, greeting or sign-off.
+- writing_rules, when given: writing rules from the candidate's past remarks (each with its
+  passage and text). Follow every rule, but a rule never allows a sentence without a valid
+  fact from the fact list.
 
 Each sentence is {"text": ..., "facts": [...]}: facts lists the ids ("F3") of the facts the
 sentence relies on, at least one. A sentence no fact backs is not written. Never write a
@@ -173,6 +176,16 @@ def _drafted_on(fields: Fields, page: range | None) -> tuple[list[int], int | No
     return [i + page.start for i in questions], None if letter is None else letter + page.start
 
 
+def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]:
+    """The candidate's writing rules, oldest first, as Drafting's input receives them."""
+    query = (
+        select(WritingRule)
+        .where(WritingRule.user_id == user_id)
+        .order_by(WritingRule.created_at, WritingRule.id)
+    )
+    return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
+
+
 def drafting_spec(
     offer: dict[str, str | None],
     fields: list[dict[str, Any]],
@@ -181,9 +194,11 @@ def drafting_spec(
     profile: Profile,
     rejected: dict[str, Any] | None = None,
     short: dict[str, Any] | None = None,
+    writing_rules: list[dict[str, str]] | None = None,
 ) -> AgentSpec:
     """What the Drafting agent is sent: the offer, the fields to draft, the profile's parts,
-    and the text the candidate rejected, with their reason, when one field is drafted again."""
+    any writing rules, and the text the candidate rejected, with their reason, when one field
+    is drafted again."""
     sent: dict[str, Any] = {
         "offer": {name: value for name, value in offer.items() if value},
         "questions": [{"field": i, "label": fields[i]["label"]} for i in questions],
@@ -199,6 +214,8 @@ def drafting_spec(
         sent["rejected"] = rejected
     if short is not None:
         sent["short"] = short
+    if writing_rules:
+        sent["writing_rules"] = writing_rules
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, system_prompt=SYSTEM_PROMPT,
                      json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -264,8 +281,9 @@ def _draft_application(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
+        rules = prompt_writing_rules(session, application.user_id)
     try:
-        rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page)
+        rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page, rules)
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | DraftingError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
@@ -295,13 +313,14 @@ def _run(
     fields: list[dict[str, Any]],
     profile: Profile,
     page: range | None,
+    writing_rules: list[dict[str, str]] | None = None,
 ) -> list[DraftAnswer]:
     """The answers drafted, not stored yet, of the whole form or of page alone; none, with no
     run, for a form with none to draft."""
     questions, letter = _drafted_on(fields, page)
     if not questions and letter is None:
         return []
-    spec = drafting_spec(offer, fields, questions, letter, profile)
+    spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules)
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -420,8 +439,9 @@ def redraft_answer(
         if instruction:
             rejected["instruction"] = instruction
         is_letter, offer_id, application_id = answer.kind == COVER_LETTER, offer.id, application.id
+        rules = prompt_writing_rules(session, application.user_id)
     questions, letter = ([], index) if is_letter else ([index], None)
-    spec = drafting_spec(sent, fields, questions, letter, profile, rejected)
+    spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules)
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -475,7 +495,8 @@ def redraft_short_letter(
         fields, index = application.form_fields or [], answer.field_index
         short = {"field": index, "text": answer.text}
         offer_id, application_id = offer.id, application.id
-    spec = drafting_spec(sent, fields, [], index, profile, short=short)
+        rules = prompt_writing_rules(session, application.user_id)
+    spec = drafting_spec(sent, fields, [], index, profile, short=short, writing_rules=rules)
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )

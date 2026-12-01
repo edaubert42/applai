@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services,
+  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services, WritingRule,
 } from "./api";
 
 export interface Call {
@@ -156,10 +156,18 @@ export function aService(overrides: Partial<Service> = {}): Service {
   };
 }
 
-/** The route of the Settings page with these services in each category. */
-export function servicesRoutes(services: Partial<Services> = {}) {
+/** A fictional writing rule kept from a candidate's remark on a drafted answer. */
+export function aWritingRule(overrides: Partial<WritingRule> = {}): WritingRule {
+  return {
+    id: 1, passage: "passionné par", text: "jamais ce genre de formule", application_id: 1,
+    title: "Chef de quai", company: "Brindille Logistique", created_at: "2026-11-22T09:00:00Z", ...overrides,
+  };
+}
+
+/** The routes of the Settings page with these services in each category and these writing rules. */
+export function servicesRoutes(services: Partial<Services> = {}, rules: WritingRule[] = []) {
   const status: Services = { sites: [], agents: [], mailbox: [], applai: [], ...services };
-  return { "GET /api/services": status };
+  return { "GET /api/services": status, "GET /api/writing-rules": rules };
 }
 
 /** A fictional drafted answer, still pending. */

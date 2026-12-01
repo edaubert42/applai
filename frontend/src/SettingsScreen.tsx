@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services } from "./api";
+import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
 import { ServiceLogo } from "./ServiceLogo";
 import { modelName, serviceName } from "./service-state";
 import { useSettings } from "./settings";
+import { button } from "./styles";
 
 /**
- * The Réglages page: the theme and the language, each in its own block, then every service in its own block, by category, its state as a light, as /api/services computes it.
+ * The Réglages page: the theme and the language, each in its own block, the candidate's
+ * writing rules (listed newest first, editable and deletable), then every service in its own
+ * block, by category, its state as a light, as /api/services computes it.
  * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends.
  * (settings.tsx is the theme and language context, not this page.)
  */
@@ -28,6 +31,7 @@ export default function SettingsScreen() {
   return (
     <div className="mx-auto max-w-215 space-y-7">
       <Preferences />
+      <WritingRules hideLoadError={failed} />
       {failed && <p role="alert" className="text-minus">{t("settings.error")}</p>}
       {services &&
         CATEGORIES.map((category) => (
@@ -43,6 +47,100 @@ export default function SettingsScreen() {
           </section>
         ))}
     </div>
+  );
+}
+
+/** The candidate's writing rules, newest first: each rule can be edited (its text) or deleted. */
+function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
+  const { t, formatTime } = useSettings();
+  const [rules, setRules] = useState<WritingRule[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    api.writingRules().then((loaded) => current && setRules(loaded), () => current && setLoadFailed(true));
+    return () => { current = false; };
+  }, []);
+
+  function save(ruleId: number) {
+    const trimmed = draftText.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setActionFailed(false);
+    api.editWritingRule(ruleId, trimmed).then(
+      (updated) => {
+        setRules((old) => old && old.map((r) => (r.id === updated.id ? updated : r)));
+        setEditingId(null);
+        setBusy(false);
+      },
+      () => { setBusy(false); setActionFailed(true); },
+    );
+  }
+
+  function remove(ruleId: number) {
+    if (busy) return;
+    setBusy(true);
+    setActionFailed(false);
+    api.deleteWritingRule(ruleId).then(
+      () => {
+        setRules((old) => old && old.filter((r) => r.id !== ruleId));
+        if (editingId === ruleId) setEditingId(null);
+        setBusy(false);
+      },
+      () => { setBusy(false); setActionFailed(true); },
+    );
+  }
+
+  const field = "min-h-11 w-full rounded-block border border-outline bg-raised px-4 py-2";
+  // Not a named region: the regions of this page are the services' categories.
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">{t("settings.rules")}</h2>
+      {loadFailed && !hideLoadError && <p role="alert" className="text-minus">{t("settings.rules.error")}</p>}
+      {actionFailed && <p role="alert" className="text-sm text-minus">{t("settings.rules.action_failed")}</p>}
+      {rules !== null && rules.length === 0 && <p className="text-sm text-muted">{t("settings.rules.none")}</p>}
+      {rules !== null && rules.length > 0 && (
+        <ul className="space-y-3">
+          {rules.map((rule) => {
+            const meta = [rule.title, rule.company, formatTime(rule.created_at)].join(" · ");
+            return (
+              <li key={rule.id} className="space-y-2 rounded-block border border-border bg-surface px-5 py-4">
+                <p className="text-sm text-muted [overflow-wrap:anywhere]">{t("settings.rules.passage", { passage: rule.passage })}</p>
+                {editingId === rule.id ? (
+                  <form onSubmit={(e) => { e.preventDefault(); save(rule.id); }} className="space-y-3">
+                    <label className="block space-y-1">
+                      <span className="text-sm text-muted">{t("settings.rules.text")}</span>
+                      <textarea value={draftText} rows={2} onChange={(e) => setDraftText(e.target.value)} className={field} />
+                    </label>
+                    <div className="flex flex-wrap gap-3">
+                      <button type="submit" disabled={busy || !draftText.trim()} className={button}>{t("settings.rules.save")}</button>
+                      <button type="button" disabled={busy} onClick={() => { setEditingId(null); setActionFailed(false); }} className={button}>
+                        {t("settings.rules.cancel")}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <p className="[overflow-wrap:anywhere]">{rule.text}</p>
+                    <p className="text-sm text-muted [overflow-wrap:anywhere]">{meta}</p>
+                    <div className="flex flex-wrap gap-3">
+                      <button type="button" disabled={busy} onClick={() => { setEditingId(rule.id); setDraftText(rule.text); setActionFailed(false); }} className={button}>
+                        {t("settings.rules.edit")}
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => remove(rule.id)} className={button}>{t("settings.rules.delete")}</button>
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
