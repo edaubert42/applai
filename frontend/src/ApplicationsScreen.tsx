@@ -14,6 +14,15 @@ import TraceScreen from "./TraceScreen";
 
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
 
+function formHost(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 /** The five steps of a card's line, each with the states it covers. */
 const STEPS = [
   { name: "form", states: ["created", "form_captured"] },
@@ -212,9 +221,18 @@ function ApplicationRow({
   // A form read page by page: a page not read, or not planned, before or after the answers gate.
   const pageError = row.state === "form_captured" || row.state === "answers_checked" ? row.form_url_error : null;
   const fillError = row.state === "answers_checked" || row.state === "form_captured" ? row.fill_error : null;
+  // The form's URL the finder recorded, or the one the candidate pasted since.
+  const [form, setForm] = useState({ url: row.form_url, error: row.form_url_error });
+  const [pasted, setPasted] = useState("");
+  // What the last paste failed on: the end of its message's key.
+  const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
+  const id = row.id;
+  // A form on a site outside the extension's list: keep its URL, report its host, and offer manual steps.
+  const notAllowed = row.state === "created" && form.error === "form_not_allowed";
+  const host = notAllowed ? formHost(form.url) : null;
   // A Workday sign-in page: the candidate signs in, in the tab the extension kept; the URL stays.
   const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
-  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn;
+  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || notAllowed;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
     row.state === "form_captured" && row.draft_error !== null
@@ -229,13 +247,7 @@ function ApplicationRow({
     error.startsWith("interrupted_") ? serverMessage(error, lookup) : t(key, { error: serverMessage(error, lookup) });
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
-  // The form's URL the finder recorded, or the one the candidate pasted since.
-  const [form, setForm] = useState({ url: row.form_url, error: row.form_url_error });
-  const [pasted, setPasted] = useState("");
-  // What the last paste failed on: the end of its message's key.
-  const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
-  const id = row.id;
-  const canPaste = id !== null && row.state === "created" && !form.url;
+  const canPaste = id !== null && row.state === "created" && (!form.url || notAllowed);
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
@@ -387,7 +399,7 @@ function ApplicationRow({
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
           </a>
-          {form.url && (
+          {form.url && !notAllowed && (
             <a href={form.url} target="_blank" rel="noreferrer" className={button}>
               {t("applications.form")}
             </a>
@@ -397,7 +409,7 @@ function ApplicationRow({
               {t("trace.open")}
             </button>
           )}
-          {canDrop && !confirmSent && (
+          {canDrop && !confirmSent && !notAllowed && (
             <button type="button" onClick={() => setConfirmSent(true)} className={button}>
               {t("applications.sent_outside.open")}
             </button>
@@ -426,6 +438,23 @@ function ApplicationRow({
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.drop_failed")}
         </p>
+      )}
+      {notAllowed && (
+        <div className="flex basis-full flex-wrap items-center gap-3">
+          <p role="alert" className="basis-full text-sm text-minus">
+            {host ? t("applications.form_not_allowed_host", { host }) : serverMessage("form_not_allowed", lookup)}
+          </p>
+          {form.url && (
+            <a href={form.url} target="_blank" rel="noopener noreferrer" className={button}>
+              {t("applications.form")}
+            </a>
+          )}
+          {canDrop && !confirmSent && (
+            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+              {t("applications.sent_outside.open")}
+            </button>
+          )}
+        </div>
       )}
       {canDrop && confirmSent && (
         <div className="flex basis-full flex-wrap items-center gap-3">
@@ -482,7 +511,7 @@ function ApplicationRow({
       )}
       {canPaste && (
         <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          {form.error && <p className="basis-full text-sm text-minus">{serverMessage(form.error, lookup)}</p>}
+          {form.error && !notAllowed && <p className="basis-full text-sm text-minus">{serverMessage(form.error, lookup)}</p>}
           <input
             type="url"
             required

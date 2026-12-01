@@ -185,6 +185,7 @@
   "applications.fill.extension_disconnected": "Extension ApplAI déconnectée : vérifiez ou activez l’extension dans Chrome pour remplir ce formulaire.",
   "applications.fill.error": "Remplissage impossible : {error}.",
   "applications.form_page.error": "Une page du formulaire n’a pas pu être relevée, ou a été refusée.",
+  "applications.form_not_allowed_host": "Ce site n’est pas dans la liste de l’extension : {host}. Terminez la candidature à la main.",
   "applications.group.in_progress": "En cours · {n}",
   "applications.group.waiting": "En attente de vous · {n}",
   "applications.group.sent": "Envoyées · {n}",
