@@ -12,12 +12,13 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from applai.agents import AgentRunner, AgentSpec
+from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import DraftAnswer
 from applai.profile import Profile
 
 JUDGE = "drafting_judge"
 JUDGE_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
+JUDGE_EFFORT: Effort = "medium"
 
 JUDGE_PROMPT = """\
 You check sentences drafted for a job application against the facts they cite. You receive
@@ -54,8 +55,8 @@ def judge_spec(sentences: list[dict[str, Any]], profile: Profile) -> AgentSpec:
     schema = {"type": "object", "properties": {"verdicts": verdicts}, "required": ["verdicts"],
               "additionalProperties": False}  # fmt: skip
     sent_input = json.dumps({"sentences": sent}, ensure_ascii=False, indent=2)
-    return AgentSpec(name=JUDGE, model=JUDGE_MODEL, system_prompt=JUDGE_PROMPT,
-                     json_schema=schema, input=sent_input)  # fmt: skip
+    return AgentSpec(name=JUDGE, model=JUDGE_MODEL, effort=JUDGE_EFFORT,
+                     system_prompt=JUDGE_PROMPT, json_schema=schema, input=sent_input)  # fmt: skip
 
 
 def judge_answers(

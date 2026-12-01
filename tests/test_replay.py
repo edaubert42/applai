@@ -50,8 +50,9 @@ def profile() -> Profile:
 
 
 def _spec(input: str = "the offer", system_prompt: str = "Triage it.") -> AgentSpec:
-    return AgentSpec(name="triage", model="claude-haiku-5-5", system_prompt=system_prompt,
-                     json_schema={"type": "object"}, input=input)  # fmt: skip
+    return AgentSpec(name="triage", model="claude-haiku-5-5", effort="low",
+                     system_prompt=system_prompt, json_schema={"type": "object"},
+                     input=input)  # fmt: skip
 
 
 def _offer(engine: Engine, state: str = "described") -> int:

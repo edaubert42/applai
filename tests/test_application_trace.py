@@ -59,12 +59,12 @@ def _application(engine: Engine, offer_id: int, state: str = "created", user_id:
 def _run(
     engine: Engine, offer_id: int, application_id: int | None, agent: str, minutes: int,
     outcome: str = "ok", model: str = "claude-haiku-5-5", cost: float | None = 0.01,
-    duration_ms: int = 2000,
+    duration_ms: int = 2000, effort: str | None = "low",
 ) -> None:  # fmt: skip
     record_run(
         engine, offer_id=offer_id, application_id=application_id,
         run=Run(
-            agent=agent, model=model, started_at=T0 + timedelta(minutes=minutes),
+            agent=agent, model=model, effort=effort, started_at=T0 + timedelta(minutes=minutes),
             duration_ms=duration_ms, input_tokens=None if cost is None else 100,
             output_tokens=None if cost is None else 20, cost_usd=cost, outcome=outcome,
         ),
@@ -133,7 +133,7 @@ def test_the_runs_and_gates_of_the_offer_and_the_application_come_in_time_order(
 ):
     offer_id, application_id = _accepted_offer(engine)
     _run(engine, offer_id, application_id, "drafting", 20, model="claude-opus-5-5", cost=0.4,
-         duration_ms=60_000)  # fmt: skip
+         duration_ms=60_000, effort="high")  # fmt: skip
     _change(engine, offer_id, application_id, "form_captured", "drafted", "drafting", 21)
     _label(engine, offer_id, application_id, "answers", "accepted", 30)
     _label(engine, offer_id, application_id, "answers", "edited", 31, correction=True)
@@ -159,7 +159,9 @@ def test_the_runs_and_gates_of_the_offer_and_the_application_come_in_time_order(
         ("run", "filling"), ("run", "review"), ("gate", "form_checked"), ("gate", "validated"),
     ]  # fmt: skip
     drafting = body["steps"][2]
-    assert (drafting["model"], drafting["duration_ms"]) == ("claude-opus-5-5", 60_000)
+    assert (drafting["model"], drafting["effort"], drafting["duration_ms"]) == (
+        "claude-opus-5-5", "high", 60_000,
+    )  # fmt: skip
     assert (drafting["cost_usd"], drafting["outcome"]) == (0.4, "ok")
     assert drafting["at"] == "2026-11-10T09:20:00Z"
     answers = body["steps"][3]
@@ -177,14 +179,21 @@ def test_a_failed_run_shows_its_outcome_and_the_next_run_of_the_stage_follows_it
     engine: Engine, client: TestClient
 ):
     offer_id, application_id = _accepted_offer(engine)
-    _run(engine, offer_id, application_id, "drafting", 10, outcome="timeout", cost=None)
-    _run(engine, offer_id, application_id, "drafting", 12, cost=0.3)
+    _run(
+        engine, offer_id, application_id, "drafting", 10, outcome="timeout", cost=None,
+        effort="high",
+    )  # fmt: skip
+    _run(engine, offer_id, application_id, "drafting", 12, cost=0.3, effort=None)
 
     body = _trace(client, application_id)
 
     failed, retried = body["steps"][2:]
-    assert (failed["agent"], failed["outcome"], failed["cost_usd"]) == ("drafting", "timeout", None)
-    assert (retried["agent"], retried["outcome"], retried["cost_usd"]) == ("drafting", "ok", 0.3)
+    assert (failed["agent"], failed["effort"], failed["outcome"], failed["cost_usd"]) == (
+        "drafting", "high", "timeout", None,
+    )  # fmt: skip
+    assert (retried["agent"], retried["effort"], retried["outcome"], retried["cost_usd"]) == (
+        "drafting", None, "ok", 0.3,
+    )  # fmt: skip
     assert body["total_cost_usd"] == pytest.approx(0.302)
 
 

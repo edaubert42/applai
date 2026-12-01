@@ -180,7 +180,12 @@ def test_an_offer_without_a_description_is_refused_before_any_model_call(
     assert _state(engine, offer_id) == "described"
     assert _triages(engine) == []
     [run] = _runs(engine)
-    assert (run.offer_id, run.agent, run.outcome) == (offer_id, "triage", "no_description")
+    assert (run.offer_id, run.agent, run.effort, run.outcome) == (
+        offer_id,
+        "triage",
+        None,
+        "no_description",
+    )
 
 
 def test_an_offer_already_triaged_is_refused_before_any_model_call(

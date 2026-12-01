@@ -31,7 +31,7 @@ from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager, suppress
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
@@ -107,12 +107,16 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
 class AgentSpec(_Frozen):
     """One run of one agent. There is deliberately no way to give it a tool."""
 
     name: Annotated[str, Field(min_length=1)]
     # On the command line: a leading dash or a space must not read as another option.
     model: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._\[\]-]*$")]
+    effort: Effort
     system_prompt: Annotated[str, Field(min_length=1)]
     json_schema: dict[str, Any]
     input: Annotated[str, Field(repr=False)]
@@ -220,6 +224,7 @@ class AgentRunner:
             run=Run(
                 agent=spec.name,
                 model=spec.model,
+                effort=spec.effort,
                 started_at=started_at,
                 duration_ms=0,
                 input_tokens=None,
@@ -238,6 +243,7 @@ class AgentRunner:
                 Run(
                     agent=spec.name,
                     model=spec.model,
+                    effort=spec.effort,
                     started_at=started_at,
                     duration_ms=round((time.monotonic() - clock) * 1000),
                     input_tokens=None,
@@ -254,6 +260,7 @@ class AgentRunner:
             Run(
                 agent=spec.name,
                 model=usage.model,
+                effort=spec.effort,
                 started_at=started_at,
                 duration_ms=usage.duration_ms,
                 input_tokens=usage.input_tokens,
@@ -318,6 +325,8 @@ class ClaudeCLI:
             json.dumps(spec.json_schema),
             "--model",
             spec.model,
+            "--effort",
+            spec.effort,
             "--strict-mcp-config",
         ]
 
