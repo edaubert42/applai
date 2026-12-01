@@ -51,7 +51,7 @@ uv sync
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
 ```
 
-ApplAI refuses to open the candidate's database without a place for its backups: set `APPLAI_BACKUP_DIR` to a directory outside `APPLAI_DATA_DIR`. A copy is made when the newest is over 24 hours old, the 14 latest are kept, and `python -m applai.backup` makes one now.
+ApplAI refuses to open the candidate's database without a place for its backups: set `APPLAI_BACKUP_DIR` to a directory outside `APPLAI_DATA_DIR`. A copy is made when the newest is over 24 hours old, with a zip of the data directory's `alerts/`, `applications/`, `cv/` and `logos/` beside it; the 14 latest are kept, and `python -m applai.backup` makes one now.
 
 `uv run applai demo` serves the public demo at http://127.0.0.1:8000: the fictional candidate of `demo/candidate`, agents replayed from their recordings, nothing sent, and a new database at each start. It needs no setting and no `claude`. `uv run --with pillow python tools/demo_gif.py` records the GIF above again.
 
