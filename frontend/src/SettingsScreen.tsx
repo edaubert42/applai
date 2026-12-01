@@ -57,7 +57,7 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftText, setDraftText] = useState("");
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
 
   useEffect(() => {
@@ -68,30 +68,30 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
 
   function save(ruleId: number) {
     const trimmed = draftText.trim();
-    if (!trimmed || busyId !== null) return;
-    setBusyId(ruleId);
+    if (!trimmed || busy) return;
+    setBusy(true);
     setActionFailed(false);
     api.editWritingRule(ruleId, trimmed).then(
       (updated) => {
         setRules((old) => old && old.map((r) => (r.id === updated.id ? updated : r)));
         setEditingId(null);
-        setBusyId(null);
+        setBusy(false);
       },
-      () => { setBusyId(null); setActionFailed(true); },
+      () => { setBusy(false); setActionFailed(true); },
     );
   }
 
   function remove(ruleId: number) {
-    if (busyId !== null) return;
-    setBusyId(ruleId);
+    if (busy) return;
+    setBusy(true);
     setActionFailed(false);
     api.deleteWritingRule(ruleId).then(
       () => {
         setRules((old) => old && old.filter((r) => r.id !== ruleId));
         if (editingId === ruleId) setEditingId(null);
-        setBusyId(null);
+        setBusy(false);
       },
-      () => { setBusyId(null); setActionFailed(true); },
+      () => { setBusy(false); setActionFailed(true); },
     );
   }
 
@@ -106,7 +106,6 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
       {rules !== null && rules.length > 0 && (
         <ul className="space-y-3">
           {rules.map((rule) => {
-            const busy = busyId === rule.id;
             const meta = [rule.title, rule.company, formatTime(rule.created_at)].join(" · ");
             return (
               <li key={rule.id} className="space-y-2 rounded-block border border-border bg-surface px-5 py-4">
