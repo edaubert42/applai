@@ -168,9 +168,11 @@ function ChangeRow({
 
       {mode === "view" && (
         <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={busy} onClick={() => send({ decision: "accept" })} className={button}>
-            {t("correct.accept")}
-          </button>
+          {change.status !== "accepted" && (
+            <button type="button" disabled={busy} onClick={() => send({ decision: "accept" })} className={button}>
+              {t("correct.accept")}
+            </button>
+          )}
           {change.op === "reword" && (
             <button type="button" disabled={busy} onClick={() => open("edit")} className={button}>
               {t("correct.edit")}

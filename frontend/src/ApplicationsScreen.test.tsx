@@ -1,11 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
@@ -875,5 +879,78 @@ describe("retrying a stage that failed", () => {
     expect((await rowOf("Chef de quai").findByRole("status")).textContent).toBe(fr["applications.running.review"]);
     expect(rowOf("Chef de quai").queryByText(fr["applications.retry_failed"])).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+  });
+});
+
+describe("board auto-refresh and menu placement", () => {
+  it("refreshes a working application moving from drafted to filled without reload, then stops when terminal", async () => {
+    let board = applicationsRoutes({ waiting: [aRow({ id: 1, offer_id: 1, state: "drafted" })] })["GET /api/applications"];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes(),
+      "GET /api/applications": () => board,
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    expect(await screen.findByText(fr["applications.state.drafted"])).toBeTruthy();
+
+    board = applicationsRoutes({ in_progress: [aRow({ id: 1, offer_id: 1, state: "filled" })] })["GET /api/applications"];
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText(fr["applications.state.filled"])).toBeTruthy();
+
+    board = applicationsRoutes({ sent: [aRow({ id: 1, offer_id: 1, state: "sent" })] })["GET /api/applications"];
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+
+    const fetchesWhenTerminal = calls.filter((call) => call.path === "/api/applications").length;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(calls.filter((call) => call.path === "/api/applications")).toHaveLength(fetchesWhenTerminal);
+  });
+
+  it("cleans up the auto-refresh timer on unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes({ in_progress: [aRow({ id: 1, offer_id: 1, state: "filled", running: "review" })] }),
+    });
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    await screen.findByText(fr["applications.state.filled"]);
+    const fetchesBeforeUnmount = calls.filter((call) => call.path === "/api/applications").length;
+
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(calls.filter((call) => call.path === "/api/applications")).toHaveLength(fetchesBeforeUnmount);
+  });
+
+  it("opens the « ⋯ » menu upward near the bottom of the viewport and downward otherwise", async () => {
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    await openScreen(
+      applicationsRoutes({
+        waiting: [
+          aRow({ id: 1, offer_id: 1, title: "Premier poste" }),
+          aRow({ id: 2, offer_id: 2, title: "Dernier poste" }),
+        ],
+      }),
+    );
+
+    const rows = groupNamed(fill(fr["applications.group.waiting"], { n: 2 })).getAllByRole("listitem");
+    const topMenu = within(rows[0] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
+    const bottomMenu = within(rows[1] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
+
+    topMenu.getBoundingClientRect = () => ({ top: 100, bottom: 144, left: 0, right: 0, width: 44, height: 44, x: 0, y: 100, toJSON: () => ({}) });
+    bottomMenu.getBoundingClientRect = () => ({ top: 720, bottom: 764, left: 0, right: 0, width: 44, height: 44, x: 0, y: 720, toJSON: () => ({}) });
+
+    fireEvent.click(within(topMenu).getByText((_, el) => el?.tagName === "SUMMARY"));
+    const topPanel = within(topMenu).getByRole("link", { name: fr["applications.offer"] }).parentElement as HTMLElement;
+    expect(topPanel.className).toContain("mt-2");
+    expect(topPanel.className).not.toContain("bottom-full");
+
+    fireEvent.click(within(bottomMenu).getByText((_, el) => el?.tagName === "SUMMARY"));
+    const bottomPanel = within(bottomMenu).getByRole("link", { name: fr["applications.offer"] }).parentElement as HTMLElement;
+    expect(bottomPanel.className).toContain("bottom-full");
+    expect(bottomPanel.className).toContain("mb-2");
+    expect(bottomPanel.className).not.toContain("mt-2");
   });
 });

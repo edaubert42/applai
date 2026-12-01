@@ -166,13 +166,14 @@ describe("a cover letter in paragraphs", () => {
 });
 
 describe("deciding on an answer", () => {
-  it("accepts an answer: posts accept and shows it accepted", async () => {
+  it("accepts an answer: posts accept, shows it accepted, and hides the Accept button", async () => {
     const accepted: Answer = anAnswer({ status: "accepted" });
     const { calls, words } = await openCorrect({ [decision(1)]: accepted });
 
     fireEvent.click(answerNamed("Pourquoi ce poste ?").getByRole("button", { name: words["correct.accept"] }));
 
     expect(await answerNamed("Pourquoi ce poste ?").findByText(words["correct.status.accepted"])).toBeTruthy();
+    expect(answerNamed("Pourquoi ce poste ?").queryByRole("button", { name: words["correct.accept"] })).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/1/draft/1", body: { decision: "accept" } },
     ]);
@@ -509,11 +510,19 @@ describe("the CV block", () => {
     expect(validate().disabled).toBe(true);
   });
 
-  it("enables Validate once every change is decided", async () => {
-    const decided = tailored([{ ...reword, status: "accepted" }, { ...drop, status: "rejected" }]);
-    await openCorrect({}, "fr", decided);
+  it("enables Validate once every change is decided and hides Accept on accepted CV changes", async () => {
+    const accepted = { ...reword, status: "accepted" as const };
+    const { calls } = await openCorrect({ [change(10)]: accepted }, "fr", tailored([reword, { ...drop, status: "rejected" }]));
+    const row = rowOf(reword.new_text as string);
 
+    fireEvent.click(row.getByRole("button", { name: fr["correct.accept"] }));
+
+    expect(await row.findByText(fr["correct.status.accepted"])).toBeTruthy();
+    expect(row.queryByRole("button", { name: fr["correct.accept"] })).toBeNull();
     expect((screen.getByRole("button", { name: fr["correct.validate"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/cv/changes/10", body: { decision: "accept" } },
+    ]);
   });
 
   it("switches the photo and shows its reason", async () => {

@@ -13,6 +13,13 @@ import { button } from "./styles";
 import TraceScreen from "./TraceScreen";
 
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
+const POLL_MS = 4000;
+const WORKING_STATES = new Set(["created", "form_captured", "drafted", "answers_checked", "filled", "validated"]);
+const MENU_MIN_SPACE = 260;
+
+function isWorking(row: Row): boolean {
+  return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
+}
 
 /** The five steps of a card's line, each with the states it covers. */
 const STEPS = [
@@ -122,7 +129,11 @@ function Board({
   useEffect(() => {
     let current = true;
     api.applications().then(
-      (loaded) => current && setGroups(loaded),
+      (loaded) => {
+        if (!current) return;
+        setGroups(loaded);
+        setFailed(false);
+      },
       () => current && setFailed(true),
     );
     api.browserStatus().then(
@@ -133,6 +144,14 @@ function Board({
       current = false;
     };
   }, [loads]);
+
+  // Refresh while any ApplAI application is still in a working state; stop once none is.
+  const working = groups !== null && GROUPS.some((group) => groups[group].some(isWorking));
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  }, [working, reload]);
 
   const [contract, setContract] = useContractChoice();
   const shown = (group: Group) => groups?.[group].filter((row) => matches(contract, row)) ?? [];
@@ -231,17 +250,25 @@ function ApplicationRow({
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
   // The form's URL the finder recorded, or the one the candidate pasted since.
-  const [form, setForm] = useState({ url: row.form_url, error: row.form_url_error });
+  const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
+  const formUrl = savedFormUrl ?? row.form_url;
+  const formError = savedFormUrl !== null ? null : row.form_url_error;
   const [pasted, setPasted] = useState("");
   // What the last paste failed on: the end of its message's key.
   const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
   const id = row.id;
-  const canPaste = id !== null && row.state === "created" && !form.url;
+  const canPaste = id !== null && row.state === "created" && !formUrl;
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
   // The « ⋯ » menu: a click outside closes it, as a native <details> does not.
   const menu = useRef<HTMLDetailsElement>(null);
+  const [upward, setUpward] = useState(false);
+  function placeMenu() {
+    const rect = menu.current?.getBoundingClientRect();
+    if (!rect) return;
+    setUpward(window.innerHeight - rect.bottom < MENU_MIN_SPACE);
+  }
   useEffect(() => {
     const close = (event: MouseEvent) => {
       if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open");
@@ -315,7 +342,7 @@ function ApplicationRow({
     event.preventDefault();
     setFailed(null);
     api.pasteFormUrl(id, pasted.trim()).then(
-      (saved) => setForm({ url: saved.form_url, error: null }),
+      (saved) => setSavedFormUrl(saved.form_url),
       (error: unknown) => {
         const status = error instanceof ApiError ? error.status : null;
         if (status === 409) onStale(); // the row moved on: show where it stands
@@ -375,8 +402,12 @@ function ApplicationRow({
         </button>
       )}
       {/* The current step's action stays on the row; the others wait behind « ⋯ ». */}
-      <details ref={menu} className="relative">
-        <summary aria-label={t("applications.more")} className={`${button} list-none`}>
+      <details ref={menu} onToggle={() => menu.current?.open && placeMenu()} className="relative">
+        <summary
+          aria-label={t("applications.more")}
+          onClick={() => !menu.current?.open && placeMenu()}
+          className={`${button} list-none`}
+        >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
             <circle cx="5" cy="12" r="2" />
             <circle cx="12" cy="12" r="2" />
@@ -384,12 +415,15 @@ function ApplicationRow({
           </svg>
         </summary>
         {/* An action chosen closes the menu. */}
-        <div onClick={() => menu.current?.removeAttribute("open")} className="absolute right-0 z-10 mt-2 flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg">
+        <div
+          onClick={() => menu.current?.removeAttribute("open")}
+          className={`absolute right-0 z-10 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
+        >
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
           </a>
-          {form.url && (
-            <a href={form.url} target="_blank" rel="noreferrer" className={button}>
+          {formUrl && (
+            <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
               {t("applications.form")}
             </a>
           )}
@@ -483,7 +517,7 @@ function ApplicationRow({
       )}
       {canPaste && (
         <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          {form.error && <p className="basis-full text-sm text-minus">{serverMessage(form.error, lookup)}</p>}
+          {formError && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
           <input
             type="url"
             required
