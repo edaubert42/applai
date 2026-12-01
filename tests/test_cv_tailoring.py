@@ -221,8 +221,10 @@ def test_a_headline_holding_a_contract_word_is_refused(
 
 
 def test_a_headline_holding_the_offers_company_is_refused(engine: Engine, data_dir: Path):
-    application_id = _drafted(engine, data_dir, _tailored(headline="Data Engineer Brightlake"),
-                              title="Data Engineer - Kafka (H/F) - CDI", company="Brightlake")  # fmt: skip
+    tailored = _tailored(headline="Data Engineer Brightlake")
+
+    application_id = _drafted(engine, data_dir, tailored, title="Data Engineer - Kafka (H/F) - CDI",
+                              company="Brightlake")  # fmt: skip
 
     assert _application(engine, application_id).cv_headline is None
     assert "headline: holds the company's name" in _run(engine).outcome
