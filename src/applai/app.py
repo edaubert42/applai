@@ -798,6 +798,15 @@ def list_writing_rules(session: _Session) -> list[correct.WritingRuleView]:
     return correct.writing_rules(session, LOCAL_USER_ID)
 
 
+@api.post("/writing-rules", status_code=201)
+def create_writing_rule(
+    body: correct.WritingRuleUpdate, session: _Session
+) -> correct.WritingRuleView:
+    """Add a general writing rule, one tied to no application."""
+    with session.begin():
+        return correct.add_writing_rule(session, LOCAL_USER_ID, body)
+
+
 @api.patch("/writing-rules/{rule_id}")
 def update_writing_rule(
     rule_id: int, body: correct.WritingRuleUpdate, session: _Session
