@@ -140,6 +140,8 @@ export default function FinalValidationScreen({
             <p role="alert" className="text-sm text-minus">{t("validation.cv_warning", { warning: serverMessage(review.cv_warning, lookup) })}</p>
           )}
 
+          {/* Sent outside ApplAI: no review nor fields to show. */}
+          {(review.problems !== null || review.state !== "sent") && (
           <section aria-labelledby="validation-problems" className="space-y-3">
             <h3 id="validation-problems" className="text-lg font-semibold">{t("validation.problems.title")}</h3>
             {review.problems && review.problems.length > 0 ? (
@@ -165,7 +167,30 @@ export default function FinalValidationScreen({
               </p>
             )}
           </section>
+          )}
 
+          {(review.sent_files.length > 0 || review.answers) && (
+            <section aria-labelledby="validation-sent" className="space-y-3">
+              <h3 id="validation-sent" className="text-lg font-semibold">{t("validation.sent.title")}</h3>
+              <div className="flex flex-wrap gap-3">
+                {review.sent_files.map((slot) => (
+                  <button
+                    key={slot} type="button" className={`${button} flex items-center gap-2`}
+                    onClick={(event) => {
+                      eye.current = event.currentTarget;
+                      setPreview({ slot, name: t(`validation.field.see_${slot}`) });
+                    }}
+                  >
+                    <EyeIcon />
+                    {t(`validation.field.see_${slot}`)}
+                  </button>
+                ))}
+              </div>
+              {review.answers && <Paragraphs text={review.answers} className="rounded-block bg-surface p-4 text-sm" />}
+            </section>
+          )}
+
+          {review.fields.length > 0 && (
           <section aria-labelledby="validation-fields" className="space-y-3">
             <h3 id="validation-fields" className="text-lg font-semibold">{t("validation.fields.title")}</h3>
             <ul className="space-y-3">
@@ -210,6 +235,7 @@ export default function FinalValidationScreen({
               })}
             </ul>
           </section>
+          )}
 
           {review.has_screenshot && (
             <section aria-labelledby="validation-screenshot" className="space-y-3">

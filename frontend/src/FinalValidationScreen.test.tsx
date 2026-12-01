@@ -105,6 +105,48 @@ describe("FinalValidationScreen", () => {
     expect(screen.queryByRole("button", { name: words["validation.field.see_cover_letter"] })).toBeNull();
   });
 
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("shows the CV, cover letter and answers sent on a sent application, in %s", async (language, words) => {
+    Object.assign(URL, { createObjectURL: () => "blob:http://localhost/letter", revokeObjectURL: () => {} });
+    const review = aFormReview({
+      state: "sent", fields: [], problems: null, has_screenshot: false,
+      sent_files: ["cv", "cover_letter"], answers: "Pourquoi nous ?\n\nJ'ai organisé un quai de 40 portes.",
+    });
+    const sent = aRow({ id: 1, offer_id: 1, title: review.title, state: "sent" });
+    const old = aRow({ id: null, offer_id: 2, title: "Cariste", state: "Envoyée", origin: "old_workflow" });
+    const calls = fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes({ sent: [sent], in_progress: [old] }),
+      "GET /api/applications/1/review": review,
+      "GET /api/applications/1/files/cover_letter": () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" })),
+    });
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
+    const oldRow = within((await screen.findByText("Cariste")).closest("li") as HTMLElement);
+    expect(oldRow.queryByRole("button", { name: words["validation.open_sent"] })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: words["validation.open_sent"] }));
+
+    const section = within(await screen.findByRole("region", { name: words["validation.sent.title"] }));
+    expect(section.getByText("Pourquoi nous ?")).toBeTruthy();
+    expect(section.getByText("J'ai organisé un quai de 40 portes.")).toBeTruthy();
+    expect(section.getByRole("button", { name: words["validation.field.see_cv"] })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: words["validation.problems.title"] })).toBeNull();
+    expect(screen.queryByRole("heading", { name: words["validation.fields.title"] })).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: words["validation.field.see_cover_letter"] }));
+    await screen.findByRole("dialog");
+    expect(calls.some((call) => call.path === "/api/applications/1/files/cover_letter")).toBe(true);
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
+  });
+
+  it("shows no sent section when nothing was kept", async () => {
+    const { words } = await openValidation({}, "fr", aFormReview({ state: "validated" }));
+    expect(screen.queryByRole("region", { name: words["validation.sent.title"] })).toBeNull();
+  });
+
   describe("PDF dialog", () => {
     const review = aFormReview({
       fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" })],

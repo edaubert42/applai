@@ -9,6 +9,8 @@ with --missing-contract, it triages again from their stored text those with no c
 applai demo serves the public demo at http://127.0.0.1:8000, on the fictional candidate of
 demo/candidate whatever the environment names, or on $PORT when Railway hosts it; applai
 demo record runs the agents on the demo offers and records their runs (applai.demo).
+applai sent keeps the CV, cover letter and answers sent outside ApplAI with their application
+(applai.sent).
 """
 
 import argparse
@@ -21,21 +23,25 @@ from typing import Literal
 
 import httpx2
 import uvicorn
+from sqlalchemy.orm import Session
 
 from applai import demo
 from applai.agents import AgentRunner, Backend, ClaudeCLI, RecordingsError
 from applai.app import create_app
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.cv import CvError, render_cv
-from applai.database import DatabaseError, open_database
+from applai.database import DatabaseError, database_path, open_database
 from applai.demo_history import DemoHistoryError
 from applai.details import watch_client
+from applai.filling import Slot
 from applai.linkedin import COMMAND_VARIABLE
 from applai.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
+from applai.models import LOCAL_USER_ID
 from applai.notion import TOKEN_VARIABLE
 from applai.profile import DATA_DIR_VARIABLE, ProfileError, load_profile
 from applai.retriage import retriage_missing_contracts, retriage_offers
 from applai.scan import Watch
+from applai.sent import SentError, keep
 
 BACKUP_DIR_VARIABLE = "APPLAI_BACKUP_DIR"
 HOST = "127.0.0.1"  # this machine only: the app has no authentication
@@ -84,6 +90,11 @@ def main(
         action="store_true",
         help="triage again, from their stored text with no page read, those with no contract",
     )
+    sent = commands.add_parser("sent", help="keep what was sent outside ApplAI")
+    sent.add_argument("--offer-url", required=True, help="the offer's URL, as ApplAI has it")
+    sent.add_argument("--cv", type=Path, required=True, help="the CV PDF sent")
+    sent.add_argument("--letter", type=Path, help="the cover letter PDF sent")
+    sent.add_argument("--answers", type=Path, help="the answers sent, as text")
     demo_parser = commands.add_parser("demo", help="the public demo, on the fictional candidate")
     demo_commands = demo_parser.add_subparsers(dest="demo_command")
     demo_commands.add_parser("record", help="run the agents the recordings lack and record them")
@@ -102,6 +113,9 @@ def main(
             with watch_client() if http is None else nullcontext(http) as client:
                 _retriage(client, runner or AgentRunner(ClaudeCLI()))
             return
+        if arguments.command == "sent":
+            _sent(arguments.offer_url, arguments.cv, arguments.letter, arguments.answers)
+            return
         if arguments.command == "demo" and arguments.demo_command is None:
             _demo()
             return
@@ -111,9 +125,23 @@ def main(
         with httpx2.Client() if http is None else nullcontext(http) as client:
             _mail(arguments.mail_command, client)
     except (
-        MailError, DatabaseError, ProfileError, RecordingsError, BenchError, DemoHistoryError
+        MailError, DatabaseError, ProfileError, RecordingsError, BenchError, DemoHistoryError,
+        SentError,
     ) as error:  # fmt: skip
         raise SystemExit(str(error)) from None
+
+
+def _sent(offer_url: str, cv: Path, letter: Path | None, answers: Path | None) -> None:
+    files: dict[Slot, Path] = {"cv": cv}
+    if letter:
+        files["cover_letter"] = letter
+    engine = open_database()
+    try:
+        with Session(engine) as session:
+            folder = keep(session, LOCAL_USER_ID, database_path().parent, offer_url, files, answers)
+    finally:
+        engine.dispose()
+    print(folder)
 
 
 def _retriage(http: httpx2.Client, runner: AgentRunner) -> None:
