@@ -60,12 +60,14 @@ class AlertOffer:
     location: str | None
     contract: str | None
     board: str | None = None  # the job board an alert says it comes via
+    logo: str | None = None  # the company's logo URL when the alert carries one
 
 
 @dataclass
 class _Card:
     texts: list[str] = field(default_factory=list[str])
     links: list[str] = field(default_factory=list[str])
+    images: list[str] = field(default_factory=list[str])
     classes: list[set[str]] = field(default_factory=list[set[str]])  # those around each text
 
     def texts_in(self, html_class: str) -> list[str]:
@@ -89,7 +91,11 @@ class _Cards(HTMLParser):
             attributes["href"] = _out_of_safe_links(attributes["href"])
         if not self._open and self._is_card(tag, attributes):
             self.cards.append(_Card())
-        elif not self._open or tag in _VOID:
+        elif not self._open:
+            return
+        elif tag in _VOID:
+            if tag == "img" and attributes.get("src"):
+                self.cards[-1].images.append(attributes["src"])
             return
         self._open.append((tag, attributes.get("class", "")))
         if tag == "a" and attributes.get("href", "#") != "#":
@@ -121,7 +127,8 @@ def _with(attribute: str, word: str) -> _IsCard:
 def _linkedin(card: _Card) -> AlertOffer:
     company, location = card.texts[1].split(" · ", 1)
     link = next(link for link in card.links if "/jobs/view/" in link)
-    return AlertOffer(link, card.texts[0], company, location, None)
+    logo = next((src for src in card.images if urlsplit(src).hostname == "media.licdn.com"), None)
+    return AlertOffer(link, card.texts[0], company, location, None, logo=logo)
 
 
 def _company_title_contract_location(card: _Card) -> AlertOffer:
