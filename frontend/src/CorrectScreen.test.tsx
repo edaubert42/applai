@@ -412,6 +412,7 @@ describe("the answers gate", () => {
       "correct.edit",
       "correct.reject",
       "correct.short",
+      "correct.rewrite",
       "correct.validate",
     ].map((key) => words[key as keyof typeof words]);
     expect(names.filter((name) => !allowed.includes(name ?? ""))).toEqual([]);
@@ -531,5 +532,208 @@ describe("the CV block", () => {
     await openCorrect();
 
     expect(screen.queryByRole("region", { name: fr["cv.title"] })).toBeNull();
+  });
+});
+
+describe("highlight remarks and rewrite", () => {
+  const REWRITE = "POST /api/applications/1/rewrite";
+
+  function selectPassage(container: HTMLElement, passage: string) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const idx = (node.textContent ?? "").indexOf(passage);
+      if (idx !== -1) {
+        const range = document.createRange();
+        range.setStart(node, idx);
+        range.setEnd(node, idx + passage.length);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+        fireEvent.mouseUp(container);
+        return;
+      }
+    }
+    throw new Error(`Passage not found: ${passage}`);
+  }
+
+  function addRemark(cardName: string, passage: string, text: string, words: typeof fr, keep = true) {
+    const card = answerNamed(cardName);
+    selectPassage(card.getByRole("region", { name: words["correct.highlight_area"].replace("{label}", cardName) }), passage);
+    const bubble = within(card.getByRole("dialog", { name: words["correct.remark_bubble"] }));
+    const save = bubble.getByRole("button", { name: words["correct.save"] }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const box = bubble.getByLabelText(words["correct.remark_keep"]) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    if (!keep) fireEvent.click(box);
+    fireEvent.change(bubble.getByLabelText(words["correct.remark_label"]), { target: { value: text } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+  }
+
+  it("opens a bubble on selection and highlights the saved passage with its remark", async () => {
+    const { words } = await openCorrect();
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    addRemark("Pourquoi ce poste ?", "les quais", "Trop vague", words);
+
+    expect(question.queryByRole("dialog")).toBeNull();
+    expect(question.getByText("les quais").tagName).toBe("MARK");
+    expect(question.getByText("Trop vague")).toBeTruthy();
+  });
+
+  it("sends two remarks on two texts and an instruction in one call, then clears them", async () => {
+    const rewritten = aDraft([
+      anAnswer({ id: 1, text: "J’ai dirigé un entrepôt de 40 personnes.", status: "pending" }),
+      { ...second, id: 2, text: "Votre entrepôt répond à mon parcours.", status: "pending" },
+    ]);
+    const { calls, words } = await openCorrect(
+      { [REWRITE]: rewritten },
+      "fr",
+      aDraft([anAnswer({ status: "accepted" }), { ...second, status: "edited", edited_text: "Votre quai est proche." }]),
+    );
+
+    addRemark("Pourquoi ce poste ?", "40 personnes", "Préciser le rôle", words, true);
+    addRemark("Lettre de motivation", "proche", "Pour cette offre seulement", words, false);
+    fireEvent.change(screen.getByLabelText(words["correct.instruction_label"]), { target: { value: "Ton plus direct" } });
+    fireEvent.click(screen.getByRole("button", { name: words["correct.rewrite"] }));
+
+    await screen.findByText("J’ai dirigé un entrepôt de 40 personnes.");
+    expect(screen.getByText("Votre entrepôt répond à mon parcours.")).toBeTruthy();
+    expect(calls.filter((c) => c.path.endsWith("/rewrite"))).toEqual([
+      {
+        method: "POST",
+        path: "/api/applications/1/rewrite",
+        body: {
+          remarks: [
+            { answer_id: 1, passage: "40 personnes", text: "Préciser le rôle", keep: true },
+            { answer_id: 2, passage: "proche", text: "Pour cette offre seulement", keep: false },
+          ],
+          instruction: "Ton plus direct",
+        },
+      },
+    ]);
+    expect(answerNamed("Pourquoi ce poste ?").getByText(words["correct.status.pending"])).toBeTruthy();
+    expect(screen.queryByText("Préciser le rôle")).toBeNull();
+    expect((screen.getByLabelText(words["correct.instruction_label"]) as HTMLInputElement).value).toBe("");
+    expect(document.querySelectorAll("mark")).toHaveLength(0);
+  });
+
+  it("removes a remark and its highlight so it is not sent", async () => {
+    const rewritten = aDraft([anAnswer({ text: "Nouveau texte.", status: "pending" }), second]);
+    const { calls, words } = await openCorrect({ [REWRITE]: rewritten });
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    addRemark("Pourquoi ce poste ?", "les quais", "Trop vague", words);
+    addRemark("Pourquoi ce poste ?", "20 %", "Chiffre à expliquer", words);
+    fireEvent.click(question.getByRole("button", { name: words["correct.remark_remove"].replace("{passage}", "les quais") }));
+
+    expect(question.queryByText("Trop vague")).toBeNull();
+    expect(Array.from(document.querySelectorAll("mark")).map((m) => m.textContent)).toEqual(["20 %"]);
+
+    fireEvent.click(screen.getByRole("button", { name: words["correct.rewrite"] }));
+    await screen.findByText("Nouveau texte.");
+    expect(calls.find((c) => c.path.endsWith("/rewrite"))?.body).toEqual({
+      remarks: [{ answer_id: 1, passage: "20 %", text: "Chiffre à expliquer", keep: true }],
+    });
+  });
+
+  it("keeps the button busy while rewriting, preserves remarks on failure, and retries cleanly", async () => {
+    let rejectCall: () => void = () => {};
+    let attempt = 0;
+    const rewritten = aDraft([anAnswer({ text: "Texte réécrit.", status: "pending" }), second]);
+    const { calls, words } = await openCorrect({
+      [REWRITE]: () =>
+        ++attempt === 1
+          ? new Promise<Response>((resolve) => (rejectCall = () => resolve(new Response("bad gateway", { status: 502 }))))
+          : rewritten,
+    });
+
+    addRemark("Pourquoi ce poste ?", "les quais", "Trop vague", words);
+    fireEvent.change(screen.getByLabelText(words["correct.instruction_label"]), { target: { value: "Plus court" } });
+    fireEvent.click(screen.getByRole("button", { name: words["correct.rewrite"] }));
+
+    const busy = (await screen.findByRole("button", { name: words["correct.rewriting"] })) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(busy);
+    expect(calls.filter((c) => c.path.endsWith("/rewrite"))).toHaveLength(1);
+
+    rejectCall();
+    expect((await screen.findByRole("alert")).textContent).toBe(words["correct.rewrite_failed"]);
+    expect(answerNamed("Pourquoi ce poste ?").getByText("Trop vague")).toBeTruthy();
+    expect(answerNamed("Pourquoi ce poste ?").getByText("les quais").tagName).toBe("MARK");
+    expect((screen.getByLabelText(words["correct.instruction_label"]) as HTMLInputElement).value).toBe("Plus court");
+
+    fireEvent.click(screen.getByRole("button", { name: words["correct.rewrite"] }));
+    await screen.findByText("Texte réécrit.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls.filter((c) => c.path.endsWith("/rewrite"))).toHaveLength(2);
+  });
+
+  it.each(["fr", "en"] as const)(
+    "supports keyboard selection with Shift + arrows, Enter to open the bubble, and accessible names in %s",
+    async (language) => {
+      const { words } = await openCorrect({}, language);
+      const question = answerNamed("Pourquoi ce poste ?");
+      const area = question.getByRole("region", { name: words["correct.highlight_area"].replace("{label}", "Pourquoi ce poste ?") });
+
+      area.focus();
+      for (let i = 0; i < 5; i++) fireEvent.keyDown(area, { key: "ArrowRight" });
+      for (let i = 0; i < 8; i++) fireEvent.keyDown(area, { key: "ArrowRight", shiftKey: true });
+      fireEvent.keyDown(area, { key: "Enter" });
+
+      const dialog = question.getByRole("dialog", { name: words["correct.remark_bubble"] });
+      expect(within(dialog).getByText(words["correct.remark_passage"].replace("{passage}", "organisé"))).toBeTruthy();
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(question.queryByRole("dialog")).toBeNull();
+
+      fireEvent.keyDown(area, { key: "Enter" });
+      const reopen = within(question.getByRole("dialog", { name: words["correct.remark_bubble"] }));
+      fireEvent.change(reopen.getByLabelText(words["correct.remark_label"]), { target: { value: "Verbe faible" } });
+      fireEvent.click(reopen.getByRole("button", { name: words["correct.save"] }));
+
+      expect(question.getByText("organisé").tagName).toBe("MARK");
+      expect(question.getByText("Verbe faible")).toBeTruthy();
+      expect(question.getByRole("button", { name: words["correct.remark_remove"].replace("{passage}", "organisé") })).toBeTruthy();
+    },
+  );
+
+  it("disables Rewrite when empty and sends an instruction alone when typed", async () => {
+    const rewritten = aDraft([anAnswer({ text: "Direct.", status: "pending" }), second]);
+    const { calls, words } = await openCorrect({ [REWRITE]: rewritten });
+    const button = screen.getByRole("button", { name: words["correct.rewrite"] }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(words["correct.instruction_label"]), { target: { value: "  Ton plus direct  " } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+
+    await screen.findByText("Direct.");
+    expect(calls.find((c) => c.path.endsWith("/rewrite"))?.body).toEqual({ instruction: "Ton plus direct" });
+  });
+
+  it("closes an open bubble when editing or when the answer text changes, and handles container-level selections", async () => {
+    const shortLetter: Answer = { ...second, text: "Version courte.", sentences: [{ text: "Version courte.", facts: [] }] };
+    const { words } = await openCorrect({ "POST /api/applications/1/draft/2/short": shortLetter });
+    const letter = answerNamed("Lettre de motivation");
+    const area = letter.getByRole("region", { name: words["correct.highlight_area"].replace("{label}", "Lettre de motivation") });
+
+    const range = document.createRange();
+    range.setStart(area, 0);
+    range.setEnd(area, 1);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    fireEvent.mouseUp(area);
+    expect(within(letter.getByRole("dialog", { name: words["correct.remark_bubble"] })).getByText(words["correct.remark_passage"].replace("{passage}", second.text))).toBeTruthy();
+
+    fireEvent.click(letter.getByRole("button", { name: words["correct.edit"] }));
+    expect(letter.queryByRole("dialog")).toBeNull();
+    fireEvent.click(letter.getByRole("button", { name: words["correct.cancel"] }));
+    expect(letter.queryByRole("dialog")).toBeNull();
+
+    selectPassage(area, "Votre quai");
+    expect(letter.getByRole("dialog", { name: words["correct.remark_bubble"] })).toBeTruthy();
+    fireEvent.click(letter.getByRole("button", { name: words["correct.short"] }));
+    await letter.findByText("Version courte.");
+    expect(letter.queryByRole("dialog")).toBeNull();
   });
 });
