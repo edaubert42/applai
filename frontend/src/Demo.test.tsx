@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { ApplicationTrace } from "./api";
-import { aControl, aCosts, aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
+import { aBench, aControl, aCosts, aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -25,6 +25,7 @@ function renderApp(demo: boolean, language: "fr" | "en" = "fr", routes: Record<s
     "GET /api/applications/3/review": aFormReview({ application_id: 3, offer_id: 3, title: "Analyste logistique", state: "validated" }),
     "GET /api/control": aControl(),
     "GET /api/costs": aCosts(),
+    "GET /api/bench": aBench(),
     ...routes,
   });
   if (language === "en") localStorage.setItem("applai.language", "en");

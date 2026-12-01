@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applai import browser, correct, demo_fill, notion, reread, review_form, trace, validation
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
+from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.capture import find_form
 from applai.control import Control, level_rates
 from applai.costs import Costs, costs
@@ -722,6 +723,15 @@ def control(session: _Session, request: Request) -> Control:
 def agent_costs(session: _Session) -> Costs:
     """What the agents cost since the start, from the trace: volumes, averages, per agent."""
     return costs(session, LOCAL_USER_ID)
+
+
+@api.get("/bench")
+def bench() -> BenchResults:
+    """Measured public bench entries from bench/results/triage.json, or empty when none yet."""
+    try:
+        return bench_results()
+    except BenchError as error:
+        raise HTTPException(500, str(error)) from None
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.
