@@ -158,7 +158,7 @@ def describe_offer(
         if getattr(details, name) is not None and getattr(offer, name) in (None, ""):
             setattr(offer, name, getattr(details, name))
     candidates = [urljoin(base, url) for url in (*details.logos, "/favicon.ico")]
-    offer.logo = _logo(http, offer.company, candidates, data_dir / LOGOS_DIR)
+    offer.logo = download_logo(http, offer.company, candidates, data_dir / LOGOS_DIR)
     offer.detail_error = None
     move(session, offer, OfferState.DESCRIBED, Actor.WATCH)
 
@@ -237,7 +237,9 @@ def is_consent_wall(text: str) -> bool:
     return any(opening in text for opening in _CONSENT_WALLS)
 
 
-def _logo(http: httpx2.Client, company: str, candidates: list[str], logos: Path) -> str | None:
+def download_logo(
+    http: httpx2.Client, company: str, candidates: list[str], logos: Path
+) -> str | None:
     """The company's logo file in logos, downloaded from the first candidate that is one."""
     stem = slugify(company)
     if not stem:
