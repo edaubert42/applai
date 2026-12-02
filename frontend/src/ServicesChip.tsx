@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Services } from "./api";
 import { serverMessage } from "./server-message";
 import { STATE_DOT, serviceHint, serviceName, worstState } from "./service-state";
@@ -8,7 +8,7 @@ const SERVICES_MS = 60_000;
 
 /**
  * The worst state of /api/services, in the header: a dot, and when not green a button that counts and
- * names the services at fault and opens their errors, with a link to Réglages. It asks again each time scanEnds changes, each return of
+ * names the services at fault and opens their errors, with a link to Réglages; a click outside closes them. It asks again each time scanEnds changes, each return of
  * the window's focus and each minute.
  */
 export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: number; onOpenSettings: () => void }) {
@@ -17,6 +17,7 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
   const [open, setOpen] = useState(false);
   const [asks, setAsks] = useState(0);
   const ask = useCallback(() => setAsks((count) => count + 1), []);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let current = true;
@@ -38,6 +39,12 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
       clearInterval(timer);
     };
   }, [ask]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => box.current?.contains(event.target as Node) || setOpen(false);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
 
   if (!services) return null;
   const { state, at_fault } = worstState(services);
@@ -49,7 +56,7 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
   const label = t(`services.${state}`, { names });
   const text = state === "red" ? t("services.chip.red", { n }) : t(`services.chip.orange.${n === 1 ? "one" : "other"}`, { n });
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <button
         type="button"
         aria-label={label}
