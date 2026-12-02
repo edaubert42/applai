@@ -68,7 +68,7 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
               <li key={service.id}>
                 <p className="font-semibold">
                   {serviceName(service.id, lookup)}
-                  {service.last_error_at && <span className="font-normal text-muted"> · {formatTime(service.last_error_at)}</span>}
+                  {service.last_error_at && <span className="ml-2 font-normal text-muted">{formatTime(service.last_error_at)}</span>}
                 </p>
                 <p>{service.last_error ? serverMessage(service.last_error, lookup) : serviceHint(service, lookup)}</p>
               </li>

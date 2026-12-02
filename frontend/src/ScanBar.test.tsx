@@ -51,14 +51,16 @@ describe("the header's services chip", () => {
     fireEvent.click(chip);
 
     expect(chip.getAttribute("aria-expanded")).toBe("true");
-    const items = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
+    const items = within(screen.getByRole("list", { name: fr["services.errors"] }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
     const time = new Date(at).toLocaleString("fr", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     expect(items).toHaveLength(2);
-    expect(items[0].textContent).toContain(time);
-    expect(items[0].textContent).toContain(fr["settings.service.alert_wttj"]);
-    expect(items[0].textContent).toContain(fr["message.send_captcha"]);
-    expect(items[1].textContent).toContain(fr["settings.service.triage"]);
-    expect(items[1].textContent).toContain("Check Claude login, API key, or quota."); // no error recorded: its hint
+    expect(items[0]).toContain(time);
+    expect(items[0]).toContain(fr["settings.service.alert_wttj"]);
+    expect(items[0]).toContain(fr["message.send_captcha"]);
+    expect(items[1]).toContain(fr["settings.service.triage"]);
+    expect(items[1]).toContain("Check Claude login, API key, or quota."); // no error recorded: its hint
   });
 
   it("leads to Réglages from the open list, and closes it on a second click", async () => {

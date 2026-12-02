@@ -26,7 +26,7 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.cv_tailoring import AGENT, CV_TAILORING_MODEL
+from applai.cv_tailoring import AGENT, CV_TAILORING_MODEL, SYSTEM_PROMPT
 from applai.database import open_database
 from applai.drafting import draft_application
 from applai.models import AgentRun, Application, CvChange, Offer
@@ -239,6 +239,11 @@ def test_cv_tailoring_runs_on_the_demo_candidate_as_it_is(tmp_path: Path):
         assert _run(engine).outcome == "ok"
     finally:
         engine.dispose()
+
+
+def test_the_photo_reason_is_asked_in_french():
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "photo_reason says why in one sentence, in French" in prompt
 
 
 def test_an_agent_error_still_drafts_the_application_with_no_change(engine: Engine, data_dir: Path):
