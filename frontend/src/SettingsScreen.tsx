@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
 import { ServiceLogo } from "./ServiceLogo";
-import { modelName, serviceName } from "./service-state";
+import { modelName, serviceHint, serviceName } from "./service-state";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
@@ -185,8 +185,7 @@ function ServiceRow({ service, category }: { service: Service; category: Categor
   const { t, lookup } = useSettings();
   const name = serviceName(service.id, lookup);
   const state = t(`settings.state.${service.state}`);
-  // A hint that is no code (a settings file's own error) is shown as the API sent it.
-  const hint = service.state !== "green" && service.hint ? (lookup(`settings.hint.${service.hint}`) ?? service.hint) : null;
+  const hint = serviceHint(service, lookup);
   const sub = [service.model && modelName(service.model), hint].filter(Boolean).join(" · ");
 
   return (

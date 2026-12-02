@@ -82,7 +82,8 @@ the candidate you may rely on, the candidate's photo rule and grammatical gender
   most 30 characters, in the CV's language and the candidate's grammatical gender. Never two
   forms: no "H/F", "F/H", "(e)", "/" or a middle dot.
 - photo: "with" or "without", by the candidate's photo rule applied to the offer; "unknown"
-  when the rule or the offer does not settle it. photo_reason says why in one sentence.
+  when the rule or the offer does not settle it. photo_reason says why in one sentence, in
+  French, whatever the CV's language.
 - changes, each naming what it changes by its path in the CV, as experience[0].bullets[2]:
   - reorder: order lists the indexes of a list's items in their new order, each once. The
     path names a list of bullets (experience[1].roles[0].bullets) or skills.

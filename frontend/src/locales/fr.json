@@ -83,6 +83,7 @@
   "services.red": "En panne : {names} · voir les Réglages",
   "services.orange": "Erreur récente : {names} · voir les Réglages",
   "services.green": "Tous les services fonctionnent",
+  "services.errors": "Erreurs récentes des services",
   "services.chip.red": "{n} en panne",
   "services.chip.orange.one": "{n} erreur récente",
   "services.chip.orange.other": "{n} erreurs récentes",
