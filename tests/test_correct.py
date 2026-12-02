@@ -385,6 +385,60 @@ def test_answers_checked_moves_drafted_once_every_answer_is_accepted_or_edited(
     assert client.post(f"{url}/answers-checked").status_code == 409  # no longer drafted
 
 
+NO_START = "Les faits ne disent pas quand je peux commencer."
+START = "Je peux commencer le 4 janvier."
+
+
+def test_the_gate_refuses_a_missing_answer_until_the_candidate_writes_its_text(
+    engine: Engine, client: TestClient
+):
+    application_id, [why, project] = _drafted(engine)
+    with Session(engine) as session, session.begin():  # as Drafting stores a missing answer
+        answer = session.get_one(DraftAnswer, project)
+        answer.sentences, answer.text, answer.status, answer.missing = [], "", "missing", NO_START
+    url = f"/api/applications/{application_id}"
+    client.post(f"{url}/draft/{why}", json={"decision": "accept"})
+
+    shown = client.get(f"{url}/draft").json()["answers"][1]
+    accepted = client.post(f"{url}/draft/{project}", json={"decision": "accept"})
+    early = client.post(f"{url}/answers-checked")
+    state = _application_state(engine, application_id)
+    written = client.post(f"{url}/draft/{project}", json={"decision": "edit", "text": START})
+    checked = client.post(f"{url}/answers-checked")
+
+    assert (shown["status"], shown["missing"], shown["text"]) == ("missing", NO_START, "")
+    assert (accepted.status_code, early.status_code, state) == (409, 409, "drafted")
+    assert written.status_code == 200
+    assert (written.json()["status"], written.json()["edited_text"]) == ("edited", START)
+    assert checked.status_code == 204
+    assert _application_state(engine, application_id) == "answers_checked"
+
+
+@pytest.mark.parametrize("backend", [FakeBackend([AgentResult(
+    output={"answers": {"1": {"missing": NO_START}}},
+    usage=Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=60),
+)])])  # fmt: skip
+def test_a_rejected_answer_no_fact_answers_comes_back_missing_for_the_candidate_to_write(
+    engine: Engine, client: TestClient, backend: FakeBackend
+):
+    application_id, [_, project] = _drafted(engine)
+    url = f"/api/applications/{application_id}/draft/{project}"
+
+    rejected = client.post(url, json={"decision": "reject", "reason": REASON})
+
+    assert rejected.status_code == 200
+    assert (rejected.json()["status"], rejected.json()["missing"]) == ("missing", NO_START)
+    answer = _answer(engine, project)
+    assert (answer.status, answer.text, answer.sentences) == ("missing", "", [])
+    assert [spec.name for spec in backend.specs] == ["drafting"]  # nothing to judge
+    assert client.post(url, json={"decision": "accept"}).status_code == 409
+
+
+def _application_state(engine: Engine, application_id: int) -> str:
+    with Session(engine) as session:
+        return session.get_one(Application, application_id).state
+
+
 LETTER_FIELDS: list[dict[str, Any]] = [
     {"label": WHY, "type": "textarea", "required": True, "options": []},
     {"label": "Lettre de motivation", "type": "textarea", "required": False, "options": []},

@@ -22,7 +22,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usa
 from applai.app import create_app
 from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
-from applai.drafting import draft_application
+from applai.drafting import draft_application, drafted_fields
 from applai.filling import FILLING_MODEL, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Profile, ProfileError, load_profile
@@ -189,6 +189,25 @@ def test_the_offer_s_contract_and_source_settle_the_contract_sought_and_how_it_w
     assert "which contract the candidate seeks" in sonnet.specs[0].system_prompt
     planned = _planned(engine, application_id)
     assert (planned[6], planned[7]) == (("choose", ["Stage"]), ("choose", ["JobTeaser"]))
+
+
+HEARD = [_field("How did you hear about us?", "text"),  # fields 6 and 7
+         _field("Comment avez-vous connu cette offre ?", "textarea")]  # fmt: skip
+
+
+def test_a_question_on_where_the_offer_was_found_is_not_drafted_and_filled_with_its_source(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, [*IDENTITY, *HEARD], offer_values=INTERNSHIP)
+    no_run = FakeBackend([])
+
+    plan_fill(AgentRunner(no_run), engine, data_dir, application_id, load_profile(data_dir))
+
+    assert drafted_fields([*IDENTITY, *HEARD]) == ([], None)
+    assert drafted_fields([*IDENTITY, QUESTION, *HEARD]) == ([6], None)
+    assert no_run.specs == []
+    planned = _planned(engine, application_id)
+    assert (planned[6], planned[7]) == (("fill", "JobTeaser"), ("fill", "JobTeaser"))
 
 
 def test_a_contract_not_among_the_targets_is_not_sent_and_an_unnamed_source_is_left_null(

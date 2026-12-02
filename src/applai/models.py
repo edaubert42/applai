@@ -237,7 +237,9 @@ class DraftAnswer(Base):
     letter's also {paragraph}, its index; text is them joined without the facts' ids, a
     letter's paragraphs by blank lines between its greeting and sign-off (applai.drafting).
     status is pending until the candidate's label
-    (applai.correct); edited_text is the candidate's, when they edited it.
+    (applai.correct); edited_text is the candidate's, when they edited it. An answer no fact
+    backs has no sentence, an empty text, the status missing, and in missing what the facts do
+    not say, until the candidate writes its text.
     """
 
     __tablename__ = "draft_answers"
@@ -253,6 +255,7 @@ class DraftAnswer(Base):
     text: Mapped[str]
     edited_text: Mapped[str | None]
     status: Mapped[str] = mapped_column(server_default="pending")  # accepted, edited, rejected
+    missing: Mapped[str | None]  # what the facts do not say, for a missing answer
     # The judge's unsupported sentences, [{sentence, reason}]; None if it did not judge.
     judge_issues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)

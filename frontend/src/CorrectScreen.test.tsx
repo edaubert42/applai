@@ -203,6 +203,27 @@ describe("deciding on an answer", () => {
     ]);
   });
 
+  it("shows a missing answer's reason and a text box, and sends the text the candidate writes", async () => {
+    const reason = "Les faits ne donnent pas de date de début.";
+    const missing = anAnswer({ sentences: [], text: "", status: "missing", missing: reason });
+    const written = { ...missing, status: "edited" as const, edited_text: "Dès le 4 janvier." };
+    const { calls, words } = await openCorrect({ [decision(1)]: written }, "fr", aDraft([missing]));
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    expect(question.getByText(`À compléter : ${reason}`)).toBeTruthy();
+    expect(question.queryByRole("button", { name: words["correct.accept"] })).toBeNull();
+    expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(question.getByLabelText(words["correct.missing_text"]), { target: { value: "Dès le 4 janvier." } });
+    fireEvent.click(question.getByRole("button", { name: words["correct.save"] }));
+
+    expect(await question.findByText(words["correct.status.edited"])).toBeTruthy();
+    expect(question.getByText("Dès le 4 janvier.")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/draft/1", body: { decision: "edit", text: "Dès le 4 janvier." } },
+    ]);
+    expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("sends an edit without a reason when none is typed", async () => {
     const edited = anAnswer({ status: "edited", edited_text: "Court." });
     const { calls, words } = await openCorrect({ [decision(1)]: edited });

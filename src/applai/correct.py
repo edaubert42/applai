@@ -95,6 +95,7 @@ class Answer(BaseModel):
     text: str  # as drafted
     edited_text: str | None
     status: AnswerStatus
+    missing: str | None  # what the facts do not say: the candidate writes the text
     warnings: list[str]  # the judge's: shown to the candidate, they never block the gate
 
 
@@ -220,7 +221,7 @@ def answer_view(answer: DraftAnswer, profile: Profile) -> Answer:
     return Answer(id=answer.id, kind=answer.kind, field_index=answer.field_index,
                   label=answer.label, sentences=sentences, text=answer.text,
                   edited_text=answer.edited_text, status=AnswerStatus(answer.status),
-                  warnings=judge_warnings(answer.judge_issues))  # fmt: skip
+                  missing=answer.missing, warnings=judge_warnings(answer.judge_issues))  # fmt: skip
 
 
 def _cv_changes(session: Session, application_id: int) -> list[CvChange]:
@@ -285,11 +286,12 @@ def decide(
     """Record the candidate's decision on an answer as a label, and set the answer's status.
 
     A rejected answer stays rejected until it is drafted again: it can be rejected again or
-    edited, not accepted, which would accept the text the candidate rejected. A label names its
+    edited, not accepted, which would accept the text the candidate rejected; a missing answer,
+    which has no text, is not accepted either: the candidate writes it. A label names its
     answer; a reject's keeps the text rejected. Rejecting again an answer whose redraft failed
     is a retry: its label takes the new reason, and no second label is recorded. Raises
-    NotFound, and GateRefused when the application is not drafted or a rejected answer is
-    accepted.
+    NotFound, and GateRefused when the application is not drafted or a rejected or missing
+    answer is accepted.
     """
     application = _application(session, user_id, application_id)
     answer = session.get(DraftAnswer, answer_id)
@@ -300,6 +302,8 @@ def decide(
     refuse_earlier(session, application, answer)
     if answer.status == AnswerStatus.REJECTED and request.decision == AnswerDecision.ACCEPT:
         raise GateRefused(f"Answer {answer_id} was rejected: edit it or reject it again.")
+    if answer.status == AnswerStatus.MISSING and request.decision == AnswerDecision.ACCEPT:
+        raise GateRefused(f"Answer {answer_id} has no text: write it.")
     rejects = request.decision == AnswerDecision.REJECT
     if rejects and answer.status == AnswerStatus.REJECTED:
         query = select(Label).where(Label.answer_id == answer.id).order_by(Label.id.desc())

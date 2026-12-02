@@ -10,7 +10,8 @@ const RESOLVED = ["accepted", "edited"];
 
 /**
  * The Correct screen: the drafted answers of one application, to accept, edit or reject one
- * by one, then the answers gate. Nothing here fills or sends the form.
+ * by one, or to write when no fact answered them (missing), then the answers gate. Nothing
+ * here fills or sends the form.
  */
 export default function CorrectScreen({
   row,
@@ -273,18 +274,40 @@ function AnswerCard({
           {t("correct.warning", { warning: serverMessage(warning, lookup) })}
         </p>
       ))}
-      <AnswerHighlights
-        answerId={answer.id}
-        answerLabel={answer.label}
-        text={shown}
-        remarks={remarks}
-        disabled={busy || rewriting || mode !== "view"}
-        onAddRemark={onAddRemark}
-        onRemoveRemark={onRemoveRemark}
-      />
+      {answer.status === "missing" && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            send({ decision: "edit", text });
+          }}
+          className="space-y-3"
+        >
+          <p role="note" className="text-sm [overflow-wrap:anywhere]">
+            {t("correct.missing", { missing: answer.missing ?? "" })}
+          </p>
+          <label className="block space-y-1">
+            <span className="text-sm text-muted">{t("correct.missing_text")}</span>
+            <textarea value={text} rows={4} onChange={(event) => setText(event.target.value)} className={field} />
+          </label>
+          <button type="submit" disabled={busy || rewriting || !text.trim()} className={button}>
+            {t("correct.save")}
+          </button>
+        </form>
+      )}
+      {answer.status !== "missing" && (
+        <AnswerHighlights
+          answerId={answer.id}
+          answerLabel={answer.label}
+          text={shown}
+          remarks={remarks}
+          disabled={busy || rewriting || mode !== "view"}
+          onAddRemark={onAddRemark}
+          onRemoveRemark={onRemoveRemark}
+        />
+      )}
       <Facts sentences={answer.sentences} />
 
-      {mode === "view" && (
+      {mode === "view" && answer.status !== "missing" && (
         <div className="flex flex-wrap gap-3">
           {answer.status !== "accepted" && (
             <button
