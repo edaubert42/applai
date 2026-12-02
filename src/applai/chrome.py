@@ -37,20 +37,11 @@ def hook_settings(directory: Path, form_url: str | None, offer_url: str) -> Path
     command = shlex.join([sys.executable, "-I", "-m", "applai.chrome_hook", str(state)])
     hook = [{"type": "command", "command": command}]
     settings = directory / "chrome-settings.json"
-    settings.write_text(
-        json.dumps(
-            {
-                "hooks": {
-                    "PreToolUse": [{"matcher": f"^{PREFIX}.*$", "hooks": hook}],
-                    "PostToolUse": [
-                        {"matcher": f"^{PREFIX}tabs_(context|create)_mcp$", "hooks": hook}
-                    ],
-                    "PostToolUseFailure": [
-                        {"matcher": f"^{PREFIX}tabs_create_mcp$", "hooks": hook}
-                    ],
-                }
-            },
-            indent=2,
-        )
-    )
+    matchers = {
+        "PreToolUse": ".*",
+        "PostToolUse": "tabs_(context|create)_mcp",
+        "PostToolUseFailure": "tabs_create_mcp",
+    }
+    hooks = {e: [{"matcher": f"^{PREFIX}{m}$", "hooks": hook}] for e, m in matchers.items()}
+    settings.write_text(json.dumps({"hooks": hooks}, indent=2))
     return settings

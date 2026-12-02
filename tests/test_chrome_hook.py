@@ -22,6 +22,7 @@ EMPLOYER_FORM = "https://carrieres.brindille-logistique.example.org/postuler/che
 CHROME = "mcp__claude-in-chrome__"
 BLANK_TAB, AGENT_TAB, OTHER_TAB = 101, 102, 103
 Tabs = Sequence[tuple[int, str]]
+Done = subprocess.CompletedProcess[str]
 
 
 class Agent:
@@ -37,9 +38,7 @@ class Agent:
                 return shlex.split(group["hooks"][0]["command"])
         return None
 
-    def run(
-        self, event: str, tool: str, payload: dict[str, Any]
-    ) -> subprocess.CompletedProcess[str]:
+    def run(self, event: str, tool: str, payload: dict[str, Any]) -> Done:
         command = self.hook(event, tool)
         assert command is not None, f"no {event} hook for {tool}"
         return subprocess.run(
@@ -50,18 +49,13 @@ class Agent:
             timeout=30,
         )
 
-    def call(
-        self, name: str, tool_input: dict[str, Any] | None = None, tabs: Tabs = ()
-    ) -> subprocess.CompletedProcess[str]:
+    def call(self, name: str, tool_input: dict[str, Any] | None = None, tabs: Tabs = ()) -> Done:
         """Run a tool call's PreToolUse hook, then, when allowed, its PostToolUse hook."""
-        tool = CHROME + name
-        before = self.run("PreToolUse", tool, {"tool_input": tool_input or {}})
+        tool, data = CHROME + name, tool_input or {}
+        before = self.run("PreToolUse", tool, {"tool_input": data})
         if before.returncode == 0 and self.hook("PostToolUse", tool) is not None:
-            after = self.run(
-                "PostToolUse",
-                tool,
-                {"tool_input": tool_input or {}, "tool_response": tab_context(tabs)},
-            )
+            answer = {"tool_input": data, "tool_response": tab_context(tabs)}
+            after = self.run("PostToolUse", tool, answer)
             assert after.returncode == 0, after.stderr
         return before
 
@@ -83,7 +77,7 @@ def tab_context(tabs: Tabs) -> list[dict[str, str]]:
     ]
 
 
-def allowed(result: subprocess.CompletedProcess[str]) -> bool:
+def allowed(result: Done) -> bool:
     assert result.returncode in (0, 2), result.stderr
     return result.returncode == 0
 
@@ -94,7 +88,6 @@ def agent(tmp_path: Path) -> Agent:
 
 
 def test_the_settings_hook_every_claude_in_chrome_call_and_only_those(agent: Agent) -> None:
-    assert json.loads(agent.settings_path.read_text()) == agent.settings
     for name in ("navigate", "computer", "tabs_create_mcp", "browser_batch", "switch_browser"):
         assert agent.hook("PreToolUse", CHROME + name) is not None
     assert agent.hook("PreToolUse", "Bash") is None

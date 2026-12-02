@@ -5,24 +5,19 @@ as `python -I -m applai.chrome_hook <state file>` before each Claude in Chrome c
 and after each that lists the tab group (PostToolUse). It imports only the standard library,
 so it starts fast.
 
-Before a call:
-- tabs_context_mcp passes: it only lists the agent's tab group.
-- tabs_create_mcp passes once, after a tab context: the agent opens one tab.
-- tabs_close_mcp passes only for a blank tab listed before the agent opened its own: the one
-  Claude in Chrome opens with a new tab group.
-- Any other call passes only with the agent's tab as its tabId (browser_batch has none). A
-  navigate's url must then be on an allowed host, or be back or forward in the tab's history.
-
+Before a call: tabs_context_mcp passes; tabs_create_mcp passes once, after a tab context;
+tabs_close_mcp passes only for a blank tab listed before the agent opened its own (the one Claude
+in Chrome opens with a new tab group). Any other call passes only with the agent's tab as its
+tabId (browser_batch has none); a navigate's url must be on an allowed host, or back or forward.
 After a tabs_create_mcp that failed (PostToolUseFailure), the agent may call it again.
 
 After a call, the tabs it lists ({"availableTabs": [...]} in a text of its answer) are recorded.
 The agent's tab is the one tab listed after its tabs_create_mcp and not before; two new tabs are
 not told apart, so the agent's tab stays unknown and every call on a tab is refused.
 
-A refusal exits 2 with its reason on stderr: Claude Code shows it to the agent instead of running
-the call. Anything unreadable (the call, the state file) refuses too: an error never lets a call
-through, and a refused call changes nothing. The state file is locked while a hook reads and
-writes it, as Claude Code may run several hooks at once.
+A refusal exits 2 with its reason on stderr, which Claude Code shows to the agent instead of
+running the call. Anything unreadable (the call, the state file) refuses too, and a refused call
+changes nothing. The state file is locked while a hook runs, as hooks may run at once.
 """
 
 import fcntl
@@ -126,13 +121,14 @@ def _listed_tabs(response: object) -> list[tuple[int, str]] | None:
     answer = cast(dict[str, object], response)
     listed = answer.get("availableTabs")
     if isinstance(listed, list):
-        tabs: list[tuple[int, str]] = []
-        for item in cast(list[object], listed):
-            entry = cast(dict[str, object], item) if isinstance(item, dict) else {}
-            tab_id, url = entry.get("tabId"), entry.get("url")
-            if isinstance(tab_id, int) and _is_tab(tab_id) and isinstance(url, str):
-                tabs.append((tab_id, url))
-        return tabs
+        entries = [
+            cast(dict[str, Any], e) for e in cast(list[object], listed) if isinstance(e, dict)
+        ]
+        return [
+            (e["tabId"], e["url"])
+            for e in entries
+            if _is_tab(e.get("tabId")) and isinstance(e.get("url"), str)
+        ]
     text = answer.get("text")
     return _listed_tabs(text if isinstance(text, str) else answer.get("content"))
 
