@@ -66,7 +66,10 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
 
   useEffect(() => {
     let current = true;
-    api.writingRules().then((loaded) => current && setRules(loaded), () => current && setLoadFailed(true));
+    // A rule added before this answer arrives stays first, and once if the answer holds it too.
+    const merge = (loaded: WritingRule[]) => (old: WritingRule[] | null) =>
+      old === null ? loaded : [...old.filter((r) => !loaded.some((l) => l.id === r.id)), ...loaded];
+    api.writingRules().then((loaded) => current && setRules(merge(loaded)), () => current && setLoadFailed(true));
     return () => { current = false; };
   }, []);
 

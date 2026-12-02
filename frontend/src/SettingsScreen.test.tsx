@@ -245,6 +245,30 @@ describe("the Settings page", () => {
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
   });
 
+  it.each([
+    ["without", [] as number[]],
+    ["with", [3]],
+  ])("keeps a rule added before the rules load, shown once, when the load answers %s it", async (_, ids) => {
+    const older = aWritingRule({ id: 1 });
+    const added = aWritingRule({ id: 3, passage: "", text: "style direct", application_id: null, title: null, company: null });
+    let answerLoad: (rules: unknown) => void = () => {};
+    await openPage("fr", {
+      "GET /api/services": services,
+      "GET /api/writing-rules": () => new Promise((resolve) => { answerLoad = resolve; }),
+      "POST /api/writing-rules": added,
+    });
+    const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
+
+    fireEvent.change(section.getByLabelText(fr["settings.rules.new"]), { target: { value: "style direct" } });
+    fireEvent.click(section.getByRole("button", { name: fr["settings.rules.add"] }));
+    await section.findByText("style direct");
+    answerLoad([...(ids.includes(3) ? [added] : []), older]);
+
+    await vi.waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(2));
+    expect(section.getAllByText("style direct")).toHaveLength(1);
+    expect(section.getAllByRole("listitem")[0]?.textContent).toContain("style direct");
+  });
+
   it("shows an error when writing rules fail to load, edit or delete, and keeps state for retry", async () => {
     await openPage("fr", { "GET /api/services": services, "GET /api/writing-rules": new Response("err", { status: 500 }) });
     expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.rules.error"]);
