@@ -300,6 +300,10 @@ def test_sending_answers_403_in_demo_mode_and_the_application_does_not_move(
         application_id = _validated(client)
         answers = [
             ("authorize-send", client.post(f"/api/applications/{application_id}/authorize-send")),
+            ("validate-and-authorize", client.post(
+                f"/api/applications/{application_id}/validate-and-authorize",
+                json={"state": "validated"},
+            )),
             ("sent", client.post(f"/api/applications/{application_id}/sent")),
             ("sent outside", client.post(f"/api/applications/{application_id}/sent-outside")),
             ("sends", client.get("/api/browser/sends")),
@@ -329,8 +333,9 @@ def test_sending_answers_403_in_demo_mode_and_the_application_does_not_move(
     answers = _run_demo(monkeypatch, visit)
 
     assert [(name, code) for name, code, _ in answers] == [
-        ("authorize-send", 403), ("sent", 403), ("sent outside", 403), ("sends", 403),
-        ("send done", 403), ("send failed", 403), ("already applied", 403),
+        ("authorize-send", 403), ("validate-and-authorize", 403), ("sent", 403),
+        ("sent outside", 403), ("sends", 403), ("send done", 403), ("send failed", 403),
+        ("already applied", 403),
     ]  # fmt: skip
     assert {detail for _, _, detail in answers} == {"Refused: nothing is sent in the demo."}
 

@@ -4,16 +4,18 @@ After Review checks a filled form, the candidate checks the form in Chrome (reco
 fields corrected by hand as a correction at the form level, ADR 0004); the gate refuses a
 blocking problem of the review unless the note says why it is wrong, and an empty required
 field always (fill again, then a new review, clears it). The candidate then validates the full
-application, and marks it sent once submitted by hand (ADR 0003) — or marks a non-terminal
-application sent outside ApplAI, a send the candidate already made without it, or drops it,
+application and authorizes its send, the three in one click (validate_and_authorize), and may
+mark it sent once submitted by hand (ADR 0003) — or marks a non-terminal application sent
+outside ApplAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
 full-application level unless the offer closing is its only reason, which says nothing about
 the answers or the form. Functions write in the caller's session and do not commit.
 """
 
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from applai.capture import MAX_FIELDS, MAX_LABEL
@@ -39,6 +41,27 @@ class FormCheckedRequest(BaseModel):
         default_factory=list[_FieldLabel], max_length=MAX_FIELDS
     )
     note: str | None = Field(default=None, max_length=2000)
+
+
+class Refused(Exception):
+    """« Tout est bon, envoyer » refused: code is shown as message.<code> on the screen."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class ValidateAndAuthorizeRequest(FormCheckedRequest):
+    """The state the screen shows, refused as stale when the application left it, and the form
+    check recorded when that state is reviewed."""
+
+    state: Literal["reviewed", "form_checked", "validated"]
+
+    @model_validator(mode="after")
+    def _fields_only_when_reviewed(self) -> Self:
+        if self.state != ApplicationState.REVIEWED and (self.corrected_fields or self.note):
+            raise ValueError("the form is already checked: no corrected fields nor note")
+        return self
 
 
 class DropRequest(BaseModel):
@@ -83,19 +106,32 @@ def _record(
     return label
 
 
+# Why the form gate refuses, by code: the screen shows message.<code> in the candidate's language.
+_FORM_REFUSALS = {
+    "validation_review_pending": "its review has not arrived",
+    "validation_required_empty": "its review found a required field empty: fill the form again",
+    "validation_fill_again": (
+        "its review found an untailored CV or a gender marker: fill the form again"
+    ),
+    "validation_blocking": (
+        "its review found a blocking problem: fill the form again, or say in the note why"
+    ),
+}
+
+
 def _form_refused(app: Application, note: str | None) -> str | None:
-    """Why the form gate refuses: its review is not in, or found a blocking problem. A note
-    saying why lets a model's blocking problem through, never a code problem (empty required
-    field, untailored CV, gender marker): fill again."""
+    """Why the form gate refuses, as a code of _FORM_REFUSALS: its review is not in, or found a
+    blocking problem. A note saying why lets a model's blocking problem through, never a code
+    problem (empty required field, untailored CV, gender marker): fill again."""
     if app.review_problems is None:
-        return "its review has not arrived"  # a form filled again waits for the new one
+        return "validation_review_pending"  # a form filled again waits for the new one
     blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
     if REQUIRED_EMPTY in blocking:
-        return "its review found a required field empty: fill the form again"
+        return "validation_required_empty"
     if blocking & {NOT_TAILORED, GENDER}:
-        return "its review found an untailored CV or a gender marker: fill the form again"
+        return "validation_fill_again"
     if blocking and not (note or "").strip():
-        return "its review found a blocking problem: fill the form again, or say in the note why"
+        return "validation_blocking"
     return None
 
 
@@ -105,7 +141,8 @@ def check_form(
     """Record the form check label and move reviewed -> form_checked, once its review is in
     and holds no blocking problem the note does not answer (_form_refused)."""
     app = session.get(Application, application_id)
-    if app is not None and app.user_id == user_id and (why := _form_refused(app, request.note)):
+    if app is not None and app.user_id == user_id and (code := _form_refused(app, request.note)):
+        why = _FORM_REFUSALS[code]
         raise TransitionError(app, app.state, ApplicationState.FORM_CHECKED, Actor.CANDIDATE, why)
     fields = request.corrected_fields
     return _record(
@@ -120,6 +157,37 @@ def validate_application(session: Session, user_id: int, application_id: int) ->
     return _record(
         session, user_id, application_id, ApplicationState.VALIDATED, APPLICATION_LEVEL, "validated"
     )
+
+
+def validate_and_authorize(
+    session: Session, user_id: int, application_id: int,
+    request: ValidateAndAuthorizeRequest, now: datetime,
+) -> None:  # fmt: skip
+    """« Tout est bon, envoyer »: record the steps still missing among the form check,
+    final validation and the send authorization (ADR 0003), from the state the screen shows.
+
+    Raises Refused, and writes nothing once the caller rolls back, when the state is no longer
+    the screen's, the form is being filled again, the send is already authorized, or the form
+    gate refuses (_form_refused)."""
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise NotFound(application_id)
+    if app.state != request.state:
+        raise Refused("validation_stale")
+    if app.fill_again_at is not None:  # authorized on the new tab, once it is filled
+        raise Refused("validation_filling_again")
+    if app.send_authorized_at is not None:
+        raise Refused("validation_authorized")
+    if app.state == ApplicationState.REVIEWED and (code := _form_refused(app, request.note)):
+        raise Refused(code)
+    try:
+        if app.state == ApplicationState.REVIEWED:
+            check_form(session, user_id, application_id, request)
+        if app.state == ApplicationState.FORM_CHECKED:
+            validate_application(session, user_id, application_id)
+    except TransitionError:  # another request moved it since it was read
+        raise Refused("validation_stale") from None
+    app.send_authorized_at, app.send_error = now, None
 
 
 def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
