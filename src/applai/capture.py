@@ -249,7 +249,7 @@ def landed(url: str, http: httpx2.Client | None) -> str:
     try:
         response = http.get(url)
         response.raise_for_status()
-    except httpx2.HTTPError:
+    except (httpx2.HTTPError, httpx2.InvalidURL):
         return url
     if not response.history:
         return url

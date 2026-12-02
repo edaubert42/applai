@@ -714,3 +714,11 @@ def test_a_url_already_on_an_ats_is_stored_as_given_without_a_request(
     assert _paste(client, application_id, WORKDAY_JOB).status_code == 200
 
     assert (_form_url(engine, application_id), asked) == ((WORKDAY_JOB, None), [])
+
+
+def test_a_pasted_url_httpx_refuses_is_stored_as_pasted(engine: Engine, client: TestClient):
+    application_id = _accept(engine, client, BOARD)
+    bad = "https://exa\x00mple.org/form"  # passes the form's check, httpx refuses it
+
+    assert _paste(client, application_id, bad).status_code == 200
+    assert _form_url(engine, application_id) == (bad, None)
