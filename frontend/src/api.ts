@@ -66,6 +66,8 @@ export interface Card {
   reread_error: string | null; // one line: why the last read again failed
   contract_type: "permanent" | "fixed_term" | "internship" | "apprenticeship" | null;
   seen_at: string;
+  /** The latest application at the offer's company: "sent" for ApplAI's, else the Notion status as written. */
+  earlier_application: { company: string; title: string; status: string; count: number } | null;
 }
 
 /** The stages whose failure the board retries: the end of their endpoint's path. */

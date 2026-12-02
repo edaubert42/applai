@@ -202,7 +202,8 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
     """The cards of one view of the To review screen; a re-read ask nobody answered ends first."""
     reread.expire(session, browser.utc(request.app.state.clock()))
     session.commit()
-    return cards(session, LOCAL_USER_ID, view, min_score)
+    statuses = notion.applied_statuses(request.app.state.data_dir)
+    return cards(session, LOCAL_USER_ID, view, min_score, statuses)
 
 
 @api.post("/offers/{offer_id}/decision", status_code=201)

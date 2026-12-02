@@ -139,6 +139,16 @@ export function Header({ card, compact = false, onClose }: { card: Card; compact
           )}
         </div>
       </div>
+      {card.earlier_application && (
+        <p className="mt-4 rounded-2xl border border-unknown-border bg-background px-4 py-2 text-sm font-semibold text-unknown [overflow-wrap:anywhere]">
+          {t("card.earlierApplication", {
+            company: card.earlier_application.company,
+            title: card.earlier_application.title,
+            status: card.earlier_application.status === "sent" ? t("applications.state.sent") : card.earlier_application.status,
+          })}
+          {card.earlier_application.count > 1 && t("card.earlierApplicationMore", { n: card.earlier_application.count })}
+        </p>
+      )}
       {!compact && card.tags && (
         <ul className="mt-4 flex flex-wrap gap-2">
           {Object.values(card.tags).map((tag) => (

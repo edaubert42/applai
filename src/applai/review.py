@@ -17,6 +17,7 @@ records the send (applai.validation.mark_sent_outside) in the same transaction. 
 keeps the decline and its reason, and is never a correction: it says nothing about the Triage.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -27,8 +28,9 @@ from sqlalchemy.orm import Session
 
 from applai.cv import offer_contract_type
 from applai.details import ALERT_ONLY, MAX_PAGE_FAILURES
-from applai.models import Label, Offer, OfferState, Triage
-from applai.orchestrator import Actor, move
+from applai.models import Application, Label, Offer, OfferOrigin, OfferState, StateChange, Triage
+from applai.notion import SENT_STATUS, company_names
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.reread import rereadable
 
 OFFER_LEVEL = "offer"
@@ -94,6 +96,16 @@ class DecisionRequest(BaseModel):
         return Reason.ALREADY_APPLIED in self.reasons
 
 
+class EarlierApplication(BaseModel):
+    """The latest application at the offer's company: its offer's title and company, its
+    status (sent, or the old workflow's Notion status as written), and how many there are."""
+
+    company: str
+    title: str
+    status: str
+    count: int
+
+
 class Card(BaseModel):
     """An offer as the candidate reads it: the Triage card, when there is one, and the rule."""
 
@@ -120,16 +132,35 @@ class Card(BaseModel):
     # permanent, fixed_term, internship or apprenticeship, as applai.cv.offer_contract_type finds it
     contract_type: str | None = None
     seen_at: datetime | None = None  # when the offer was received (or added), in UTC
+    # Nothing is set aside for it: the candidate decides (applai.review.cards).
+    earlier_application: EarlierApplication | None = None
 
     @field_serializer("seen_at")
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def cards(session: Session, user_id: int, view: View, min_score: int) -> list[Card]:
+def cards(
+    session: Session,
+    user_id: int,
+    view: View,
+    min_score: int,
+    applied_statuses: Collection[str] = (SENT_STATUS,),
+) -> list[Card]:
     """The cards of a view: to_review best first, later newest label first, screened_out
     with the offers set aside by a rule first (newest first), then those below the threshold
-    by score."""
+    by score.
+
+    A card whose company the candidate already applied to carries that earlier application:
+    one sent by ApplAI, or one of the old workflow's offers with one of applied_statuses
+    (applai.notion.applied_statuses). Nothing is set aside for it.
+    """
+    found = _cards(session, user_id, view, min_score)
+    _mark_earlier(session, user_id, applied_statuses, found)
+    return found
+
+
+def _cards(session: Session, user_id: int, view: View, min_score: int) -> list[Card]:
     mine = (Offer.user_id == user_id,)
     match view:
         case View.TO_REVIEW:
@@ -173,6 +204,49 @@ def cards(session: Session, user_id: int, view: View, min_score: int) -> list[Ca
             return [_card(offer, triage) for offer, triage in by_rule] + [
                 _card(offer, triage) for offer, triage in below
             ]
+
+
+def _mark_earlier(
+    session: Session, user_id: int, applied_statuses: Collection[str], found: list[Card]
+) -> None:
+    last_change = (
+        select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
+        .group_by(StateChange.application_id)
+        .subquery()
+    )
+    sent = session.execute(
+        select(Offer, func.coalesce(last_change.c.at, Application.created_at))
+        .join(Application, Application.offer_id == Offer.id)
+        .outerjoin(last_change, last_change.c.application_id == Application.id)
+        .where(Application.user_id == user_id, Application.state == ApplicationState.SENT)
+    )
+    old_workflow = session.scalars(
+        select(Offer).where(
+            Offer.user_id == user_id,
+            Offer.origin == OfferOrigin.OLD_WORKFLOW,
+            Offer.notion_status.in_(applied_statuses),
+        )
+    )
+    # By offer id: (when, offer id, offer, status); an old workflow offer has no application.
+    earlier = {
+        offer.id: (changed_at, offer.id, offer, str(ApplicationState.SENT))
+        for offer, changed_at in sent
+    }
+    for offer in old_workflow:
+        earlier.setdefault(offer.id, (offer.updated_at, offer.id, offer, offer.notion_status or ""))
+    names = {offer_id: company_names(entry[2].company) for offer_id, entry in earlier.items()}
+    for card in found:
+        mine = company_names(card.company)
+        same = [
+            entry
+            for offer_id, entry in earlier.items()
+            if offer_id != card.id and mine & names[offer_id]
+        ]
+        if same:
+            _, _, offer, status = max(same, key=lambda entry: entry[:2])
+            card.earlier_application = EarlierApplication(
+                company=offer.company, title=offer.title, status=status, count=len(same)
+            )
 
 
 def _card(offer: Offer, triage: Triage | None, can_reread: bool = False) -> Card:

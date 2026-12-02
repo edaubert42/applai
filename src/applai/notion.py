@@ -198,6 +198,19 @@ def load_config(data_dir: Path | str | None = None) -> NotionConfig:
     raise NotionError("\n  ".join([f"{path}: refused", *problems]))
 
 
+def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
+    """The Notion statuses that say the candidate applied: sent_status and keep_statuses.
+
+    Without a readable notion.yaml, the default sent_status: the sync reports the file's
+    error where the candidate sees it, and the list that asks must still show.
+    """
+    try:
+        cfg = load_config(data_dir)
+    except NotionError:
+        return (SENT_STATUS,)
+    return (cfg.sent_status, *cfg.keep_statuses)
+
+
 def _missing_token() -> str:
     raise NotionError(f"{TOKEN_VARIABLE} is not set: set it to the Notion integration's token.")
 
@@ -317,7 +330,8 @@ def _norm_company(text: str) -> str:
     return " ".join(words)
 
 
-def _company_names(company: str) -> set[str]:
+def company_names(company: str) -> set[str]:
+    """The folded names a company goes by: two companies are the same when these meet."""
     names: set[str] = set()
     if outer := _norm_company(_PAREN.sub(" ", company)):
         names.add(outer)
@@ -338,7 +352,7 @@ def _same_company_and_role(
 ) -> bool:
     if not row_company or not row_title:
         return False
-    if not (_company_names(row_company) & _company_names(company)):
+    if not (company_names(row_company) & company_names(company)):
         return False
     ra, rb = _role_words(row_title), _role_words(title)
     return bool(ra and rb) and (ra <= rb or rb <= ra)

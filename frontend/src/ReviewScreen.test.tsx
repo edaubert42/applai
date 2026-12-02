@@ -965,3 +965,36 @@ describe("accepting an offer and loading counts", () => {
     expect(await screen.findByRole("tab", { name: fill(fr["review.tab.to_review"], { n: 1 }) })).toBeTruthy();
   });
 });
+
+describe("an offer from a company already applied to", () => {
+  it("shows the earlier application with its title and status, and the count when there are several", async () => {
+    const earlier = { company: "Brindille Logistique", title: "Chef de quai", status: "Candidature envoyée", count: 1 };
+    await openScreen(reviewRoutes({ to_review: [aCard({ earlier_application: earlier })] }));
+
+    expect(
+      screen.getByText(
+        fill(fr["card.earlierApplication"], {
+          company: "Brindille Logistique",
+          title: "Chef de quai",
+          status: "Candidature envoyée",
+        }),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/candidatures au total/)).toBeNull();
+
+    cleanup();
+    await openScreen(
+      reviewRoutes({ to_review: [aCard({ earlier_application: { ...earlier, status: "sent", count: 3 } })] }),
+    );
+
+    const line = screen.getByText(/Déjà postulé chez/);
+    expect(line.textContent).toContain(`(${fr["applications.state.sent"]})`);
+    expect(line.textContent).toContain(fill(fr["card.earlierApplicationMore"], { n: 3 }));
+  });
+
+  it("shows nothing for an offer without one", async () => {
+    await openScreen();
+
+    expect(screen.queryByText(/Déjà postulé chez/)).toBeNull();
+  });
+});
