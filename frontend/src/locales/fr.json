@@ -417,6 +417,8 @@
   "message.page_no_form": "La page de l’offre ne mène à aucun formulaire : collez l’adresse du formulaire.",
   "message.linkedin_waiting": "L’extension cherche l’adresse du formulaire sur la page LinkedIn de l’offre ; vous pouvez aussi la coller.",
   "message.linkedin_no_link": "La page LinkedIn de l’offre n’a pas de lien « Postuler » vers le site de l’entreprise : collez l’adresse du formulaire.",
+  "message.jobteaser_waiting": "L’extension cherche l’adresse du formulaire sur la page JobTeaser de l’offre ; vous pouvez aussi la coller.",
+  "message.jobteaser_no_link": "La page JobTeaser de l’offre n’a pas de lien « Postuler » vers le site de l’entreprise : collez l’adresse du formulaire.",
   "message.no_recording": "la démo n’a pas d’enregistrement pour ces réponses",
   "message.fill_not_allowed": "l’extension ApplAI n’a pas accès au site de ce formulaire. Vérifiez qu’elle est activée dans Chrome ; nouvel essai après la prochaine recherche",
   "message.fill_not_loaded": "le formulaire ne s’est pas chargé. Vérifiez que l’extension ApplAI est activée dans Chrome ; nouvel essai après la prochaine recherche",

@@ -131,6 +131,12 @@ def on_linkedin(url: str) -> bool:
     return host == "linkedin.com" or host.endswith(".linkedin.com")
 
 
+def on_jobteaser(url: str) -> bool:
+    """Whether an offer is JobTeaser's, whose pages the extension reads (EXTENSION_SITES)."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    return host == "jobteaser.com" or host.endswith(".jobteaser.com")
+
+
 def read_by_extension(url: str) -> bool:
     """Whether an offer's page is read by the ApplAI extension, not over HTTP (applai.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
