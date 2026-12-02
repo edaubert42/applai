@@ -91,6 +91,7 @@ from applai.capture import (
     FormField,
     FormNotFound,
     jobteaser_apply_url,
+    landed,
     linkedin_apply_url,
     read_fields,
 )
@@ -420,7 +421,8 @@ def apply_page_sent(application_id: int, body: PageSent, request: Request) -> No
         offer = session.get_one(Offer, application.offer_id)
         try:
             find = jobteaser_apply_url if on_jobteaser(offer.url) else linkedin_apply_url
-            application.form_url = find(offer.url, body.html)
+            watch: Watch | None = request.app.state.watch
+            application.form_url = landed(find(offer.url, body.html), watch and watch.http)
             application.form_url_error = None
         except FormNotFound as not_found:
             application.form_url_error = str(not_found)

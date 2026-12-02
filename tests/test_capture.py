@@ -38,6 +38,18 @@ def asked() -> list[str]:
 
 
 @pytest.fixture
+def redirects() -> dict[str, str]:
+    """The URL each URL of the network redirects to; a URL not in pages answers 404."""
+    return {}
+
+
+@pytest.fixture
+def timeouts() -> set[str]:
+    """The URLs of the network that never answer."""
+    return set()
+
+
+@pytest.fixture
 def engine(tmp_path: Path) -> Iterator[Engine]:
     engine = open_database(tmp_path)
     with Session(engine) as session, session.begin():  # today's scan is done: none at startup
@@ -49,14 +61,24 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 
 @pytest.fixture
 def client(
-    tmp_path: Path, engine: Engine, pages: dict[str, str], asked: list[str]
+    tmp_path: Path,
+    engine: Engine,
+    pages: dict[str, str],
+    asked: list[str],
+    redirects: dict[str, str],
+    timeouts: set[str],
 ) -> Iterator[TestClient]:
     def serve(request: httpx2.Request) -> httpx2.Response:
-        asked.append(str(request.url))
-        html = pages.get(str(request.url))
+        url = str(request.url)
+        asked.append(url)
+        if url in timeouts:
+            raise httpx2.ReadTimeout("no answer", request=request)
+        if url in redirects:
+            return httpx2.Response(302, headers={"Location": redirects[url]})
+        html = pages.get(url)
         return httpx2.Response(404) if html is None else httpx2.Response(200, text=html)
 
-    http = httpx2.Client(transport=httpx2.MockTransport(serve))
+    http = httpx2.Client(transport=httpx2.MockTransport(serve), follow_redirects=True)
     watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=lambda: NOON)
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -559,3 +581,136 @@ def test_a_url_pasted_while_the_jobteaser_page_was_fetched_is_kept(
 
     application = _application(engine, application_id)
     assert (application.form_url, application.form_url_error) == (LEVER, None)
+
+
+GO = "https://go.example.org/x"
+OUTSIDE = CAREERS
+
+
+def _form_url(engine: Engine, application_id: int) -> tuple[str | None, str | None]:
+    application = _application(engine, application_id)
+    return application.form_url, application.form_url_error
+
+
+def _paste(client: TestClient, application_id: int, url: str) -> httpx2.Response:
+    return client.put(f"/api/applications/{application_id}/form-url", json={"url": url})
+
+
+def _extension_failure(client: TestClient, application_id: int, reason: str) -> int:
+    path = f"/api/browser/forms/{application_id}/failure"
+    return client.post(path, json={"reason": reason}, headers=EXTENSION).status_code
+
+
+def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it_and_the_form_is_asked_for(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    application_id = _accept(engine, client, BOARD)
+    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    response = _paste(client, application_id, GO)
+
+    assert response.status_code == 200
+    assert response.json() == {"form_url": GREENHOUSE, "form_url_error": None}
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
+        {"application_id": application_id, "url": GREENHOUSE}
+    ]
+
+
+def test_a_url_redirecting_outside_the_extension_list_is_stored_as_the_final_url_the_failure_names(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    application_id = _accept(engine, client, BOARD)
+    redirects[GO], pages[OUTSIDE] = OUTSIDE, "<html></html>"
+    assert _paste(client, application_id, GO).status_code == 200
+
+    assert _extension_failure(client, application_id, "not_allowed") == 204
+
+    assert _form_url(engine, application_id) == (OUTSIDE, "form_not_allowed")
+    assert _row(client)["form_url"] == OUTSIDE  # the page words the host of this URL
+
+
+def test_a_redirect_that_times_out_stores_the_url_as_pasted_and_its_failure_is_recorded_once(
+    engine: Engine, client: TestClient, tmp_path: Path, timeouts: set[str], asked: list[str]
+):
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    application_id = _accept(engine, client, BOARD)
+    timeouts.add(GO)
+
+    response = _paste(client, application_id, GO)
+
+    assert (response.status_code, response.json()["form_url"]) == (200, GO)
+    assert _extension_failure(client, application_id, "not_read") == 204
+    assert _form_url(engine, application_id) == (GO, None)
+    assert _application(engine, application_id).form_failures == 1
+    assert asked.count(GO) == 1  # nothing asked twice
+
+
+def test_a_pasted_url_the_site_answers_with_an_error_is_stored_as_pasted(
+    engine: Engine, client: TestClient
+):
+    application_id = _accept(engine, client, BOARD)  # GO answers 404
+
+    assert _paste(client, application_id, GO).status_code == 200
+    assert _form_url(engine, application_id) == (GO, None)
+
+
+def test_a_form_found_on_a_page_that_redirects_is_stored_as_the_final_url(
+    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str]
+):
+    pages[BOARD] = f'<a href="{GO}">Postuler</a>'
+    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    application_id = _accept(engine, client, BOARD)
+
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+
+
+def test_a_form_found_whose_redirect_times_out_is_stored_as_found(
+    engine: Engine, client: TestClient, pages: dict[str, str], timeouts: set[str]
+):
+    pages[BOARD] = f'<a href="{GO}">Postuler</a>'
+    timeouts.add(GO)
+
+    application_id = _accept(engine, client, BOARD)
+
+    assert _form_url(engine, application_id) == (GO, None)
+
+
+def test_a_linkedin_apply_link_that_redirects_is_stored_as_the_final_url(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    application_id = _linkedin(engine, client, tmp_path)
+    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    assert _post(client, application_id, _apply(GO)) == 204
+
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+
+
+def test_a_jobteaser_apply_link_that_redirects_is_stored_as_the_final_url(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    application_id = _jobteaser(engine, client, tmp_path)
+    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    assert _post(client, application_id, _offer_page(f'<a href="{GO}">Postuler</a>')) == 204
+
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+
+
+def test_a_url_already_on_an_ats_is_stored_as_given_without_a_request(
+    engine: Engine, client: TestClient, asked: list[str]
+):
+    application_id = _accept(engine, client, BOARD)
+    asked.clear()
+
+    assert _paste(client, application_id, WORKDAY_JOB).status_code == 200
+
+    assert (_form_url(engine, application_id), asked) == ((WORKDAY_JOB, None), [])
