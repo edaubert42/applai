@@ -25,6 +25,12 @@ export function modelName(model: string): string {
   );
 }
 
+/** What to do about a service not green: its hint code in the candidate's language; a hint that is no code (a settings file's own error) as the API sent it. */
+export function serviceHint(service: Service, lookup: (key: string) => string | undefined): string | null {
+  if (service.state === "green" || !service.hint) return null;
+  return lookup(`settings.hint.${service.hint}`) ?? service.hint;
+}
+
 /** A service's name in the candidate's language; one the translation files do not name (a new source) shows its id. */
 export function serviceName(id: string, lookup: (key: string) => string | undefined): string {
   return lookup(`settings.service.${id}`) ?? id;

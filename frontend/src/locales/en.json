@@ -83,6 +83,7 @@
   "services.red": "Down: {names} · see Settings",
   "services.orange": "Recent error: {names} · see Settings",
   "services.green": "Every service works",
+  "services.errors": "Recent errors of the services",
   "services.chip.red": "{n} down",
   "services.chip.orange.one": "{n} recent error",
   "services.chip.orange.other": "{n} recent errors",
