@@ -519,7 +519,7 @@ def test_a_captcha_s_response_field_the_form_capture_agent_reads_is_dropped_too(
     assert _get(engine, application_id).form_fields == FIELDS
 
 
-def test_a_form_holding_only_a_captcha_s_response_field_is_a_failed_form_and_the_state_stays(
+def test_a_form_holding_only_a_captcha_s_response_field_is_a_form_with_no_field(
     engine: Engine, client: TestClient
 ):
     application_id = _application(engine)
@@ -530,14 +530,11 @@ def test_a_form_holding_only_a_captcha_s_response_field_is_a_failed_form_and_the
 
     application = _get(engine, application_id)
     assert (sent.status_code, application.state, application.form_fields) == (204, "created", None)
-    assert (application.form_failures, application.form_failed_at is not None) == (0, True)
-    assert application.form_url_error == "form_no_field"  # shown at once, not counted
-    with Session(engine) as session, session.begin():  # a scan finishes: still not asked again
+    assert (application.form_url, application.form_url_error) == (LEVER, "form_no_field")
+    assert application.form_failures == 0  # reported at once, not counted (#460)
+    with Session(engine) as session, session.begin():  # even after a scan, it is not asked again
         done = datetime(2026, 11, 20, 11, 1)  # UTC
         session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done, errors=[]))
     assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
-    refused = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # not waiting
-    assert (refused.status_code, _get(engine, application_id).form_fields) == (409, None)
-    client.put(f"/api/applications/{application_id}/form-url", json={"url": LEVER})  # a new paste
-    again = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # a retry is safe
-    assert (again.status_code, _get(engine, application_id).form_fields) == (204, FIELDS)
+    again = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # a retry is refused
+    assert (again.status_code, _get(engine, application_id).form_fields) == (409, None)
