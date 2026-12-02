@@ -87,6 +87,8 @@
   "services.chip.red": "{n} down",
   "services.chip.orange.one": "{n} recent error",
   "services.chip.orange.other": "{n} recent errors",
+  "services.reload": "Reload",
+  "services.reload.silent": "The extension did not answer.",
   "scan.last": "Last scan {time}",
   "scan.last_next": "Last scan {time} · next {next}",
   "scan.last_24h.one": "{n} new in 24 h:",

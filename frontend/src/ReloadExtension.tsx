@@ -1,0 +1,48 @@
+import { useState } from "react";
+import { api, type Service, type Services } from "./api";
+import { useSettings } from "./settings";
+import { button } from "./styles";
+
+/** How long the reloaded extension has to ask ApplAI for its pages before it is said not to answer. */
+const ANSWER_MS = 10_000;
+
+/**
+ * The Relancer button of the extension's row when its hint is reload_extension, in the services chip's list and on
+ * Réglages. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the
+ * extension from its folder), then asks /api/services again 10 s later and hands the answer to onServices: still not
+ * connected then, the row says the extension did not answer. It sends nothing and fills nothing (ADR 0003).
+ */
+export default function ReloadExtension({ service, onServices }: { service: Service; onServices: (services: Services) => void }) {
+  const { t } = useSettings();
+  const [waiting, setWaiting] = useState(false);
+  const [answer, setAnswer] = useState<"none" | "asked" | "failed">("none");
+  if (service.id !== "extension" || service.hint !== "reload_extension") return null;
+
+  const reload = () => {
+    window.postMessage({ type: "applai-reload" }, window.location.origin);
+    setWaiting(true);
+    setAnswer("none");
+    setTimeout(() => {
+      api
+        .services()
+        .then(
+          (next) => {
+            onServices(next);
+            setAnswer("asked");
+          },
+          () => setAnswer("failed"),
+        )
+        .finally(() => setWaiting(false));
+    }, ANSWER_MS);
+  };
+
+  return (
+    <div className="mt-2 space-y-1">
+      <button type="button" disabled={waiting} onClick={reload} className={button}>
+        {t("services.reload")}
+      </button>
+      {answer === "asked" && !service.connected && <p className="text-minus">{t("services.reload.silent")}</p>}
+      {answer === "failed" && <p role="alert" className="text-minus">{t("settings.error")}</p>}
+    </div>
+  );
+}
