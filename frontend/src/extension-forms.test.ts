@@ -219,3 +219,30 @@ test("with several forms and no file input in either, readForm lists every shown
     "Nom complet", "E-mail", "E-mail alerte", "Créer un compte",
   ]);
 });
+
+const QUESTIONS = `
+  <label for="name">Nom complet</label><input id="name" name="name">
+  <label for="why">Pourquoi Pivoine Analytics ?</label><textarea id="why"></textarea>`;
+
+test.each(["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"])(
+  "it never reads a captcha's %s control, named or with that id, shown or not",
+  async (name) => {
+    document.body.innerHTML = `<form>${QUESTIONS}
+      <textarea name="${name}" style="display: block"></textarea>
+      <textarea id="${name}"></textarea></form>`;
+
+    expect((await readForm(document)).map((field) => field.label)).toEqual([
+      "Nom complet", "Pourquoi Pivoine Analytics ?",
+    ]);
+  },
+);
+
+test("it never reads a control inside a captcha's element", async () => {
+  document.body.innerHTML = `<form>${QUESTIONS}
+    <div class="g-recaptcha"><input name="token-a"></div>
+    <div class="h-captcha"><textarea name="token-b"></textarea></div></form>`;
+
+  expect((await readForm(document)).map((field) => field.label)).toEqual([
+    "Nom complet", "Pourquoi Pivoine Analytics ?",
+  ]);
+});

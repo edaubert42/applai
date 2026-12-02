@@ -17,6 +17,11 @@ export async function readForm(root, open = true) {
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
+  // A captcha's response field is the captcha's, never a question: named or with the id of one
+  // of its responses, or inside an element send.js's CAPTCHA selector matches (fill.js: the same).
+  const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
+  const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
+  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
   const win = root.defaultView ?? globalThis;
   const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
   const ownWords = (label) => {
@@ -133,7 +138,8 @@ export async function readForm(root, open = true) {
     return section ? nameOf(section) : null;
   };
 
-  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
+  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
+    .filter((control) => !captcha(control));
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
   const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
     !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));

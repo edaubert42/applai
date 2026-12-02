@@ -71,6 +71,16 @@ class FormField(BaseModel):
     section: str | None = Field(None, min_length=1, max_length=MAX_LABEL)
 
 
+# What a captcha's response control is named; the extension never reads them (extension/forms.js)
+# and its label, when the page gives none, is its name.
+CAPTCHA_RESPONSES = ("g-recaptcha-response", "h-captcha-response", "cf-turnstile-response")
+
+
+def without_captcha(fields: list[FormField]) -> list[FormField]:
+    """The fields but a captcha's response: it is the captcha's, never a question to answer."""
+    return [field for field in fields if field.label.strip().lower() not in CAPTCHA_RESPONSES]
+
+
 FIELDS_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -143,7 +153,7 @@ def read_fields(
     result = runner.run_agent(
         fields_spec(text), database=engine, offer_id=offer_id, application_id=application_id
     )
-    return [FormField.model_validate(field) for field in result.output["fields"]]
+    return without_captcha([FormField.model_validate(field) for field in result.output["fields"]])
 
 
 class FormNotFound(Exception):
