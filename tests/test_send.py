@@ -23,6 +23,11 @@ FIELDS = """<label>Nom <input name="nom" value="Jeanne Exemple"></label>
 <label>CV <input type="file" name="cv"></label>"""
 
 
+def _apply(buttons: str) -> str:
+    """The filled application form, with these controls after its fields."""
+    return f'<form id="apply">{FIELDS}{buttons}</form>'
+
+
 def _submit(html: str) -> tuple[dict[str, Any], list[str]]:
     """submitForm's result on the page, and the labels of the controls clicked."""
     script = SEND_JS.read_text(encoding="utf-8").replace("export ", "")  # globals
@@ -41,16 +46,16 @@ def _submit(html: str) -> tuple[dict[str, Any], list[str]]:
 
 @pytest.mark.parametrize("first", ["Ajouter aux favoris", "Recevoir les offres"])
 def test_a_form_before_the_filled_one_never_has_its_submit_clicked(first: str):
-    other = f'<form id="other"><input type="hidden" name="offre" value="7"><button type="submit">{first}</button></form>'
-    result, clicked = _submit(f'{other}<form id="apply">{FIELDS}<button type="submit">Postuler</button></form>')
+    other = f'<form><input type="hidden" name="offre"><button type="submit">{first}</button></form>'
+    result, clicked = _submit(other + _apply('<button type="submit">Postuler</button>'))
 
     assert result["ok"] is True
     assert clicked == ["Postuler"]
 
 
 def test_a_submit_tied_to_the_filled_form_by_its_form_attribute_is_its_own():
-    result, clicked = _submit(f'<button type="submit">Rechercher</button><form id="apply">{FIELDS}</form>'
-                              '<button type="submit" form="apply">Postuler</button>')  # fmt: skip
+    result, clicked = _submit('<button type="submit">Rechercher</button>' + _apply("")
+                              + '<button type="submit" form="apply">Postuler</button>')  # fmt: skip
 
     assert result["ok"] is True
     assert clicked == ["Postuler"]
@@ -62,7 +67,7 @@ def test_a_submit_tied_to_the_filled_form_by_its_form_attribute_is_its_own():
     '<button type="submit" disabled>Postuler</button><button type="submit" hidden>Envoyer</button>',
 ], ids=["two", "none", "none-visible"])  # fmt: skip
 def test_a_filled_form_without_exactly_one_visible_submit_gets_no_click(buttons: str):
-    result, clicked = _submit(f'<form id="apply">{FIELDS}{buttons}</form>')
+    result, clicked = _submit(_apply(buttons))
 
     assert result == {"ok": False, "reason": "no_button"}
     assert clicked == []
@@ -88,14 +93,14 @@ def test_fields_in_no_form_with_two_submits_on_the_page_get_no_click():
     '<button type="submit" aria-label="Bookmark"><svg></svg></button>',
 ])  # fmt: skip
 def test_a_bookmark_or_alert_submit_inside_the_filled_form_is_never_clicked(bookmark: str):
-    result, clicked = _submit(f'<form id="apply">{FIELDS}{bookmark}<button type="submit">Apply</button></form>')
+    result, clicked = _submit(_apply(f'{bookmark}<button type="submit">Apply</button>'))
 
     assert result["ok"] is True
     assert clicked == ["Apply"]
 
 
 def test_a_page_with_a_captcha_gets_no_click():
-    result, clicked = _submit(f'<form>{FIELDS}<div class="g-recaptcha"></div><button>Postuler</button></form>')
+    result, clicked = _submit(_apply('<div class="g-recaptcha"></div><button>Postuler</button>'))
 
     assert result == {"ok": False, "reason": "captcha"}
     assert clicked == []
