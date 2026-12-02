@@ -14,6 +14,7 @@ import httpx2
 import pytest
 import uvicorn
 import yaml
+from conftest import build_once  # type: ignore[import-not-found]
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from markupsafe import escape
@@ -43,25 +44,31 @@ _DEFAULT_RECORDINGS = demo.RECORDINGS
 _DEFAULT_FILLS = demo_fill.FILLS
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def demo_snapshot(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, Path, list[str]]:
-    """Build the real demo database and candidate copy once per module/worker."""
-    snap_db = tmp_path_factory.mktemp("demo_snap_db")
-    snap_bak = tmp_path_factory.mktemp("demo_snap_bak")
-    data_dir = shutil.copytree(DEMO_DIR, snap_db / "candidate")
-    recordings = agents.read_recordings(_DEFAULT_RECORDINGS)
-    database = open_database(snap_db, snap_bak)
-    try:
-        replay = agents.AgentRunner(agents.ReplayBackend(recordings, max_wait_s=0))
-        failures = demo.run_demo(replay, database, data_dir)
-    finally:
-        database.dispose()
-    db_file = snap_db / "applai.db"
-    with closing(sqlite3.connect(db_file)) as connection:
-        connection.execute("PRAGMA journal_mode = DELETE")
-    return db_file, data_dir, failures
+    """Build the real demo database and candidate copy once across all xdist workers."""
+
+    def _build(staging: Path) -> None:
+        snap_db, snap_bak = staging / "db", staging / "bak"
+        snap_db.mkdir()
+        snap_bak.mkdir()
+        data_dir = shutil.copytree(DEMO_DIR, snap_db / "candidate")
+        recordings = agents.read_recordings(_DEFAULT_RECORDINGS)
+        database = open_database(snap_db, snap_bak)
+        try:
+            replay = agents.AgentRunner(agents.ReplayBackend(recordings, max_wait_s=0))
+            failures = demo.run_demo(replay, database, data_dir)
+        finally:
+            database.dispose()
+        with closing(sqlite3.connect(snap_db / "applai.db")) as connection:
+            connection.execute("PRAGMA journal_mode = DELETE")
+        (staging / "failures.json").write_text(json.dumps(failures), encoding="utf-8")
+
+    snap = build_once(tmp_path_factory, "demo_snapshot", _build)
+    failures: list[str] = json.loads((snap / "failures.json").read_text(encoding="utf-8"))
+    return snap / "db" / "applai.db", snap / "db" / "candidate", failures
 
 
 @pytest.fixture(autouse=True)
