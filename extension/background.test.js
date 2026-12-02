@@ -45,6 +45,24 @@ test("it asks ApplAI, fetches each page with the browser's session, and posts it
 
 const LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000";
 
+test("it reads the waiting offers of LinkedIn as well as JobTeaser's, never another site's", async () => {
+  const headers = { "Content-Type": "application/json" };
+  const listed = [
+    { offer_id: 7, url: OFFER },
+    { offer_id: 8, url: LINKEDIN },
+    { offer_id: 9, url: "https://linkedin.com.evil.example.org/jobs/view/1" },
+    { offer_id: 10, url: "http://www.linkedin.com/jobs/view/1" },
+  ];
+
+  assert.deepEqual(await readWith(listed), [
+    [`${APPLAI}/api/browser/pages`, {}],
+    [OFFER, { credentials: "include" }],
+    [`${APPLAI}/api/browser/pages/7`, { method: "POST", headers, body: JSON.stringify({ html: `<html>${OFFER}</html>` }) }],
+    [LINKEDIN, { credentials: "include" }],
+    [`${APPLAI}/api/browser/pages/8`, { method: "POST", headers, body: JSON.stringify({ html: `<html>${LINKEDIN}</html>` }) }],
+  ]);
+});
+
 // readApplyPages with a LinkedIn page asked for; answer(url) is the page's fetch, or throws.
 async function readApplyWith(answer, listed = [{ application_id: 3, url: LINKEDIN }]) {
   const calls = [];
