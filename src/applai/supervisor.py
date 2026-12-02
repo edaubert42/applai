@@ -14,10 +14,10 @@ state, in the transaction that clears it, and Drafting's retry under Drafting's 
 supervisor never sends nor authorizes a send (ADR 0003).
 """
 
+import logging
 import re
 import threading
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,6 +36,8 @@ from applai.models import Application, Supervision
 from applai.orchestrator import ApplicationState
 from applai.review_form import review_in_background
 from applai.scan import Clock
+
+log = logging.getLogger(__name__)
 
 EVERY_S = 300.0
 MIN_AGE = timedelta(minutes=2)
@@ -217,7 +219,9 @@ class Schedule:
 
     def _keep(self) -> None:
         while not self._stop.wait(EVERY_S):
-            # A tick that fails, a busy database, is done again at the next; a retry's own
-            # failure is kept on its application by its stage.
-            with suppress(Exception):
+            # A tick that fails, a busy database, is logged for the owner and done again at
+            # the next; a retry's own failure is kept on its application by its stage.
+            try:
                 self._tick()
+            except Exception:
+                log.exception("supervisor tick failed; it runs again in %s s", EVERY_S)

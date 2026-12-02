@@ -328,3 +328,24 @@ def test_the_app_with_a_watch_checks_on_its_own_schedule(
         while _row(client, application_id)["blocked"] is None and time.monotonic() < deadline:
             time.sleep(0.05)
         assert _row(client, application_id)["blocked"] is not None
+
+
+def test_a_tick_that_fails_is_logged_and_the_next_tick_runs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(supervisor, "EVERY_S", 0.01)
+    calls: list[int] = []
+
+    def tick() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+
+    schedule = supervisor.Schedule(tick)
+    schedule.start()
+    deadline = time.monotonic() + 10
+    while len(calls) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    schedule.stop()
+    assert len(calls) >= 2
+    assert any("supervisor tick failed" in r.message and r.exc_info for r in caplog.records)
