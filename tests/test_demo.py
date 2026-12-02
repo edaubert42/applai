@@ -9,6 +9,7 @@ from typing import Any
 import denylist
 import pii
 import pytest
+from conftest import build_once  # type: ignore[import-not-found]
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -103,8 +104,38 @@ class Models:
         return AgentResult(output=output, usage=usage)
 
 
+@pytest.fixture(scope="session")
+def recorded_fills_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Real Playwright fills for Models(), recorded once across all xdist workers."""
+
+    def _build(staging: Path) -> None:
+        saved_rec, saved_fills = demo.RECORDINGS, demo_fill.FILLS
+        demo.RECORDINGS = staging / "recordings.json"
+        demo_fill.FILLS = staging / "fills"
+        try:
+            main(["demo", "record"], runner=AgentRunner(Models()))
+        finally:
+            demo.RECORDINGS, demo_fill.FILLS = saved_rec, saved_fills
+
+    return build_once(tmp_path_factory, "demo_record_fills", _build) / "fills"
+
+
 @pytest.fixture
-def recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def recordings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded_fills_snapshot: Path
+) -> Path:
+    """Empty recordings.json with pre-recorded fills so recording tests skip Playwright."""
+    path = tmp_path / "recordings.json"
+    fills = tmp_path / "fills"
+    shutil.copytree(recorded_fills_snapshot, fills)
+    monkeypatch.setattr(demo, "RECORDINGS", path)
+    monkeypatch.setattr(demo_fill, "FILLS", fills)
+    return path
+
+
+@pytest.fixture
+def empty_recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Empty recordings.json and empty fills/ for tests that exercise Playwright record_fills."""
     path = tmp_path / "recordings.json"
     monkeypatch.setattr(demo, "RECORDINGS", path)
     monkeypatch.setattr(demo_fill, "FILLS", tmp_path / "fills")
@@ -192,12 +223,12 @@ def test_an_output_the_schema_refuses_is_not_recorded_and_the_next_record_asks_a
     assert recording_key(bad) in read_recordings(recordings)
 
 
-def test_record_fills_each_checked_demo_form_with_playwright_once(recordings: Path):
+def test_record_fills_each_checked_demo_form_with_playwright_once(empty_recordings: Path):
     models = Models()
 
     main(["demo", "record"], runner=AgentRunner(models))
 
-    fills = recordings.parent / "fills"
+    fills = empty_recordings.parent / "fills"
     states = {path.stem: json.loads(path.read_text()) for path in fills.glob("*.json")}
     drafted = Counter(spec.name for spec in models.specs)["drafting"]
     # All but the dropped one; the two forms that ask only a letter share their plan.
@@ -218,7 +249,7 @@ def test_record_fills_each_checked_demo_form_with_playwright_once(recordings: Pa
 
 
 def test_a_form_not_filled_whole_is_printed_not_recorded_and_the_next_record_fills_it(
-    recordings: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    empty_recordings: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     form_html = demo_fill.form_html
 
@@ -230,7 +261,7 @@ def test_a_form_not_filled_whole_is_printed_not_recorded_and_the_next_record_fil
     main(["demo", "record"], runner=AgentRunner(Models()))
 
     assert "fields not filled" in capsys.readouterr().out
-    fills = recordings.parent / "fills"
+    fills = empty_recordings.parent / "fills"
     assert not fills.exists() or list(fills.iterdir()) == []
     monkeypatch.setattr(demo_fill, "form_html", form_html)
 
