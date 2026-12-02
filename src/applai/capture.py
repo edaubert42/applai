@@ -1,13 +1,15 @@
 """Form capture, its first step: where an accepted offer's application form lives.
 
 find_form() runs, with no model, right after the candidate accepts an offer. The form's URL
-is the offer's URL when it is on a known ATS host; else the first link of the offer's page to
-one; else the page's own apply link, for boards that host the form themselves. A LesJeudis
-offer's form is the external_apply_url of LesJeudis's API (details.lesjeudis_api_url): its page
-is drawn by script. A Workday form
-opens at its job's /apply/applyManually URL, so « Postuler » is never clicked. Only pages read
-over HTTP are read (applai.details): an offer from Google gets an error asking the candidate
-to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
+is the offer's URL when it is on a known ATS host. An offer from a board (searched) waits first
+for the extension to read its Google Jobs search, once (applai.browser): the employer's or ATS
+link of its card is the form; with none, it is found as follows. Else the first link of the
+offer's page to one; else the page's own apply link, for boards that host the form themselves.
+A LesJeudis offer's form is the external_apply_url of LesJeudis's API
+(details.lesjeudis_api_url): its page is drawn by script. A Workday form opens at its job's
+/apply/applyManually URL, so « Postuler » is never clicked. Only pages read over HTTP are read
+(applai.details): an offer from Google gets an error asking the candidate to paste the URL, as
+does a page with no link. A LinkedIn or JobTeaser offer waits instead for
 the extension to fetch its page with the browser's session, once (applai.browser):
 linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link. When
 a page's own rule finds none, _in_page() looks in the page: a Postuler link wrapping the URL, an
@@ -45,7 +47,9 @@ from applai.details import (
     on_linkedin,
     read_by_extension,
 )
+from applai.google import direct_form, direct_links
 from applai.models import Application, Offer
+from applai.text import fold
 
 # One list, no ATS-specific code yet: which ATS deserve a script comes from the first offers.
 ATS_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "workable.com", "teamtailor.com",
@@ -58,7 +62,9 @@ GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.ale
 # has no link.
 LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
 JOBTEASER_WAITING, JOBTEASER_NO_LINK = "jobteaser_waiting", "jobteaser_no_link"
-WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING)
+# A board's offer whose Google Jobs search the extension is to read first (applai.browser).
+GOOGLE_WAITING = "google_waiting"
+WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING, GOOGLE_WAITING)
 # An offer page with no form URL whose « Postuler » the extension clicks once (applai.browser).
 # Never LinkedIn's: its Easy Apply is one click from sending.
 CLICKED = ("page_no_form", JOBTEASER_NO_LINK)
@@ -189,24 +195,59 @@ def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
         session.commit()  # no transaction is held while the page is read
-        try:
-            found, error = landed(form_url(offer, http), http), None
-        except FormNotFound as not_found:
-            found, error = None, str(not_found)
-        except Exception as unexpected:  # nothing escapes: the row says what to do
-            # Only the type: a message may hold the URL, which may hold a token.
-            found = None
-            error = f"page_not_read:{type(unexpected).__name__}"
+        found, error = look_up(offer, http)
         session.refresh(application)
         if application.form_url is None:
             application.form_url, application.form_url_error = found, error
         session.commit()
 
 
-def form_url(offer: Offer, http: httpx2.Client) -> str:
-    """The URL of the offer's form; raises FormNotFound."""
+def look_up(
+    offer: Offer, http: httpx2.Client, search: bool = True
+) -> tuple[str | None, str | None]:
+    """The offer's form URL after its redirects, or None and why; without search, a board's offer
+    is not searched on Google Jobs. Nothing escapes: the row says what to do."""
+    try:
+        return landed(form_url(offer, http, search), http), None
+    except FormNotFound as not_found:
+        return None, str(not_found)
+    except Exception as unexpected:  # only the type: a message may hold a URL, and a token
+        return None, f"page_not_read:{type(unexpected).__name__}"
+
+
+def found_by_search(
+    offer: Offer, html: str | None, http: httpx2.Client
+) -> tuple[str | None, str | None]:
+    """The form a board's offer's Google Jobs page gives, after its redirects: its card's
+    employer or ATS link (applai.google.direct_form). With none, or no page, the form is found
+    as without the search (look_up)."""
+    link = direct_form(html, offer.title, offer.company, offer.location) if html else None
+    if link:
+        return landed(_manually(link), http), None
+    return look_up(offer, http, search=False)
+
+
+def searched(offer: Offer) -> bool:
+    """Whether a Google Jobs search may find the offer's form off its board: an offer neither on
+    an ATS nor on its employer's site, nor LinkedIn's (Easy Apply, or a link to the employer),
+    nor from a Google alert (its link was ranked already). Without a company, any card would
+    match its title."""
+    return not (
+        on_ats(offer.url)
+        or on_linkedin(offer.url)
+        or offer.source == GOOGLE
+        or not fold(offer.company)
+        or direct_links([offer.url], offer.company)
+    )
+
+
+def form_url(offer: Offer, http: httpx2.Client, search: bool = True) -> str:
+    """The URL of the offer's form; raises FormNotFound. A board's offer waits first for its
+    Google Jobs search (searched), unless search is False."""
     if on_ats(offer.url):
         return _manually(offer.url)
+    if search and searched(offer):
+        raise FormNotFound(GOOGLE_WAITING)  # the extension reads Google's page (applai.browser)
     if on_linkedin(offer.url):
         raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.browser)
     if on_jobteaser(offer.url):
