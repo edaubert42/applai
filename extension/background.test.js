@@ -172,6 +172,34 @@ test("a Google page is read in an inactive tab, where its jobs are drawn, never 
   ]);
 });
 
+test("an offer's Google Jobs search is read once in an inactive tab, never fetched, and its failure reported", async () => {
+  const read = async (options) => {
+    const calls = [];
+    const chrome = chromeWith(calls, options);
+    chrome.scripting.executeScript = async ({ target, func }) =>
+      func === readHtml ? calls.push(["run", target]) && [{ result: DRAWN }] : [];
+    const listed = [{ application_id: 4, url: GOOGLE }];
+    const fetch = async (url, init) => {
+      calls.push([url, init]);
+      return url === `${APPLAI}/api/browser/apply-links` ? Response.json(listed) : new Response(null, { status: 204 });
+    };
+    await readApplyPages(fetch, chrome, async () => {});
+    return plain(calls);
+  };
+
+  assert.deepEqual(await read(), [
+    [`${APPLAI}/api/browser/apply-links`, ASKED],
+    ["open", { url: GOOGLE, active: false }],
+    ["run", { tabId: 3 }],
+    ["close", 3],
+    [`${APPLAI}/api/browser/apply-links/4`, { ...SENT, body: JSON.stringify({ html: DRAWN }) }],
+  ]);
+  assert.deepEqual((await read({ status: "loading" })).at(-1), [
+    `${APPLAI}/api/browser/apply-links/4/failure`,
+    { ...SENT, body: JSON.stringify({}) },
+  ]);
+});
+
 test("a Google tab that does not load is reported as a page that was not fetched", async () => {
   assert.deepEqual((await readGoogle({ status: "loading" })).slice(-2), [
     ["close", 3],
