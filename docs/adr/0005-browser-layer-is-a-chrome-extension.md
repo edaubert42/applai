@@ -6,4 +6,4 @@ Filling forms in a separate automated browser means logging in to every site aga
 
 - **Playwright on a dedicated profile**: works today and is used until the extension lands, but every site needs its own first login and some captchas fail.
 - **Driving the everyday Chrome profile over remote debugging**: not offered by Chrome on the default profile.
-- **Claude in Chrome**: gives the agent general clicking, so blocking submission becomes an instruction instead of code, and it is tied to one Claude account.
+- **Claude in Chrome**: gives the agent general clicking, so blocking submission becomes an instruction instead of code, and it is tied to one Claude account. Amended by [ADR 0011](0011-an-agent-fills-through-claude-in-chrome.md): an agent fills through it, held to one tab by a hook, the forms the extension cannot.
