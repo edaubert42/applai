@@ -500,9 +500,10 @@ test("a failed fill closes its tab: a timeout reports not_loaded, a throwing scr
 // A form at one URL whose pages a tab turns: turns[page] is what turnPage finds there ("next",
 // "final" or "none"); a page in stuck does not change when its button is clicked.
 // A tab in signIn shows a Workday sign-in page; Workday's progress bar shows the page a tab is at.
-function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [], blind = false } = {}) {
+function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [], drawn = [], blind = false } = {}) {
   const at = new Map(Object.entries(open).map(([id, page]) => [Number(id), page])); // tab -> page shown
   let opened = 9;
+  const drawing = new Set(); // tabs in drawn: their sign-in form shows once their fields were read
   return {
     runtime: { getManifest: () => manifest },
     tabGroups: undefined, // grouping is tested above
@@ -522,9 +523,13 @@ function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuc
     scripting: {
       executeScript: async ({ target: { tabId }, func, args = [] }) => {
         const page = at.get(tabId);
+        if (func === readForm && drawn.includes(tabId)) {
+          drawing.add(tabId);
+          return [{ result: [{ label: "E-mail", type: "email", required: true, options: [] }, { label: "Mot de passe", type: "password", required: true, options: [] }] }];
+        }
         if (func === readForm) return [{ result: [{ label: `Page ${page}`, type: "text", required: true, options: [] }] }];
         if (func === fillForm) return calls.push(["fill", tabId, page]) && [{ result: [{ field: 0, value: "Lyon" }] }];
-        if (func === signInShown) return [{ result: signIn.includes(tabId) }];
+        if (func === signInShown) return [{ result: signIn.includes(tabId) || drawing.has(tabId) }];
         if (func === filledInView) return [{ result: !blind }];
         if (func === workdayStep) return [{ result: page }];
         if (func === showSignIn) return calls.push(["sign in here", tabId]) && [{ result: null }];
@@ -672,6 +677,18 @@ test("a Workday sign-in page is reported, read nowhere, and its tab kept with a 
   assert.deepEqual(signedIn.slice(1), [ // no new tab: the one the candidate signed in
     [`${APPLAI}/api/browser/forms/4`, { ...SENT, body: JSON.stringify({ fields, page: 1 }) }],
   ]);
+});
+
+test("a sign-in form drawn after the page loaded is reported, never posted as fields, and its tab kept", async () => {
+  const stored = {};
+  const calls = await pagedWith(readForms, [{ application_id: 4, url: LEVER }], { stored, drawn: [10] });
+
+  assert.deepEqual(calls.slice(1), [
+    ["open", { url: LEVER, active: false }],
+    ["sign in here", 10],
+    [`${APPLAI}/api/browser/forms/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
+  ]);
+  assert.deepEqual(stored, { "page-tab:4": { tabId: 10, page: 1 } }); // the candidate signs in there
 });
 
 test("a Workday sign-in page met by a fill fills nothing and keeps its tab, with a note", async () => {

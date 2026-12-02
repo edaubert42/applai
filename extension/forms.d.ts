@@ -1,7 +1,7 @@
 // The types of forms.js, for the frontend's test of it.
 export type Field = {
   label: string;
-  type: "text" | "email" | "phone" | "file" | "select" | "radio" | "checkbox" | "textarea" | "month";
+  type: "text" | "email" | "phone" | "file" | "select" | "radio" | "checkbox" | "textarea" | "month" | "password";
   required: boolean;
   options: string[];
   section: string | null; // the name of its add-another section; null outside one

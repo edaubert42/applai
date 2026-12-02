@@ -500,7 +500,8 @@ def form_sent(
 ) -> None:
     """Store a waiting application's fields and move it to form_captured, then draft it in
     the background with the watch's runner (applai.drafting). With no fields and the page's
-    text, the form_capture agent reads them in the text; none found is a failure. A page
+    text, the form_capture agent reads them in the text; none found is a failure, as are fields
+    holding a password: a sign-in page, recorded as sign_in_needed, never stored. A page
     code fills alone is planned, not drafted; a page after the answers gate is planned by
     Filling (applai.filling.plan_fill), unless it asks what the gate did not check: then it
     moves back to form_captured, to be drafted alone."""
@@ -514,6 +515,8 @@ def form_sent(
             fields = read_fields(watch.runner, engine, application_id, body.text)
         except Exception:  # in the trace; a 500 would open the form again every minute
             reason = "not_read"
+    if any(field.type == "password" for field in fields):  # a sign-in page: ApplAI never signs in
+        fields, reason = [], "sign_in_needed"
     with Session(engine) as session:
         application = _waiting_form(session, application_id, page)
         captured = application.state != ApplicationState.CREATED  # a later page, or again

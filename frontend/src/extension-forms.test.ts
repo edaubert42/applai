@@ -41,6 +41,16 @@ test("it reads each control's label, type, whether it is required, and its optio
   ].map((field) => ({ ...field, section: null }))); // none is in an add-another section
 });
 
+test("it reads a password input as type password, not text", async () => {
+  document.body.innerHTML = `<form><label>E-mail <input type="email" name="email"></label>
+    <label>Mot de passe <input type="password" name="password"></label></form>`;
+
+  expect((await readForm(document)).map(({ label, type }) => ({ label, type }))).toEqual([
+    { label: "E-mail", type: "email" },
+    { label: "Mot de passe", type: "password" },
+  ]);
+});
+
 test("it lists only what ApplAI accepts: a label of 1000 characters at most, never empty", async () => {
   document.body.innerHTML = `<label for="a">*</label><input id="a" name="code">
     <label for="b">${"x".repeat(1200)}</label><input id="b" name="long">`;

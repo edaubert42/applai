@@ -253,14 +253,18 @@ async function readIn(applicationId, url, browser, wait) {
   const kept = (await browser.storage.local.get(key).catch(() => ({})))[key];
   const given = kept ? await browser.tabs.get(kept.tabId).catch(() => null) : null;
   return inTab(url, browser, wait, async (tab, keep) => {
-    try {
-      await stopAtSignIn(tab, browser);
-    } catch (error) {
-      keep();
-      await keepTab(applicationId, tab, 1, browser);
-      throw error;
-    }
+    const signedIn = async () => {
+      try {
+        await stopAtSignIn(tab, browser);
+      } catch (error) {
+        keep();
+        await keepTab(applicationId, tab, 1, browser);
+        throw error;
+      }
+    };
+    await signedIn();
     const read = await fieldsIn(tab, browser, wait);
+    await signedIn(); // a site draws its sign-in form after the page has loaded
     const [found] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: turnPage, args: [false] });
     if (found?.result !== "next") {
       if (kept) await browser.storage.local.remove(key).catch(() => {}); // its tab is closed
