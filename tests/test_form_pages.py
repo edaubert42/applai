@@ -511,7 +511,7 @@ def test_the_final_page_without_a_screenshot_is_refused_and_filled_once_after_a_
             later = datetime(2026, 11, 20, 13, 0)
             session.add(Scan(user_id=1, by_hand=False, started_at=later, errors=[]))
         filled = _report(client, application_id, 3, final=True, screenshot=SHOT)
-        body = {"fields": [], "page": 3, "final": True, "screenshot": SHOT}
+        body: dict[str, object] = {"fields": [], "page": 3, "final": True, "screenshot": SHOT}
         again = client.post(f"/api/browser/fills/{application_id}", json=body, headers=EXTENSION)
 
     assert (refused, held, state) == (422, [], "answers_checked")
