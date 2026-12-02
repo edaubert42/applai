@@ -20,7 +20,7 @@ from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.models import Application, Label
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.review import Reason
-from applai.review_form import REQUIRED_EMPTY
+from applai.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without ApplAI
@@ -85,12 +85,15 @@ def _record(
 
 def _form_refused(app: Application, note: str | None) -> str | None:
     """Why the form gate refuses: its review is not in, or found a blocking problem. A note
-    saying why lets a blocking problem through, never an empty required field: fill again."""
+    saying why lets a model's blocking problem through, never a code problem (empty required
+    field, untailored CV, gender marker): fill again."""
     if app.review_problems is None:
         return "its review has not arrived"  # a form filled again waits for the new one
     blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
     if REQUIRED_EMPTY in blocking:
         return "its review found a required field empty: fill the form again"
+    if blocking & {NOT_TAILORED, GENDER}:
+        return "its review found an untailored CV or a gender marker: fill the form again"
     if blocking and not (note or "").strip():
         return "its review found a blocking problem: fill the form again, or say in the note why"
     return None

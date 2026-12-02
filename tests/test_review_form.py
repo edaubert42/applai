@@ -362,7 +362,8 @@ def test_an_untailored_cv_attached_is_blocking_in_code_and_the_form_gate_refuses
                                          "file": CV_FILE}  # fmt: skip
     assert _form_checked(data_dir, app_id) == 409
     assert _review_of(engine, app_id)[0] == "reviewed"
-    assert _form_checked(data_dir, app_id, "La ligne de titre de la source convient.") == 204
+    assert _form_checked(data_dir, app_id, "La ligne de titre de la source convient.") == 409
+    assert _review_of(engine, app_id)[0] == "reviewed"
 
 
 def test_a_tailored_cv_and_the_offers_letter_get_no_code_problem(engine: Engine, data_dir: Path):
@@ -402,6 +403,8 @@ def test_a_gender_marker_in_a_text_sent_is_blocking_and_names_its_field(
         ("blocking", "Pourquoi Pivoine Analytics ?", "gender_marker"),
         ("blocking", "Site web", "gender_marker"),
     ]  # fmt: skip
+    assert _form_checked(data_dir, app_id, "C'est le titre de l'offre.") == 409
+    assert _review_of(engine, app_id)[0] == "reviewed"
 
 
 def test_a_fixed_cv_has_no_title_line_and_no_cv_title_not_tailored(engine: Engine, data_dir: Path):
