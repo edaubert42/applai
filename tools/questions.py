@@ -20,6 +20,7 @@ once per stop, at most 3 times a UTC day, then the owner starts it.
 
 Usage:
   python3 tools/questions.py next ISSUE   prints what comes next
+  python3 tools/questions.py pending      prints `true` when an issue needs an agent restarted
   python3 tools/questions.py sweep        answers by default on every open `ready-for-agent` issue
 GITHUB_REPOSITORY_OWNER names the owner; only the owner's comments count as answers.
 """
@@ -47,6 +48,11 @@ RESTARTS = 3  # a UTC day, after errors
 STARTED_AGAIN = "Sweep: coder started again"
 REFUSED = (
     f"Sweep: coder not started again: it started again {RESTARTS} times today (UTC) "
+    "after an error. The owner starts it."
+)
+ANSWERER_STARTED = "Sweep: answerer started again"
+ANSWERER_REFUSED = (
+    f"Sweep: answerer not started again: it started again {RESTARTS} times today (UTC) "
     "after an error. The owner starts it."
 )
 SENDING = "[sending]"
@@ -223,8 +229,75 @@ def restart_after_error(comments: list[dict[str, Any]], now: datetime) -> str | 
     return REFUSED if len(today) >= RESTARTS else f"{STARTED_AGAIN} ({len(today) + 1}/{RESTARTS})."
 
 
+def restart_answerer(comments: list[dict[str, Any]], owner: str, now: datetime) -> str | None:
+    """The `Sweep:` comment when `Questions:` waited 1 hour with no answerer reply, else None."""
+    if next_step(comments, owner) != "answer":
+        return None
+    q_idx = max(i for i, c in enumerate(comments) if _kind(c, owner) == "questions")
+    after_q = [c for c in comments[q_idx + 1 :] if _login(c) == BOT]
+    if any(_body(c).startswith(ANSWERER_REFUSED) for c in after_q):
+        return None
+    restarts = [
+        datetime.fromisoformat(str(c["created_at"]))
+        for c in after_q
+        if _body(c).startswith(ANSWERER_STARTED)
+    ]
+    since = max([datetime.fromisoformat(str(comments[q_idx]["created_at"])), *restarts])
+    if now - since <= ERROR_WAIT:
+        return None
+    today = [
+        c
+        for c in comments
+        if _login(c) == BOT
+        and _body(c).startswith(ANSWERER_STARTED)
+        and datetime.fromisoformat(str(c["created_at"])).astimezone(UTC).date() == now.date()
+    ]
+    if len(today) >= RESTARTS:
+        return ANSWERER_REFUSED
+    return f"{ANSWERER_STARTED} ({len(today) + 1}/{RESTARTS})."
+
+
 def _gh(run: Run, *args: str) -> None:
     run(["gh", *args], capture_output=True, text=True).check_returncode()
+
+
+def _needs_agent(
+    run: Run, number: int, thread: list[dict[str, Any]], owner: str, now: datetime
+) -> bool:
+    """True when sweeping this issue would start a Claude agent."""
+    body = default_answers(thread, owner, now)
+    if body:
+        posted = [*thread, {"user": {"login": BOT}, "body": body}]
+        return next_step(posted, owner) == "restart"
+    if _never_started(thread, owner, now) and check(run, number, owner) == "ready":
+        return True
+    if (again := restart_after_error(thread, now)) and again != REFUSED:
+        return check(run, number, owner) == "ready"
+    if (ans := restart_answerer(thread, owner, now)) and ans != ANSWERER_REFUSED:
+        return check(run, number, owner, for_answerer=True) == "ready"
+    return False
+
+
+def pending(run: Run, owner: str, now: datetime) -> int:
+    """Print `true` when any open `ready-for-agent` issue needs a Claude run, else `false`."""
+    listed = ["issue", "list", "--label", READY, "--state", "open", "--json", "number"]
+    try:
+        done = run(["gh", *listed, "--limit", "100"], capture_output=True, text=True)
+        done.check_returncode()
+    except subprocess.CalledProcessError as error:
+        print(f"Issues: gh failed ({error.returncode}); the next run tries again", file=sys.stderr)
+        return 1
+    failed = 0
+    for number in (int(issue["number"]) for issue in json.loads(done.stdout)):
+        try:
+            if _needs_agent(run, number, comments(run, number), owner, now):
+                print("true")
+                return 0
+        except subprocess.CalledProcessError as error:
+            print(f"#{number}: gh failed ({error.returncode})", file=sys.stderr)
+            failed = 1
+    print("false")
+    return failed
 
 
 def sweep(run: Run, owner: str, now: datetime) -> int:
@@ -268,6 +341,26 @@ def sweep(run: Run, owner: str, now: datetime) -> int:
                 else:
                     _gh(run, "workflow", "run", "agent-coder.yml", "-f", f"issue={number}")
                 _gh(run, "issue", "comment", str(number), "--body", again)
+            elif ans := restart_answerer(thread, owner, now):
+                if check(run, number, owner, for_answerer=True) != "ready":
+                    continue
+                if ans == ANSWERER_REFUSED:
+                    print(
+                        f"#{number}: answerer started again {RESTARTS} times today; "
+                        "the owner starts it"
+                    )
+                else:
+                    _gh(
+                        run,
+                        "workflow",
+                        "run",
+                        "agent-coder.yml",
+                        "-f",
+                        f"issue={number}",
+                        "-f",
+                        "answer=true",
+                    )
+                _gh(run, "issue", "comment", str(number), "--body", ans)
         except subprocess.CalledProcessError as error:
             print(f"#{number}: gh failed ({error.returncode}); the next run tries again")
             failed = 1
@@ -276,12 +369,14 @@ def sweep(run: Run, owner: str, now: datetime) -> int:
 
 def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     parser = argparse.ArgumentParser(description="Say what comes next on the coder's questions.")
-    parser.add_argument("command", choices=["next", "sweep"])
+    parser.add_argument("command", choices=["next", "sweep", "pending"])
     parser.add_argument("issue", type=int, nargs="?")
     args = parser.parse_args(argv)
     owner = os.environ["GITHUB_REPOSITORY_OWNER"]
     if args.command == "sweep":
         return sweep(run, owner, datetime.now(UTC))
+    if args.command == "pending":
+        return pending(run, owner, datetime.now(UTC))
     if args.issue is None:
         parser.error("next needs an ISSUE")
     print(next_step(comments(run, args.issue), owner))

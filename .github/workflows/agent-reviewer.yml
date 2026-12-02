@@ -72,8 +72,8 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
-          # Agent PRs are opened by claude[bot]; forks are refused, so their code is trusted.
-          allowed_bots: claude[bot]
+          # Agent PRs are opened by claude[bot]; agent-sweep.yml reruns as github-actions[bot].
+          allowed_bots: claude[bot],github-actions[bot]
           restrict_untrusted_prs: "false"
           # `hard` PRs: Opus at high. Others: Sonnet at medium (reads code, judges, writes no code).
           claude_args: |

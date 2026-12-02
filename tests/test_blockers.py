@@ -181,6 +181,8 @@ def test_a_coder_that_stopped_on_questions_starts_again_once_answered(
     assert _run(capsys, ISSUES, "check", "41") == (0, "ready\n")
     assert _run(capsys, ISSUES, "check", "42") == (0, "already started\n")  # its PR is open
     assert _run(capsys, ISSUES, "check", "43") == (0, "already started\n")  # not answered yet
+    assert _run(capsys, ISSUES, "check", "--for-answerer", "43") == (0, "ready\n")
+    assert _run(capsys, ISSUES, "check", "--for-answerer", "42") == (0, "already started\n")
 
 
 def test_a_coder_that_stopped_on_an_error_starts_again_on_its_branch(

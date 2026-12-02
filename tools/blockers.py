@@ -68,17 +68,23 @@ def _completed(issue: dict[str, Any]) -> bool:
     return issue["state"] == "closed" and issue.get("state_reason") == "completed"
 
 
-def _answered(run: Run, number: int, owner: str, branch: str) -> bool:
+def _answered(
+    run: Run, number: int, owner: str, branch: str, *, for_answerer: bool = False
+) -> bool:
     """True when the coder stopped on questions, now answered, or on an error, and opened no PR."""
     import questions  # imports this module
 
     thread = questions.comments(run, number)
-    if questions.next_step(thread, owner) != "restart" and not questions.stopped_on_error(thread):
+    step = questions.next_step(thread, owner)
+    allowed = step == "restart" or questions.stopped_on_error(thread)
+    if for_answerer:
+        allowed = allowed or step == "answer"
+    if not allowed:
         return False
     return not _gh(run, "pr", "list", "--head", branch, "--state", "open", "--json", "number")
 
 
-def check(run: Run, number: int, owner: str) -> str:
+def check(run: Run, number: int, owner: str, *, for_answerer: bool = False) -> str:
     issue = _issue(run, number)
     if issue["state"] != "open":
         return "closed"
@@ -87,7 +93,13 @@ def check(run: Run, number: int, owner: str) -> str:
     # The coder's branch exists once it started: two blockers closed at once start it once.
     path = f"repos/{{owner}}/{{repo}}/git/matching-refs/heads/agent/issue-{number}-"
     refs = _gh(run, "api", path)
-    if refs and not _answered(run, number, owner, refs[0]["ref"].removeprefix("refs/heads/")):
+    if refs and not _answered(
+        run,
+        number,
+        owner,
+        refs[0]["ref"].removeprefix("refs/heads/"),
+        for_answerer=for_answerer,
+    ):
         return "already started"
     waiting = [n for n in blocked_by(issue["body"] or "") if not _completed(_issue(run, n))]
     return f"waiting for {', '.join(f'#{n}' for n in waiting)}" if waiting else "ready"
@@ -110,10 +122,11 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     parser = argparse.ArgumentParser(description="Make an issue wait for its blockers.")
     parser.add_argument("command", choices=["check", "unblocked"])
     parser.add_argument("issue", type=int)
+    parser.add_argument("--for-answerer", action="store_true")
     args = parser.parse_args(argv)
     owner = os.environ["GITHUB_REPOSITORY_OWNER"]
     if args.command == "check":
-        print(check(run, args.issue, owner))
+        print(check(run, args.issue, owner, for_answerer=args.for_answerer))
     else:
         for number in unblocked(run, args.issue, owner):
             print(number)
