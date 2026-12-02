@@ -282,6 +282,39 @@ def test_a_sign_in_page_keeps_the_url_is_served_once_signed_in_and_is_not_counte
     assert (application.state, application.form_url_error) == ("form_captured", None)
 
 
+def test_fields_holding_a_password_are_a_sign_in_page_never_stored_nor_drafted_until_signed_in(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine, form_url=WORKDAY)
+    path = f"/api/browser/forms/{application_id}"
+    sign_in: list[dict[str, Any]] = [
+        {"label": "E-mail", "type": "email", "required": True, "options": []},
+        {"label": "Mot de passe", "type": "password", "required": True, "options": []},
+        {"label": "Me garder connecté", "type": "checkbox", "required": False, "options": []},
+    ]
+
+    refused = client.post(path, json={"fields": sign_in}, headers=EXTENSION)
+
+    assert refused.status_code == 204  # recorded as the failure sign_in_needed
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields, application.form_url_error) == (
+        "created", None, "form_sign_in_needed",
+    )  # fmt: skip
+    assert (application.form_url, application.form_failures) == (WORKDAY, 0)  # kept, not counted
+    with Session(engine) as session:
+        assert session.scalars(select(AgentRun)).all() == []  # no Drafting
+        assert session.scalars(select(StateChange)).all() == []
+
+    # Once signed in (the kept tab shows no sign-in page), the same application posts its fields.
+    resumed = client.post(f"/api/browser/signed-in/{application_id}", headers=EXTENSION)
+    assert resumed.status_code == 204
+    assert client.post(path, json={"fields": FIELDS}, headers=EXTENSION).status_code == 204
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields, application.form_url_error) == (
+        "form_captured", FIELDS, None,
+    )  # fmt: skip
+
+
 # The fallback: no standard control on the page, so Sonnet reads the fields from its text.
 PAGE_TEXT = ("Pivoine Analytics recrute un data engineer. Nom complet * E-mail * Téléphone "
              "CV * Disponibilité Immédiate Sous 3 mois Pourquoi Pivoine Analytics ? *")  # fmt: skip

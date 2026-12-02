@@ -10,7 +10,7 @@
 // fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
 export async function readForm(root, open = true) {
   root ??= document; // Chrome passes null for a root it cannot send
-  const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox" };
+  const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what ApplAI accepts (applai.browser.FormField)
