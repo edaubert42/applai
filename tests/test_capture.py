@@ -553,7 +553,7 @@ def test_a_jobteaser_page_without_a_postuler_link_records_an_error_and_pasting_w
 
 
 BUTTON = '<button data-testid="jobs-apply_external_candidacy">Postuler</button>'  # no href
-EXTERN = r"https://careers.brightlake.example/jobs/123/login?mode=job&iis=Job+Board"
+EXTERN = "https://careers.brightlake.example/jobs/123/login?mode=job\\u0026iis=Job+Board"
 
 
 def _next_data(extern: str) -> str:
