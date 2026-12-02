@@ -43,6 +43,11 @@ form_url_error clears when that page (form_failed_page) is posted, or at the ans
 The pages also list the triaged offers the candidate asked to read again (applai.reread); the
 page received for one is read for its text, and the offer is triaged again in the background.
 An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are listed.
+Once a day the pages also list each waiting offer of LinkedIn and of the extension's sites
+(applai.closed.due_in_browser). The page received is checked for a closed offer as check_closed
+does; a failure is recorded on the offer, which is asked for again 24 hours later. The apply
+page of an accepted offer (GET /apply-links) is checked too, and a closed offer is not listed
+again, nor its link used.
 
 Filling: an answers_checked application with a fill plan (applai.filling) is listed with its
 actions; the extension fetches the files they attach, fills the form without sending it,
@@ -84,7 +89,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai import details, reread, validation
+from applai import closed, details, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
     MAX_FIELDS,
@@ -246,7 +251,11 @@ def pages(request: Request) -> list[PageToRead]:
         listed = [o for o in new if _waiting(o, last_scan)]
         waiting = [o for o in listed if not screen_offer(session, o, profile)]
         session.commit()  # the offers screening set aside, the asks that ended
-        return [PageToRead(offer_id=o.id, url=o.url) for o in [*waiting, *reread.asked(session)]]
+        asked = reread.asked(session)
+        again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
+        checked = closed.due_in_browser(session, utc(request.app.state.clock()))
+        checked = [o for o in checked if o.id not in again]
+        return [PageToRead(offer_id=o.id, url=o.url) for o in [*waiting, *asked, *checked]]
 
 
 @router.post("/pages/{offer_id}", status_code=204)
@@ -255,6 +264,10 @@ def page_sent(offer_id: int, body: PageSent, request: Request, later: Background
     clock, data_dir = request.app.state.clock, request.app.state.data_dir
     if _asked_again(request, offer_id):
         return _receive_again(request, offer_id, later, body.html)
+    if _past_first_read(request, offer_id):
+        return _receive_closed(
+            request, offer_id, lambda s, o, now: closed.read_in_browser(s, o, body.html, now)
+        )
 
     def read(session: Session, offer: Offer, watch: Watch, profile: Profile) -> bool:
         try:
@@ -280,6 +293,10 @@ def page_failed(offer_id: int, body: PageFailed, request: Request, later: Backgr
         with Session(request.app.state.engine) as session, session.begin():
             reread.fail(session.get_one(Offer, offer_id), error, utc(clock()))
         return
+    if _past_first_read(request, offer_id):
+        return _receive_closed(
+            request, offer_id, lambda s, o, now: closed.failed_in_browser(s, o, error, now)
+        )
     _receive(request, offer_id, later, lambda s, o, _w, _p: _failed(s, o, error, clock()))
 
 
@@ -327,6 +344,30 @@ def _asked_again(request: Request, offer_id: int) -> bool:
         return (
             offer is not None and offer.user_id == LOCAL_USER_ID and bool(offer.reread_requested_at)
         )
+
+
+def _past_first_read(request: Request, offer_id: int) -> bool:
+    """Whether the offer was read once already: its page is now read to see if it closed."""
+    with Session(request.app.state.engine) as session:
+        offer = session.get(Offer, offer_id)
+        return (
+            offer is not None and offer.user_id == LOCAL_USER_ID and offer.state != OfferState.NEW
+        )
+
+
+def _receive_closed(
+    request: Request, offer_id: int, record: Callable[[Session, Offer, datetime], object]
+) -> None:
+    """Record a page read for closing, on an offer due for it, else 409: a retry changes nothing."""
+    now = utc(request.app.state.clock())
+    with Session(request.app.state.engine) as session:
+        if not closed.due_in_browser(session, now, offer_id):
+            raise HTTPException(409, f"Offer {offer_id} is not waiting for its page.")
+        try:
+            record(session, session.get_one(Offer, offer_id), now)
+        except TransitionError as error:  # the candidate decided meanwhile
+            raise HTTPException(409, str(error)) from None
+        session.commit()
 
 
 def _receive_again(request: Request, offer_id: int, later: BackgroundTasks, html: str) -> None:
@@ -411,6 +452,7 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
                 Application.state == ApplicationState.CREATED,
                 Application.form_url.is_(None),
                 Application.form_url_error.in_(WAITING),
+                Offer.closed_at.is_(None),  # the site closed it: its page has no link to use
             )
             .order_by(Application.id)
         )
@@ -426,8 +468,14 @@ def apply_page_sent(application_id: int, body: PageSent, request: Request) -> No
     """Record the form's URL found in an offer page's HTML, or why there is none."""
     watch: Watch | None = request.app.state.watch
     with Session(request.app.state.engine) as session:
-        offer_id = _waiting_apply_page(session, application_id).offer_id
-        offer_url = session.get_one(Offer, offer_id).url
+        offer = session.get_one(Offer, _waiting_apply_page(session, application_id).offer_id)
+        offer_url = offer.url
+        is_closed = closed.read_in_browser(
+            session, offer, body.html, utc(request.app.state.clock())
+        )
+        session.commit()
+    if is_closed:
+        return  # the offer is closed on its site: no link is looked for, none is used
     find = jobteaser_apply_url if on_jobteaser(offer_url) else linkedin_apply_url
     try:  # found and followed outside any session: a slow redirect holds no database lock
         found, error = landed(find(offer_url, body.html), watch and watch.http), None

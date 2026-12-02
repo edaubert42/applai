@@ -16,7 +16,8 @@ const TRIES = 3; // a page may draw its form after it loads: read it again 2 s l
 const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"];
 
 // Ask ApplAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
-// Only JobTeaser's and Google's, as the manifest's host permissions. Google draws its jobs with
+// JobTeaser's and Google's, as the manifest's host permissions, and LinkedIn's offers already read once,
+// which ApplAI asks for once a day to see whether they closed. Google draws its jobs with
 // JavaScript: its page is read in an inactive tab instead. A page that fails is reported: ApplAI
 // asks for it again only after its next scan, never every minute.
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
@@ -601,7 +602,7 @@ function onHosts(url, patterns) {
   }
 }
 
-const HOSTS = [".jobteaser.com", ".google.com", ".google.fr"];
+const HOSTS = [".jobteaser.com", ".google.com", ".google.fr", ".linkedin.com"]; // LinkedIn: to see if an offer closed
 const onGoogle = (url) => onHosts(url, ["https://*.google.com/*", "https://*.google.fr/*"]);
 
 function onAllowedHost(url) {

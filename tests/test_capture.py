@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -457,6 +457,23 @@ def test_only_a_linkedin_application_waiting_for_its_page_takes_one_and_only_the
     assert _application(engine, waiting).form_url_error == "linkedin_waiting"
 
 
+def test_a_linkedin_page_saying_the_offer_is_closed_closes_the_offer_and_gives_no_form(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+    page = "<main>Data engineer. Pivoine Analytics n'accepte plus de candidatures.</main>"
+
+    assert _post(client, application_id, page + _apply(ASHBY)) == 204
+
+    application = _application(engine, application_id)
+    assert (application.state, application.form_url) == ("created", None)
+    with Session(engine) as session:
+        offer = session.get_one(Offer, application.offer_id)
+        assert offer.state == "accepted"
+        assert offer.closed_at == NOON.astimezone(UTC).replace(tzinfo=None)
+    assert _listed(client) == []  # its page is not asked again
+
+
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
 GREENHOUSE = "https://boards.greenhouse.io/pivoine-analytics/jobs/4001234"
 CAREERS = "https://careers.brightlake.example/job/123"
@@ -551,6 +568,67 @@ def test_a_jobteaser_page_without_a_postuler_link_records_an_error_and_pasting_w
     assert _application(engine, application_id).form_url is None
     path = f"/api/applications/{application_id}/form-url"
     assert client.put(path, json={"url": LEVER}).status_code == 200
+
+
+BUTTON = '<button data-testid="jobs-apply_external_candidacy">Postuler</button>'  # no href
+EXTERN = "https://careers.brightlake.example/jobs/123/login?mode=job\\u0026iis=Job+Board"
+
+
+def _next_data(extern: str) -> str:
+    """A Next.js page's data script: the offer as an escaped JSON string."""
+    start = r'<script>self.__next_f.push([1,"{\"title\":\"Data engineer\",'
+    return start + extern + '}"])</script>'
+
+
+def test_a_jobteaser_postuler_button_without_link_takes_the_page_s_extern_url(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+    page = _offer_page(BUTTON) + _next_data(r"\"externUrl\":\"" + EXTERN + r"\"")
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    form_url = "https://careers.brightlake.example/jobs/123/login?mode=job&iis=Job+Board"
+    assert (application.form_url, application.form_url_error) == (form_url, None)
+    assert application.state == "created"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _next_data(r"\"externUrl\":null"),
+        _next_data(r"\"other\":1"),  # no externUrl
+        _next_data(r"\"externUrl\":\"\""),
+        _next_data(r"\"externUrl\":\"mailto:jobs@example.org\""),
+        _next_data(r"\"externUrl\":\"javascript:void(0)\""),
+        _next_data(r"\"externUrl\":\"https://ecole-des-tilleuls.jobteaser.com/fr/x\""),
+        _next_data(r"\"externUrl\":\"https://bad\uZZZZ\""),  # not a JSON string
+        r"<p>\"externUrl\":\"" + CAREERS + r"\"</p>",  # not in a self.__next_f.push script
+    ],
+)
+def test_a_jobteaser_button_without_a_usable_extern_url_records_an_error_and_pasting_works(
+    engine: Engine, client: TestClient, tmp_path: Path, data: str
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _post(client, application_id, _offer_page(BUTTON) + data) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "jobteaser_no_link")
+    path = f"/api/applications/{application_id}/form-url"
+    assert client.put(path, json={"url": LEVER}).status_code == 200
+
+
+def test_a_jobteaser_postuler_link_wins_over_the_page_s_extern_url(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+    page = _offer_page(BRIGHTLAKE_LINK) + _next_data(r"\"externUrl\":\"" + GREENHOUSE + r"\"")
+
+    assert _post(client, application_id, page) == 204
+
+    assert _application(engine, application_id).form_url == CAREERS
 
 
 def test_a_jobteaser_page_the_extension_failed_to_fetch_is_recorded_and_asked_once(
