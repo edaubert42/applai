@@ -1,0 +1,27 @@
+{
+  "letter": null,
+  "questions": [
+    {
+      "label": "Pourquoi ce poste vous intéresse-t-il ?",
+      "answer": "J'ai réduit de 6 heures à 40 minutes le traitement nocturne de Ventolune Énergie.\n\nJe veux appliquer la même rigueur à vos pipelines de données."
+    },
+    {
+      "label": "Décrivez un projet dont vous êtes fière.",
+      "answer": "J'ai construit la prévision des délais de livraison utilisée par 120 entrepôts chez Brindille Logistique."
+    }
+  ],
+  "fields": [
+    {"group": "identity", "label": "Prénom", "value": "Jeanne", "checked": null, "required": true},
+    {"group": "identity", "label": "Nom", "value": "Dupont", "checked": null, "required": true},
+    {"group": "identity", "label": "E-mail", "value": "jeanne.dupont@example.org", "checked": null, "required": true},
+    {"group": "identity", "label": "Téléphone", "value": "+33 6 00 00 00 00", "checked": null, "required": false},
+    {"group": "situation", "label": "Ville", "value": "Lyon", "checked": null, "required": false},
+    {"group": "situation", "label": "Disponibilité", "value": "Sous un mois", "checked": null, "required": true},
+    {"group": "links", "label": "LinkedIn", "value": "https://linkedin.example.org/in/jeanne-dupont", "checked": null, "required": false},
+    {"group": "links", "label": "Portfolio", "value": "https://jeanne-dupont.example.org", "checked": null, "required": false},
+    {"group": "short", "label": "Autorisée à travailler en France ?", "value": "Oui", "checked": null, "required": true},
+    {"group": "consent", "label": "J'accepte la politique de confidentialité", "value": "", "checked": true, "required": true},
+    {"group": "consent", "label": "J'accepte d'être recontactée pour d'autres postes", "value": "", "checked": false, "required": false}
+  ],
+  "notes": ["Fourchette de salaire non demandée par le formulaire."]
+}

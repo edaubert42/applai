@@ -71,20 +71,104 @@ def test_capture_screen_and_html_write_1280px_pngs_and_fail_safely(
     assert "unknown_tab" in capsys.readouterr().err and not (tmp_path / "nope.png").exists()
 
 
-def test_screen_from_issue_and_resolve_screen():
+def _gh(issue: str | None = None, files: str | None = None, err: str = "") -> screenshot.Run:
+    """gh as the workflow runs it: the linked issue's body, then the PR's changed files.
+    None for either one makes that call fail."""
+
+    def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        answer = files if cmd[:3] == ["gh", "pr", "diff"] else issue
+        return subprocess.CompletedProcess(cmd, 0 if answer is not None else 1, answer or "", err)
+
+    return run
+
+
+def test_screen_from_issue_is_none_without_a_filled_screen_section():
     for body, want in (
-        ("No section.", "applications"),
-        ("## Screen\n\n## Out of scope\n", "applications"),
+        ("No section.", None),
+        ("## Screen\n\n## Out of scope\n", None),
+        ("## Screen\n<!-- one of review -->\n", None),
         ("## Screen\ninsights\n", "insights"),
         ("## Screen\n- `validation`\n", "validation"),
         ("## Screen\nThe `trace` tab.\n", "trace"),
+        ("## Screen\nsent\n", "sent"),
         ("## Screen\ntypo_screen\n", "typo_screen"),
     ):
         assert screenshot.screen_from_issue(body) == want
-    assert screenshot.resolve_screen(_stub(0, "## Screen\ninsights\n"), "Closes #382") == "insights"
-    assert screenshot.resolve_screen(_stub(1, err="404"), "No issue") == "applications"
+
+
+def test_a_pr_without_a_filled_screen_gets_the_screen_of_its_changed_files():
+    for files, want in (
+        ("frontend/src/SettingsScreen.tsx\nsrc/applai/app.py\n", "settings"),
+        ("frontend/src/InsightsScreen.tsx\n", "insights"),
+        ("frontend/src/TraceScreen.tsx\n", "trace"),
+        ("frontend/src/ReviewScreen.tsx\n", "review"),
+        ("frontend/src/CorrectScreen.tsx\n", "correct"),
+        ("frontend/src/CvBlock.tsx\n", "correct"),
+        ("frontend/src/FinalValidationScreen.tsx\n", "validation"),
+        ("frontend/src/SentApplication.tsx\n", "sent"),
+        # Several match: the first in the order of the list.
+        ("frontend/src/SentApplication.tsx\nfrontend/src/SettingsScreen.tsx\n", "settings"),
+        ("frontend/src/CvBlock.tsx\nfrontend/src/TraceScreen.tsx\n", "trace"),
+        ("src/applai/app.py\nREADME.md\n", "applications"),
+        ("", "applications"),
+    ):
+        for issue, body in ((None, "No issue"), ("No section.", "Closes #5")):
+            assert screenshot.resolve_screen(_gh(issue, files), body, 7) == want, (files, body)
+
+
+def test_a_filled_screen_section_wins_over_the_changed_files():
+    run = _gh("## Screen\ninsights\n", "frontend/src/SettingsScreen.tsx\n")
+    assert screenshot.resolve_screen(run, "Closes #382", 7) == "insights"
+
+
+def test_a_failed_gh_stops_the_screen_choice_with_its_error():
     with pytest.raises(screenshot.ScreenshotError, match="HTTP 404"):
-        screenshot.resolve_screen(_stub(1, err="HTTP 404"), "Closes #999")
+        screenshot.resolve_screen(_gh(None, "x", "HTTP 404"), "Closes #999", 7)
+    with pytest.raises(screenshot.ScreenshotError, match="HTTP 502"):
+        screenshot.resolve_screen(_gh("No section.", None, "HTTP 502"), "Closes #5", 7)
+    with pytest.raises(screenshot.ScreenshotError, match="HTTP 502"):
+        screenshot.resolve_screen(_gh(None, None, "HTTP 502"), "No issue", 7)
+
+
+def test_screen_command_prints_nothing_and_fails_when_gh_diff_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho 'HTTP 502 diff unavailable' >&2\nexit 1\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PR_BODY", "No issue")
+    monkeypatch.setenv("PR", "7")
+
+    assert screenshot.main(["--screen"]) != 0
+
+    seen = capsys.readouterr()
+    assert seen.out == "" and "HTTP 502" in seen.err
+
+
+def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Path):
+    assert "sent" in screenshot.SCREENS
+    assert "sent" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
+    page = tmp_path / "page.html"
+    show = "document.body.insertAdjacentHTML('beforeend', '<h3>{}</h3>')"
+    page.write_text(
+        "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
+        "<h2>En attente de vous · 1</h2>"
+        f'<button onclick="{show.format("Fichiers envoyés")}">Voir l&rsquo;envoi</button>'
+        f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></body></html>',
+        encoding="utf-8",
+    )
+    out = tmp_path / "sent.png"
+
+    screenshot.capture_screen("sent", out, base=page.as_uri())
+
+    assert _png_size(out.read_bytes())[0] == 1280
+    # Without a sent application the screen never reaches its heading: a failure, no PNG.
+    broken, none = tmp_path / "broken.html", tmp_path / "none.png"
+    broken.write_text(page.read_text().replace("Voir l&rsquo;envoi", "Autre"), encoding="utf-8")
+    with pytest.raises(screenshot.ScreenshotError, match="sent"):
+        screenshot.capture_screen("sent", none, base=broken.as_uri(), timeout_ms=500)
+    assert not none.exists()
 
 
 def test_push_screenshots_manages_orphan_branch_and_rejects_empty_png(tmp_path: Path):
