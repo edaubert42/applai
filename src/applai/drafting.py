@@ -343,9 +343,9 @@ def _run(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
     run_id = _run_id(result.run_id)
-    output = result.output["answers"]
-    missing = {i: output[str(i)]["missing"] for i in questions if isinstance(output[str(i)], dict)}
-    drafted = [(i, QUESTION, output[str(i)]) for i in questions if i not in missing]
+    answers = {i: _sentences_or_missing(result.output["answers"][str(i)]) for i in questions}
+    missing = {i: reason for i, (_, reason) in answers.items() if reason is not None}
+    drafted = [(i, QUESTION, sentences) for i, (sentences, reason) in answers.items() if not reason]
     if letter is not None:
         drafted.append((letter, COVER_LETTER, paragraphed(result.output["cover_letter"])))
     _check_citations(database, run_id, [sentences for _, _, sentences in drafted], profile)
@@ -363,6 +363,13 @@ def _run(
         row.text = _text(row.kind, row.sentences, offer, profile)
         rows.append(row)
     return rows
+
+
+def _sentences_or_missing(
+    drafted: list[dict[str, Any]] | dict[str, str],
+) -> tuple[list[dict[str, Any]], str | None]:
+    """An answer's sentences, or none and what the facts do not say."""
+    return ([], drafted["missing"]) if isinstance(drafted, dict) else (drafted, None)
 
 
 def _missing(answer: DraftAnswer, reason: str) -> DraftAnswer:
@@ -481,9 +488,9 @@ def redraft_answer(
     )
     run_id = _run_id(result.run_id)
     output = result.output
-    drafted = paragraphed(output["cover_letter"]) if is_letter else output["answers"][str(index)]
-    missing = drafted["missing"] if isinstance(drafted, dict) else None
-    sentences = [] if missing is not None else drafted
+    sentences, missing = _sentences_or_missing(
+        paragraphed(output["cover_letter"]) if is_letter else output["answers"][str(index)]
+    )
     _check_citations(database, run_id, [sentences], profile)
     if is_letter:
         _check_length(database, run_id, sentences)
