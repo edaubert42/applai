@@ -17,6 +17,7 @@ from applai.chrome import hook_settings
 FORM = "https://jobs.lever.co/brindille-logistique/4f2a-chef-de-quai/apply"
 OFFER = "https://brindille-logistique.example.org/offres/chef-de-quai"
 LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
+JOBTEASER = "https://www.jobteaser.com/fr/job-offers/5c1e-chef-de-quai"
 EMPLOYER_FORM = "https://carrieres.brindille-logistique.example.org/postuler/chef-de-quai"
 CHROME = "mcp__claude-in-chrome__"
 BLANK_TAB, AGENT_TAB, OTHER_TAB = 101, 102, 103
@@ -201,24 +202,21 @@ def test_a_navigation_off_the_forms_host_is_refused(agent: Agent) -> None:
         assert "jobs.lever.co" in refused.stderr
 
 
-def test_a_linkedin_offer_allows_its_page_and_its_postuler_target(tmp_path: Path) -> None:
-    easy_apply = Agent(tmp_path / "easy", form_url=None, offer_url=LINKEDIN)
-    easy_apply.open_tab()
-    employer = Agent(tmp_path / "employer", form_url=EMPLOYER_FORM, offer_url=LINKEDIN)
+@pytest.mark.parametrize("offer", [LINKEDIN, JOBTEASER])
+def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
+    tmp_path: Path, offer: str
+) -> None:
+    no_form = Agent(tmp_path / "no-form", form_url=None, offer_url=offer)
+    no_form.open_tab()
+    employer = Agent(tmp_path / "employer", form_url=EMPLOYER_FORM, offer_url=offer)
     employer.open_tab()
-    other_site = Agent(tmp_path / "board", form_url=FORM, offer_url=OFFER)
-    other_site.open_tab()
 
-    assert allowed(easy_apply.call("navigate", {"url": LINKEDIN, "tabId": AGENT_TAB}))
-    assert not allowed(easy_apply.call("navigate", {"url": EMPLOYER_FORM, "tabId": AGENT_TAB}))
-    for url in (LINKEDIN, EMPLOYER_FORM):
+    assert allowed(no_form.call("navigate", {"url": offer, "tabId": AGENT_TAB}))
+    assert not allowed(no_form.call("navigate", {"url": EMPLOYER_FORM, "tabId": AGENT_TAB}))
+    for url in (offer, EMPLOYER_FORM):
         assert allowed(employer.call("navigate", {"url": url, "tabId": AGENT_TAB})), url
-    assert not allowed(other_site.call("navigate", {"url": OFFER, "tabId": AGENT_TAB}))
-
-
-def test_a_form_without_url_off_linkedin_and_jobteaser_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ValueError):
-        hook_settings(tmp_path, None, OFFER)
+    with pytest.raises(ValueError):  # another site's offer page is never allowed
+        hook_settings(tmp_path / "board", None, OFFER)
 
 
 def test_only_the_blank_tab_of_a_new_group_may_be_closed(agent: Agent) -> None:

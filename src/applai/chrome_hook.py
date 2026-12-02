@@ -76,11 +76,11 @@ def _check_url(url: object, hosts: list[str]) -> None:
 def check(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> None:
     """Refuse a Claude in Chrome call the agent may not make; record the one tab it opens."""
     tab = state["tab"]
+    mine = f" {tab}" if tab is not None else ""
     if name == "tabs_context_mcp":
         return
     if name == "tabs_create_mcp":
         if state["created"]:
-            mine = f" {tab}" if tab is not None else ""
             raise Refused(f"You already opened your tab{mine}: act only in it.")
         if not state["context_seen"]:
             raise Refused("Call tabs_context_mcp with createIfEmpty first, then tabs_create_mcp.")
@@ -90,7 +90,6 @@ def check(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> None:
     if name == "tabs_close_mcp":
         if _is_tab(tab_id) and tab_id in state["blank"] and tab_id != tab:
             return
-        mine = f" {tab}" if tab is not None else ""
         raise Refused(f"Close only the blank tab of a new tab group; keep your tab{mine} open.")
     if tab is None:
         if state["created"]:
