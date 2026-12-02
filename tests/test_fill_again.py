@@ -37,7 +37,8 @@ OLD_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 NEW_PNG = b"\x89PNG\r\n\x1a\n" + b"\1" * 16
 OLD = [{"severity": "warning", "field": "Prénom", "message": "Vu il y a quatre jours."}]
 NEW = {"severity": "blocking", "field": "Prénom", "message": "Le nom est tronqué."}
-REFILLED = {"fields": [{"field": 0, "value": "Jeanne D."}]}
+SHOT = base64.b64encode(NEW_PNG).decode()
+REFILLED = {"fields": [{"field": 0, "value": "Jeanne D."}], "screenshot": SHOT}
 
 
 class _ScriptedBackend:
@@ -173,8 +174,7 @@ def test_the_fill_posted_back_moves_back_to_reviewed_sends_nothing_and_clears_au
     # The candidate authorizes again on the new tab, once it is filled.
     assert client.post(f"/api/applications/{app_id}/authorize-send").status_code == 409
 
-    refilled = {"fields": [{"field": 0, "value": "Jeanne D."}],
-                "screenshot": base64.b64encode(NEW_PNG).decode()}  # fmt: skip
+    refilled = REFILLED
     posted = client.post(f"/api/browser/fills/{app_id}", json=refilled, headers=EXTENSION)
     again = client.post(f"/api/browser/fills/{app_id}", json=refilled, headers=EXTENSION)
 
@@ -221,8 +221,7 @@ def test_a_failed_fill_again_is_shown_keeps_the_state_and_a_second_ask_lists_it_
     listed = client.get("/api/browser/fills", headers=EXTENSION).json()
     assert listed == [{"application_id": app_id, **SERVED}]
     assert client.get(f"/api/applications/{app_id}/review").json()["fill_error"] is None
-    refilled = {"fields": [{"field": 0, "value": "Jeanne"}]}
-    assert client.post(f"/api/browser/fills/{app_id}", json=refilled,
+    assert client.post(f"/api/browser/fills/{app_id}", json=REFILLED,
                        headers=EXTENSION).status_code == 204  # fmt: skip
     assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
     assert _get(engine, app_id).state == "reviewed"
@@ -245,8 +244,7 @@ def test_a_fill_again_at_a_sign_in_page_waits_for_the_extension_to_report_the_ca
     assert (review["fill_error"], review["fill_again"]) == ("fill_again_sign_in_needed", False)
     assert resumed.status_code == 204
     assert listed == [{"application_id": app_id, **SERVED}]
-    refilled = {"fields": [{"field": 0, "value": "Jeanne"}]}
-    assert client.post(f"/api/browser/fills/{app_id}", json=refilled,
+    assert client.post(f"/api/browser/fills/{app_id}", json=REFILLED,
                        headers=EXTENSION).status_code == 204  # fmt: skip
     assert client.post(f"/api/browser/signed-in/{app_id}", headers=EXTENSION).status_code == 204
     assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
@@ -255,20 +253,33 @@ def test_a_fill_again_at_a_sign_in_page_waits_for_the_extension_to_report_the_ca
     assert _changes(engine, app_id) == []
 
 
-def test_a_fill_again_posted_without_a_screenshot_drops_the_old_one(
+def test_a_fill_again_posted_without_a_screenshot_is_refused_shown_and_a_new_ask_is_safe(
     data_dir: Path, engine: Engine, client: TestClient
 ):
-    app_id = _app(engine, data_dir, "validated")
+    app_id = _app(engine, data_dir, "validated", review_problems=OLD)
     assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
+    no_shot = {"fields": [{"field": 0, "value": "Jeanne D."}]}
 
-    refilled = {"fields": [{"field": 0, "value": "Jeanne D."}]}
-    posted = client.post(f"/api/browser/fills/{app_id}", json=refilled, headers=EXTENSION)
+    refused = client.post(f"/api/browser/fills/{app_id}", json=no_shot, headers=EXTENSION)
 
-    assert posted.status_code == 204
-    assert not (data_dir / "applications" / str(app_id) / "filled.png").exists()
-    filled_fields = _get(engine, app_id).filled_fields
-    assert filled_fields is not None
-    assert filled_fields[0]["value"] == "Jeanne D."
+    assert refused.status_code == 422
+    app = _get(engine, app_id)
+    assert (app.state, app.review_problems, app.filled_fields) == ("validated", OLD, FIRST)
+    assert (data_dir / "applications" / str(app_id) / "filled.png").read_bytes() == OLD_PNG
+    assert _changes(engine, app_id) == []  # not moved to reviewed
+    review = client.get(f"/api/applications/{app_id}/review").json()
+    assert (review["fill_error"], review["fill_again"]) == ("fill_again_no_screenshot", False)
+    assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+    for _ in range(2):  # the candidate asks again, twice: listed once, filled once
+        assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
+    listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+    assert [fill["application_id"] for fill in listed] == [app_id]
+    posted = client.post(f"/api/browser/fills/{app_id}", json=REFILLED, headers=EXTENSION)
+    twice = client.post(f"/api/browser/fills/{app_id}", json=REFILLED, headers=EXTENSION)
+    assert (posted.status_code, twice.status_code) == (204, 409)
+    assert (data_dir / "applications" / str(app_id) / "filled.png").read_bytes() == NEW_PNG
+    moved = [(c.from_state, c.to_state) for c in _changes(engine, app_id)]
+    assert moved == [("validated", "reviewed")]
 
 
 def test_a_tab_brought_forward_ends_the_ask_and_changes_nothing_else(

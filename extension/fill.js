@@ -245,6 +245,14 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
     FormProto.requestSubmit = origRequest;
   }
 
+  // The first control it filled that has a box, scrolled to the middle of the window, and kept
+  // for filledInView: the screenshot of the tab shows the filled form, not the top of the page.
+  const sized = (node) => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+  const first = [...captured.keys()].filter((at) => !unfilled.has(at)).sort((a, b) => a - b)
+    .map((at) => nodeOf(entries[at])).find((node) => node && sized(node)) ?? null;
+  first?.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
+  win.applaiFirstFilled = first;
+
   const report = (entry, index, field) => {
     if (unfilled.has(index)) return { field, unfilled: unfilled.get(index) };
     if (entry.widget) return { field, value: chosen.get(index)?.slice(0, MAX_TEXT) ?? null };
@@ -272,4 +280,15 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
       captured.has(at) ? [report(entry, at, captured.get(at))] : claimed.has(at) ? [] : [report(entry, at, at)]),
     ...changed.map((field) => ({ field, unfilled: "changed" })),
   ].sort((a, b) => a.field - b.field);
+}
+
+// Run in the same page after fillForm: whether the first control it filled is in the window, so
+// a screenshot of the tab shows a filled field. Its own injected function; Chrome keeps the
+// page's isolated world between the two.
+export function filledInView() {
+  const node = globalThis.applaiFirstFilled;
+  if (!node?.isConnected) return false;
+  const box = node.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 &&
+    box.top < globalThis.innerHeight && box.left < globalThis.innerWidth;
 }

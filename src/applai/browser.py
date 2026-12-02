@@ -695,7 +695,9 @@ class FormFilled(BaseModel):
 
 
 class FillFailed(BaseModel):
-    reason: Literal["not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed"]
+    reason: Literal[
+        "not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed", "no_screenshot"
+    ]
 
 
 def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
@@ -802,7 +804,9 @@ def fill_sent(
     authorization, moves a form checked or validated back to reviewed, and is reviewed again.
     Page by page, each page served is reported, its fields stored among the others'. A page
     turned keeps the state: its next page is read (forms). The final page before the answers
-    gate is drafted, then served again once planned, and filled from there."""
+    gate is drafted, then served again once planned, and filled from there. A fill without
+    its screenshot (the page of the filled fields) is refused with a 422: kept as the
+    fill_error fill_no_screenshot, the state, the fields and the old image stay."""
     screenshot = _png(body.screenshot) if body.screenshot else None
     state = request.app.state
     with Session(state.engine) as session:
@@ -816,18 +820,25 @@ def fill_sent(
             kept = [f for f in application.filled_fields or [] if f["field"] not in on]
             ours = [{**f, "field": f["field"] + on.start} for f in filled if f["field"] < len(on)]
             filled = sorted([*kept, *ours], key=lambda f: f["field"])
+        turned = body.page is not None and not body.final and not again
+        drafting = application.state == ApplicationState.FORM_CAPTURED
+        if screenshot is None and not turned and not drafting:  # the form shown is not checked
+            _fill_failed(application, "no_screenshot", utc(state.clock()))
+            session.commit()
+            raise HTTPException(422, "A filled form needs the screenshot of its filled fields.")
         application.fill_error = None
-        if body.page is not None and not body.final and not again:
+        if turned:
             application.filled_fields = filled
             session.commit()
             return
-        if application.state == ApplicationState.FORM_CAPTURED:
+        if drafting:
             application.fill_plan = None  # not served until planned after the answers gate
             session.commit()
             if state.watch is not None:
                 later.add_task(draft_in_background, state.engine, state.data_dir,
                                state.watch.runner, application_id)  # fmt: skip
             return
+        assert screenshot is not None
         application.filled_fields = filled
         application.fill_again_at = None
         try:
@@ -840,14 +851,9 @@ def fill_sent(
         if again:  # the problems and the authorization were of the old fields (ADR 0003)
             application.review_problems = application.review_error = None
             application.send_authorized_at = None
-        if screenshot is not None:
-            directory = state.data_dir / "applications" / str(application_id)
-            directory.mkdir(parents=True, exist_ok=True)
-            (directory / "filled.png").write_bytes(screenshot)
-        elif again:  # the old tab's image would sit beside the new fields
-            (state.data_dir / "applications" / str(application_id) / "filled.png").unlink(
-                missing_ok=True
-            )
+        directory = state.data_dir / "applications" / str(application_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "filled.png").write_bytes(screenshot)
         session.commit()
     if state.watch is not None:
         later.add_task(
@@ -871,11 +877,15 @@ def fill_failed(application_id: int, body: FillFailed, request: Request) -> None
     for a fill again, at the candidate's next ask."""
     with Session(request.app.state.engine) as session:
         application = _waiting_fill(session, application_id)
-        again = "again_" if application.fill_again_at is not None else ""
-        application.fill_error = f"fill_{again}{body.reason}"
-        application.fill_failed_at = utc(request.app.state.clock())
-        application.fill_again_at = None
+        _fill_failed(application, body.reason, utc(request.app.state.clock()))
         session.commit()
+
+
+def _fill_failed(application: Application, reason: str, now: datetime) -> None:
+    again = "again_" if application.fill_again_at is not None else ""
+    application.fill_error = f"fill_{again}{reason}"
+    application.fill_failed_at = now
+    application.fill_again_at = None
 
 
 @router.post("/fills/{application_id}/brought-forward", status_code=204)
