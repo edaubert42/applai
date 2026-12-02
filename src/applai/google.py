@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx2
 from sqlalchemy.orm import Session
@@ -139,6 +139,26 @@ def order_allowed_links(
         elif compact in trusted:
             buckets[2].append(url)
     return list(dict.fromkeys([*buckets[0], *buckets[1], *buckets[2]]))
+
+
+def direct_links(urls: Sequence[str], company: str) -> list[str]:
+    """The URLs on the employer's own site or an ATS: order_allowed_links's first bucket."""
+    return [u for u in order_allowed_links(urls, company, ()) if not details.on_linkedin(u)]
+
+
+def jobs_search_url(title: str, company: str) -> str:
+    """The Google Jobs search for an offer's title and company, read by the extension."""
+    return f"https://www.google.fr/search?{urlencode({'q': f'{title} {company}'})}&ibp=htl;jobs"
+
+
+def direct_form(html: str, title: str, company: str, location: str | None) -> str | None:
+    """The first employer's or ATS link of this offer's card on a Google Jobs page; None when
+    the page has no card for this title at this company, or the card links only boards."""
+    try:
+        links, _, _ = parse_google_offer(html, title, company, location)
+    except details.PageError:
+        return None
+    return next(iter(direct_links(links, company)), None)
 
 
 def parse_google_offer(

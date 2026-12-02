@@ -1,7 +1,7 @@
 """Form capture's first step: an accepted offer's application gets its form's URL. Real app."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -51,6 +51,12 @@ def timeouts() -> set[str]:
 
 
 @pytest.fixture
+def meanwhile() -> dict[str, Callable[[], object]]:
+    """What happens while each URL of the network is read, before it answers."""
+    return {}
+
+
+@pytest.fixture
 def engine(tmp_path: Path) -> Iterator[Engine]:
     engine = open_database(tmp_path)
     with Session(engine) as session, session.begin():  # today's scan is done: none at startup
@@ -68,10 +74,13 @@ def client(
     asked: list[str],
     redirects: dict[str, str],
     timeouts: set[str],
+    meanwhile: dict[str, Callable[[], object]],
 ) -> Iterator[TestClient]:
     def serve(request: httpx2.Request) -> httpx2.Response:
         url = str(request.url)
         asked.append(url)
+        if url in meanwhile:
+            meanwhile[url]()
         if url in timeouts:
             raise httpx2.ReadTimeout("no answer", request=request)
         if url in redirects:
@@ -79,6 +88,7 @@ def client(
         html = pages.get(url)
         return httpx2.Response(404) if html is None else httpx2.Response(200, text=html)
 
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
     http = httpx2.Client(transport=httpx2.MockTransport(serve), follow_redirects=True)
     watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=lambda: NOON)
@@ -86,18 +96,29 @@ def client(
         yield client
 
 
-def _accept(engine: Engine, client: TestClient, url: str, source: str | None = None) -> int:
-    """Accept an offer of the fictional Pivoine Analytics at url; return its application's id."""
+def _accept(
+    engine: Engine, client: TestClient, url: str, source: str | None = None, *,
+    title: str = "Data engineer", company: str = "Pivoine Analytics", search: bool = False,
+) -> int:  # fmt: skip
+    """Accept an offer of the fictional Pivoine Analytics at url; return its application's id.
+
+    Without search, an offer from a board finds no form on Google Jobs (a failed read): its form
+    is then found from its own page."""
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url, title="Data engineer", company="Pivoine Analytics",
-                      state="later", source=source)  # fmt: skip
+        offer = Offer(user_id=1, url=url, title=title, company=company, state="later",
+                      source=source)  # fmt: skip
         session.add(offer)
         session.flush()
         offer_id = offer.id
     response = client.post(f"/api/offers/{offer_id}/decision", json={"decision": "interested"})
     assert response.status_code == 201
     with Session(engine) as session:
-        return session.scalars(select(Application.id).where(Application.offer_id == offer_id)).one()
+        application_id = session.scalars(
+            select(Application.id).where(Application.offer_id == offer_id)
+        ).one()
+    if not search and _application(engine, application_id).form_url_error == "google_waiting":
+        assert _fail(client, application_id, {}) == 204
+    return application_id
 
 
 def _application(engine: Engine, application_id: int) -> Application:
@@ -194,6 +215,9 @@ def test_an_offer_not_read_over_http_asks_to_paste_the_form_s_url_without_a_requ
     assert asked == []
 
 
+EMPLOYER_PAGE = "https://careers.pivoine-analytics.example/jobs/data-engineer"  # not searched
+
+
 def _offer_and_application(engine: Engine, url: str) -> int:
     """An accepted offer at url, without the form finder: return its application's id."""
     with Session(engine) as session, session.begin():
@@ -229,7 +253,7 @@ def _finding_with(engine: Engine, failure: Exception, application_id: int, meanw
 def test_a_page_that_fails_to_be_read_leaves_the_failure_and_the_paste_hint(
     engine: Engine, failure: Exception, named: str
 ):
-    application_id = _offer_and_application(engine, BOARD)
+    application_id = _offer_and_application(engine, EMPLOYER_PAGE)
 
     _finding_with(engine, failure, application_id, meanwhile=None)
 
@@ -240,7 +264,7 @@ def test_a_page_that_fails_to_be_read_leaves_the_failure_and_the_paste_hint(
 
 
 def test_a_url_pasted_while_the_page_failed_to_be_read_is_kept(engine: Engine):
-    application_id = _offer_and_application(engine, BOARD)
+    application_id = _offer_and_application(engine, EMPLOYER_PAGE)
 
     _finding_with(engine, ValueError("not a page"), application_id, meanwhile=LEVER)
 
@@ -1234,3 +1258,176 @@ def test_only_open_pages_with_no_form_off_linkedin_are_clicked_and_only_by_the_e
     other = {"Origin": "chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh"}
     assert client.get("/api/browser/clicks", headers=other).status_code == 403
     assert _form_url(engine, linkedin) == (None, "linkedin_no_link")
+
+
+HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"
+HELLOWORK_FORM = "https://www.hellowork.com/fr-fr/candidature/4242"  # its form as before
+GOOGLE_JOBS = "https://www.google.fr/search?q=Data+Engineer+Brightlake&ibp=htl;jobs"
+BRIGHTLAKE_LEVER = "https://jobs.lever.co/brightlake/42"
+INDEED = "https://fr.indeed.com/viewjob?jk=4242"
+
+
+def _hellowork(engine: Engine, client: TestClient, pages: dict[str, str]) -> int:
+    """An accepted fictional HelloWork offer « Data Engineer » at Brightlake, before its search."""
+    pages[HELLOWORK] = '<main>Data Engineer</main><a href="/fr-fr/candidature/4242">Postuler</a>'
+    return _accept(engine, client, HELLOWORK, "alert_hellowork", title="Data Engineer",
+                   company="Brightlake", search=True)  # fmt: skip
+
+
+def _google(company: str, links: list[tuple[str, str]]) -> str:
+    """A fictional Google Jobs page: another offer's card, then a « Data Engineer » at company."""
+    apply = "".join(f'<a href="{url}">Postuler sur {site}</a>' for site, url in links)
+    return (
+        "<ul><li><h2>Chef de projet</h2><div>Saule</div>"
+        '<a href="https://jobs.ashbyhq.com/saule/1">Postuler sur Ashby</a></li>'
+        f"<li><h2>Data Engineer</h2><div>{company}</div><div>Lyon</div><div>CDI</div>{apply}"
+        "</li></ul>"
+    )
+
+
+def test_a_board_offer_waits_for_its_google_jobs_search_which_the_extension_is_given(
+    engine: Engine, client: TestClient, pages: dict[str, str], asked: list[str]
+):
+    application_id = _hellowork(engine, client, pages)
+
+    assert _form_url(engine, application_id) == (None, "google_waiting")
+    assert _listed(client) == [{"application_id": application_id, "url": GOOGLE_JOBS}]
+    assert asked == []  # the board's page is read only when Google gives no direct form
+
+
+def test_the_employer_s_link_on_the_offer_s_google_card_is_its_form_after_redirects(
+    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str]
+):
+    application_id = _hellowork(engine, client, pages)
+    redirects[BRIGHTLAKE], pages[f"{BRIGHTLAKE}/apply"] = f"{BRIGHTLAKE}/apply", "<html></html>"
+    page = _google("Brightlake", [("HelloWork", HELLOWORK), ("Brightlake", BRIGHTLAKE)])
+
+    assert _post(client, application_id, page) == 204
+
+    assert _form_url(engine, application_id) == (f"{BRIGHTLAKE}/apply", None)
+    assert _application(engine, application_id).state == "created"
+    assert _listed(client) == []
+    assert _post(client, application_id, page) == 409  # searched once
+
+
+@pytest.mark.parametrize(
+    ("link", "form"),
+    [
+        (BRIGHTLAKE_LEVER, BRIGHTLAKE_LEVER),
+        (f"{WORKDAY_JOB}/apply", f"{WORKDAY_JOB}/apply/applyManually"),  # the Workday rule
+    ],
+)
+def test_an_ats_link_on_the_offer_s_google_card_is_its_form(
+    engine: Engine, client: TestClient, pages: dict[str, str], asked: list[str], link: str,
+    form: str,
+):  # fmt: skip
+    application_id = _hellowork(engine, client, pages)
+    page = _google("Brightlake", [("HelloWork", HELLOWORK), ("ATS", link)])
+
+    assert _post(client, application_id, page) == 204
+
+    assert _form_url(engine, application_id) == (form, None)
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<main>Aucune offre ne correspond à votre recherche.</main>",  # no card
+        _google("Brightlake", [("HelloWork", HELLOWORK), ("Indeed", INDEED)]),  # boards only
+        "",
+        None,  # the extension could not read Google's page
+    ],
+)
+def test_a_google_page_with_no_direct_form_or_a_failed_read_finds_the_form_as_before(
+    engine: Engine, client: TestClient, pages: dict[str, str], page: str | None
+):
+    application_id = _hellowork(engine, client, pages)
+
+    sent = (
+        _post(client, application_id, page)
+        if page is not None
+        else _fail(client, application_id, {})
+    )
+
+    assert sent == 204
+    assert _form_url(engine, application_id) == (HELLOWORK_FORM, None)
+    assert _application(engine, application_id).state == "created"
+    assert _listed(client) == []
+    assert _fail(client, application_id, {}) == 409  # searched once
+
+
+def test_a_board_page_that_fails_after_the_search_records_its_error_once(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    application_id = _hellowork(engine, client, pages)
+    del pages[HELLOWORK]  # the board answers 404
+
+    assert _post(client, application_id, _google("Brightlake", [("Indeed", INDEED)])) == 204
+
+    assert _form_url(engine, application_id) == (None, "page_http:404")
+    assert _application(engine, application_id).state == "created"
+    assert _listed(client) == []
+    assert _post(client, application_id, _google("Brightlake", [("Lever", LEVER)])) == 409
+    assert _paste(client, application_id, LEVER).status_code == 200
+
+
+def test_a_card_of_another_company_with_the_same_title_is_never_taken(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    application_id = _hellowork(engine, client, pages)
+    northfield = [("Northfield", "https://careers.northfield.example/jobs/42"),
+                  ("Lever", "https://jobs.lever.co/northfield/42")]  # fmt: skip
+
+    assert _post(client, application_id, _google("Northfield", northfield)) == 204
+
+    assert _form_url(engine, application_id) == (HELLOWORK_FORM, None)
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "form"),
+    [
+        (LEVER, None, (LEVER, None)),
+        (BRIGHTLAKE, None, (f"{BRIGHTLAKE}/apply", None)),  # the employer's own site
+        (LINKEDIN, "alert_linkedin", (None, "linkedin_waiting")),
+        ("https://www.google.com/search?q=data+engineer", "alert_google", (None, "page_not_ours")),
+    ],
+)
+def test_an_offer_on_an_ats_or_its_employer_s_site_linkedin_s_or_from_google_is_not_searched(
+    engine: Engine, client: TestClient, pages: dict[str, str], url: str, source: str | None,
+    form: tuple[str | None, str | None],
+):  # fmt: skip
+    pages[BRIGHTLAKE] = '<a href="/jobs/42/apply">Postuler</a>'
+
+    application_id = _accept(engine, client, url, source, title="Data Engineer",
+                             company="Brightlake", search=True)  # fmt: skip
+
+    assert _form_url(engine, application_id) == form
+    assert GOOGLE_JOBS not in [page["url"] for page in _listed(client)]
+
+
+def test_a_url_pasted_while_google_was_read_is_kept(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    application_id = _hellowork(engine, client, pages)
+    assert _paste(client, application_id, LEVER).status_code == 200
+    assert _listed(client) == []
+
+    google = _google("Brightlake", [("Lever", BRIGHTLAKE_LEVER)])
+    assert _post(client, application_id, google) == 409
+    assert _fail(client, application_id, {}) == 409
+
+    assert _form_url(engine, application_id) == (LEVER, None)
+
+
+def test_a_url_pasted_while_the_board_page_was_read_after_the_search_is_kept(
+    engine: Engine, client: TestClient, pages: dict[str, str],
+    meanwhile: dict[str, Callable[[], object]],
+):  # fmt: skip
+    application_id = _hellowork(engine, client, pages)
+    meanwhile[HELLOWORK] = lambda: _paste(client, application_id, LEVER)
+
+    assert _fail(client, application_id, {}) == 409
+
+    assert _form_url(engine, application_id) == (LEVER, None)
+    assert _listed(client) == []
