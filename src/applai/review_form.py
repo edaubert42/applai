@@ -20,7 +20,7 @@ from applai.filling import Slot
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
-from applai.sent import sent_answers, sent_slots
+from applai.sent import SentAnswers, sent_answers, sent_slots
 from applai.triage import prompt_facts
 
 AGENT, REVIEW_MODEL, SCREENSHOT = "review", "claude-sonnet-5-5", "filled.png"
@@ -90,7 +90,7 @@ class FormReview(BaseModel):
     fill_again: bool = False  # asked, and the extension has not reported it yet
     cv_warning: str | None = None  # of the CV Filling rendered (applai.cv_tailoring)
     sent_files: list[Slot] = []  # the PDFs kept of an application sent outside (applai.sent)
-    answers: str | None = None  # likewise, the answers sent, as text
+    answers: SentAnswers | None = None  # likewise, the answers sent
 
 
 def merged_fields(

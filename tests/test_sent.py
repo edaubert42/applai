@@ -1,5 +1,6 @@
 """What was sent outside ApplAI, kept with its application (applai.sent)."""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,7 +18,27 @@ from applai.models import Application, Offer
 OFFER_URL = "https://jobs.example.org/pivoine/data-engineer"
 CV_BYTES = b"%PDF-1.4 fictional CV of Jeanne Dupont"
 LETTER_BYTES = b"%PDF-1.4 fictional cover letter of Jeanne Dupont"
-ANSWERS = "# Pivoine Analytics\n\nPourquoi nous ? J'ai construit la prevision de 120 entrepots.\n"
+ANSWERS = {
+    "letter": None,
+    "questions": [{"label": "Pourquoi nous ?", "answer": "J'ai prevu la charge de 120 entrepots."}],
+    "fields": [
+        {
+            "group": "identity",
+            "label": "Prénom",
+            "value": "Jeanne",
+            "checked": None,
+            "required": True,
+        },
+        {
+            "group": "consent",
+            "label": "Politique de confidentialité",
+            "value": "",
+            "checked": True,
+            "required": True,
+        },
+    ],
+    "notes": ["Salaire non demandé."],
+}
 
 
 @pytest.fixture
@@ -51,8 +72,8 @@ def sources(tmp_path: Path) -> dict[str, Path]:
     files = {"cv": folder / "CV_Jeanne_Dupont.pdf", "letter": folder / "Lettre.pdf"}
     files["cv"].write_bytes(CV_BYTES)
     files["letter"].write_bytes(LETTER_BYTES)
-    files["answers"] = folder / "reponses.md"
-    files["answers"].write_text(ANSWERS)
+    files["answers"] = folder / "reponses.json"
+    files["answers"].write_text(json.dumps(ANSWERS))
     return files
 
 
@@ -138,7 +159,7 @@ def test_a_cv_that_is_not_a_pdf_keeps_nothing_and_a_retry_keeps_all(
     sources["cv"].write_bytes(CV_BYTES)
     _keep(sources)
     assert sorted(path.name for path in sent.iterdir()) == [
-        "answers.md", "cover_letter.pdf", "cv.pdf",
+        "answers.json", "cover_letter.pdf", "cv.pdf",
     ]  # fmt: skip
 
 
@@ -152,3 +173,27 @@ def test_a_missing_source_file_keeps_nothing(
         _keep(sources)
 
     assert not (data_dir / "applications").exists()
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        "not JSON",
+        json.dumps({**ANSWERS, "fields": [{"group": "hobbies", "label": "Fun", "value": "x"}]}),
+        json.dumps({**ANSWERS, "questions": [{"label": "Pourquoi nous ?"}]}),
+    ],
+)
+def test_answers_that_do_not_match_the_format_keep_nothing_and_a_retry_keeps_all(
+    data_dir: Path, engine: Engine, sources: dict[str, Path], answers: str
+):
+    application_id = _sent_application(engine)
+    sources["answers"].write_text(answers)
+
+    with pytest.raises(SystemExit, match=r"reponses\.json"):
+        _keep(sources)
+
+    sent = data_dir / "applications" / str(application_id) / "sent"
+    assert not sent.exists() or list(sent.iterdir()) == []
+    sources["answers"].write_text(json.dumps(ANSWERS))
+    _keep(sources)
+    assert (sent / "answers.json").is_file()

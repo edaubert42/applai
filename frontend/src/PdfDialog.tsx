@@ -3,14 +3,10 @@ import { api } from "./api";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
-/** A modal over the screen showing an application's PDF with the browser's viewer, or why it cannot. */
-export default function PdfDialog({
-  id, slot, name, onClose,
-}: { id: number; slot: string; name: string; onClose: () => void }) {
-  const { t } = useSettings();
+/** An application's PDF as a URL the browser's viewer shows, or failed. */
+export function usePdf(id: number, slot: string) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let current = true;
@@ -28,6 +24,16 @@ export default function PdfDialog({
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, slot]);
+  return { src, failed };
+}
+
+/** A modal over the screen showing an application's PDF with the browser's viewer, or why it cannot. */
+export default function PdfDialog({
+  id, slot, name, onClose,
+}: { id: number; slot: string; name: string; onClose: () => void }) {
+  const { t } = useSettings();
+  const { src, failed } = usePdf(id, slot);
+  const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => close.current?.focus(), []);
 
