@@ -13,6 +13,8 @@ Before a call:
 - Any other call passes only with the agent's tab as its tabId (browser_batch has none). A
   navigate's url must then be on an allowed host, or be back or forward in the tab's history.
 
+After a tabs_create_mcp that failed (PostToolUseFailure), the agent may call it again.
+
 After a call, the tabs it lists ({"availableTabs": [...]} in a text of its answer) are recorded.
 The agent's tab is the one tab listed after its tabs_create_mcp and not before; two new tabs are
 not told apart, so the agent's tab stays unknown and every call on a tab is refused.
@@ -178,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
                 check(state, tool.removeprefix(PREFIX), cast(dict[str, Any], tool_input))
             elif event == "PostToolUse":
                 record(state, call.get("tool_response"))
+            elif event == "PostToolUseFailure":
+                state["created"] = state["tab"] is not None  # a failed create may be retried
             else:
                 raise ValueError(f"an event this hook does not handle: {event!r}")
     except Refused as refusal:

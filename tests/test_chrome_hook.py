@@ -127,6 +127,20 @@ def test_two_tabs_opened_at_once_let_only_one_through(agent: Agent) -> None:
     assert sorted(run.returncode for run in runs) == [0, 2, 2, 2]
 
 
+def test_a_failed_tab_creation_may_be_retried(agent: Agent) -> None:
+    assert allowed(agent.call("tabs_context_mcp", {}, [(BLANK_TAB, "")]))
+    assert allowed(agent.call("tabs_create_mcp"))
+    failure = agent.run("PostToolUseFailure", CHROME + "tabs_create_mcp", {"tool_input": {}})
+    assert failure.returncode == 0, failure.stderr
+
+    assert allowed(
+        agent.call("tabs_create_mcp", tabs=[(BLANK_TAB, ""), (AGENT_TAB, "chrome://newtab/")])
+    )
+    assert allowed(agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB}))
+    agent.run("PostToolUseFailure", CHROME + "tabs_create_mcp", {"tool_input": {}})
+    assert not allowed(agent.call("tabs_create_mcp"))  # a failure later changes nothing
+
+
 def test_a_call_on_another_tab_or_on_none_is_refused_naming_the_agents_tab(agent: Agent) -> None:
     agent.open_tab()
 

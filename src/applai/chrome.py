@@ -45,6 +45,9 @@ def hook_settings(directory: Path, form_url: str | None, offer_url: str) -> Path
                     "PostToolUse": [
                         {"matcher": f"^{PREFIX}tabs_(context|create)_mcp$", "hooks": hook}
                     ],
+                    "PostToolUseFailure": [
+                        {"matcher": f"^{PREFIX}tabs_create_mcp$", "hooks": hook}
+                    ],
                 }
             },
             indent=2,
