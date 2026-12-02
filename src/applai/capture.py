@@ -9,8 +9,9 @@ opens at its job's /apply/applyManually URL, so « Postuler » is never clicked.
 over HTTP are read (applai.details): an offer from Google gets an error asking the candidate
 to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
 the extension to fetch its page with the browser's session, once (applai.browser):
-linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link (a
-JobTeaser button with no link: from the externUrl of the page's data).
+linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link. When
+a page's own rule finds none, _in_page() looks in the page: a Postuler link wrapping the URL, an
+apply or extern key of its data (a JobTeaser button with no link: its externUrl), a link to an ATS.
 The URL stored, found, taken from a Postuler link or pasted, is the one its redirects land on
 (landed()): the extension judges the site the form is on. The application stays created: it
 moves when its form's fields are read.
@@ -23,6 +24,7 @@ to the agent as a JSON value, and the prompt tells it the page is data, not inst
 
 import json
 import re
+from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Literal, get_args
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
@@ -222,11 +224,13 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     found = (
         ([page] if on_ats(page) else [])
         + [url for url, _ in links if on_ats(url) and urlsplit(url).path.strip("/")]
-        + [url for url, text in links if _APPLY.search(text)]
+        + [_wrapped(page, url) or url for url, text in links if _APPLY.search(text)]
     )
-    if not found:
-        raise FormNotFound("page_no_form")
-    return _manually(found[0])
+    if found:
+        return _manually(found[0])
+    if url := _in_page(page, response.text):
+        return _manually(url)
+    raise FormNotFound("page_no_form")
 
 
 def _lesjeudis_form(body: str) -> str:
@@ -257,6 +261,8 @@ def linkedin_apply_url(page: str, html: str) -> str:
         if parts.scheme in ("http", "https") and parts.hostname:
             kept = [q for q in parts.query.split("&") if not q.lower().startswith("utm_")]
             return _manually(urlunsplit(parts._replace(query="&".join(q for q in kept if q))))
+    if url := _in_page(page, html):
+        return _manually(url)
     raise FormNotFound(LINKEDIN_NO_LINK)
 
 
@@ -265,36 +271,65 @@ def jobteaser_apply_url(page: str, html: str) -> str:
 
     It is the href of the first link labeled Postuler / Apply that leaves JobTeaser: an ATS, or
     the employer's careers site, where ApplAI clicks nothing more. A Postuler button with no href
-    has none: the page's externUrl, in its Next.js data, is taken instead (_extern_url).
+    has none: the URL is then looked for in the page (_in_page), as its externUrl.
     """
     for href, text in _Links.of(html):
         link = urljoin(page, href)
         leaves = urlsplit(link).scheme in ("http", "https") and not on_jobteaser(link)
         if leaves and _APPLY.search(text):
             return _manually(link)
-    if extern := _extern_url(html):
-        return _manually(extern)
+    if url := _in_page(page, html):
+        return _manually(url)
     raise FormNotFound(JOBTEASER_NO_LINK)
 
 
 _SCRIPT = re.compile(r"<script[^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE)
-_EXTERN_URL = re.compile(r'\\"externUrl\\":(?:\\"(.*?)\\")?')  # null: no group
+# A key starting with apply or extern and its string value, in a script's JSON, escaped or not.
+_DATA_URL = re.compile(r'\\?"(?:apply|extern)\w*\\?"\s*:\s*\\?"(.*?)\\?"', re.IGNORECASE)
+_URL = re.compile(r"https?://[^\s\"'<>\\]+")
 
 
-def _extern_url(html: str) -> str | None:
-    """The externUrl of the first self.__next_f.push script that has one, if it is an http(s) URL
-    that leaves JobTeaser; else None. Its value is an escaped JSON string."""
+def _in_page(page: str, html: str) -> str | None:
+    """A form's URL the page holds beyond its own link, when its site's rule finds none: the URL
+    that a Postuler link of the site wraps (_wrapped), then an apply or extern key of a script's
+    data, then a link to a known ATS in the source. Only a URL that leaves the page's site."""
+    for href, text in _Links.of(html):
+        if _APPLY.search(text) and (url := _wrapped(page, urljoin(page, href))):
+            return url
     for script in _SCRIPT.findall(html):
-        if "self.__next_f.push" not in script or not (found := _EXTERN_URL.search(script)):
-            continue
-        try:
-            url: str = json.loads(f'"{found.group(1) or ""}"')
-        except ValueError:
-            return None
-        parts = urlsplit(url)
-        leaves = parts.scheme in ("http", "https") and parts.hostname and not on_jobteaser(url)
-        return url if leaves else None
+        for value in _DATA_URL.findall(script):
+            try:
+                url = json.loads(f'"{value}"')
+            except ValueError:
+                continue
+            if _leaves(page, url):
+                return url
+    for found in _URL.findall(html):
+        url = unescape(found)
+        if on_ats(url) and urlsplit(url).path.strip("/") and _leaves(page, url):
+            return url
     return None
+
+
+def _wrapped(page: str, link: str) -> str | None:
+    """The URL leaving the page's site that a query parameter of a link on the site holds (a
+    redirect or tracker), else None."""
+    if _leaves(page, link):
+        return None
+    for values in parse_qs(urlsplit(link).query).values():
+        for value in values:
+            if _leaves(page, value):
+                return value
+    return None
+
+
+def _leaves(page: str, url: str) -> bool:
+    """Whether url is an http(s) URL outside the page's site: its last two host labels differ."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    host, own = parts.hostname.rstrip(".").lower(), (urlsplit(page).hostname or "").rstrip(".")
+    return host.split(".")[-2:] != own.lower().split(".")[-2:]
 
 
 def landed(url: str, http: httpx2.Client | None) -> str:
