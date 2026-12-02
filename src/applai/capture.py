@@ -2,7 +2,9 @@
 
 find_form() runs, with no model, right after the candidate accepts an offer. The form's URL
 is the offer's URL when it is on a known ATS host; else the first link of the offer's page to
-one; else the page's own apply link, for boards that host the form themselves. A Workday form
+one; else the page's own apply link, for boards that host the form themselves. A LesJeudis
+offer's form is the external_apply_url of LesJeudis's API (details.lesjeudis_api_url): its page
+is drawn by script. A Workday form
 opens at its job's /apply/applyManually URL, so « Postuler » is never clicked. Only pages read
 over HTTP are read (applai.details): an offer from Google gets an error asking the candidate
 to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
@@ -33,7 +35,14 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
-from applai.details import on_jobteaser, on_linkedin, read_by_extension
+from applai.details import (
+    PageError,
+    lesjeudis_api_url,
+    lesjeudis_offer,
+    on_jobteaser,
+    on_linkedin,
+    read_by_extension,
+)
 from applai.models import Application, Offer
 
 # One list, no ATS-specific code yet: which ATS deserve a script comes from the first offers.
@@ -41,7 +50,7 @@ ATS_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "workable.com", "teamta
              "welcometothejungle.com", "smartrecruiters.com", "myworkdayjobs.com",
              "myworkdaysite.com", "recruitee.com")  # fmt: skip
 # The alert boards (applai.alerts) whose apply link opens a form on the board itself.
-BOARD_HOSTS = ("hellowork.com", "lesjeudis.com")
+BOARD_HOSTS = ("hellowork.com",)
 GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.alerts)
 # A LinkedIn or JobTeaser offer's form_url_error: its page is to be fetched by the extension, or
 # has no link.
@@ -199,13 +208,16 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
         raise FormNotFound(JOBTEASER_WAITING)  # likewise
     if read_by_extension(offer.url) or offer.source == GOOGLE:
         raise FormNotFound("page_not_ours")
+    api = lesjeudis_api_url(offer.url)  # its form is in the API: the page is drawn by script
     try:
-        response = http.get(offer.url)
+        response = http.get(api or offer.url)
         response.raise_for_status()
     except httpx2.HTTPStatusError as error:
         raise FormNotFound(f"page_http:{error.response.status_code}") from None
     except httpx2.HTTPError as error:  # a message may hold the URL, which may hold a token
         raise FormNotFound(f"page_not_read:{type(error).__name__}") from None
+    if api:
+        return _lesjeudis_form(response.text)
     page = str(response.url)  # after redirects, which may end on the ATS
     links = [(urljoin(page, href), text) for href, text in _Links.of(response.text)]
     links = [(url, text) for url, text in links if urlsplit(url).scheme in ("http", "https")]
@@ -219,6 +231,17 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     if url := _in_page(page, response.text):
         return _manually(url)
     raise FormNotFound("page_no_form")
+
+
+def _lesjeudis_form(body: str) -> str:
+    """The external_apply_url of a LesJeudis API's answer when it is an http(s) URL."""
+    try:
+        url = lesjeudis_offer(body).get("external_apply_url")
+    except PageError:
+        raise FormNotFound("page_not_read:PageError") from None
+    if not (isinstance(url, str) and urlsplit(url).scheme in ("http", "https")):
+        raise FormNotFound("page_no_form")
+    return _manually(url)
 
 
 def linkedin_apply_url(page: str, html: str) -> str:
