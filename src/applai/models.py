@@ -383,6 +383,22 @@ class WritingRule(Base):
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 
+class Supervision(Base):
+    """What the supervisor did on a failed stage of an application (applai.supervisor):
+    action "retried" or "blocked", the error it saw, and for a mark the candidate's step."""
+
+    __tablename__ = "supervisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    stage: Mapped[str]
+    action: Mapped[str]
+    error: Mapped[str]
+    step: Mapped[str | None]
+    at: Mapped[datetime]
+
+
 MOVE_OPTION = "applai_move"  # the execution option move() marks its own UPDATE with
 _REFUSED = "a state changes only through applai.orchestrator.move()."
 

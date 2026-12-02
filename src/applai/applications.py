@@ -27,6 +27,16 @@ _IN_PROGRESS = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED, _S.FILLED)
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 
 
+class Blocked(BaseModel):
+    """A failed stage the supervisor marked blocked (applai.supervisor): the error, and the
+    candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
+    send_by_hand)."""
+
+    stage: str
+    error: str
+    step: str
+
+
 class Row(BaseModel):
     """One application, or one offer of the old workflow, which has no application: no id.
 
@@ -50,6 +60,7 @@ class Row(BaseModel):
     send_error: str | None = None  # why the extension could not send it (applai.browser)
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     running: str | None = None  # the agent running on it now (AgentRunner.running)
+    blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
@@ -96,11 +107,13 @@ def board(
     user_id: int,
     open_tabs: list[str] | None = None,
     running: Mapping[int, str] | None = None,
+    blocked: Mapping[int, Blocked] | None = None,
 ) -> Board:
     """The candidate's applications in four groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
+    blocked: the applications marked blocked, by id (applai.supervisor.blocked).
     """
     last_change = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
@@ -140,6 +153,7 @@ def board(
                 send_error=application.send_error,
                 offer_closed=offer.closed_at is not None,
                 running=(running or {}).get(application.id),
+                blocked=(blocked or {}).get(application.id),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract),
