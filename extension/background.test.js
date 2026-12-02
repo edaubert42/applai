@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
+import { APPLAI, clickApplyPages, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
 import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
-import { signInShown, turnPage, workdayStep } from "./pages.js";
+import { clickApply, signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";
@@ -1039,6 +1039,109 @@ test("a kept tab that finishes loading without a sign-in page reports it and res
   assert.deepEqual(await run({ status: "loading" }, false), []);
 });
 
+// Offer pages of fictional boards with no form URL; the manifest the extension runs with lists them.
+const NORTHFIELD = "https://jobs.northfield.example/offer/7";
+const BRIGHTLAKE = "https://careers.brightlake.example/jobs/42";
+const BOARDS = ["https://*.northfield.example/*", "https://*.brightlake.example/*"];
+
+// Chrome with the offer's tab (3). After the click: opens, a new tab (4) the page opened at that URL;
+// goes, the offer's tab at that URL; signIn, the landing shows a sign-in page.
+function clickChrome(calls, { clicked = "clicked", opens = null, goes = null, signIn = false } = {}) {
+  const fake = faked(calls);
+  const tabs = new Map();
+  return {
+    runtime: { getManifest: () => ({ ...manifest, host_permissions: [...manifest.host_permissions, ...BOARDS] }) },
+    tabs: {
+      ...fake.tabs,
+      create: async ({ url, active }) => {
+        calls.push(["open", { url, active }]);
+        tabs.set(3, { id: 3, url, status: "complete", windowId: 1, groupId: -1 });
+        return tabs.get(3);
+      },
+      get: async (id) => ({ ...tabs.get(id), groupId: fake.groupOf(id) }),
+      query: async () => [...tabs.values()],
+      remove: async (id) => calls.push(["close", id]) && tabs.delete(id),
+    },
+    tabGroups: fake.tabGroups,
+    scripting: {
+      executeScript: async ({ target, func }) => {
+        if (fake.overlay(target.tabId, func)) return [];
+        calls.push(["run", target, func]);
+        if (func === clickApply && clicked === "clicked") {
+          if (opens) tabs.set(4, { id: 4, url: opens, status: "complete", windowId: 1, openerTabId: 3 });
+          if (goes) tabs.set(3, { ...tabs.get(3), url: goes });
+        }
+        return [{ result: func === clickApply ? clicked : signIn }];
+      },
+    },
+  };
+}
+
+async function clickWith(options, listed = [{ application_id: 9, url: NORTHFIELD }], answer = 204) {
+  const calls = [];
+  await clickApplyPages(async (url, init) => {
+    calls.push([url, init]);
+    if (url === `${APPLAI}/api/browser/clicks`) return Response.json(listed);
+    return new Response(null, { status: url.endsWith("/failure") ? 204 : answer });
+  }, clickChrome(calls, options), async () => {});
+  return plain(calls);
+}
+
+const posted = (path, body) => [`${APPLAI}/api/browser/clicks/9${path}`, { ...SENT, body: JSON.stringify(body) }];
+
+test("a « Postuler » that opens a new tab posts that tab's URL, read for a sign-in page only, and closes both tabs", async () => {
+  assert.deepEqual(await clickWith({ opens: BRIGHTLAKE }), [
+    [`${APPLAI}/api/browser/clicks`, ASKED],
+    ["open", { url: NORTHFIELD, active: false }],
+    ["run", { tabId: 3 }, clickApply],
+    ["run", { tabId: 4 }, signInShown],
+    ["close", 4],
+    ["close", 3],
+    posted("", { url: BRIGHTLAKE }),
+  ]);
+});
+
+test("a « Postuler » that takes its own tab to the board's form posts that URL; a #fragment is no landing", async () => {
+  const form = "https://jobs.northfield.example/offer/7/apply";
+
+  assert.deepEqual((await clickWith({ goes: form })).slice(-2), [["close", 3], posted("", { url: form })]);
+  assert.deepEqual((await clickWith({ goes: `${NORTHFIELD}#postuler` })).slice(-2), [["close", 3], posted("/failure", { reason: "no_form" })]);
+});
+
+test("a page with nothing it may click, or where nothing opens within 10 s, is reported as no_form, its tab closed", async () => {
+  const none = await clickWith({ clicked: "none" });
+  const silent = await clickWith({});
+
+  assert.deepEqual(none.slice(1), [
+    ["open", { url: NORTHFIELD, active: false }],
+    ["run", { tabId: 3 }, clickApply],
+    ["close", 3],
+    posted("/failure", { reason: "no_form" }),
+  ]);
+  assert.deepEqual(silent.slice(1), none.slice(1)); // clicked once, never again while it waits
+});
+
+test("a landing on a sign-in page is reported, its URL never posted; one outside the list is posted unread", async () => {
+  const outside = "https://careers.saule.example/jobs/9";
+  const signIn = await clickWith({ opens: BRIGHTLAKE, signIn: true });
+  const unread = await clickWith({ opens: outside, signIn: true });
+
+  assert.deepEqual(signIn.slice(-3), [["close", 4], ["close", 3], posted("/failure", { reason: "sign_in_needed" })]);
+  assert.deepEqual(unread.slice(2), [["run", { tabId: 3 }, clickApply], ["close", 4], ["close", 3], posted("", { url: outside })]);
+});
+
+test("it opens no offer page outside the manifest's hosts, nor LinkedIn's, and reports a landing ApplAI refuses", async () => {
+  const listed = [
+    { application_id: 7, url: "https://careers.saule.example/jobs/9" },
+    { application_id: 8, url: LINKEDIN },
+    { application_id: 9, url: "http://jobs.northfield.example/offer/7" },
+  ];
+  const refused = await clickWith({ opens: BRIGHTLAKE }, undefined, 422);
+
+  assert.deepEqual(await clickWith({ opens: BRIGHTLAKE }, listed), [[`${APPLAI}/api/browser/clicks`, ASKED]]);
+  assert.deepEqual(refused.slice(-2), [posted("", { url: BRIGHTLAKE }), posted("/failure", { reason: "not_read" })]);
+});
+
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
 // real listeners are registered. asked lists the ApplAI paths the worker fetched.
 let started = 0;
@@ -1102,7 +1205,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/pages", "/api/browser/apply-links", "/api/browser/forms",
+      "/api/browser/pages", "/api/browser/apply-links", "/api/browser/clicks", "/api/browser/forms",
       "/api/browser/fills", "/api/browser/sends", "/api/browser/tabs",
     ]);
   } finally { worker.done(); }

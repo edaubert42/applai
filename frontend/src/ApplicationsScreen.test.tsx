@@ -239,6 +239,20 @@ describe("the Applications dashboard", () => {
     expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
   });
 
+  it.each([
+    ["fr", fr, "click_no_form"],
+    ["en", en, "click_no_form"],
+    ["fr", fr, "click_sign_in_needed"],
+    ["en", en, "click_sign_in_needed"],
+  ] as const)("words a « Postuler » click that found no form and keeps the paste box, in %s: %s", async (language, words, code) => {
+    await openScreen(applicationsRoutes({ in_progress: [aRow({ id: 7, offer_id: 7, state: "created", form_url_error: code })] }), language);
+
+    const row = within(await screen.findByRole("listitem"));
+    expect(row.getByText(words[`message.${code}`])).toBeTruthy();
+    expect(row.getByLabelText(words["applications.form_url.label"])).toBeTruthy();
+    expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
+  });
+
   it("still offers to paste another URL on a created card whose form URL has no error", async () => {
     const waiting = aRow({ id: 7, offer_id: 7, state: "created", form_url: "https://jobs.lever.co/brindille-logistique/chef-de-quai" });
     await openScreen(applicationsRoutes({ in_progress: [waiting] }), "fr");

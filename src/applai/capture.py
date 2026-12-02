@@ -12,6 +12,8 @@ the extension to fetch its page with the browser's session, once (applai.browser
 linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link. When
 a page's own rule finds none, _in_page() looks in the page: a Postuler link wrapping the URL, an
 apply or extern key of its data (a JobTeaser button with no link: its externUrl), a link to an ATS.
+A Postuler link to the page itself is no form. A page with none (page_no_form, jobteaser_no_link)
+waits for the extension to click its « Postuler » once (CLICKED, applai.browser).
 The URL stored, found, taken from a Postuler link or pasted, is the one its redirects land on
 (landed()): the extension judges the site the form is on. The application stays created: it
 moves when its form's fields are read.
@@ -27,7 +29,7 @@ import re
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Literal, get_args
-from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urldefrag, urljoin, urlsplit, urlunsplit
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,6 +59,9 @@ GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.ale
 LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
 JOBTEASER_WAITING, JOBTEASER_NO_LINK = "jobteaser_waiting", "jobteaser_no_link"
 WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING)
+# An offer page with no form URL whose « Postuler » the extension clicks once (applai.browser).
+# Never LinkedIn's: its Easy Apply is one click from sending.
+CLICKED = ("page_no_form", JOBTEASER_NO_LINK)
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
 WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
 _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
@@ -221,10 +226,13 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     page = str(response.url)  # after redirects, which may end on the ATS
     links = [(urljoin(page, href), text) for href, text in _Links.of(response.text)]
     links = [(url, text) for url, text in links if urlsplit(url).scheme in ("http", "https")]
+    # A Postuler link to the page itself (HelloWork's #postuler) only shows a block: no form.
+    here = urldefrag(page).url
+    applies = [u for u, text in links if _APPLY.search(text) and urldefrag(u).url != here]
     found = (
         ([page] if on_ats(page) else [])
         + [url for url, _ in links if on_ats(url) and urlsplit(url).path.strip("/")]
-        + [_wrapped(page, url) or url for url, text in links if _APPLY.search(text)]
+        + [_wrapped(page, url) or url for url in applies]
     )
     if found:
         return _manually(found[0])

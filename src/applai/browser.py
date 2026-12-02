@@ -18,6 +18,11 @@ failure. Code takes the form's URL from the page's Postuler link, or records an 
 the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
 is kept (409).
 
+An offer page that holds no form URL (applai.capture.CLICKED) is listed too (GET /clicks): the
+extension opens it, clicks its « Postuler » once, never a submit, and sends back where it landed,
+stored as the form's URL as a pasted one is, or why it found none (click_no_form,
+click_sign_in_needed). Same rules: one answer ends the wait, a URL pasted meanwhile is kept.
+
 Form capture: an application created with its form's URL (applai.capture) and no fields is
 listed for the extension, which opens the form in a tab, lists its controls without filling
 anything and sends them back; the application moves to form_captured, and is drafted in the
@@ -82,6 +87,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -92,6 +98,7 @@ from sqlalchemy.orm import Session
 from applai import closed, details, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
+    CLICKED,
     MAX_FIELDS,
     MAX_LABEL,
     WAITING,
@@ -495,6 +502,81 @@ def apply_page_failed(application_id: int, body: PageFailed, request: Request) -
         application.form_url_error = (
             f"page_http:{body.status}" if body.status else "page_not_read:NotFetched"
         )
+        session.commit()
+
+
+class ClickSent(BaseModel):
+    url: str = Field(max_length=MAX_URL)  # where the click landed, after its redirects
+
+    @field_validator("url")
+    @classmethod
+    def _http(cls, url: str) -> str:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("a landing is an http(s) URL")
+        return url
+
+
+class ClickFailed(BaseModel):
+    # no_form: nothing to click, or nothing opened; sign_in_needed: it landed on a sign-in page
+    reason: Literal["no_form", "sign_in_needed", "not_loaded", "not_read"]
+
+
+def _waiting_click(session: Session, application_id: int) -> Application:
+    """An application waiting for its offer page's « Postuler » click; 404, or 409 once not."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if (
+        application.state != ApplicationState.CREATED
+        or application.form_url is not None
+        or application.form_url_error not in CLICKED
+    ):
+        raise HTTPException(409, f"Application {application_id} is not waiting for a click.")
+    return application
+
+
+@router.get("/clicks")
+def click_pages(request: Request) -> list[ApplyPageToRead]:
+    """The offer pages with no form URL whose « Postuler » the extension is to click, once each:
+    an answer, even a failure, ends the wait. The extension opens only its manifest's hosts."""
+    with Session(request.app.state.engine) as session:
+        waiting = session.execute(
+            select(Application.id, Offer.url)
+            .join(Offer, Offer.id == Application.offer_id)
+            .where(
+                Application.user_id == LOCAL_USER_ID,
+                Application.state == ApplicationState.CREATED,
+                Application.form_url.is_(None),
+                Application.form_url_error.in_(CLICKED),
+                Offer.closed_at.is_(None),  # the site closed it: nothing to apply to
+            )
+            .order_by(Application.id)
+        )
+        return [ApplyPageToRead(application_id=id, url=url) for id, url in waiting]
+
+
+@router.post("/clicks/{application_id}", status_code=204)
+def click_landed(application_id: int, body: ClickSent, request: Request) -> None:
+    """Record where the click landed as the form's URL, after its HTTP redirects (landed)."""
+    watch: Watch | None = request.app.state.watch
+    with Session(request.app.state.engine) as session:
+        _waiting_click(session, application_id)  # refused before the URL is followed
+    url = landed(body.url, watch and watch.http)  # outside any session: no lock held
+    with Session(request.app.state.engine) as session:
+        application = _waiting_click(session, application_id)
+        application.form_url, application.form_url_error = url, None
+        session.commit()
+
+
+@router.post("/clicks/{application_id}/failure", status_code=204)
+def click_failed(application_id: int, body: ClickFailed, request: Request) -> None:
+    """Record a click that found no form: the candidate pastes its URL."""
+    with Session(request.app.state.engine) as session:
+        application = _waiting_click(session, application_id)
+        reason = body.reason
+        clicked = reason in ("no_form", "sign_in_needed")
+        application.form_url_error = f"click_{reason}" if clicked else f"page_not_read:{reason}"
         session.commit()
 
 
