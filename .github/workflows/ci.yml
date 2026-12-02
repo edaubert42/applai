@@ -25,7 +25,7 @@ jobs:
       - run: uv run playwright install --with-deps chromium
       # tests/test_secret_scan.py runs the real gitleaks.
       - run: python3 tools/secret_scan.py install
-      - run: uv run pytest -n auto --dist load
+      - run: uv run pytest -n auto --dist load --maxschedchunk=2
       # Workflows run agents with write access: check their syntax and their security.
       - run: uv run actionlint
       - run: uv run zizmor --offline .github/workflows
