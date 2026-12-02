@@ -19,3 +19,4 @@ export function fillForm(
   labels?: string[] | null,
   sections?: (string | null)[] | null,
 ): Promise<FieldFilled[]>;
+export function filledInView(): boolean;

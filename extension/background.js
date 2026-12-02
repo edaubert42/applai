@@ -1,6 +1,6 @@
 // The ApplAI extension's service worker: it reads offer pages and forms, and fills waiting forms
 // with this Chrome's session, blocking every submission in code (ADR 0003). Setup: docs/extension.md.
-import { fillForm } from "./fill.js";
+import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
 import { signInShown, turnPage, workdayStep } from "./pages.js";
@@ -310,11 +310,13 @@ export async function fillForms(fetch = globalThis.fetch, browser = globalThis.c
           : await fillIn(application_id, url, actions, [labels, sections], fetch, browser, wait, again);
       }
     } catch (error) {
-      const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed"];
+      const known = ["not_allowed", "not_loaded", "not_turned", "sign_in_needed", "no_screenshot"];
       [path, body] = ["/failure", { reason: known.includes(error?.message) ? error.message : "not_filled" }];
     }
     const sent = await send(fetch, browser, `/api/browser/fills/${application_id}${path}`, body);
-    if (sent?.status === 422) {
+    // A final page posted without screenshot is refused by ApplAI, which keeps no_screenshot itself.
+    const unseen = path === "" && body.final && !body.screenshot;
+    if (sent?.status === 422 && !unseen) {
       await send(fetch, browser, `/api/browser/fills/${application_id}/failure`, { reason: "not_filled" });
     }
   }
@@ -336,10 +338,11 @@ async function fillIn(applicationId, url, actions, captured, fetch, browser, wai
       return filledIn(tab, actions, files, captured, browser, wait);
     });
     const screenshot = await captureTab(tab, browser);
+    if (!screenshot) throw new Error("no_screenshot"); // a form nobody saw filled is not reported filled
     kept = true;
     if (again) await showTab(tab, browser).catch(() => {}); // filled: a tab not shown is still reported
     if (stored) await browser.storage.local.remove(key).catch(() => {}); // the tab is the filled form
-    return screenshot ? { fields, screenshot } : { fields };
+    return { fields, screenshot };
   } catch (error) {
     kept = error?.message === "sign_in_needed"; // the candidate signs in there
     if (kept) await keepTab(applicationId, tab, 1, browser); // the next fill, or the resume, reuses it
@@ -545,11 +548,15 @@ async function fetchFiles(applicationId, actions, fetch, browser) {
   return files;
 }
 
+// The PNG of the tab shown, when its window shows the first control fillForm filled (scrolled to
+// there by fillForm); else null: a picture of the wrong view proves nothing.
 async function captureTab(tab, browser) {
   let previous = null;
   try {
     previous = (await browser.tabs.query?.({ active: true, windowId: tab.windowId }))?.[0]?.id ?? null;
     await browser.tabs.update(tab.id, { active: true });
+    const [seen] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: filledInView });
+    if (!seen?.result) return null;
     const dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
     return dataUrl?.replace(/^data:image\/png;base64,/, "") || null;
   } catch { return null; } finally {

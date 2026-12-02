@@ -400,6 +400,33 @@ def test_waiting_fills_are_listed_and_the_filled_form_moves_the_application_to_f
     )  # fmt: skip
 
 
+def test_a_fill_posted_without_a_screenshot_is_refused_shown_and_a_retry_fills_once(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    path = f"/api/browser/fills/{application_id}"
+    fields = [{"field": 0, "value": "Jeanne"}]
+
+    with _client(data_dir) as client:
+        refused = client.post(path, json={"fields": fields}, headers=EXTENSION)
+        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
+        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
+                 if r["id"] == application_id]  # fmt: skip
+        retried = client.post(f"/api/applications/{application_id}/fill")
+        filled = client.post(path, json={"fields": fields, "screenshot": PNG}, headers=EXTENSION)
+        again = client.post(path, json={"fields": fields, "screenshot": PNG}, headers=EXTENSION)
+
+    assert (refused.status_code, listed) == (422, [])  # waits for the next scan
+    assert (row["state"], row["fill_error"]) == ("answers_checked", "fill_no_screenshot")
+    assert (retried.status_code, filled.status_code, again.status_code) == (202, 204, 409)
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error) == ("filled", None)
+    with Session(engine) as session:
+        changes = session.scalars(select(StateChange).where(
+            StateChange.application_id == application_id)).all()  # fmt: skip
+    assert [(c.from_state, c.to_state) for c in changes] == [("answers_checked", "filled")]
+
+
 @pytest.mark.parametrize(
     "origin", ["https://evil.example", "chrome-extension://" + "a" * 32, "http://127.0.0.1"],
     ids=["another-site", "another-extension", "the-app-itself"],

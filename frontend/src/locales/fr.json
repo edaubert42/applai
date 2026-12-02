@@ -421,6 +421,8 @@
   "message.fill_again_not_filled": "le formulaire n’a pas pu être ramené. Vérifiez que l’extension ApplAI est activée dans Chrome, puis reprenez la candidature",
   "message.fill_not_turned": "une page du formulaire n’a pas pu être tournée. Elle reste ouverte dans son onglet ; nouvel essai après la prochaine recherche",
   "message.fill_again_not_turned": "une page du formulaire n’a pas pu être tournée. Elle reste ouverte dans son onglet : complétez-la, ou reprenez la candidature",
+  "message.fill_no_screenshot": "le formulaire rempli n’a pas pu être photographié : aucun champ rempli n’était visible. Rien n’a été envoyé ; nouvel essai après la prochaine recherche",
+  "message.fill_again_no_screenshot": "le formulaire rempli n’a pas pu être photographié : aucun champ rempli n’était visible. L’image précédente reste ; reprenez la candidature pour réessayer",
   "message.fill_sign_in_needed": "le site du formulaire demande de vous connecter. Connectez-vous dans son onglet ouvert dans Chrome (ApplAI ne saisit jamais de mot de passe), puis réessayez ; sinon nouvel essai après la prochaine recherche",
   "message.fill_again_sign_in_needed": "le site du formulaire demande de vous connecter. Connectez-vous dans son onglet ouvert dans Chrome (ApplAI ne saisit jamais de mot de passe), puis reprenez la candidature",
   "message.send_no_tab": "aucun onglet de Chrome n’affiche ce formulaire.",

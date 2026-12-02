@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
-import { fillForm } from "./fill.js";
+import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
@@ -298,7 +298,8 @@ const PLAN = [
 const FILLED = [{ field: 0, value: "Camille Moreau" }, { field: 1, file: "cv.pdf" }];
 
 // open: the tabs of the ApplAI group, as Chrome lists them; focusError: the tab or the window cannot be shown.
-function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false } = {}) {
+// inView: the first control filled is in the window once the tab is shown (filledInView).
+function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false, inView = true } = {}) {
   const fake = faked(calls, { groups: open.length ? [{ id: 100, windowId: 1, title: "ApplAI" }, ...groups] : groups });
   let opened = 8;
   return {
@@ -330,6 +331,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
     scripting: {
       executeScript: async ({ target, func, args }) => {
         if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
+        if (func === filledInView) return calls.push(["view", target.tabId]) && [{ result: inView }];
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
@@ -432,9 +434,30 @@ test("a form that does not load when resuming is reported, and its new tab close
   assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
 });
 
-test("fillForms posts without screenshot on capture failure, and reports load or host errors", async () => {
-  const noShot = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], { captureError: true });
-  assert.deepEqual(noShot.at(-1), [`${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED }) }]);
+const NO_SCREENSHOT = { ...SENT, body: JSON.stringify({ reason: "no_screenshot" }) };
+
+test("the screenshot is taken once the first filled control is in view, and of the tab shown", async () => {
+  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
+
+  assert.deepEqual(calls.filter(([k]) => ["run", "update", "view", "capture"].includes(k)).map(([k, ...rest]) => k === "run" ? "fill" : k), [
+    "fill", "update", "view", "capture", "update",
+  ]);
+  assert.deepEqual(calls.find(([k]) => k === "view"), ["view", 9]);
+});
+
+test("a fill whose view shows no filled control, or whose capture fails, is reported as no_screenshot and posts no form", async () => {
+  for (const options of [{ inView: false }, { captureError: true }]) {
+    const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], options);
+
+    assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
+    assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
+    assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]); // a failed fill leaves no tab open
+  }
+  const again = await fillFormsWith(RESUME, { inView: false });
+  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
+});
+
+test("fillForms reports load or host errors", async () => {
   const outside = await fillFormsWith([{ application_id: 13, url: "https://jobs.example.org/apply", actions: PLAN }]);
   assert.deepEqual(outside, [
     [`${APPLAI}/api/browser/fills`, ASKED],
@@ -457,7 +480,7 @@ test("a failed fill closes its tab: a timeout reports not_loaded, a throwing scr
 // A form at one URL whose pages a tab turns: turns[page] is what turnPage finds there ("next",
 // "final" or "none"); a page in stuck does not change when its button is clicked.
 // A tab in signIn shows a Workday sign-in page; Workday's progress bar shows the page a tab is at.
-function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [] } = {}) {
+function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [], blind = false } = {}) {
   const at = new Map(Object.entries(open).map(([id, page]) => [Number(id), page])); // tab -> page shown
   let opened = 9;
   return {
@@ -482,6 +505,7 @@ function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuc
         if (func === readForm) return [{ result: [{ label: `Page ${page}`, type: "text", required: true, options: [] }] }];
         if (func === fillForm) return calls.push(["fill", tabId, page]) && [{ result: [{ field: 0, value: "Lyon" }] }];
         if (func === signInShown) return [{ result: signIn.includes(tabId) }];
+        if (func === filledInView) return [{ result: !blind }];
         if (func === workdayStep) return [{ result: page }];
         if (func === showSignIn) return calls.push(["sign in here", tabId]) && [{ result: null }];
         if (func !== turnPage) return [{ result: null }]; // the frame
@@ -545,6 +569,16 @@ test("a page filled and turned is reported with its number; the final page with 
   }]);
   assert.deepEqual(turned, { "page-tab:4": { tabId: 9, page: 2 } }); // the tab shows page 2
   assert.equal(final.some(([kind]) => kind === "close"), false); // Send uses it (ADR 0003)
+});
+
+test("a final page seen with no filled control is posted without screenshot, and ApplAI's refusal is not overwritten", async () => {
+  const stored = { "page-tab:4": { tabId: 9, page: 3 } };
+  const asked = [{ application_id: 4, url: LEVER, page: 3, actions: CITY }];
+  const calls = await pagedWith(fillForms, asked, { open: { 9: 3 }, stored, blind: true }, 422);
+
+  assert.deepEqual(calls.slice(1).filter(([url]) => url.startsWith(APPLAI)).map(([url, init]) => [url, init.body]), [
+    [`${APPLAI}/api/browser/fills/4`, JSON.stringify({ fields: [{ field: 0, value: "Lyon" }], page: 3, final: true })],
+  ]); // the server decides: it records no_screenshot itself, and none is asked for a draft
 });
 
 test("a page turn that fails is reported as not_turned, and its tab stays open on that page", async () => {

@@ -124,7 +124,7 @@ test("fill adds blocks only while the page shows fewer than were captured, then 
     tabs: {
       create: async () => ({ id: 9, windowId: 1 }), get: async (id: number) => ({ id, status: "complete" }),
       remove: async () => {}, query: async () => [], update: async () => ({}), group: async () => 1,
-      captureVisibleTab: async () => "",
+      captureVisibleTab: async () => "data:image/png;base64,iVBORw0KGgo=",
     },
     tabGroups: { query: async () => [], update: async () => ({}) },
     scripting: {
@@ -133,13 +133,20 @@ test("fill adds blocks only while the page shows fewer than were captured, then 
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
   };
 
+  // jsdom has no layout: every control has a box inside the window, so the filled form is seen.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    { width: 200, height: 20, top: 100, bottom: 120, left: 0, right: 200 } as DOMRect);
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("innerWidth", 1200);
+
   await fillForms(fetch, chrome, async () => {});
 
   expect(site.clicked).toEqual(["work-add", "work-add", "school-add"]);
   expect(labels().filter((l) => l !== "Site web")).toEqual(CAPTURED.slice(0, 6));
   expect(reported).toEqual([[`${APPLAI}/api/browser/fills/4`, { fields: [
     ...CAPTURED.slice(0, 6).map((_, field) => ({ field, value: "" })), { field: 6, value: "https://jeanne.example.org" },
-  ] }]]);
+  ], screenshot: "iVBORw0KGgo=" }]]);
 
   const again = await fillForm([SITE], {}, document, CAPTURED, SECTIONS); // the page shows them all
   expect(again[6]).toEqual({ field: 6, value: "https://jeanne.example.org" });
