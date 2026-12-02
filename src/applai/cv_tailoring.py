@@ -141,6 +141,19 @@ _CONTRACT_WORD = re.compile(
     re.IGNORECASE,
 )
 _TOKEN = re.compile(r"\w+")
+_GENDER_MARKERS = {"h/f", "f/h", "(e)"}
+_EMPTY_PARENS = re.compile(r"\(\s*\)")
+_DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
+
+
+def without_gender_marker(title: str) -> str:
+    """title without its H/F, F/H or (e) marker; any other slash or middle dot stays."""
+
+    def drop(found: re.Match[str]) -> str:
+        return "" if re.sub(r"\s", "", found.group()).lower() in _GENDER_MARKERS else found.group()
+
+    bare = _EMPTY_PARENS.sub("", _BOTH_FORMS.sub(drop, title))
+    return _DANGLING.sub("", " ".join(bare.split())) or title
 
 
 def headline_problem(headline: str, company: str) -> str | None:

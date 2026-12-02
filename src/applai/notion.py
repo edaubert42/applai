@@ -16,6 +16,7 @@ notion.yaml, in the data directory:
       company: <...>
       status: <a status or select property>
       sent_date: <a date property>  # optional
+      cover_letter: <a checkbox property>  # optional: checked when a letter went with the form
     sent_status: Candidature envoyée  # optional
     keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
 
@@ -43,9 +44,11 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.applications import same_form_url
+from applai.cv_tailoring import without_gender_marker
 from applai.details import IMAGE_TYPES, LOGOS_DIR, on_linkedin
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
 from applai.profile import DATA_DIR_VARIABLE
+from applai.review_form import merged_fields
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
 CONFIG_FILE = "notion.yaml"
@@ -78,6 +81,7 @@ class Properties(_Config):
     company: str
     status: str
     sent_date: Annotated[str, Field(min_length=1)] | None = None
+    cover_letter: Annotated[str, Field(min_length=1)] | None = None
 
 
 class NotionConfig(_Config):
@@ -236,7 +240,7 @@ def write_sent_in_background(
         with Session(database) as session:
             app = session.get(Application, application_id)
             offer = session.get(Offer, app.offer_id) if app else None
-            if offer is None:
+            if app is None or offer is None:
                 return
             sent_at = session.scalar(
                 select(StateChange.changed_at)
@@ -245,14 +249,17 @@ def write_sent_in_background(
                 .limit(1)
             )
             title, company, url, logo = offer.title, offer.company, offer.url, offer.logo
+            fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+            letter = any(field.slot == "cover_letter" and field.file for field in fields)
         sent_on = (
             sent_at.replace(tzinfo=UTC).astimezone().date()
             if sent_at is not None
             else datetime.now().astimezone().date()
         )
         wrote = _write_sent(
-            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url
-        )
+            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url,
+            cover_letter=letter,
+        )  # fmt: skip
     except Exception as err:
         name = type(err).__name__
         msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
@@ -436,6 +443,7 @@ def _write_sent(
     sent_on: date | None = None,
     logo: str | None = None,
     base_url: str | None = None,
+    cover_letter: bool = False,
 ) -> bool:
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
@@ -470,13 +478,15 @@ def _write_sent(
         return True
     db = _request("GET", f"{root}/v1/databases/{cfg.database_id}", token, None, "query")
     props = {
-        n.title: _write_prop(db, n.title, title, "title"),
+        n.title: _write_prop(db, n.title, without_gender_marker(title), "title"),
         n.company: _write_prop(db, n.company, company, "rich_text"),
         n.url: _write_prop(db, n.url, url, "url"),
         n.status: {_status_kind(db, n.status): {"name": cfg.sent_status}},
     }
     if n.sent_date:
         props[n.sent_date] = {"date": {"start": day}}
+    if n.cover_letter:
+        props[n.cover_letter] = {"checkbox": cover_letter}
     icon, logo_error = _try_upload_logo(root, token, data_dir, logo)
     body = {"parent": {"database_id": cfg.database_id}, "properties": props}
     if icon is not None:

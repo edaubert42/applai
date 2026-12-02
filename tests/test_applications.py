@@ -172,12 +172,49 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "fill_error": None,
         "draft_error": None,
         "review_error": None,
+        "send_error": None,
         "running": None,
         "reasons": [],
         "tab_open": None,
         "contract_type": None,
         "logo": None,
     }
+
+
+def test_a_failed_send_is_listed_with_its_error_until_the_send_is_authorized_again(
+    tmp_path: Path, engine: Engine
+):
+    extension_id = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
+    (tmp_path / "settings.yaml").write_text(f"extension_id: {extension_id}\n")
+    extension = {"Origin": f"chrome-extension://{extension_id}"}
+    form = "https://jobs.lever.co/brindille/1/apply"
+    offer_id = _application(engine, "chef-de-quai", "validated")
+    with Session(engine) as session, session.begin():
+        session.scalars(select(Application)).one().form_url = form
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        [row] = _board(client)["waiting"]
+        application_id = row["id"]
+        assert row["send_error"] is None
+        client.post(f"/api/applications/{application_id}/authorize-send")
+        failure = client.post(
+            f"/api/browser/sends/{application_id}/failure",
+            json={"reason": "not_confirmed"}, headers=extension,
+        )  # fmt: skip
+        assert failure.status_code == 204
+
+        [row] = _board(client)["waiting"]
+        assert (row["offer_id"], row["state"], row["send_error"]) == (
+            offer_id, "validated", "send_not_confirmed"
+        )  # fmt: skip
+
+        for _ in range(2):
+            authorized = client.post(f"/api/applications/{application_id}/authorize-send")
+            assert authorized.status_code == 204
+        [row] = _board(client)["waiting"]
+        assert row["send_error"] is None
+        queued = client.get("/api/browser/sends", headers=extension).json()
+        assert queued == [{"application_id": application_id, "url": form}]
 
 
 def test_a_row_carries_its_offers_logo_as_the_review_cards_do(engine: Engine, client: TestClient):
@@ -270,6 +307,7 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "fill_error": None,
         "draft_error": None,
         "review_error": None,
+        "send_error": None,
         "running": None,
         "reasons": [],
         "tab_open": None,

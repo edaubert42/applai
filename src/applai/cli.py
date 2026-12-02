@@ -94,7 +94,7 @@ def main(
     sent.add_argument("--offer-url", required=True, help="the offer's URL, as ApplAI has it")
     sent.add_argument("--cv", type=Path, required=True, help="the CV PDF sent")
     sent.add_argument("--letter", type=Path, help="the cover letter PDF sent")
-    sent.add_argument("--answers", type=Path, help="the answers sent, as text")
+    sent.add_argument("--answers", type=Path, help="the answers sent, a SentAnswers JSON")
     demo_parser = commands.add_parser("demo", help="the public demo, on the fictional candidate")
     demo_commands = demo_parser.add_subparsers(dest="demo_command")
     demo_commands.add_parser("record", help="run the agents the recordings lack and record them")
