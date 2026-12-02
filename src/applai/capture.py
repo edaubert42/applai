@@ -227,7 +227,8 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
     links = [(urljoin(page, href), text) for href, text in _Links.of(response.text)]
     links = [(url, text) for url, text in links if urlsplit(url).scheme in ("http", "https")]
     # A Postuler link to the page itself (HelloWork's #postuler) only shows a block: no form.
-    applies = [u for u, text in links if _APPLY.search(text) and urldefrag(u).url != urldefrag(page).url]
+    here = urldefrag(page).url
+    applies = [u for u, text in links if _APPLY.search(text) and urldefrag(u).url != here]
     found = (
         ([page] if on_ats(page) else [])
         + [url for url, _ in links if on_ats(url) and urlsplit(url).path.strip("/")]
