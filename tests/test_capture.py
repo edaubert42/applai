@@ -1141,6 +1141,20 @@ def test_a_click_landing_that_redirects_is_stored_as_the_final_url(
     assert _form_url(engine, application_id) == (GREENHOUSE, None)
 
 
+def test_a_click_landing_whose_redirect_times_out_is_stored_as_posted_and_asked_once(
+    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path,
+    timeouts: set[str],
+):  # fmt: skip
+    application_id = _no_form(engine, client, pages, tmp_path)
+    timeouts.add(BRIGHTLAKE)
+
+    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 204
+    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 409  # a retry moves nothing
+
+    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
+    assert _clicks(client) == []
+
+
 def test_a_click_landing_outside_the_extension_list_is_kept_and_the_failure_names_it(
     engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
 ):
