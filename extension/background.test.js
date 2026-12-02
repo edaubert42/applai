@@ -649,45 +649,20 @@ test("a retry on Workday resumes at its progress bar's step: an earlier one turn
   ]);
 });
 
-function fakeDom({ captcha = false, buttons = [], text = "Formulaire", href = LEVER, onClick } = {}) {
-  const loc = { href };
-  const doc = {
-    defaultView: { location: loc },
-    body: { textContent: text },
-    querySelector: () => (captcha ? {} : null),
-    querySelectorAll: () => buttons.map((b) => ({
-      disabled: false, hidden: false, getAttribute: () => null,
-      click: () => { b.clicked = true; onClick?.(doc, loc); }, ...b,
-    })),
-  };
-  return doc;
+function fakeDom({ text = "Formulaire", href = LEVER } = {}) {
+  return { defaultView: { location: { href } }, body: { textContent: text } };
 }
 
-test("submitForm and isConfirmed ignore pre-existing text, stop on captcha/no button, and detect new confirmation", () => {
-  const runSubmit = new Function(`return (${submitForm.toString()})`)();
+// submitForm runs in Chromium on fictional pages: tests/test_send.py.
+test("isConfirmed ignores pre-existing text, and detects new confirmation text or a new URL", () => {
   const runConfirm = new Function(`return (${isConfirmed.toString()})`)();
-  const capBtn = { clicked: false };
-  assert.deepEqual(runSubmit(fakeDom({ captcha: true, buttons: [capBtn] })), { ok: false, reason: "captcha" });
-  assert.equal(capBtn.clicked, false);
-  assert.deepEqual(runSubmit(fakeDom({ buttons: [{ disabled: true }, { hidden: true }] })), { ok: false, reason: "no_button" });
-
   // Pre-existing "Thank you" / "confirmation" on the form never causes a false positive.
   const preText = "Thank you for reading our confirmation policy.";
-  const unchanged = fakeDom({ buttons: [{}], text: preText });
-  const r0 = runSubmit(unchanged);
-  assert.equal(r0.ok, true);
-  assert.equal(runConfirm(`${LEVER}/`, r0.beforeText, unchanged), false);
+  assert.equal(runConfirm(`${LEVER}/`, preText, fakeDom({ text: preText })), false);
 
   // Newly appearing confirmation text or normalized URL change confirms submission.
-  const btn = {};
-  const byWords = fakeDom({ buttons: [btn], onClick: (doc) => { doc.body.textContent = "Merci, candidature envoyée !"; } });
-  const r1 = runSubmit(byWords);
-  assert.equal(btn.clicked, true);
-  assert.equal(runConfirm(LEVER, r1.beforeText, byWords), true);
-
-  const byUrl = fakeDom({ buttons: [{}], onClick: (_d, loc) => { loc.href = `${LEVER}/thanks`; } });
-  const r2 = runSubmit(byUrl);
-  assert.equal(runConfirm(LEVER, r2.beforeText, byUrl), true);
+  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ text: "Merci, candidature envoyée !" })), true);
+  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ href: `${LEVER}/thanks` })), true);
 });
 
 async function sendFormsWith(
@@ -717,7 +692,8 @@ async function sendFormsWith(
       executeScript: async ({ target, func }) =>
         (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && [{ result: func === isConfirmed ? confirmedAfter : submit }]),
+        (calls.push(["run", target, func]) && (submit instanceof Error && func === submitForm ? Promise.reject(submit)
+          : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
     },
   };
   await sendForms(
@@ -777,6 +753,18 @@ test("a stored report is removed once ApplAI answers 2xx, 404 or 409", async () 
     await sendFormsWith([{ application_id: 28, url: LEVER }], { postStatus: status, pending: new Map(), stored });
     assert.deepEqual(stored, {}, `removed after ${status}`);
   }
+});
+
+test("a click that throws is reported as not_sent, kept when the post fails, and never clicked again", async () => {
+  const stored = {}, failed = [`${APPLAI}/api/browser/sends/29/failure`, { ...SENT, body: JSON.stringify({ reason: "not_sent" }) }];
+  const first = await sendFormsWith([{ application_id: 29, url: LEVER }], { submit: new Error("click"), postStatus: null, stored });
+  assert.deepEqual(first.at(-1), failed);
+  assert.equal(Object.keys(stored).length, 1, "kept while ApplAI has not taken it");
+
+  const next = await sendFormsWith([{ application_id: 29, url: LEVER }], { postStatus: 204, pending: new Map(), stored });
+  assert.equal(next.some(([k, , fn]) => k === "run" && fn === submitForm), false);
+  assert.deepEqual(next.at(-1), failed);
+  assert.deepEqual(stored, {});
 });
 
 // The ApplAI tab group, and the frame around a tab the extension uses.
