@@ -7,7 +7,7 @@ import { button } from "./styles";
 
 /**
  * The Réglages page: the theme and the language, each in its own block, the candidate's
- * writing rules (listed newest first, editable and deletable), then every service in its own
+ * writing rules (listed newest first, editable and deletable, general ones added here), then every service in its own
  * block, by category, its state as a light, as /api/services computes it.
  * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends.
  * (settings.tsx is the theme and language context, not this page.)
@@ -50,19 +50,26 @@ export default function SettingsScreen() {
   );
 }
 
-/** The candidate's writing rules, newest first: each rule can be edited (its text) or deleted. */
+/**
+ * The candidate's writing rules, newest first: each rule can be edited (its text) or deleted.
+ * A general rule, tied to no offer, shows as such; the field below the list adds one.
+ */
 function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
   const { t, formatTime } = useSettings();
   const [rules, setRules] = useState<WritingRule[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftText, setDraftText] = useState("");
+  const [newText, setNewText] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
 
   useEffect(() => {
     let current = true;
-    api.writingRules().then((loaded) => current && setRules(loaded), () => current && setLoadFailed(true));
+    // A rule added before this answer arrives stays first, and once if the answer holds it too.
+    const merge = (loaded: WritingRule[]) => (old: WritingRule[] | null) =>
+      old === null ? loaded : [...old.filter((r) => !loaded.some((l) => l.id === r.id)), ...loaded];
+    api.writingRules().then((loaded) => current && setRules(merge(loaded)), () => current && setLoadFailed(true));
     return () => { current = false; };
   }, []);
 
@@ -75,6 +82,21 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
       (updated) => {
         setRules((old) => old && old.map((r) => (r.id === updated.id ? updated : r)));
         setEditingId(null);
+        setBusy(false);
+      },
+      () => { setBusy(false); setActionFailed(true); },
+    );
+  }
+
+  function add() {
+    const trimmed = newText.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setActionFailed(false);
+    api.addWritingRule(trimmed).then(
+      (created) => {
+        setRules((old) => [created, ...(old ?? [])]);
+        setNewText("");
         setBusy(false);
       },
       () => { setBusy(false); setActionFailed(true); },
@@ -106,10 +128,11 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
       {rules !== null && rules.length > 0 && (
         <ul className="space-y-3">
           {rules.map((rule) => {
-            const meta = [rule.title, rule.company, formatTime(rule.created_at)].join(" · ");
+            const origin = rule.application_id === null ? [t("settings.rules.general")] : [rule.title, rule.company];
+            const meta = [...origin, formatTime(rule.created_at)].join(" · ");
             return (
               <li key={rule.id} className="space-y-2 rounded-block border border-border bg-surface px-5 py-4">
-                <p className="text-sm text-muted [overflow-wrap:anywhere]">{t("settings.rules.passage", { passage: rule.passage })}</p>
+                {rule.passage && <p className="text-sm text-muted [overflow-wrap:anywhere]">{t("settings.rules.passage", { passage: rule.passage })}</p>}
                 {editingId === rule.id ? (
                   <form onSubmit={(e) => { e.preventDefault(); save(rule.id); }} className="space-y-3">
                     <label className="block space-y-1">
@@ -140,6 +163,13 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
           })}
         </ul>
       )}
+      <form onSubmit={(e) => { e.preventDefault(); add(); }} className="space-y-3">
+        <label className="block space-y-1">
+          <span className="text-sm text-muted">{t("settings.rules.new")}</span>
+          <textarea value={newText} rows={2} onChange={(e) => setNewText(e.target.value)} className={field} />
+        </label>
+        <button type="submit" disabled={busy || !newText.trim()} className={button}>{t("settings.rules.add")}</button>
+      </form>
     </section>
   );
 }

@@ -444,6 +444,47 @@ def test_agent_run_effort_migration_keeps_existing_runs_and_downgrades_cleanly(
         assert run_id == 1
 
 
+def test_general_writing_rules_migration_keeps_rules_from_remarks_and_downgrades(
+    tmp_path: Path, open_db: Opener
+):
+    from applai.models import WritingRule
+
+    engine = open_db(tmp_path)
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0032")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
+        conn.execute(
+            "INSERT INTO offers (id, user_id, url, title, company, state, created_at, updated_at)"
+            " VALUES (1, 1, ?, 'Data engineer', 'Brindille', 'accepted', ?, ?)",
+            (OFFER_URL, "2026-11-19", "2026-11-19"),
+        )
+        conn.execute(
+            "INSERT INTO applications (id, user_id, offer_id, state, created_at, updated_at)"
+            " VALUES (1, 1, 1, 'drafted', '2026-11-19', '2026-11-19')"
+        )
+        conn.execute(
+            "INSERT INTO writing_rules (id, user_id, application_id, passage, text, created_at)"
+            " VALUES (1, 1, 1, 'six ans', 'donne des exemples', '2026-11-20 09:00:00')"
+        )
+
+    engine = open_db(tmp_path)
+    with Session(engine) as session, session.begin():
+        old = session.get_one(WritingRule, 1)
+        assert (old.application_id, old.passage, old.text, old.created_at) == (
+            1, "six ans", "donne des exemples", datetime(2026, 11, 20, 9),
+        )  # fmt: skip
+        session.add(WritingRule(user_id=1, application_id=None, passage="", text="Cordialement."))
+
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0032")
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
+        rows = conn.execute("SELECT id, application_id, passage, text FROM writing_rules")
+        assert rows.fetchall() == [(1, 1, "six ans", "donne des exemples")]
+        notnull = {row[1]: row[3] for row in conn.execute("PRAGMA table_info(writing_rules)")}
+        assert notnull["application_id"] == 1
+
+
 def test_migrations_head_names_the_last_migration():
     # Two PRs that each add a migration both edit this file, so Git shows the second one
     # in conflict instead of letting both merge into two heads.
