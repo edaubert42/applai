@@ -319,3 +319,9 @@ def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whol
     assert served == []  # nothing is served, so nothing is filled
     assert _planned(engine, application_id) == EXPECTED  # the retry plans each block once
     assert _get(engine, application_id).fill_error is None
+
+
+def test_a_page_asking_how_the_candidate_heard_waits_for_drafting_where_the_source_is_known():
+    page: list[dict[str, Any]] = [{"label": "How did you hear about us?", "type": "text"}]
+
+    assert by_code_only(page) is False

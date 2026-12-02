@@ -186,8 +186,11 @@ def by_code(
 
 def by_code_only(fields: list[dict[str, Any]]) -> bool:
     """Whether code alone fills these fields before the answers gate (ADR 0004): no open
-    question, no cover letter, no file, no choice nor section field left to the agent."""
+    question, no cover letter, no file, no choice nor section field left to the agent, and no
+    question on where the candidate found the offer: its source is known only at drafting."""
     questions, letter = drafted_fields(fields)
+    if any(SOURCE_QUESTION.search(fold(field["label"])) for field in fields):
+        return False
     files_or_choices = any(
         field["type"] == "file" or (field["type"] in _CHOICES and field["options"])
         or _in_section(field)
