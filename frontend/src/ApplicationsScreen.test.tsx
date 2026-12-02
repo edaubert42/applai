@@ -1167,18 +1167,18 @@ describe("a send that failed", () => {
     const calls = await openBoard({
       "GET /api/applications": () => board,
       "GET /api/applications/1/review": aFormReview({ state: "validated", form_url: form, send_error: "send_not_confirmed" }),
-      "POST /api/applications/1/authorize-send": () => {
+      "POST /api/applications/1/validate-and-authorize": () => {
         board = boardOf({ ...failed, send_error: null });
         return new Response(null, { status: 204 });
       },
     });
     fireEvent.click(rowOf().getByRole("button", { name: fr["validation.open"] }));
-    fireEvent.click(await screen.findByRole("button", { name: fr["validation.authorize_send"] }));
+    fireEvent.click(await screen.findByRole("button", { name: fr["validation.all_good"] }));
     fireEvent.click(await screen.findByRole("button", { name: fr["correct.back"] }));
 
     await waitFor(() => expect(rowOf().getByText(fr["applications.next.validated"])).toBeTruthy());
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(posts(calls)).toEqual(["/api/applications/1/authorize-send"]);
+    expect(posts(calls)).toEqual(["/api/applications/1/validate-and-authorize"]);
   });
 
   it("shows no failure on a row that is not validated", async () => {

@@ -670,6 +670,8 @@ def _run_gate(session: Session, action: Callable[[], object]) -> None:
             action()
     except validation.NotFound:
         raise HTTPException(404, "no such application") from None
+    except validation.Refused as refused:
+        raise HTTPException(409, refused.code) from None
     except TransitionError as error:
         raise HTTPException(409, str(error)) from None
 
@@ -706,6 +708,24 @@ def authorize_send(application_id: int, session: _Session, request: Request) -> 
     application.send_authorized_at = browser.utc(request.app.state.clock())
     application.send_error = None
     session.commit()
+
+
+@api.post("/applications/{application_id}/validate-and-authorize", status_code=204)
+def validate_and_authorize(
+    application_id: int,
+    session: _Session,
+    request: Request,
+    body: validation.ValidateAndAuthorizeRequest,
+) -> None:
+    """« Tout est bon, envoyer »: form check, final validation and send authorization, those
+    still missing, in one transaction (ADR 0003); a refusal's detail is a message code."""
+    now = browser.utc(request.app.state.clock())
+    _run_gate(
+        session,
+        lambda: validation.validate_and_authorize(
+            session, LOCAL_USER_ID, application_id, body, now
+        ),
+    )
 
 
 @api.post("/applications/{application_id}/sent", status_code=204)
@@ -936,7 +956,8 @@ class SameOriginWrites:
 
 # The routes that send an application or authorize it (ADR 0003), whatever the method.
 _SEND_PATHS = re.compile(
-    r"/api/applications/[^/]+/(authorize-send|sent|sent-outside)|/api/browser/sends(/.*)?"
+    r"/api/applications/[^/]+/(authorize-send|validate-and-authorize|sent|sent-outside)"
+    r"|/api/browser/sends(/.*)?"
 )
 
 

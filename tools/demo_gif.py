@@ -163,22 +163,20 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             card.get_by_role("button", name="Vérifier").click()
             page.get_by_text("Points signalés par la Relecture").wait_for()
             shot(page, "4 · Sonnet relit le formulaire rempli, avec un regard neuf", 4.5)
-            checked = page.get_by_role("button", name="Formulaire vérifié")
-            checked.evaluate("button => button.scrollIntoView({block: 'center'})")
+            # The demo hides « Tout est bon, envoyer »: it authorizes no send (ADR 0003).
+            resume = page.get_by_role("button", name="Reprendre la candidature")
+            resume.evaluate("button => button.scrollIntoView({block: 'center'})")
             shot(
                 page,
                 "5 · Vous vérifiez le formulaire tel que l\u2019extension l\u2019a rempli",
                 4.5,
             )
-            checked.click()
-            page.get_by_role("button", name="Valider la candidature").click()
-            page.get_by_text("Validée", exact=True).wait_for()
-            page.get_by_role("button", name="Retour").click()  # the board, the card at Envoi
+            page.get_by_role("button", name="Retour").click()
             waiting.wait_for()
             _scroll_to(page, waiting)
             shot(
                 page,
-                "6 · Validée : l\u2019envoi reste votre clic, aucun agent ne peut envoyer",
+                "6 · Vous seul autorisez l\u2019envoi : aucun agent ne peut envoyer",
                 4.5,
             )
         finally:

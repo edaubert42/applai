@@ -312,13 +312,13 @@ describe("FinalValidationScreen", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(fr["validation.error"]);
   });
 
-  it.each(["fr", "en"] as const)("walks reviewed -> form_checked -> validated -> sent and reloads dashboard in %s", async (language) => {
+  it.each(["fr", "en"] as const)("checks, validates and authorizes in one click, then marks sent and reloads dashboard in %s", async (language) => {
+    expect(fr["validation.all_good"]).toBe("Tout est bon, envoyer");
     let board = applicationsRoutes({ waiting: [aRow({ state: "reviewed" })] });
     const review = aFormReview({ form_url: null });
     const { calls, words } = await openValidation({
       "GET /api/applications": () => board["GET /api/applications"],
-      "POST /api/applications/1/form-checked": new Response(null, { status: 204 }),
-      "POST /api/applications/1/validate": new Response(null, { status: 204 }),
+      "POST /api/applications/1/validate-and-authorize": new Response(null, { status: 204 }),
       "POST /api/applications/1/sent": () => {
         board = applicationsRoutes({ sent: [aRow({ state: "sent" })] });
         return new Response(null, { status: 204 });
@@ -326,23 +326,79 @@ describe("FinalValidationScreen", () => {
     }, language, review);
 
     fireEvent.click(screen.getByRole("checkbox", { name: /Téléphone/ }));
-    fireEvent.click(screen.getByRole("button", { name: words["validation.form_checked"] }));
-    const validateBtn = await screen.findByRole("button", { name: words["validation.validate"] });
-    expect(calls.filter((c) => c.method === "POST")).toEqual([
-      { method: "POST", path: "/api/applications/1/form-checked", body: { corrected_fields: ["Téléphone"] } },
-    ]);
-
-    fireEvent.click(validateBtn);
-    const sentBtn = await screen.findByRole("button", { name: words["validation.mark_sent"] });
-    expect(screen.getByRole("button", { name: words["validation.resume"] })).toBeTruthy();
-    expect(screen.getByRole("button", { name: words["validation.authorize_send"] })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: words["validation.all_good"] }));
+    const authorized = await screen.findByRole("button", { name: words["validation.send_authorized"] }) as HTMLButtonElement;
+    expect(authorized.disabled).toBe(true);
+    expect(screen.getByText(words["applications.state.validated"])).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([{
+      method: "POST", path: "/api/applications/1/validate-and-authorize",
+      body: { state: "reviewed", corrected_fields: ["Téléphone"] },
+    }]);
     expect(screen.queryByRole("button", { name: /submit|soumett/i })).toBeNull();
 
-    fireEvent.click(sentBtn);
+    fireEvent.click(screen.getByRole("button", { name: words["validation.mark_sent"] }));
     expect(await screen.findByText(words["applications.state.sent"])).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
-      "/api/applications/1/form-checked", "/api/applications/1/validate", "/api/applications/1/sent",
+      "/api/applications/1/validate-and-authorize", "/api/applications/1/sent",
     ]);
+  });
+
+  it.each(["fr", "en"] as const)("says in %s why the one click is refused, and nothing moves on the screen", async (language) => {
+    const refused = { detail: "validation_blocking" };
+    const { calls, words } = await openValidation({
+      "POST /api/applications/1/validate-and-authorize": Response.json(refused, { status: 409 }),
+    }, language, aFormReview({ problems: [{ severity: "blocking", field: "CV", message: "Hors sujet." }] }));
+
+    fireEvent.click(screen.getByRole("button", { name: words["validation.all_good"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(words["message.validation_blocking"]);
+    expect(screen.getByText(words["applications.state.reviewed"])).toBeTruthy();
+    expect(screen.queryByRole("button", { name: words["validation.send_authorized"] })).toBeNull();
+    expect((screen.getByRole("button", { name: words["validation.all_good"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  it("loads the application again when the one click finds it moved since the screen opened", async () => {
+    let reloads = 0;
+    const moved = aFormReview({ state: "validated", send_authorized: true });
+    await openValidation({
+      "GET /api/applications/1/review": () => (reloads++ === 0 ? aFormReview() : moved),
+      "POST /api/applications/1/validate-and-authorize": Response.json({ detail: "validation_stale" }, { status: 409 }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: fr["validation.all_good"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["message.validation_stale"]);
+    expect(await screen.findByRole("button", { name: fr["validation.send_authorized"] })).toBeTruthy();
+  });
+
+  it("shows the whole of a 250-word answer beside its field, with nothing to open", async () => {
+    const words = Array.from({ length: 250 }, (_, i) => (i % 10 === 0 ? "Example Foods" : `mot${i}`));
+    const answer = `Camille Martin : ${words.join(" ")}.`;
+    const field = aReviewedField({ label: "Pourquoi Example Foods ?", type: "textarea", value: answer });
+    await openValidation({}, "fr", aFormReview({ title: "Analyste données", company: "Example Foods", fields: [field] }));
+
+    expect(screen.getByText(answer)).toBeTruthy();
+  });
+
+  it("shows « Tout est bon, envoyer » instead of the three old buttons in each state before the send", async () => {
+    const cases = [
+      [aFormReview({ state: "reviewed" }), "validation.all_good"],
+      [aFormReview({ state: "form_checked" }), "validation.all_good"],
+      [aFormReview({ state: "validated" }), "validation.all_good"],
+      [aFormReview({ state: "validated", send_authorized: true }), "validation.send_authorized"],
+      [aFormReview({ state: "validated", fill_again: true }), null],
+    ] as const;
+    for (const [review, shown] of cases) {
+      const { words } = await openValidation({}, "fr", review);
+      for (const name of ["validation.all_good", "validation.send_authorized"] as const) {
+        expect(screen.queryAllByRole("button", { name: words[name] })).toHaveLength(name === shown ? 1 : 0);
+      }
+      for (const old of ["Formulaire vérifié", "Valider la candidature", "Autoriser ApplAI à envoyer"]) {
+        expect(screen.queryByRole("button", { name: old })).toBeNull();
+      }
+      cleanup(); vi.unstubAllGlobals();
+    }
   });
 
   it.each(["fr", "en"] as const)("says the offer is closed and drops it with Offer closed preselected in %s", async (language) => {
@@ -462,8 +518,9 @@ describe("FinalValidationScreen", () => {
     const asked = await screen.findByRole("button", { name: words["validation.resume_asked"] }) as HTMLButtonElement;
     expect(asked.disabled).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
-    const authorize = screen.getByRole("button", { name: words["validation.authorize_send"] }) as HTMLButtonElement;
-    expect(authorize.disabled).toBe(true);
+    for (const name of ["validation.all_good", "validation.send_authorized"] as const) {
+      expect(screen.queryByRole("button", { name: words[name] })).toBeNull();
+    }
     expect(calls.filter((c) => c.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/1/fill-again", body: undefined },
     ]);
@@ -558,7 +615,7 @@ describe("FinalValidationScreen", () => {
 
     await screen.findByText("New problem.", {}, { timeout: 8000 });
     expect(screen.queryByText("Old problem.")).toBeNull();
-    expect(screen.getByRole("button", { name: words["validation.form_checked"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: words["validation.all_good"] })).toBeTruthy();
   }, 15000);
 
   it("shows one « Reprendre la candidature » button in every state with a filled form, and no other way back to it", async () => {
@@ -575,19 +632,19 @@ describe("FinalValidationScreen", () => {
   it("keeps the other buttons of a validated application beside « Reprendre la candidature »", async () => {
     const { words } = await openValidation({}, "fr", aFormReview({ state: "validated" }));
 
-    for (const name of ["validation.authorize_send", "validation.mark_sent", "validation.drop"] as const) {
+    for (const name of ["validation.all_good", "validation.mark_sent", "validation.drop"] as const) {
       expect(screen.getByRole("button", { name: words[name] })).toBeTruthy();
     }
   });
 
-  it.each(["fr", "en"] as const)("shows send_error alert and authorizes ApplAI to send in %s", async (language) => {
+  it.each(["fr", "en"] as const)("shows send_error alert and authorizes ApplAI to send again in %s", async (language) => {
     const review = aFormReview({ state: "validated", send_error: "send_no_tab" });
     const { calls, words } = await openValidation({
-      "POST /api/applications/1/authorize-send": new Response(null, { status: 204 }),
+      "POST /api/applications/1/validate-and-authorize": new Response(null, { status: 204 }),
     }, language, review);
 
     expect(screen.getByRole("alert").textContent).toContain(words["message.send_no_tab"]);
-    const authorizeBtn = screen.getByRole("button", { name: words["validation.authorize_send"] }) as HTMLButtonElement;
+    const authorizeBtn = screen.getByRole("button", { name: words["validation.all_good"] }) as HTMLButtonElement;
     expect(authorizeBtn.disabled).toBe(false);
 
     fireEvent.click(authorizeBtn);
@@ -595,7 +652,7 @@ describe("FinalValidationScreen", () => {
     expect(authorizedBtn.disabled).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toEqual([
-      { method: "POST", path: "/api/applications/1/authorize-send", body: undefined },
+      { method: "POST", path: "/api/applications/1/validate-and-authorize", body: { state: "validated" } },
     ]);
   });
 });
