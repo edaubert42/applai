@@ -16,7 +16,16 @@ from typing import Any
 
 import pytest
 import yaml
-from questions import NOT_STARTED, RETRIED, default_answers, main, sweep
+from questions import (
+    ANSWERER_REFUSED,
+    ANSWERER_STARTED,
+    NOT_STARTED,
+    RETRIED,
+    default_answers,
+    main,
+    pending,
+    sweep,
+)
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/agent-coder.yml"
 SWEEP = Path(__file__).parents[1] / ".github/workflows/agent-sweep.yml"
@@ -201,6 +210,7 @@ class FakeGitHub:
         self.prs = prs  # issues whose branch has an open PR
         self.posted: list[tuple[int, str]] = []
         self.started: list[int] = []
+        self.answerer_started: list[int] = []
 
     def __call__(self, args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if self.fail and self.fail in " ".join(args):
@@ -236,15 +246,19 @@ class FakeGitHub:
             case ["gh", "workflow", "run", "agent-coder.yml", "-f", issue]:
                 self.started.append(int(issue.removeprefix("issue=")))
                 return ""
+            case ["gh", "workflow", "run", "agent-coder.yml", "-f", issue, "-f", "answer=true"]:
+                self.answerer_started.append(int(issue.removeprefix("issue=")))
+                return ""
             case _:
                 raise AssertionError(args)
 
 
 def test_the_sweep_answers_by_default_and_starts_the_coder_when_nothing_is_left():
-    github = FakeGitHub({40: _left(ROUND, LEFT_2), 41: _left(QUESTIONS)})
+    github = FakeGitHub({40: _left(ROUND, LEFT_2), 41: [_comment(AGENT, QUESTIONS, MINUTES_59)]})
     assert main(["sweep"], run=github) == 0
     assert github.posted == [(40, DEFAULT_2)]
     assert github.started == [40]
+    assert github.answerer_started == []
 
 
 def test_a_sending_question_or_one_without_recommendation_waits_for_the_owner(
@@ -424,8 +438,104 @@ def test_the_sweep_runs_every_hour_and_by_hand_on_main():
     assert workflow[True]["schedule"][0]["cron"].split()[1:] == ["*", "*", "*", "*"]
     job = workflow["jobs"]["sweep"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
-    assert set(job["permissions"]) == {"actions", "contents", "issues"}
-    assert "python3 tools/questions.py sweep" in "\n".join(s.get("run", "") for s in job["steps"])
+    assert set(job["permissions"]) == {"actions", "contents", "issues", "pull-requests"}
+    steps = job["steps"]
+    scripts = "\n".join(s.get("run", "") for s in steps)
+    assert "python3 tools/questions.py pending" in scripts
+    assert "python3 tools/pr_restart.py pending" in scripts
+    assert "python3 tools/questions.py sweep" in scripts
+    assert "python3 tools/pr_restart.py sweep" in scripts
+    probe = next(s for s in steps if s.get("id") == "probe")
+    assert "claude-code-action" in probe["uses"]
+    assert probe["if"] == "steps.pending.outputs.any == 'true'"
+    assert probe["continue-on-error"] is True
+    sweep_step = next(s for s in steps if "tools/questions.py sweep" in s.get("run", ""))
+    assert (
+        sweep_step["if"]
+        == "steps.pending.outputs.any != 'true' || steps.quota.outputs.ok == 'true'"
+    )
+
+
+def test_an_unanswered_questions_round_over_an_hour_old_restarts_the_answerer(
+    capsys: pytest.CaptureFixture[str],
+):
+    github = FakeGitHub(
+        {
+            40: [_comment(AGENT, QUESTIONS, HOUR_1_01)],
+            41: [_comment(AGENT, QUESTIONS, MINUTES_59)],
+            42: [_comment(AGENT, QUESTIONS, HOUR_1_01)],  # branch exists, no PR
+            43: [_comment(AGENT, QUESTIONS, HOUR_1_01)],  # open PR exists
+        },
+        branches=(42, 43),
+        prs=(43,),
+    )
+    assert main(["sweep"], run=github) == 0
+    assert github.answerer_started == [40, 42]
+    assert github.started == []
+    assert github.posted == [
+        (40, f"{ANSWERER_STARTED} (1/3)."),
+        (42, f"{ANSWERER_STARTED} (1/3)."),
+    ]
+    # Next sweep within 1h waits; past 3 restarts today, refuses and leaves to the owner.
+    assert main(["sweep"], run=github) == 0
+    assert github.answerer_started == [40, 42]
+    tired = FakeGitHub(
+        {
+            40: [
+                {
+                    "user": {"login": AGENT},
+                    "body": QUESTIONS,
+                    "created_at": (NOW - timedelta(hours=8)).isoformat(),
+                },
+                _at(f"{ANSWERER_STARTED} (1/3).", 6),
+                _at(f"{ANSWERER_STARTED} (2/3).", 4),
+                _at(f"{ANSWERER_STARTED} (3/3).", 2),
+            ]
+        }
+    )
+    assert sweep(tired, OWNER, NOW) == 0
+    assert tired.answerer_started == []
+    assert tired.posted == [(40, ANSWERER_REFUSED)]
+    assert "#40" in capsys.readouterr().out
+
+
+def test_questions_pending_reports_whether_a_claude_run_is_due(capsys: pytest.CaptureFixture[str]):
+    # Owner-only [sending] question needs no Claude run.
+    tagged = "Answers:\n\n1. Yes (docs/design.md:4).\n\nOwner:\n\n2. [sending] Who clicks it.\n"
+    idle = FakeGitHub({40: _left(ROUND, tagged), 41: [_comment(AGENT, QUESTIONS, MINUTES_59)]})
+    assert pending(idle, OWNER, NOW) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+    # Stopped coder > 1h old needs Claude.
+    due_coder = FakeGitHub({40: [_comment(BOT, ERROR_STOP, HOUR_1_01)]})
+    assert main(["pending"], run=due_coder) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+    # Stuck answerer > 1h old needs Claude.
+    due_answerer = FakeGitHub({40: [_comment(AGENT, QUESTIONS, HOUR_1_01)]})
+    assert main(["pending"], run=due_answerer) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+    # A 4th refusal needs no Claude run.
+    stops = [_at(ERROR_STOP, 9), _at(_again(1), 8), _at(ERROR_STOP, 7), _at(_again(2), 6)]
+    stops += [_at(ERROR_STOP, 5), _at(_again(3), 4), _at(ERROR_STOP, 2)]
+    refused = FakeGitHub({40: stops})
+    assert pending(refused, OWNER, NOW) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+    # Failing gh exits non-zero.
+    broken = FakeGitHub({40: [_comment(BOT, ERROR_STOP, HOUR_1_01)]}, fail="issue list")
+    assert main(["pending"], run=broken) == 1
+
+
+def test_the_coder_stop_check_ignores_sweep_comments_and_supports_answerer_dispatch():
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert "answer" in workflow[True]["workflow_dispatch"]["inputs"]
+    steps = _job()["steps"]
+    stop = next(s for s in steps if "without a PR or questions" in s.get("name", ""))
+    assert 'startswith(\\"Sweep:\\")' in stop["run"]
+    ready = next(s for s in steps if s.get("id") == "ready")
+    assert "tools/blockers.py check --for-answerer" in ready["run"]
 
 
 def _job() -> dict[Any, Any]:

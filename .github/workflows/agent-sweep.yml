@@ -1,6 +1,8 @@
-# Every hour, an owner question left unanswered for 2 hours takes the coder's recommended answer,
-# and the coder starts again when no question is left for the owner (tools/questions.py sweep).
-# A question tagged `[sending]`, or with no recommended answer, stays the owner's (ADR 0003).
+# Every hour:
+# - an owner question left unanswered for 2 hours takes the coder's recommended answer
+#   (unless tagged `[sending]` or without a recommended answer, ADR 0003);
+# - a coder, answerer, fixer or reviewer stopped by an error (the Claude usage limit among them)
+#   starts again once Claude responds to a one-turn probe, so outages never burn the 3/day cap.
 name: Agent sweep
 
 on:
@@ -14,21 +16,80 @@ concurrency:
   group: agent-sweep
   cancel-in-progress: false
 
+env:
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+
 jobs:
   sweep:
-    # The coder it starts runs main's code only; so does the sweep.
+    # The agents it starts run main's code only; so does the sweep.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
-      actions: write # gh workflow run, to start the coder again
+      actions: write # gh workflow run / gh run rerun, to start stopped agents again
       contents: read
-      issues: write # the `Default answers:` comment
+      issues: write # `Default answers:` and `Sweep:` comments
+      pull-requests: read # gh pr list for tools/pr_restart.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Answer by default what waited 2 hours, start the coder
+          fetch-depth: 0
+      - name: Check whether any issue or PR waits for an agent restart
+        id: pending
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/questions.py sweep
+        run: |
+          q=$(python3 tools/questions.py pending)
+          p=false
+          if [ "$q" != true ]; then
+            p=$(python3 tools/pr_restart.py pending)
+          fi
+          if [ "$q" = true ] || [ "$p" = true ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any=false" >> "$GITHUB_OUTPUT"
+          fi
+      # One minimal call when something waits to restart: a quota outage skips restarts without
+      # spending the 3/day cap, so every stopped agent resumes on the first sweep once quota returns.
+      - name: Check whether Claude quota is available
+        id: probe
+        if: steps.pending.outputs.any == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allow_fork_prs: "false"
+          allowed_bots: github-actions[bot]
+          claude_args: |
+            --model claude-sonnet-5-5
+            --effort low
+            --max-turns 1
+            --permission-mode default
+            --disallowedTools "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch"
+          prompt: Reply with OK.
+      - name: Record whether the Claude probe succeeded
+        id: quota
+        if: steps.pending.outputs.any == 'true'
+        env:
+          OUTCOME: ${{ steps.probe.outcome }}
+          EXECUTION_FILE: ${{ steps.probe.outputs.execution_file }}
+        run: |
+          report=$(python3 tools/run_report.py "$EXECUTION_FILE")
+          first=$(printf '%s\n' "$report" | head -n 1)
+          if [ "$OUTCOME" = success ] && [ "$first" != "Ended: on an error." ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "Claude unavailable ($OUTCOME, $first); skipping restarts until the next sweep."
+          fi
+      - name: Answer by default what waited 2 hours, start stopped agents again
+        if: steps.pending.outputs.any != 'true' || steps.quota.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          python3 tools/questions.py sweep || status=1
+          python3 tools/pr_restart.py sweep || status=1
+          exit "$status"

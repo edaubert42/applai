@@ -5,15 +5,19 @@ The hourly sweep reads each open PR from an `agent/*` branch of this repository 
   fixer     the latest CI or Frontend run on the head failed over 1 hour ago, with no commit and
             no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit (the fixer's
             own repair): the sweep dispatches agent-fixer.yml with the run's id.
+            Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
+            with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
             with no `Verdict:` since; commits since the last verdict that tools/review_scope.py
             skips are no push. The sweep reruns the reviewer's latest run on the head.
 
 One restart per PR per sweep, the fixer first, 1 hour after the same agent's last. At most 3 a
 UTC day per PR, counted from `Sweep:` comments; a fourth is refused with a comment, which holds
-until a new red run (fixer) or a new push (reviewer).
+until a new red run (fixer), a new verdict (fixer), or a new push (reviewer).
 
-Usage: python3 tools/pr_restart.py sweep
+Usage:
+  python3 tools/pr_restart.py pending
+  python3 tools/pr_restart.py sweep
 """
 
 import argparse
@@ -36,6 +40,8 @@ BOT = "github-actions[bot]"
 WAIT = timedelta(hours=1)
 RESTARTS = 3  # per PR, a UTC day
 VERDICT = "Verdict:"
+CHANGES = "Verdict: changes needed"
+MAX_REVIEWS = 3
 CHECKS = ("CI", "Frontend")  # the workflows agent-fixer.yml repairs
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
@@ -103,6 +109,21 @@ def _gh(run: Run, *args: str) -> str:
     return done.stdout
 
 
+def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
+    """The latest `Verdict: changes needed` (under 3 total) with no commit or reply since."""
+    verdicts = [c for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
+    if not verdicts or not _body(verdicts[-1]).startswith(CHANGES):
+        return None
+    if sum(1 for c in verdicts if _body(c).startswith(CHANGES)) >= MAX_REVIEWS:
+        return None  # third failed review hands over to the owner
+    latest = verdicts[-1]
+    at = _time(latest)
+    if committed > at:
+        return None  # a commit was pushed after the verdict
+    replied = any(_login(c) == AGENT and _time(c) > at for c in thread)
+    return None if replied else latest
+
+
 def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str, list[str]] | None:
     """The agent to start again on the PR and the call that starts it, else None."""
     branch, head = str(pr["headRefName"]), str(pr["headRefOid"])
@@ -115,8 +136,13 @@ def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str
     if red and _due(thread, "fixer", _time(red, "updated_at"), now):
         return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"run={red['id']}"]
     path = f"repos/{{owner}}/{{repo}}/commits/{head}"
-    committed = _gh(run, "gh", "api", "--jq", ".commit.committer.date", path).strip()
-    pushed = max(datetime.fromisoformat(committed), _time(pr, "createdAt"))
+    committed = datetime.fromisoformat(
+        _gh(run, "gh", "api", "--jq", ".commit.committer.date", path).strip()
+    )
+    changes = unanswered_changes(thread, committed)
+    if changes and _due(thread, "fixer", _time(changes), now):
+        return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"pr={pr['number']}"]
+    pushed = max(committed, _time(pr, "createdAt"))
     if not _due(thread, "reviewer", pushed, now):
         return None
     if not _unreviewed(run, runs, thread, head, pushed):
@@ -145,6 +171,34 @@ def _comment(thread: list[Item], agent: str, now: datetime) -> str:
             "on this PR. The owner starts it."
         )
     return f"{STARTED.format(agent)} ({len(today) + 1}/{RESTARTS})."
+
+
+def pending(run: Run, now: datetime) -> int:
+    """Print `true` when any open agent PR needs a fixer or reviewer restarted, else `false`."""
+    fields = "number,headRefName,headRefOid,isCrossRepository,isDraft,createdAt"
+    try:
+        listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", fields, "--limit", "100")
+    except subprocess.CalledProcessError as error:
+        print(f"PRs: gh failed ({error.returncode}); the next run tries again", file=sys.stderr)
+        return 1
+    failed = 0
+    for pr in json.loads(listed):
+        number, branch = int(pr["number"]), str(pr["headRefName"])
+        if pr["isCrossRepository"] or pr["isDraft"] or not branch.startswith("agent/"):
+            continue
+        try:
+            thread = comments(run, number)
+            restart = _restart(run, pr, thread, now)
+            if restart and not _comment(thread, restart[0], now).startswith(
+                REFUSED.format(restart[0])
+            ):
+                print("true")
+                return 0
+        except subprocess.CalledProcessError as error:
+            print(f"#{number}: {error.cmd[0]} failed ({error.returncode})", file=sys.stderr)
+            failed = 1
+    print("false")
+    return failed
 
 
 def sweep(run: Run, now: datetime) -> int:
@@ -186,9 +240,10 @@ def sweep(run: Run, now: datetime) -> int:
 
 def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     parser = argparse.ArgumentParser(description="Start the fixer or the reviewer again.")
-    parser.add_argument("command", choices=["sweep"])
-    parser.parse_args(argv)
-    return sweep(run, datetime.now(UTC))
+    parser.add_argument("command", choices=["sweep", "pending"])
+    args = parser.parse_args(argv)
+    now = datetime.now(UTC)
+    return pending(run, now) if args.command == "pending" else sweep(run, now)
 
 
 if __name__ == "__main__":

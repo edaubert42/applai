@@ -16,6 +16,11 @@ on:
         description: Issue to build; it must carry `ready-for-agent`, added by the owner
         required: true
         type: number
+      answer:
+        description: Run only the answerer on waiting coder questions
+        required: false
+        type: boolean
+        default: false
 
 # A command left running in the background ends the agent's turn before it reports.
 env:
@@ -52,7 +57,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number || inputs.issue }}
           EVENT: ${{ github.event_name }}
+          ANSWER: ${{ inputs.answer || false }}
         run: |
+          if [ "$EVENT" = workflow_dispatch ] && [ "$ANSWER" = true ]; then
+            if [ "$(python3 tools/questions.py next "$ISSUE")" != answer ]; then
+              echo "Answerer not started: no unanswered coder questions"; exit 0
+            fi
+            reason=$(python3 tools/blockers.py check --for-answerer "$ISSUE")
+            if [ "$reason" != ready ]; then
+              echo "Answerer not started: $reason"; exit 0
+            fi
+            hard=$(gh issue view "$ISSUE" --json labels --jq 'any(.labels[]; .name == "hard")')
+            { echo "issue=$ISSUE"; echo "hard=$hard"; echo "answer=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # A comment starts the coder only when it replies to the questions the coder stopped on or their answers.
           if [ "$EVENT" = issue_comment ] && [ "$(python3 tools/questions.py next "$ISSUE")" != restart ]; then
             echo "Coder not started: no question waits for the owner"; exit 0
@@ -72,7 +90,7 @@ jobs:
               ;;
           esac
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-        if: steps.ready.outputs.go == 'true'
+        if: steps.ready.outputs.go == 'true' || steps.ready.outputs.answer == 'true'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.ready.outputs.go == 'true'
         with:
@@ -134,14 +152,14 @@ jobs:
           python3 tools/run_report.py "$EXECUTION_FILE" > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           pr=$(gh pr list --state open --limit 200 --json headRefName --jq "any(.[]; .headRefName | startswith(\"agent/issue-$ISSUE-\"))")
-          said=$(gh issue view "$ISSUE" --json comments --jq "any(.comments[]; .createdAt >= \"$STARTED\")")
+          said=$(gh issue view "$ISSUE" --json comments --jq "any(.comments[]; .createdAt >= \"$STARTED\" and ((.body | startswith(\"Sweep:\")) | not))")
           if [ "$pr" = false ] && [ "$said" = false ]; then
             { echo "Coder: stopped without a PR or questions ($RUN)."; echo; cat "$RUNNER_TEMP/report.md"; } > "$RUNNER_TEMP/stop.md"
             gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/stop.md"
           fi
       - name: What comes next on the coder's questions
         id: after
-        if: steps.ready.outputs.go == 'true'
+        if: steps.ready.outputs.go == 'true' || steps.ready.outputs.answer == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ steps.ready.outputs.issue }}

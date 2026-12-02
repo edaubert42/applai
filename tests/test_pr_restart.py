@@ -12,15 +12,18 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from pr_restart import main, sweep
+import yaml
+from pr_restart import main, pending, sweep
 
+WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 NOW = datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
 TOMORROW = NOW + timedelta(days=1)
 AGENT = "claude[bot]"
 BOT = "github-actions[bot]"
 HEAD, OLD = "a" * 40, "b" * 40
 HOUR_1_01, MINUTES_59 = timedelta(hours=1, minutes=1), timedelta(minutes=59)
-VERDICT = "Verdict: changes needed\n- `watch.py` drops offers without a title."
+VERDICT = "Verdict: ready to merge\n"
+CHANGES_VERDICT = "Verdict: changes needed\n- `watch.py` drops offers without a title."
 
 
 def _ago(delta: timedelta, at: datetime = NOW) -> str:
@@ -40,6 +43,10 @@ def _comment(login: str, body: str, ago: timedelta) -> dict[str, Any]:
 
 def _verdict(ago: timedelta = timedelta(minutes=30)) -> dict[str, Any]:
     return _comment(AGENT, VERDICT, ago)
+
+
+def _changes(ago: timedelta = HOUR_1_01) -> dict[str, Any]:
+    return _comment(AGENT, CHANGES_VERDICT, ago)
 
 
 def _run(run_id: int, name: str, head: str = HEAD, conclusion: str = "failure", **kw: Any) -> Any:
@@ -91,8 +98,10 @@ class FakeGitHub:
                 return ""
             case ["gh", "run", "rerun", run_id]:
                 self.started.append(("reviewer", int(run_id)))
-            case ["gh", "workflow", "run", "agent-fixer.yml", "-f", run]:
-                self.started.append(("fixer", int(run.removeprefix("run="))))
+            case ["gh", "workflow", "run", "agent-fixer.yml", "-f", arg] if arg.startswith("run="):
+                self.started.append(("fixer", int(arg.removeprefix("run="))))
+            case ["gh", "workflow", "run", "agent-fixer.yml", "-f", arg] if arg.startswith("pr="):
+                self.started.append(("fixer-review", int(arg.removeprefix("pr="))))
             case ["gh", "api", "--method", "POST", path, "-f", body]:
                 number, text = int(path.split("/")[4]), body.removeprefix("body=")
                 comment = {"user": {"login": BOT}, "body": text, "created_at": self.now.isoformat()}
@@ -276,3 +285,72 @@ def test_a_fixer_restart_that_fails_says_so_and_leaves_no_sweep_comment(
     assert _sweep(github) == 1
     assert ([run for _, run in github.started], github.posted) == (started, [])
     assert "#7: gh failed" in capsys.readouterr().out
+
+
+def test_unanswered_changes_needed_over_an_hour_old_starts_the_fixer():
+    comments = {
+        7: [_changes(HOUR_1_01)],  # 1st failed review, 1h01 old, no push or reply since
+        8: [_changes(timedelta(hours=4)), _changes(HOUR_1_01)],  # 2nd failed review
+        9: [_changes(timedelta(hours=6)), _changes(timedelta(hours=4)), _changes(HOUR_1_01)],  # 3rd
+        10: [_changes(MINUTES_59)],  # < 1h old
+        11: [_changes(timedelta(hours=3))],  # head commit is newer (pushed 2h ago)
+        12: [_changes(timedelta(hours=2)), _comment(AGENT, "Cannot fix: tool denied.", MINUTES_59)],
+        13: [_verdict(HOUR_1_01)],  # ready to merge, not changes needed
+    }
+    runs = {n: [_run(500 + n, "Agent reviewer", conclusion="success")] for n in comments}
+    prs = [_pr(n) for n in comments]
+    github = FakeGitHub(prs, comments, runs, pushed=timedelta(hours=5))
+    github.prs[4] = _pr(11, head=OLD)
+    github.committed[OLD] = _ago(timedelta(hours=2))
+    github.runs[11] = [_run(511, "Agent reviewer", head=OLD, conclusion="success")]
+    assert _sweep(github) == 0
+    assert github.started == [("fixer-review", 7), ("fixer-review", 8), ("reviewer", 511)]
+    assert github.posted[:2] == [(7, _again("fixer", 1)), (8, _again("fixer", 1))]
+
+
+def test_pr_restart_pending_reports_whether_a_pr_agent_is_due(capsys: pytest.CaptureFixture[str]):
+    idle = FakeGitHub(
+        [_pr(7)],
+        {7: [_verdict(MINUTES_59)]},
+        {7: [_run(507, "Agent reviewer", conclusion="success")]},
+    )
+    assert pending(idle, NOW) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+    due_review_fix = FakeGitHub(
+        [_pr(7)], {7: [_changes(HOUR_1_01)]}, {7: []}, pushed=timedelta(hours=3)
+    )
+    assert main(["pending"], run=due_review_fix) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+    # Refused 4th restart needs no Claude probe.
+    refused = FakeGitHub(
+        [_pr(7)],
+        {7: _restarted("reviewer")},
+        {7: [_run(501, "Agent reviewer")]},
+        pushed=timedelta(hours=9),
+    )
+    assert pending(refused, NOW) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+    broken = FakeGitHub([_pr(7)], {7: [_changes(HOUR_1_01)]}, {7: []})
+    broken.fail = "pr list"
+    assert main(["pending"], run=broken) == 1
+
+
+def test_fixer_and_reviewer_workflows_accept_sweep_restarts():
+    fixer = yaml.safe_load((WORKFLOWS / "agent-fixer.yml").read_text())
+    dispatch = fixer[True]["workflow_dispatch"]["inputs"]
+    assert {"run", "pr"} <= set(dispatch)
+    for job_name in ("on-ci-failure", "on-review-verdict"):
+        job = fixer["jobs"][job_name]
+        assert "github.event_name == 'workflow_dispatch'" in job["if"]
+        assert "github.ref == 'refs/heads/main'" in job["if"]
+        agent = next(s for s in job["steps"] if "claude-code-action" in s.get("uses", ""))
+        assert "github-actions[bot]" in agent["with"]["allowed_bots"]
+
+    reviewer = yaml.safe_load((WORKFLOWS / "agent-reviewer.yml").read_text())
+    review_agent = next(
+        s for s in reviewer["jobs"]["review"]["steps"] if "claude-code-action" in s.get("uses", "")
+    )
+    assert "github-actions[bot]" in review_agent["with"]["allowed_bots"]
