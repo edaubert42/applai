@@ -145,4 +145,9 @@ def test_ci_installs_gitleaks_before_scanning_and_before_pytest():
     )
     assert not any("continue-on-error" in step for step in jobs["privacy"]["steps"])
     checks = runs("checks")
-    assert checks.index(install) < checks.index("uv run pytest")
+    pytest_step = next(
+        i
+        for i, cmd in enumerate(checks)
+        if cmd == "uv run pytest" or cmd.startswith("uv run pytest ")
+    )
+    assert checks.index(install) < pytest_step
