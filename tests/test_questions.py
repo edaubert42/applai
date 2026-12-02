@@ -7,6 +7,7 @@ GitHub is faked through `gh` (the network); the workflows are read at the paths 
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -541,3 +542,24 @@ def test_a_failing_comment_fails_the_step_and_starts_nothing(ready_step: ReadySt
 def test_the_answerer_never_leaves_a_step_to_the_owner_outside_owner():
     answerer = [s for s in _job()["steps"] if "claude-code-action" in s.get("uses", "")][1]
     assert "goes under `Owner:`, never in an answer" in answerer["with"]["prompt"]
+
+
+def test_the_coder_may_run_the_shell_commands_its_runs_lost_turns_on():
+    """Each part of `cd frontend && npx vitest run | tail` is checked alone (issue 470)."""
+    coder = next(s for s in _job()["steps"] if "claude-code-action" in s.get("uses", ""))
+    words = shlex.split(coder["with"]["claude_args"])
+    allowed = set(words[words.index("--allowedTools") + 1].split(","))
+    for command in [
+        "cd",
+        "python3",
+        "npm",
+        "npx vitest",
+        "grep",
+        "sed",
+        "head",
+        "tail",
+        "cat",
+        "ls",
+        "echo",
+    ]:
+        assert f"Bash({command}:*)" in allowed
