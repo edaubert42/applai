@@ -92,6 +92,8 @@ class Offer(Base):
     logo: Mapped[str | None]  # a file name in the data directory's logos/; none: initials
     detail_error: Mapped[str | None]  # why the offer's page could not be read (applai.details)
     detail_failed_at: Mapped[datetime | None]  # the last of them, never cleared
+    closed_checked_at: Mapped[datetime | None]  # when its page was last read for being closed
+    closed_at: Mapped[datetime | None]  # when the site was found to have closed it (applai.closed)
     page_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
     page_failed_at: Mapped[datetime | None]  # the last of them (applai.browser)
     reread_requested_at: Mapped[datetime | None]  # the button: set until it ends (applai.reread)

@@ -1,0 +1,322 @@
+"""Closed offers and offers breaking a profile rule leave the review (a scan, a startup)."""
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx2
+import pytest
+import yaml
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
+
+from applai.agents import AgentRunner, FakeBackend
+from applai.app import create_app
+from applai.applications import board
+from applai.database import open_database
+from applai.details import describe_offer
+from applai.models import Application, Offer, StateChange
+from applai.review_form import read_review
+from applai.scan import Watch, run_scan
+
+NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
+SITE = "https://jobs.example.org/pivoine-analytics"
+OPEN = "<main>Pivoine Analytics recrute un data engineer à Paris. Python, SQL.</main>"
+
+
+def _posting(**fields: object) -> str:
+    posting = {"@type": "JobPosting", "description": "Pivoine Analytics recrute.", **fields}
+    return f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+
+
+def _says(sentence: str) -> str:
+    return f"<main>Pivoine Analytics recrute un data engineer. {sentence}</main>"
+
+
+class Network:
+    def __init__(self) -> None:
+        self.pages: dict[str, tuple[int, str]] = {}
+        self.fetched: list[str] = []
+        self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
+
+    def _handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.fetched.append(str(request.url))
+        status, html = self.pages.get(str(request.url), (404, "absent"))
+        return httpx2.Response(status, text=html, headers={"Content-Type": "text/html"})
+
+
+@pytest.fixture
+def network() -> Network:
+    return Network()
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    write_profile_without_cv_sources(tmp_path)
+    engine = open_database(tmp_path)
+    yield engine
+    engine.dispose()
+
+
+def _offer(engine: Engine, slug: str, state: str = "triaged", **fields: Any) -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"{SITE}/{slug}", title="Data engineer", state=state,
+                      company="Pivoine Analytics", **fields)  # fmt: skip
+        session.add(offer)
+        session.flush()
+        return offer.id
+
+
+def _scan(engine: Engine, tmp_path: Path, network: Network, now: datetime = NOON) -> list[str]:
+    watch = Watch(http=network.client, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
+    return run_scan(engine, tmp_path, watch, clock=lambda: now).errors
+
+
+def _state(engine: Engine, offer_id: int) -> tuple[str, str | None]:
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        return offer.state, offer.screened_rule
+
+
+def _moves(engine: Engine, offer_id: int) -> int:
+    with Session(engine) as session:
+        return (
+            session.scalar(
+                select(func.count())
+                .select_from(StateChange)
+                .where(StateChange.offer_id == offer_id)
+            )
+            or 0
+        )
+
+
+def _set_max_years(tmp_path: Path, years: int) -> None:
+    path = tmp_path / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile["triage"]["max_years_required"] = years
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def test_a_triaged_offer_whose_page_has_a_valid_through_of_yesterday_is_set_aside(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    today = datetime.now(UTC).date()
+    network.pages[f"{SITE}/ended"] = (200, _posting(validThrough=yesterday.isoformat()))
+    network.pages[f"{SITE}/ends-today"] = (200, _posting(validThrough=f"{today}T23:59:00"))
+    ended, ends_today = _offer(engine, "ended"), _offer(engine, "ends-today")
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, ended) == ("screened_out", "closed")
+    assert _state(engine, ends_today) == ("triaged", None)
+
+
+@pytest.mark.parametrize("state", ["triaged", "later"])
+def test_a_page_saying_it_no_longer_accepts_applications_sets_the_offer_aside(
+    engine: Engine, tmp_path: Path, network: Network, state: str
+):
+    network.pages[f"{SITE}/closed"] = (200, _says("No longer accepting applications."))
+    network.pages[f"{SITE}/open"] = (200, _says("Envoyez vos candidatures avant lundi."))
+    closed = _offer(engine, "closed", state)
+    still_open = _offer(engine, "open", state)
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, closed) == ("screened_out", "closed")
+    assert _state(engine, still_open) == (state, None)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["Cette offre a expiré.", "Offre expirée", "Poste pourvu : offre pourvue.",
+     "Cette offre n\N{RIGHT SINGLE QUOTATION MARK}accepte plus de candidatures."],
+)  # fmt: skip
+def test_each_closed_marker_of_the_list_sets_the_offer_aside(
+    engine: Engine, tmp_path: Path, network: Network, sentence: str
+):
+    network.pages[f"{SITE}/closed"] = (200, _says(sentence))
+    closed = _offer(engine, "closed")
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, closed) == ("screened_out", "closed")
+
+
+def test_a_page_gone_with_404_sets_the_offer_aside_without_a_page_error(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    gone = _offer(engine, "gone")  # the network serves nothing: 404
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert _state(engine, gone) == ("screened_out", "closed")
+    assert not any(f"Offer {gone}" in error for error in errors)
+    with Session(engine) as session:
+        assert session.get_one(Offer, gone).detail_error is None
+
+
+def test_a_new_offer_whose_page_says_it_is_closed_never_reaches_triage(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[f"{SITE}/closed"] = (200, _says("Cette offre a expiré."))
+    closed = _offer(engine, "closed", "new")
+
+    _scan(engine, tmp_path, network)  # no model answer is scripted: a Triage run would fail
+
+    assert _state(engine, closed) == ("screened_out", "closed")
+
+
+def test_describe_offer_from_an_extension_page_applies_the_markers_too(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    offer_id = _offer(engine, "closed", "new")
+    with Session(engine) as session:
+        describe_offer(session, session.get_one(Offer, offer_id), tmp_path, network.client,
+                       html=_says("Offre pourvue."))  # fmt: skip
+        session.commit()
+
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+
+
+def test_an_offer_is_read_once_in_24_hours(engine: Engine, tmp_path: Path, network: Network):
+    network.pages[f"{SITE}/open"] = (200, OPEN)
+    waiting = _offer(engine, "open")
+
+    _scan(engine, tmp_path, network)
+    _scan(engine, tmp_path, network, NOON + timedelta(hours=23))
+    assert network.fetched == [f"{SITE}/open"]
+
+    network.pages[f"{SITE}/open"] = (200, _says("Offre expirée."))
+    _scan(engine, tmp_path, network, NOON + timedelta(hours=25))
+    assert network.fetched == [f"{SITE}/open"] * 2
+    assert _state(engine, waiting) == ("screened_out", "closed")
+
+
+def test_a_failed_read_is_recorded_the_offer_stays_and_the_next_read_sets_it_aside_once(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[f"{SITE}/flaky"] = (500, "error")
+    flaky = _offer(engine, "flaky")
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert f"Offer {flaky}: its page was not read: the page answered HTTP 500." in errors
+    assert _state(engine, flaky) == ("triaged", None)
+    assert _moves(engine, flaky) == 0
+    with Session(engine) as session:
+        offer = session.get_one(Offer, flaky)
+        assert offer.detail_error == "the page answered HTTP 500"
+        assert offer.detail_failed_at is not None
+
+    network.pages[f"{SITE}/flaky"] = (200, _says("Offre expirée."))
+    assert _scan(engine, tmp_path, network, NOON + timedelta(minutes=5)) == [
+        "Outlook is not set up: set APPLAI_MS_CLIENT_ID, then run applai mail login."
+    ]
+    assert _state(engine, flaky) == ("screened_out", "closed")
+    assert _moves(engine, flaky) == 1
+    with Session(engine) as session:
+        assert session.get_one(Offer, flaky).detail_error is None
+
+    fetched = len(network.fetched)
+    _scan(engine, tmp_path, network, NOON + timedelta(days=2))  # read again: nothing happens
+    assert len(network.fetched) == fetched
+    assert _moves(engine, flaky) == 1
+
+
+def test_an_application_keeps_its_state_and_its_card_says_the_offer_is_closed(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[f"{SITE}/accepted"] = (200, _says("No longer accepting applications."))
+    offer_id = _offer(engine, "accepted", "accepted")
+    with Session(engine) as session, session.begin():
+        session.add(Application(user_id=1, offer_id=offer_id, state="drafted"))
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == ("accepted", None)
+    with Session(engine) as session:
+        application = session.scalars(select(Application)).one()
+        assert application.state == "drafted"
+        waiting = board(session, 1).waiting
+        assert [(row.id, row.offer_closed) for row in waiting] == [(application.id, True)]
+        assert read_review(session, 1, application.id, tmp_path).offer_closed is True
+    fetched = len(network.fetched)
+    _scan(engine, tmp_path, network, NOON + timedelta(days=2))  # found closed once: not read again
+    assert len(network.fetched) == fetched
+
+
+@pytest.mark.parametrize("final", ["sent", "dropped"])
+def test_the_offer_of_a_sent_or_dropped_application_is_not_read(
+    engine: Engine, tmp_path: Path, network: Network, final: str
+):
+    network.pages[f"{SITE}/done"] = (200, _says("Offre expirée."))
+    offer_id = _offer(engine, "done", "accepted")
+    with Session(engine) as session, session.begin():
+        session.add(Application(user_id=1, offer_id=offer_id, state=final))
+
+    _scan(engine, tmp_path, network)
+
+    assert network.fetched == []
+
+
+def test_a_rule_added_to_the_profile_reaches_the_offers_already_waiting(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[f"{SITE}/three"] = (200, OPEN)
+    network.pages[f"{SITE}/one"] = (200, OPEN)
+    three = _offer(engine, "three", years_required=3)
+    one = _offer(engine, "one", "later", years_required=1)
+    _scan(engine, tmp_path, network)
+    assert _state(engine, three) == ("triaged", None)  # the profile allows 3 years
+
+    _set_max_years(tmp_path, 2)
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, three) == ("screened_out", "years")
+    assert _state(engine, one) == ("later", None)
+    with Session(engine) as session:
+        change = session.scalars(
+            select(StateChange).where(StateChange.offer_id == three).order_by(StateChange.id.desc())
+        ).first()
+        assert change is not None and (change.from_state, change.actor) == ("triaged", "watch")
+
+
+def test_at_startup_the_offers_waiting_are_screened_again(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    _set_max_years(tmp_path, 2)
+    three = _offer(engine, "three", years_required=3)
+    one = _offer(engine, "one", years_required=1)
+
+    with TestClient(
+        create_app(tmp_path, frontend_dir=tmp_path / "none"), base_url="http://127.0.0.1"
+    ):
+        pass
+
+    assert _state(engine, three) == ("screened_out", "years")
+    assert _state(engine, one) == ("triaged", None)
+
+
+def test_a_profile_that_cannot_be_read_screens_nothing_and_the_next_scan_screens_again(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[f"{SITE}/three"] = (200, OPEN)
+    three = _offer(engine, "three", years_required=3)
+    good = (tmp_path / "profile.yaml").read_text(encoding="utf-8")
+    (tmp_path / "profile.yaml").write_text("triage: [", encoding="utf-8")
+
+    errors = _scan(engine, tmp_path, network)  # the scan says so, as it does today
+    assert any(error.startswith("No offer was screened") for error in errors)
+    assert _state(engine, three) == ("triaged", None)
+
+    (tmp_path / "profile.yaml").write_text(good, encoding="utf-8")
+    _set_max_years(tmp_path, 2)
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, three) == ("screened_out", "years")

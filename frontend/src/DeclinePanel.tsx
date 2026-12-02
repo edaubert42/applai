@@ -34,11 +34,14 @@ const action = "min-h-11 rounded-pill px-5 font-semibold focus-visible:outline-2
 export default function DeclinePanel<R extends Reason | DropReason>({
   reasons,
   kind = "decline",
+  initial = [],
   onSave,
   onCancel,
 }: {
   reasons: readonly R[];
   kind?: keyof typeof WORDS;
+  /** The reasons chosen when the panel opens. */
+  initial?: readonly R[];
   onSave: (reasons: R[], note: string) => void;
   onCancel: () => void;
 }) {
@@ -46,7 +49,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
   const words = WORDS[kind];
   const noteId = useId();
   const hintId = useId();
-  const [chosen, setChosen] = useState<readonly R[]>([]);
+  const [chosen, setChosen] = useState<readonly R[]>(initial);
   const [note, setNote] = useState("");
   // The reasons stay in the order of the list, whatever the order they were chosen in.
   const ordered = reasons.filter((reason) => chosen.includes(reason));

@@ -8,7 +8,9 @@ mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length, so
 screen_triaged() runs the rules again after Triage, with a CDD shorter than the targets'
-minimum as one more: the offer then moves described → screened_out, by Watch.
+minimum as one more: the offer then moves described → screened_out, by Watch. A rule added
+to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
+scan, when the file changed.
 
 Locations are free text as the source gives them. A postcode is found first, else the name
 of a commune of Île-de-France (geo/idf_communes.csv), whole, accents and case ignored.
@@ -18,15 +20,20 @@ import csv
 import re
 from functools import cache
 from importlib.resources import files
+from pathlib import Path
+from weakref import WeakKeyDictionary
 
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.models import Offer, OfferState
-from applai.orchestrator import Actor, move
-from applai.profile import Profile
+from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
+from applai.orchestrator import Actor, TransitionError, move
+from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
 from applai.text import fold, has_words
 
 REMOTE = "remote"
+CLOSED = "closed"  # the rule of an offer the site closed (applai.details, applai.closed)
+_profile_seen: WeakKeyDictionary[Engine, int] = WeakKeyDictionary()  # profile.yaml's mtime_ns
 GRANDE_COURONNE = "grande_couronne"
 _GRANDE_COURONNE_DEPARTMENTS = {"77", "78", "91", "95"}
 _ILE_DE_FRANCE_DEPARTMENTS = {"75", "92", "93", "94"} | _GRANDE_COURONNE_DEPARTMENTS
@@ -80,7 +87,7 @@ def screen_offer(session: Session, offer: Offer, profile: Profile) -> str | None
     """
     rule = _rule_against(offer, profile)
     if rule:
-        _set_aside(session, offer, rule)
+        set_aside(session, offer, rule)
         return rule
     offer.screen_note = _note(offer, profile)
     return None
@@ -98,8 +105,47 @@ def screen_triaged(
     if rule is None and too_short(profile, fixed_term_months):
         rule = FIXED_TERM
     if rule:
-        _set_aside(session, offer, rule)
+        set_aside(session, offer, rule)
     return rule
+
+
+def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
+    """Screen every triaged or later offer again when profile.yaml changed since the last time.
+
+    The last time is kept in memory, per engine: at startup the file always counts as changed.
+    A profile that cannot be read screens nothing and is tried again next time (a scan reports
+    it). An offer another session moved meanwhile is left as it is. Returns how many offers
+    were set aside.
+    """
+    path = Path(data_dir) / PROFILE_FILE
+    try:
+        stamp = path.stat().st_mtime_ns
+        if _profile_seen.get(engine) == stamp:
+            return 0
+        profile = load_profile(data_dir)
+    except (OSError, ProfileError):
+        return 0
+    set_aside_count = 0
+    with Session(engine) as session:
+        waiting = session.scalars(
+            select(Offer).where(
+                Offer.user_id == LOCAL_USER_ID,
+                Offer.state.in_([OfferState.TRIAGED, OfferState.LATER]),
+                Offer.origin != OfferOrigin.OLD_WORKFLOW,
+            )
+        ).all()
+        for offer in waiting:
+            rule = _rule_against(offer, profile)
+            if rule is None:
+                continue
+            try:
+                set_aside(session, offer, rule)
+                session.commit()
+                set_aside_count += 1
+            except TransitionError:  # the candidate decided first
+                session.rollback()
+    _profile_seen[engine] = stamp
+    return set_aside_count
 
 
 def too_short(profile: Profile, fixed_term_months: int | None) -> bool:
@@ -116,7 +162,8 @@ def contracts(wording: str | None) -> set[str]:
     return {CONTRACTS[part] for part in parts if part in CONTRACTS}
 
 
-def _set_aside(session: Session, offer: Offer, rule: str) -> None:
+def set_aside(session: Session, offer: Offer, rule: str) -> None:
+    """Move an offer to screened_out, by Watch, with the rule that did it; does not commit."""
     move(session, offer, OfferState.SCREENED_OUT, Actor.WATCH)
     offer.screened_rule = rule
 

@@ -649,6 +649,20 @@ describe("dropping an application", () => {
   it.each([
     ["fr", fr],
     ["en", en],
+  ] as const)("says the site closed the offer and preselects Offer closed in the drop panel, in %s", async (language, words) => {
+    const closed = aRow({ id: 5, offer_id: 5, title: "Offre fermée", state: "drafted", offer_closed: true });
+    const open = aRow({ id: 6, offer_id: 6, title: "Offre ouverte", state: "drafted" });
+    await openBoard(applicationsRoutes({ waiting: [closed, open] }), language);
+
+    expect(rowOf("Offre fermée").getByText(words["applications.offer_closed"])).toBeTruthy();
+    expect(rowOf("Offre ouverte").queryByText(words["applications.offer_closed"])).toBeNull();
+    fireEvent.click(rowOf("Offre fermée").getByRole("button", { name: words["validation.drop"] }));
+    expect((screen.getByRole("button", { name: words["decline.save"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
   ] as const)("asks why in the decline panel, with Offer closed, then lists the row under Dropped, in %s", async (language, words) => {
     const capturing = aRow({ id: 5, offer_id: 5, title: "Agent de quai", state: "form_captured" });
     let board = boardOf({ in_progress: [capturing] });

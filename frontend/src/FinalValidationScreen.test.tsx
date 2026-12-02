@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { FormReview } from "./api";
@@ -343,6 +343,18 @@ describe("FinalValidationScreen", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
       "/api/applications/1/form-checked", "/api/applications/1/validate", "/api/applications/1/sent",
     ]);
+  });
+
+  it.each(["fr", "en"] as const)("says the offer is closed and drops it with Offer closed preselected in %s", async (language) => {
+    const { calls, words } = await openValidation({
+      "POST /api/applications/1/drop": () => new Response(null, { status: 204 }),
+    }, language, aFormReview({ state: "validated", offer_closed: true }));
+
+    expect(screen.getByText(words["applications.offer_closed"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: words["validation.drop"] }));
+    fireEvent.click(screen.getByRole("button", { name: words["decline.save"] }));
+
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ reasons: ["offer_closed"] }]));
   });
 
   it.each(["fr", "en"] as const)("asks why in the drop panel, returns to dashboard, and handles action failure in %s", async (language) => {

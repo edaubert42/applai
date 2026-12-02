@@ -48,6 +48,7 @@ class Row(BaseModel):
     draft_error: str | None = None  # why Drafting failed (applai.drafting)
     review_error: str | None = None  # why Review failed (applai.review_form)
     send_error: str | None = None  # why the extension could not send it (applai.browser)
+    offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     running: str | None = None  # the agent running on it now (AgentRunner.running)
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
@@ -137,6 +138,7 @@ def board(
                 draft_error=application.draft_error,
                 review_error=application.review_error,
                 send_error=application.send_error,
+                offer_closed=offer.closed_at is not None,
                 running=(running or {}).get(application.id),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),
