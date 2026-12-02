@@ -530,10 +530,14 @@ def test_a_form_holding_only_a_captcha_s_response_field_is_a_failed_form_and_the
 
     application = _get(engine, application_id)
     assert (sent.status_code, application.state, application.form_fields) == (204, "created", None)
-    assert (application.form_failures, application.form_failed_at is not None) == (1, True)
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []  # asked after a scan
-    with Session(engine) as session, session.begin():  # a scan finishes: it is asked again
+    assert (application.form_failures, application.form_failed_at is not None) == (0, True)
+    assert application.form_url_error == "form_no_field"  # shown at once, not counted
+    with Session(engine) as session, session.begin():  # a scan finishes: still not asked again
         done = datetime(2026, 11, 20, 11, 1)  # UTC
         session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done, errors=[]))
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
+    refused = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # not waiting
+    assert (refused.status_code, _get(engine, application_id).form_fields) == (409, None)
+    client.put(f"/api/applications/{application_id}/form-url", json={"url": LEVER})  # a new paste
     again = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # a retry is safe
     assert (again.status_code, _get(engine, application_id).form_fields) == (204, FIELDS)
