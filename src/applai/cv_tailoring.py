@@ -78,9 +78,23 @@ You adapt a copy of one candidate's CV to one job offer. You receive a JSON docu
 offer, the CV (its language, title line, skills, experience and projects), the facts about
 the candidate you may rely on, the candidate's photo rule and grammatical gender.
 
-- headline: the CV's title line: the offer's job title in a short form, one title only, at
-  most 30 characters, in the CV's language and the candidate's grammatical gender. Never two
-  forms: no "H/F", "F/H", "(e)", "/" or a middle dot.
+- headline: the CV's title line: the offer's own job title cut short, one title only, at most
+  30 characters. Never a generic title, never a translation. Never two forms: no "H/F",
+  "F/H", "(e)", "/" or a middle dot.
+  1. Keep the offer title's own words, in their language, even when the CV is in another
+     one. No translation, no synonym, no generic title.
+  2. Drop what is not the job: the contract (Stage, Intern, Internship, Stagiaire, CDI, CDD,
+     Alternance, Alternant, Apprenti, Apprenticeship, Freelance); the gender marker (H/F,
+     F/H, (e)); the company, the place, the reference; "-", "|" and "," used as separators.
+  3. When it is still over 30 characters, keep the core of the job (the specialty), not the
+     seniority or the tools.
+  4. Masculine form for a masculine candidate's grammatical gender, as in the examples;
+     feminine form for a feminine one.
+  Examples:
+  - "Stage - Portfolio Analytics & AI Intern H/F" → "Portfolio Analytics & AI"
+  - "Data Engineer - Kafka (H/F) - CDI" → "Data Engineer"
+  - "Alternance - Chargé de projet IA F/H" → "Chargé de projet IA"
+  - "Ingénieur(e) IA - Plateforme Workflow - Lyon" → "Ingénieur IA Workflow"
 - photo: "with" or "without", by the candidate's photo rule applied to the offer; "unknown"
   when the rule or the offer does not settle it. photo_reason says why in one sentence, in
   French, whatever the CV's language.
@@ -122,6 +136,11 @@ def chosen_source(
 
 
 _BOTH_FORMS = re.compile(r"\b[HF]\s*/\s*[HF]\b|\(e\)|\w\s*/\s*\w|·", re.IGNORECASE)
+_CONTRACT_WORD = re.compile(
+    r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
+    r"|apprenticeship|freelance)\b",
+    re.IGNORECASE,
+)
 _TOKEN = re.compile(r"\w+")
 _GENDER_MARKERS = {"h/f", "f/h", "(e)"}
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
@@ -138,10 +157,15 @@ def without_gender_marker(title: str) -> str:
     return _DANGLING.sub("", " ".join(bare.split())) or title
 
 
-def headline_problem(headline: str) -> str | None:
-    """Why a headline is refused, or None."""
+def headline_problem(headline: str, company: str) -> str | None:
+    """Why a headline is refused, or None. company is the offer's."""
     if not headline:
         return "empty"
+    if _CONTRACT_WORD.search(headline):
+        return "holds a contract word"
+    name = company.strip()
+    if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", headline, re.IGNORECASE):
+        return "holds the company's name"
     if len(headline) > 30:
         return "over 30 characters"
     if _BOTH_FORMS.search(headline):
@@ -210,12 +234,13 @@ def _checked(
 
 
 def checked(
-    output: dict[str, Any], data: dict[str, Any], profile: Profile
+    output: dict[str, Any], data: dict[str, Any], profile: Profile, company: str
 ) -> tuple[Tailored, list[str]]:
-    """What code keeps of the agent's output, and why it refused the rest."""
+    """What code keeps of the agent's output on the company's offer, and why it refused the
+    rest."""
     refusals: list[str] = []
     headline: str | None = output["headline"].strip()
-    if problem := headline_problem(headline or ""):
+    if problem := headline_problem(headline or "", company):
         refusals.append(f"headline: {problem}")
         headline = None
     tailored = Tailored(headline, output["photo"], output["photo_reason"])
@@ -258,7 +283,7 @@ def _ask(
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
-    tailored, refusals = checked(result.output, data, profile)
+    tailored, refusals = checked(result.output, data, profile, company)
     if refusals and result.run_id is not None:
         with Session(database) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = f"{REFUSED}: " + "; ".join(refusals)

@@ -613,7 +613,7 @@ def edit_cv_headline(
     headline obeys hold: GateRefused says which one it breaks."""
     application = _tailored_draft(session, user_id, application_id)
     text = request.text.strip()
-    if problem := headline_problem(text):
+    if problem := headline_problem(text, session.get_one(Offer, application.offer_id).company):
         raise GateRefused(f"The headline {problem}.")
     before = application.cv_headline or ""
     application.cv_headline = text
