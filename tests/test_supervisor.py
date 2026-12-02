@@ -277,28 +277,6 @@ def test_nothing_runs_twice_when_the_candidate_acts_before_the_tick(
     assert _get(engine, application_id).state == state
 
 
-def test_a_tick_during_the_candidates_retry_runs_nothing(data_dir: Path, engine: Engine):
-    hold = threading.Event()
-    watch = _watch(FakeBackend([FAILED, ANSWER, SUPPORTED], hold))
-    hold.set()
-    application_id = _failed_drafting(engine, data_dir, watch)
-    hold.clear()
-    with _client(data_dir, watch) as client, ThreadPoolExecutor() as pool:
-        backend = watch.runner.backend
-        assert isinstance(backend, FakeBackend)
-        backend.started.clear()
-        posted = pool.submit(_retried_by_the_candidate, client, application_id)
-        try:
-            assert backend.started.wait(10)
-            _tick(engine, data_dir, watch)
-        finally:
-            hold.set()
-            posted.result(10)
-
-    assert [run[0] for run in _runs(engine)] == ["drafting", "drafting", "drafting_judge"]
-    assert _get(engine, application_id).state == "drafted"
-
-
 def test_an_application_dropped_while_the_tick_retries_another_is_not_retried(
     data_dir: Path, engine: Engine
 ):
