@@ -93,6 +93,8 @@ export interface Row {
   review_error: string | null;
   /** Why the last send failed, until the send is authorized again. */
   send_error: string | null;
+  /** The site closed the offer after it was accepted. */
+  offer_closed: boolean;
   /** The agent running on it now (its name), or null. */
   running: string | null;
   /** Why the candidate dropped it; empty for any other application. */
@@ -254,7 +256,7 @@ export interface FormReview {
   url: string; form_url: string | null; state: string; fields: ReviewedField[];
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
-  fill_error: string | null; fill_again: boolean;
+  fill_error: string | null; fill_again: boolean; offer_closed: boolean;
   /** What was kept of an application sent outside ApplAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
 }

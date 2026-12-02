@@ -1,7 +1,8 @@
 """Offers triaged before their page's fields were read are triaged again (applai retriage).
 
-Every offer still triaged or later has its page read again over HTTP (details.read_description)
+Every offer still triaged or later has its page read again over HTTP (details.read_details)
 and goes through triage.retriage_offer with that text: it keeps its state and gets a new card.
+A page that says the offer is closed sets it aside instead, with rule `closed` (applai.closed).
 The candidate's decisions are never touched: an accepted or declined offer is not read, nor
 is an old-workflow offer (read only). An offer whose page only the extension or the LinkedIn
 reader reads is skipped, without a request. A page or a run that fails is counted as failed
@@ -14,13 +15,15 @@ has a contract now.
 """
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import httpx2
 from sqlalchemy import ColumnElement, Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
-from applai.details import on_linkedin, read_by_extension, read_description
+from applai.closed import set_closed
+from applai.details import on_linkedin, read_by_extension, read_details
 from applai.models import LOCAL_USER_ID, AgentRun, Offer, OfferOrigin, OfferState, Triage
 from applai.profile import Profile
 from applai.triage import retriage_offer
@@ -31,6 +34,7 @@ class Retriaging:
     retriaged: int = 0
     skipped: int = 0
     failed: int = 0
+    closed: int = 0  # set aside, not triaged again: the page says the offer is closed
     cost_usd: float = 0.0  # of the new runs, estimated
     errors: list[str] = field(default_factory=list[str])  # "offer <id>: error", one per failure
 
@@ -45,13 +49,25 @@ def retriage_offers(
             retriaging.skipped += 1
             continue
         try:
-            text = read_description(http, url)
-            triage = retriage_offer(runner, engine, offer_id, text, profile)
+            details = read_details(http, url)
+            if details.closed:  # set aside, not triaged again
+                _close(engine, offer_id)
+                retriaging.closed += 1
+                continue
+            triage = retriage_offer(runner, engine, offer_id, details.description, profile)
         except Exception as error:  # one offer's failure never stops the others
             _failed(retriaging, offer_id, error)
             continue
         _done(engine, retriaging, triage)
     return retriaging
+
+
+def _close(engine: Engine, offer_id: int) -> None:
+    with Session(engine) as session:
+        set_closed(
+            session, session.get_one(Offer, offer_id), datetime.now(UTC).replace(tzinfo=None)
+        )
+        session.commit()
 
 
 def retriage_missing_contracts(engine: Engine, runner: AgentRunner, profile: Profile) -> Retriaging:

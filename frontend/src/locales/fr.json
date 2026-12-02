@@ -165,6 +165,7 @@
   "screened.rescue": "Repêcher",
   "applications.error": "Les candidatures n’ont pas pu être chargées.",
   "applications.drop_failed": "Abandon non enregistré : réessayez.",
+  "applications.offer_closed": "Offre fermée sur le site",
   "applications.none": "Aucune candidature ici.",
   "applications.more": "Plus d’actions",
   "applications.step.form": "Formulaire",

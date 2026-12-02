@@ -435,6 +435,7 @@ function ApplicationRow({
           <DeclinePanel
             kind="drop"
             reasons={DROP_REASONS}
+            initial={row.offer_closed ? ["offer_closed"] : undefined}
             onCancel={() => {
               setDropFailed(false);
               onDropEnd(false);
@@ -442,6 +443,11 @@ function ApplicationRow({
             onSave={(reasons, note) => drop(id, reasons, note)}
           />
         </div>
+      )}
+      {canDrop && row.offer_closed && (
+        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
+          {t("applications.offer_closed")}
+        </p>
       )}
       {dropFailed && (
         <p role="alert" className="basis-full text-sm text-minus">

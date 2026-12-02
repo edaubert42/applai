@@ -55,6 +55,7 @@ OFFER_TRANSITIONS: Mapping[tuple[str, str], Actor] = MappingProxyType(
         (_O.TRIAGED, _O.ACCEPTED): Actor.CANDIDATE,
         (_O.TRIAGED, _O.DECLINED): Actor.CANDIDATE,
         (_O.TRIAGED, _O.LATER): Actor.CANDIDATE,
+        (_O.LATER, _O.SCREENED_OUT): Actor.WATCH,  # likewise: a closed page, a new profile rule
         (_O.LATER, _O.ACCEPTED): Actor.CANDIDATE,
         (_O.LATER, _O.DECLINED): Actor.CANDIDATE,
         (_O.SCREENED_OUT, _O.ACCEPTED): Actor.CANDIDATE,  # the candidate rescues an offer

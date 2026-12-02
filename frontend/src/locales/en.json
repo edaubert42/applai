@@ -165,6 +165,7 @@
   "screened.rescue": "Rescue",
   "applications.error": "The applications could not be loaded.",
   "applications.drop_failed": "Drop not saved: try again.",
+  "applications.offer_closed": "Offer closed on the site",
   "applications.none": "No application here.",
   "applications.more": "More actions",
   "applications.step.form": "Form",

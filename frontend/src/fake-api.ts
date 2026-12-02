@@ -89,6 +89,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     draft_error: null,
     review_error: null,
     send_error: null,
+    offer_closed: false,
     running: null,
     reasons: [],
     tab_open: null,
@@ -298,7 +299,7 @@ export function aFormReview(overrides: Partial<FormReview> = {}): FormReview {
       aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" }),
     ],
     problems: [], review_error: null, has_screenshot: true,
-    send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false,
+    send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, offer_closed: false,
     sent_files: [], answers: null, ...overrides,
   };
 }

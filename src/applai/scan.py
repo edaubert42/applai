@@ -5,7 +5,9 @@ page (applai.screening, applai.details), reads the screened LinkedIn offers thro
 candidate's LinkedIn MCP server within its pacing (applai.linkedin), and triages each offer
 as soon as it is read (applai.triage), so a stopped scan keeps every triage it made; at the
 end it triages the described offers read before or by the extension. JobTeaser's pages
-are left to the ApplAI extension (applai.browser).
+are left to the ApplAI extension (applai.browser). Before that, it screens the waiting offers
+again when the profile changed, and reads each waiting offer's page once a day to set aside
+the closed ones (applai.screening, applai.closed).
 A failure is recorded in plain words and the scan goes on: one offer's never stops the
 others. Without the profile nothing is screened, so nothing is read or triaged unscreened.
 
@@ -28,13 +30,14 @@ from sqlalchemy import Engine, case, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AlreadyRunning
+from applai.closed import check_closed
 from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
 from applai.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
 from applai.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import TransitionError
 from applai.profile import ProfileError, load_profile
-from applai.screening import screen_offer
+from applai.screening import rescreen_waiting, screen_offer
 from applai.triage import TriageError, triage_offer
 
 SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
@@ -96,6 +99,11 @@ def run_scan(
         profile = load_profile(data_dir)
     except ProfileError as error:
         found.errors.append(f"No offer was screened: {error}")
+        return found
+    rescreen_waiting(engine, data_dir)  # a rule added to the profile reaches the waiting offers
+    now = clock().astimezone(UTC).replace(tzinfo=None)
+    found.errors += check_closed(engine, watch.http, now, user_id)
+    if stopped():
         return found
     tried: set[int] = set()
 

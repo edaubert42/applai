@@ -153,7 +153,8 @@ def _retriage(http: httpx2.Client, runner: AgentRunner) -> None:
         engine.dispose()
     for error in done.errors:
         print(f"Failed: {error}")
-    print(f"{done.retriaged} triaged again, {done.skipped} skipped, {done.failed} failed.")
+    print(f"{done.retriaged} triaged again, {done.skipped} skipped, {done.failed} failed,"
+          f" {done.closed} closed.")  # fmt: skip
     print(f"cost: ${done.cost_usd:.4f}")
 
 
