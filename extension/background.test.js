@@ -1143,17 +1143,23 @@ test("it opens no offer page outside the manifest's hosts, nor LinkedIn's, and r
 });
 
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
-// real listeners are registered. asked lists the ApplAI paths the worker fetched.
+// real listeners are registered. asked lists the ApplAI paths the worker fetched; reloads, each
+// chrome.runtime.reload() it called.
 let started = 0;
 async function startWorker(held) {
   const listeners = {};
   const asked = [];
+  const reloads = [];
   const real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = {
     alarms: { get: async () => ({}), create() {}, onAlarm: { addListener: (f) => { listeners.alarm = f; } } },
     tabs: { onUpdated: { addListener() {} }, query: async () => [] },
     tabGroups: { query: async () => [] },
-    runtime: { onMessage: { addListener: (f) => { listeners.message = f; } } },
+    runtime: {
+      onMessage: { addListener: (f) => { listeners.message = f; } },
+      onInstalled: { addListener: (f) => { listeners.installed = f; } },
+      reload: () => { reloads.push("reload"); },
+    },
   };
   globalThis.fetch = async (url) => {
     asked.push(url.replace(APPLAI, ""));
@@ -1162,7 +1168,7 @@ async function startWorker(held) {
   };
   await import(`./background.js?worker=${started++}`);
   const done = () => { globalThis.chrome = real.chrome; globalThis.fetch = real.fetch; };
-  return { listeners, asked, done, settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
+  return { listeners, asked, reloads, done, settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
 }
 
 const PAGE = { url: `${APPLAI}/` };
@@ -1247,6 +1253,47 @@ test("a wake while ApplAI is stopped fills nothing, and the next wake runs again
   } finally { worker.done(); }
 });
 
+const RELOAD = { type: "applai-reload" };
+
+test("a reload from ApplAI's page reloads the extension, and fetches, fills and sends nothing", async () => {
+  const worker = await startWorker();
+  try {
+    worker.listeners.message(RELOAD, PAGE);
+    await worker.settle();
+
+    assert.deepEqual(worker.reloads, ["reload"]);
+    assert.deepEqual(worker.asked, []);
+  } finally { worker.done(); }
+});
+
+test("a reload that does not come from ApplAI's page, or carries anything, reloads nothing", async () => {
+  const worker = await startWorker();
+  try {
+    const refused = [
+      [RELOAD, { url: "https://www.example.org/" }],
+      [RELOAD, { url: "http://127.0.0.1:9999/" }],
+      [RELOAD, {}],
+      [{ ...RELOAD, application_id: 3 }, PAGE],
+      [{ type: "reload" }, PAGE],
+    ];
+    for (const [message, sender] of refused) worker.listeners.message(message, sender);
+    await worker.settle();
+
+    assert.deepEqual(worker.reloads, []);
+    assert.deepEqual(worker.asked, []);
+  } finally { worker.done(); }
+});
+
+test("once reloaded, the extension asks ApplAI for its pages at once, so it shows connected, and fills and sends nothing", async () => {
+  const worker = await startWorker();
+  try {
+    worker.listeners.installed({ reason: "update" });
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, ["/api/browser/pages"]);
+  } finally { worker.done(); }
+});
+
 // The content script on ApplAI's page, run as Chrome runs it: a classic script on window.
 async function pageWith() {
   const page = new EventTarget();
@@ -1278,6 +1325,27 @@ test("the page relays only its own window's, own origin's wake, with no data", a
     page.post({ type: "applai-wake", application_id: 3 }); // a wake carries nothing
     page.post({ type: "send" });
     page.post("applai-wake");
+
+    assert.deepEqual(page.relayed, []);
+  } finally { page.done(); }
+});
+
+test("the page's reload is relayed to the background, as it is and nothing more", async () => {
+  const page = await pageWith();
+  try {
+    page.post({ type: "applai-reload" });
+
+    assert.deepEqual(page.relayed, [RELOAD]);
+  } finally { page.done(); }
+});
+
+test("the page relays only its own window's, own origin's reload, with no data", async () => {
+  const page = await pageWith();
+  try {
+    page.post({ type: "applai-reload" }, { origin: "https://www.example.org" });
+    page.post({ type: "applai-reload" }, { from: {} }); // another window or frame
+    page.post({ type: "applai-reload", application_id: 3 });
+    page.post("applai-reload");
 
     assert.deepEqual(page.relayed, []);
   } finally { page.done(); }

@@ -10,6 +10,7 @@ export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const VERSION_HEADER = "X-ApplAI-Extension";
 const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake.js)
+const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
 const CLICKED_WITHIN_MS = 10_000; // an offer's « Postuler » clicked, then it is reported as no form
@@ -678,28 +679,29 @@ if (globalThis.chrome?.alarms) {
   // Chrome may clear alarms when it restarts: set the minute's one again when it is missing.
   chrome.alarms.get(READ).then((alarm) => alarm ?? chrome.alarms.create(READ, { periodInMinutes: 1 }));
   let reading = false; // a minute may not be enough to read every form: never two rounds at once
-  const round = async (all) => {
+  const round = async (steps) => {
     if (reading) return;
     reading = true;
     try {
-      if (all) await readPages();
-      if (all) await readApplyPages();
-      if (all) await clickApplyPages();
-      await readForms();
-      await fillForms();
-      if (all) await sendForms();
-      if (all) await reportTabs();
+      for (const step of steps) await step();
     } finally {
       reading = false;
     }
   };
-  chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(true));
-  // The wake of ApplAI's page (wake.js): only a message with that type and nothing else, from a page
-  // at ApplAI's own origin, and it starts a round of fills, never a send.
+  const ALL = [readPages, readApplyPages, clickApplyPages, readForms, fillForms, sendForms, reportTabs];
+  const FILLS = [readForms, fillForms];
+  chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
+  // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
+  // from a page at ApplAI's own origin. The wake starts a round of fills, never a send; the reload
+  // reloads the extension from its folder (Relancer, on ApplAI's services), which sends nothing.
   chrome.runtime.onMessage.addListener((message, sender) => {
-    if (Object.keys(message ?? {}).join() !== "type" || message.type !== WAKE) return;
+    if (Object.keys(message ?? {}).join() !== "type" || ![WAKE, RELOAD].includes(message.type)) return;
     if (!sender?.url || new URL(sender.url).origin !== new URL(APPLAI).origin) return;
-    round(false);
+    if (message.type === RELOAD) chrome.runtime.reload();
+    else round(FILLS);
   });
-  chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(false)));
+  // Installed, reloaded or updated: ask ApplAI for its pages at once, so ApplAI sees it connected
+  // within seconds, not at the next alarm. It reads pages only: it fills and sends nothing.
+  chrome.runtime.onInstalled.addListener(() => round([readPages]));
+  chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(FILLS)));
 }
