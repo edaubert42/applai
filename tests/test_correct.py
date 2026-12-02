@@ -693,7 +693,7 @@ def test_agent_error_on_edited_answer_keeps_previous_version_and_retry_succeeds_
 ):
     app_id, [first, _] = _drafted(engine)
     edited = "Six ans de data engineering chez Brindille Logistique."
-    err = AgentError("drafting", FailureKind.EXIT, "code 1")
+    err = AgentError("drafting", FailureKind.UNKNOWN, "code 1")
     ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
     backend = FakeBackend([err, ok, _supported()])
     payload = {"remarks": [{"answer_id": first, "passage": "Brindille", "text": "trop long"}]}
@@ -874,7 +874,7 @@ def test_edited_rule_sends_new_text_and_deleted_rule_is_no_longer_sent(
 
 def test_failed_rewrite_keeps_rules_and_retry_creates_no_duplicate(data_dir: Path, engine: Engine):
     app_id, [first, _] = _drafted(engine)
-    err = AgentError("drafting", FailureKind.EXIT, "code 1")
+    err = AgentError("drafting", FailureKind.UNKNOWN, "code 1")
     bad = _result({"0": [{"text": FORECAST, "facts": ["F99"]}]})
     ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
     payload = {"remarks": [

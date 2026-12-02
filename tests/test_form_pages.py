@@ -631,7 +631,7 @@ def test_drafting_failing_on_page_3_is_shown_and_a_retry_drafts_page_3_alone(
     data_dir: Path, engine: Engine
 ):
     application_id = _application(engine)
-    failure = AgentError("drafting", FailureKind.EXIT)
+    failure = AgentError("drafting", FailureKind.UNKNOWN)
 
     with _client(data_dir, DRAFTED, JUDGED, failure, DRAFTED_3, JUDGED) as (client, model):
         _through_page_2(client, application_id)
@@ -645,7 +645,7 @@ def test_drafting_failing_on_page_3_is_shown_and_a_retry_drafts_page_3_alone(
         after = (_fills(client), _forms(client))
 
     assert (sent, retried.status_code, earlier) == (204, 202, (409, 409))
-    assert (row["state"], row["draft_error"]) == ("form_captured", "agent drafting failed: exit")
+    assert (row["state"], row["draft_error"]) == ("form_captured", "agent drafting failed: unknown")
     assert held == after == ([], [])  # nothing filled again, no page read again
     retry = json.loads(model.specs[-2].input)
     assert retry["questions"] == [{"field": 6, "label": PROJECT}]

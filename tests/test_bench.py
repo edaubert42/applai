@@ -310,7 +310,7 @@ def test_failing_run_writes_nothing_and_exits_nonzero(
     results_file.write_text(initial, encoding="utf-8")
 
     _public_cases(tmp_path, monkeypatch, "accept")
-    all_errors = FakeBackend([AgentError("triage", FailureKind.EXIT)] * 3)
+    all_errors = FakeBackend([AgentError("triage", FailureKind.UNKNOWN)] * 3)
     assert _bench(capsys, all_errors, "--min-score", "0")[0] != 0
     assert results_file.read_text(encoding="utf-8") == initial
 

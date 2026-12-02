@@ -415,7 +415,7 @@ def test_a_fallback_that_fails_or_finds_nothing_is_a_failure_and_the_second_drop
 ):
     application_id = _application(engine)
     nothing = AgentResult(output={"fields": []}, usage=Usage(model=FORM_MODEL))
-    model = Scripted(AgentError("form_capture", FailureKind.EXIT, "code 1"), nothing)
+    model = Scripted(AgentError("form_capture", FailureKind.UNKNOWN, "code 1"), nothing)
     path = f"/api/browser/forms/{application_id}"
     body: dict[str, Any] = {"fields": [], "text": PAGE_TEXT}
 
@@ -432,13 +432,13 @@ def test_a_fallback_that_fails_or_finds_nothing_is_a_failure_and_the_second_drop
 
     assert (failed.status_code, empty.status_code) == (204, 204)
     assert (first.state, first.form_failures, first.form_url) == ("created", 1, LEVER)
-    assert (agent["state"], agent["last_error"]) == ("red", "exit")
+    assert (agent["state"], agent["last_error"]) == ("red", "unknown")
     second = _get(engine, application_id)
     assert (second.state, second.form_fields, second.form_url) == ("created", None, LEVER)
     assert (second.form_url_error, second.form_failures) == ("form_no_field", 1)
     runs = trace(engine, second.offer_id).runs
     assert [(run.agent, run.outcome) for run in runs] == [
-        ("form_capture", "exit"), ("form_capture", "ok"),
+        ("form_capture", "unknown"),("form_capture", "ok"),
     ]  # fmt: skip
 
 

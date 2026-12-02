@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from applai.agents import (
     MAX_PARALLEL_AGENTS,
@@ -22,6 +23,9 @@ from applai.agents import (
     FakeBackend,
     Usage,
 )
+from applai.database import open_database
+from applai.models import Offer
+from applai.trace import trace
 
 # Stands for the real candidate's data in an agent's input: no error may repeat it.
 SECRET = "Zorglub-7731"
@@ -247,8 +251,8 @@ def test_every_agent_pins_its_effort():
 @pytest.mark.parametrize(
     ("scenario", "settings", "kind"),
     [
-        ({"stdout": _cli_reply(result=SECRET), "exit_code": 1}, {}, "exit"),
-        ({"stdout": _cli_reply(is_error=True, result=SECRET)}, {}, "exit"),
+        ({"stdout": _cli_reply(result=SECRET), "exit_code": 1}, {}, "unknown"),
+        ({"stdout": _cli_reply(is_error=True, result=SECRET)}, {}, "unknown"),
         ({"stdout": _cli_reply(), "sleep": 30}, {"timeout_s": 0.5}, "timeout"),
         ({"stdout": _cli_reply({"score": SECRET, "reasons": []})}, {}, "schema_mismatch"),
         ({"stdout": _cli_reply({"score": 4})}, {}, "schema_mismatch"),
@@ -269,6 +273,49 @@ def test_a_failed_run_names_the_agent_and_the_failure_never_the_input(
     assert "triage" in str(caught.value)
     assert kind in str(caught.value)
     assert SECRET not in _everything_said(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [(429, "rate_limit"), (529, "overloaded"), (500, "api_error"), (None, "unknown")],
+)
+@pytest.mark.parametrize("exit_code", [0, 1], ids=["reported", "exited"])
+def test_a_run_the_cli_reports_as_an_error_fails_with_the_kind_its_status_says(
+    cli: FakeCLI, status: int | None, kind: str, exit_code: int
+):
+    cli.will(
+        stdout=json.dumps({"is_error": True, "api_error_status": status, "result": SECRET}),
+        exit_code=exit_code,
+    )
+
+    with pytest.raises(AgentError) as caught:
+        _runner(cli).run_agent(SPEC)
+
+    assert caught.value.kind == FailureKind(kind)
+    assert SECRET not in _everything_said(caught.value)
+
+
+def test_a_failed_run_records_the_kind_of_the_cli_error_in_the_trace(cli: FakeCLI, tmp_path: Path):
+    cli.will(stdout=json.dumps({"is_error": True, "api_error_status": 429}), exit_code=1)
+    engine = open_database(tmp_path)
+    with Session(engine) as session:
+        offer = Offer(
+            user_id=1,
+            url="https://jobs.example.org/brindille/data",
+            title="Data engineer",
+            company="Brindille Logistique",
+        )
+        session.add(offer)
+        session.commit()
+        offer_id = offer.id
+
+    with pytest.raises(AgentError):
+        _runner(cli).run_agent(SPEC, database=engine, offer_id=offer_id)
+
+    [run] = trace(engine, offer_id).runs
+    engine.dispose()
+    assert run.outcome == "rate_limit"
+    assert SECRET not in run.model_dump_json()
 
 
 def test_a_missing_cli_names_the_agent(tmp_path: Path):
@@ -374,7 +421,7 @@ def test_a_run_on_no_application_is_not_listed():
 @pytest.mark.parametrize(
     "failure",
     [
-        AgentError("drafting", FailureKind.EXIT),
+        AgentError("drafting", FailureKind.UNKNOWN),
         RuntimeError("the backend broke"),
         AgentResult(output={"score": "high"}, usage=Usage(model="haiku")),  # refused by the schema
     ],

@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine, case, func, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AlreadyRunning
+from applai.agents import AgentError, AgentRunner, AlreadyRunning, FailureKind
 from applai.closed import check_closed
 from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
 from applai.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
@@ -44,6 +44,17 @@ SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
 COOLDOWN = timedelta(minutes=30)
 CHECK_EVERY_S = 300.0  # after the machine slept, a missed slot runs this late at most
 # Errors whose message is written for the candidate; another one is named by its type only.
+_CAUSES = {  # what the candidate reads of an agent's failure
+    FailureKind.RATE_LIMIT: "limite d'usage atteinte",
+    FailureKind.OVERLOADED: "API surchargée",
+    FailureKind.API_ERROR: "erreur de l'API",
+    FailureKind.UNKNOWN: "cause inconnue",
+    FailureKind.TIMEOUT: "délai dépassé",
+    FailureKind.CLI_MISSING: "commande claude introuvable",
+    FailureKind.UNREADABLE_OUTPUT: "réponse illisible",
+    FailureKind.SCHEMA_MISMATCH: "réponse non conforme",
+    FailureKind.NO_RECORDING: "enregistrement absent",
+}
 _PLAIN = (MailError, PageError, TriageError, AgentError, TransitionError)
 
 type Clock = Callable[[], datetime]  # the time now, aware, in the candidate's time zone
@@ -106,6 +117,7 @@ def run_scan(
     if stopped():
         return found
     tried: set[int] = set()
+    failed: dict[FailureKind, tuple[int, int]] = {}  # kind: where its error is, how many offers
 
     def triage(offer_id: int) -> None:
         tried.add(offer_id)
@@ -114,6 +126,14 @@ def run_scan(
             triage_offer(watch.runner, engine, offer_id, profile)
         except AlreadyRunning:  # its page's Triage runs (applai.browser) and keeps the card
             pass
+        except AgentError as error:  # one line for the offers that failed the same way
+            at, count = failed.get(error.kind, (len(found.errors), 0))
+            count += 1
+            found.errors[at : at + 1] = [
+                f"Tri impossible pour {count} offre{'s' if count > 1 else ''} : "
+                f"{_CAUSES[error.kind]}. Nouvel essai au prochain scan."
+            ]
+            failed[error.kind] = (at, count)
         except Exception as error:
             found.errors.append(f"Offer {offer_id} was not triaged: {_plain(error)}.")
 
