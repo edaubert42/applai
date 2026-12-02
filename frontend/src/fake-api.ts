@@ -194,6 +194,7 @@ export function anAnswer(overrides: Partial<Answer> = {}): Answer {
     text: "J’ai organisé les quais d’un entrepôt de 40 personnes. J’ai réduit les retards de 20 %.",
     edited_text: null,
     status: "pending",
+    missing: null,
     warnings: [],
     ...overrides,
   };

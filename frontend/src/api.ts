@@ -164,7 +164,7 @@ export interface ApplicationTrace {
   total_duration_ms: number; // the agents' time
 }
 
-export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected";
+export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "missing";
 
 export interface CitedFact {
   id: string;
@@ -180,6 +180,7 @@ export interface Answer {
   text: string; // as drafted
   edited_text: string | null;
   status: AnswerStatus;
+  missing: string | null; // what the facts do not say: the candidate writes the text
   warnings: string[]; // the judge's, shown without blocking
 }
 
