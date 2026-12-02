@@ -31,6 +31,7 @@ from applai.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.models import Application, Label, Offer, OfferOrigin, OfferState, StateChange, Triage
 from applai.notion import SENT_STATUS, company_names
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.quota import Quota
 from applai.reread import rereadable
 
 OFFER_LEVEL = "offer"
@@ -134,6 +135,8 @@ class Card(BaseModel):
     seen_at: datetime | None = None  # when the offer was received (or added), in UTC
     # Nothing is set aside for it: the candidate decides (applai.review.cards).
     earlier_application: EarlierApplication | None = None
+    # The company's application quota, when company_limits.yaml sets one (applai.quota).
+    quota: Quota | None = None
 
     @field_serializer("seen_at")
     def _utc(self, value: datetime | None) -> str | None:

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { REASONS, VIEWS, api, type Card, type Decision, type View } from "./api";
+import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Quota, type View } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import DeclinePanel from "./DeclinePanel";
-import { Header, Logo, OfferRow, ReviewCard, useSourceName } from "./ReviewCard";
+import { Header, Logo, OfferRow, ReviewCard, useQuotaText, useSourceName } from "./ReviewCard";
 import ScanBar from "./ScanBar";
 import { useSettings } from "./settings";
 
@@ -13,6 +13,14 @@ const SORTS: readonly Sort[] = ["score", "date"];
 const focus = "focus-visible:outline-2 focus-visible:outline-link";
 const REREAD_POLL_MS = 5000;
 
+/** The quota a 409 carries as its detail, when it is one. */
+function asQuota(detail: unknown): Quota | null {
+  const quota = detail as Partial<Quota> | null;
+  return typeof quota === "object" && quota !== null && typeof quota.company === "string" && typeof quota.max === "number"
+    ? (quota as Quota)
+    : null;
+}
+
 /**
  * The To review screen: the scan, the three views, and the offers with their decisions.
  * To review lists its offers as rows and opens one card at a time; Later shows its cards.
@@ -20,12 +28,14 @@ const REREAD_POLL_MS = 5000;
  */
 export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void }) {
   const { t } = useSettings();
+  const quotaText = useQuotaText();
   const [view, setView] = useState<View>("to_review");
   const [sort, setSort] = useState<Sort>("score");
   const [contract, setContract] = useContractChoice();
   const [lists, setLists] = useState<Lists | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState(false); // a decision the API refused
+  const [full, setFull] = useState<Quota | null>(null); // the quota that refused an Accept
   const [rereadFailed, setRereadFailed] = useState(false);
   const [declining, setDeclining] = useState<number | null>(null);
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
@@ -124,6 +134,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     if (deciding.current) return;
     deciding.current = true;
     setProblem(false);
+    setFull(null);
     if (decision.decision === "interested") setAcceptingId(card.id);
     try {
       await api.decide(card.id, decision);
@@ -138,8 +149,10 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         return { to_review: without(now.to_review), later: without(later), screened_out: without(now.screened_out) };
       });
       setDeclining(null);
-    } catch {
-      setProblem(true);
+    } catch (error) {
+      const quota = error instanceof ApiError && error.status === 409 ? asQuota(error.detail) : null;
+      if (quota) setFull(quota);
+      else setProblem(true);
     } finally {
       deciding.current = false;
       setAcceptingId(null);
@@ -293,6 +306,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       )}
       {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
       {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
+      {full && <p role="alert" className="text-minus">{quotaText(full)}</p>}
       {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}
       {view === "screened_out" ? (
         <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
