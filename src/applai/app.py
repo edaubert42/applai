@@ -57,6 +57,7 @@ from applai.models import (
 )
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.profile import Profile, ProfileError, load_profile
+from applai.quota import QuotaError, QuotaFull, check_accept, load_limits, quotas
 from applai.reread import RereadRefused
 from applai.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
@@ -202,8 +203,19 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
     """The cards of one view of the To review screen; a re-read ask nobody answered ends first."""
     reread.expire(session, browser.utc(request.app.state.clock()))
     session.commit()
-    statuses = notion.applied_statuses(request.app.state.data_dir)
-    return cards(session, LOCAL_USER_ID, view, min_score, statuses)
+    s = request.app.state
+    statuses = notion.applied_statuses(s.data_dir)
+    try:
+        limits = load_limits(s.data_dir)
+    except QuotaError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from None
+    found = cards(session, LOCAL_USER_ID, view, min_score, statuses)
+    places = quotas(
+        session, LOCAL_USER_ID, limits, statuses, browser.utc(s.clock()), [c.company for c in found]
+    )
+    for card in found:
+        card.quota = places.get(card.company)
+    return found
 
 
 @api.post("/offers/{offer_id}/decision", status_code=201)
@@ -224,8 +236,14 @@ def decision(
     """
     if body.already_applied and request.app.state.demo:  # it records a send, as sent-outside
         raise HTTPException(403, "Refused: nothing is sent in the demo.")
+    s = request.app.state
     try:
         with session.begin():
+            if body.decision == Decision.INTERESTED:
+                check_accept(
+                    session, LOCAL_USER_ID, offer_id, s.data_dir,
+                    notion.applied_statuses(s.data_dir), browser.utc(s.clock()),
+                )  # fmt: skip
             label = decide(session, LOCAL_USER_ID, offer_id, body, min_score)
             recorded = LabelRecorded.model_validate(label)
             application_id = session.scalar(
@@ -235,10 +253,13 @@ def decision(
                 validation.mark_sent_outside(session, LOCAL_USER_ID, application_id)
     except OfferNotFound:
         raise HTTPException(status_code=404, detail="no such offer") from None
+    except QuotaFull as full:
+        raise HTTPException(status_code=409, detail=full.quota.model_dump(mode="json")) from None
+    except QuotaError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from None
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
     if body.already_applied and application_id is not None:
-        s = request.app.state
         later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
     watch: Watch | None = request.app.state.watch
     if body.decision == Decision.INTERESTED and application_id and watch:

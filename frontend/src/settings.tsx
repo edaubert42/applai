@@ -20,6 +20,8 @@ interface Settings {
   lookup: (key: string) => string | undefined;
   /** A date and time in the candidate's language, like "22 nov., 18:00". */
   formatTime: (iso: string) => string;
+  /** A date (YYYY-MM-DD) in the candidate's language, like "1 mars 2027". */
+  formatDate: (date: string) => string;
   /** A relative age in the candidate's language, like "il y a 3 j". */
   formatAgo: (iso: string) => string;
 }
@@ -53,6 +55,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     Object.hasOwn(messages[language], key) ? messages[language][key as MessageKey] : undefined;
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleString(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const formatDate = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString(language, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
   const formatAgo = (iso: string): string => {
     const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
     if (minutes < 1) return t("time.ago.now");
@@ -68,7 +77,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   };
   return (
     <SettingsContext.Provider
-      value={{ language, setLanguage, theme, setTheme, t, lookup, formatTime, formatAgo }}
+      value={{ language, setLanguage, theme, setTheme, t, lookup, formatTime, formatDate, formatAgo }}
     >
       {children}
     </SettingsContext.Provider>

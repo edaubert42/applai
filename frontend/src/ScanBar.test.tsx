@@ -104,6 +104,20 @@ describe("the header's services chip", () => {
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
+  it("closes the open list on a click outside it, not on a click inside", async () => {
+    openReview({ mailbox: [red] });
+
+    const chip = await header().findByRole("button", { name: CHIP });
+    fireEvent.click(chip);
+    const list = screen.getByRole("list", { name: fr["services.errors"] });
+    fireEvent.pointerDown(list);
+    expect(screen.getByRole("list", { name: fr["services.errors"] })).toBeTruthy();
+
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("counts and names every red service", async () => {
     const extension = aService({ id: "extension", state: "red", hint: "Install the extension." });
     openReview({ sites: [extension], mailbox: [red] });

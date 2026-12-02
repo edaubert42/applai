@@ -68,6 +68,17 @@ export interface Card {
   seen_at: string;
   /** The latest application at the offer's company: "sent" for ApplAI's, else the Notion status as written. */
   earlier_application: { company: string; title: string; status: string; count: number } | null;
+  /** The company's application quota (company_limits.yaml), none when it has no limit. */
+  quota: Quota | null;
+}
+
+/** The places a limited company has left; next_free (a date, YYYY-MM-DD) is set when none is. */
+export interface Quota {
+  company: string;
+  used: number;
+  max: number;
+  days: number;
+  next_free: string | null;
 }
 
 /** The stages whose failure the board retries: the end of their endpoint's path. */
@@ -399,8 +410,18 @@ export class ApiError extends Error {
     method: string,
     path: string,
     readonly status: number,
+    /** The error's `detail`, when the API sent one as JSON. */
+    readonly detail?: unknown,
   ) {
     super(`${method} ${path}: ${status}`);
+  }
+}
+
+async function detailOf(response: Response): Promise<unknown> {
+  try {
+    return ((await response.json()) as { detail?: unknown }).detail;
+  } catch {
+    return undefined;
   }
 }
 
@@ -410,7 +431,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new ApiError(method, path, response.status);
+  if (!response.ok) throw new ApiError(method, path, response.status, await detailOf(response));
   return (await response.json()) as T;
 }
 

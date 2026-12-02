@@ -52,8 +52,9 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
 
 // Ask ApplAI for the LinkedIn and JobTeaser offer pages whose Postuler link it needs, fetch each
 // once with the browser's cookies (no click, no tab), send back its HTML, or the failure: ApplAI
-// never asks twice. A page redirected, to a sign-in, is a failure with no status.
-export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome) {
+// never asks twice. A page redirected, to a sign-in, is a failure with no status. A board offer's
+// Google Jobs search, drawn by script, is read in an inactive tab instead, as readPages does.
+export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
   try {
     const asked = await applaiFetch(fetch, browser, "/api/browser/apply-links");
@@ -63,12 +64,16 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
     return; // ApplAI is not running
   }
   for (const { application_id, url } of pages) {
-    if (!onApplyHost(url)) continue;
+    if (!onApplyHost(url) && !onGoogle(url)) continue;
     let path = "", body;
     try {
-      const page = await fetch(url, { credentials: "include" });
-      if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
-      else [path, body] = ["/failure", page.ok ? {} : { status: page.status }];
+      if (onGoogle(url)) {
+        body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
+      } else {
+        const page = await fetch(url, { credentials: "include" });
+        if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
+        else [path, body] = ["/failure", page.ok ? {} : { status: page.status }];
+      }
     } catch {
       [path, body] = ["/failure", {}]; // not fetched
     }

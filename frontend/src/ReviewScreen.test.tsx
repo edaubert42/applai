@@ -966,6 +966,52 @@ describe("accepting an offer and loading counts", () => {
   });
 });
 
+describe("an offer from a company with an application quota", () => {
+  const quota = { company: "Norvane", used: 1, max: 3, days: 90, next_free: null };
+  const full = { ...quota, used: 3, next_free: "2027-03-01" };
+
+  it("shows the quota line on the card, and the date of the next place once it is full", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ quota })] }));
+    expect(screen.getByText("Quota chez Norvane : 1/3 sur 90 jours")).toBeTruthy();
+
+    cleanup();
+    await openScreen(reviewRoutes({ to_review: [aCard({ quota: full })] }));
+    expect(screen.getByText("Quota chez Norvane : 3/3 sur 90 jours · prochaine place le 1 mars 2027")).toBeTruthy();
+  });
+
+  it("shows no quota for an offer whose company has no limit", async () => {
+    await openScreen();
+
+    expect(screen.queryByText(/Quota chez/)).toBeNull();
+  });
+
+  it("keeps the card and shows the message of a refused Accept, and a retry is one more decision", async () => {
+    const calls = fakeApi({
+      ...reviewRoutes({ to_review: [aCard({ quota: full })] }),
+      [DECISION(1)]: () => Response.json({ detail: full }, { status: 409 }),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ingénieur logiciel/ }));
+    fireEvent.click(screen.getByRole("button", { name: fr["card.interested"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Quota chez Norvane : 3/3 sur 90 jours · prochaine place le 1 mars 2027",
+    );
+    expect(screen.getByRole("heading", { name: "Ingénieur logiciel" })).toBeTruthy();
+    expect(screen.queryByText(fr["decision.error"])).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: fr["card.interested"] }));
+    await waitFor(() => expect(decisions(calls)).toHaveLength(2));
+  });
+
+  it("shows the quota in English", async () => {
+    localStorage.setItem("applai.language", "en");
+    await openScreen(reviewRoutes({ to_review: [aCard({ quota: full })] }));
+
+    expect(screen.getByText("Quota at Norvane: 3/3 over 90 days · next place on March 1, 2027")).toBeTruthy();
+  });
+});
+
 describe("an offer from a company already applied to", () => {
   it("shows the earlier application with its title and status, and the count when there are several", async () => {
     const earlier = { company: "Brindille Logistique", title: "Chef de quai", status: "Candidature envoyée", count: 1 };

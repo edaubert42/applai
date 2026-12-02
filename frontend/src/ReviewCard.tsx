@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { Card, Point } from "./api";
+import type { Card, Point, Quota } from "./api";
 import { ServiceLogo } from "./ServiceLogo";
 import { serviceName } from "./service-state";
 import { useSettings } from "./settings";
@@ -53,6 +53,14 @@ export function useSourceName(): (source: string) => string {
   return (source) => lookup(`source.${source}`) ?? source;
 }
 
+/** « Quota chez Norvane : 3/3 sur 90 jours », and the date of the next place once it is full. */
+export function useQuotaText(): (quota: Quota) => string {
+  const { t, formatDate } = useSettings();
+  return (quota) =>
+    t("card.quota", { company: quota.company, used: quota.used, max: quota.max, days: quota.days }) +
+    (quota.next_free ? t("card.quotaNext", { date: formatDate(quota.next_free) }) : "");
+}
+
 function Mark({ verdict }: { verdict: Point["verdict"] }) {
   return <span className={`${MARKS[verdict].text} font-bold`}>{verdict}</span>;
 }
@@ -83,6 +91,7 @@ function Block({ title, tone, children }: { title: ReactNode; tone: string; chil
 export function Header({ card, compact = false, onClose }: { card: Card; compact?: boolean; onClose?: () => void }) {
   const { t } = useSettings();
   const sourceName = useSourceName();
+  const quotaText = useQuotaText();
   return (
     <header
       onClick={
@@ -147,6 +156,11 @@ export function Header({ card, compact = false, onClose }: { card: Card; compact
             status: card.earlier_application.status === "sent" ? t("applications.state.sent") : card.earlier_application.status,
           })}
           {card.earlier_application.count > 1 && t("card.earlierApplicationMore", { n: card.earlier_application.count })}
+        </p>
+      )}
+      {card.quota && (
+        <p className="mt-4 rounded-2xl border border-unknown-border bg-background px-4 py-2 text-sm font-semibold text-unknown [overflow-wrap:anywhere]">
+          {quotaText(card.quota)}
         </p>
       )}
       {!compact && card.tags && (

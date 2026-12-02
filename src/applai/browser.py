@@ -16,7 +16,9 @@ for its page (applai.capture). It is listed for the extension (GET /apply-links)
 the offer page with the browser's session, clicking nothing, and sends back its HTML, or a
 failure. Code takes the form's URL from the page's Postuler link, or records an error asking
 the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
-is kept (409).
+is kept (409). A board's offer waiting for its Google Jobs search (google_waiting) is listed
+with that search's URL, read in a tab: its card's employer or ATS link is the form; with none,
+or a failure, the form is found as without the search (applai.capture).
 
 An offer page that holds no form URL (applai.capture.CLICKED) is listed too (GET /clicks): the
 extension opens it, clicks its « Postuler » once, never a submit, and sends back where it landed,
@@ -99,11 +101,13 @@ from applai import closed, details, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
     CLICKED,
+    GOOGLE_WAITING,
     MAX_FIELDS,
     MAX_LABEL,
     WAITING,
     FormField,
     FormNotFound,
+    found_by_search,
     jobteaser_apply_url,
     landed,
     linkedin_apply_url,
@@ -123,7 +127,7 @@ from applai.drafting import draft_in_background, drafted_fields, gate_page
 from applai.drafting import last_page as _last_page
 from applai.drafting import page_range as _page_range
 from applai.filling import FillAction, Slot, by_code, by_code_only, file_path
-from applai.google import describe_google_offer, on_google
+from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
@@ -463,16 +467,51 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
             )
             .order_by(Application.id)
         )
+        listed = [(a, o, a.form_url_error == GOOGLE_WAITING) for a, o in waiting]
         return [
-            ApplyPageToRead(application_id=a.id, url=o.url)
-            for a, o in waiting
-            if on_linkedin(o.url) or on_jobteaser(o.url)
+            ApplyPageToRead(
+                application_id=a.id, url=jobs_search_url(o.title, o.company) if search else o.url
+            )
+            for a, o, search in listed
+            if search or on_linkedin(o.url) or on_jobteaser(o.url)
         ]
+
+
+def _search_waits(request: Request, application_id: int) -> bool:
+    """Whether the page waited for is the Google Jobs search of a board's offer; 404, 409."""
+    with Session(request.app.state.engine) as session:
+        return _waiting_apply_page(session, application_id).form_url_error == GOOGLE_WAITING
+
+
+def _waiting_search(session: Session, application_id: int) -> Application:
+    application = _waiting_apply_page(session, application_id)
+    if application.form_url_error != GOOGLE_WAITING:
+        raise HTTPException(409, f"Application {application_id} is not waiting for a search.")
+    return application
+
+
+def _searched(request: Request, application_id: int, html: str | None) -> None:
+    """Record the form found by a board's offer's Google Jobs search, or with none, or no page
+    (html None), as without it (applai.capture.found_by_search). A URL pasted meanwhile is kept
+    (409)."""
+    engine, watch = request.app.state.engine, request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    with Session(engine) as session:
+        offer = session.get_one(Offer, _waiting_search(session, application_id).offer_id)
+    # Read and followed outside any session: a slow page holds no database lock.
+    found, error = found_by_search(offer, html, watch.http)
+    with Session(engine) as session:
+        application = _waiting_search(session, application_id)
+        application.form_url, application.form_url_error = found, error
+        session.commit()
 
 
 @router.post("/apply-links/{application_id}", status_code=204)
 def apply_page_sent(application_id: int, body: PageSent, request: Request) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
+    if _search_waits(request, application_id):
+        return _searched(request, application_id, body.html)
     watch: Watch | None = request.app.state.watch
     with Session(request.app.state.engine) as session:
         offer = session.get_one(Offer, _waiting_apply_page(session, application_id).offer_id)
@@ -496,7 +535,10 @@ def apply_page_sent(application_id: int, body: PageSent, request: Request) -> No
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
 def apply_page_failed(application_id: int, body: PageFailed, request: Request) -> None:
-    """Record an offer page the extension could not fetch."""
+    """Record an offer page the extension could not fetch; a Google Jobs search that failed
+    finds the form as without it."""
+    if _search_waits(request, application_id):
+        return _searched(request, application_id, None)
     with Session(request.app.state.engine) as session:
         application = _waiting_apply_page(session, application_id)
         application.form_url_error = (
