@@ -497,15 +497,25 @@ def test_a_scan_triages_each_linkedin_offer_before_reading_the_next(
     assert _states(data_dir) == {first: "triaged", second: "triaged"}
 
 
-def test_a_failed_triage_of_an_offer_just_read_is_one_error_and_the_next_scan_triages_it(
-    data_dir: Path, network: Network, monkeypatch: pytest.MonkeyPatch, clock: Clock
+@pytest.mark.parametrize(
+    ("kind", "cause"),
+    [
+        (FailureKind.RATE_LIMIT, "limite d'usage atteinte"),
+        (FailureKind.OVERLOADED, "API surchargée"),
+        (FailureKind.UNKNOWN, "cause inconnue"),
+    ],
+)
+def test_offers_that_failed_the_same_way_are_one_french_error_and_the_next_scan_triages_them(
+    data_dir: Path, network: Network, clock: Clock, kind: FailureKind, cause: str
 ):
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
-    network.pages[f"{SITE}/first"] = (200, page)
-    (offer_id,) = _seed(data_dir, _offer("first"))
+    for slug in ("first", "second", "third"):
+        network.pages[f"{SITE}/{slug}"] = (200, page)
+    offers = _seed(data_dir, _offer("first"), _offer("second"), _offer("third"))
     usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
-    failed = AgentError(TRIAGE_AGENT, FailureKind.EXIT, "the CLI reported an error")
-    backend = FakeBackend([failed, AgentResult(output=CARD, usage=usage)])
+    card = AgentResult(output=CARD, usage=usage)
+    failed = AgentError(TRIAGE_AGENT, kind, "code 1")
+    backend = FakeBackend([failed, failed, failed, card, card, card])
     watch = Watch(http=network.client, runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", watch=watch, clock=clock)
 
@@ -513,15 +523,36 @@ def test_a_failed_triage_of_an_offer_just_read_is_one_error_and_the_next_scan_tr
         _scanner(client).wait()
         first_scan = client.get("/api/scan").json()["last_scan"]["errors"]
         states_between = _states(data_dir)
+        specs_between = len(backend.specs)
         assert client.post("/api/scan").status_code == 202
         _scanner(client).wait()
 
-    assert [e for e in first_scan if e.startswith(f"Offer {offer_id} ")] == [
-        f"Offer {offer_id} was not triaged: agent triage failed: exit (the CLI reported an error)."
+    assert [e for e in first_scan if e.startswith("Tri ")] == [
+        f"Tri impossible pour 3 offres : {cause}. Nouvel essai au prochain scan."
     ]
-    assert states_between == {offer_id: "described"}
-    assert _states(data_dir) == {offer_id: "triaged"}
-    assert len(backend.specs) == 2  # one try per scan
+    assert states_between == dict.fromkeys(offers, "described")
+    assert specs_between == 3  # each offer once in the scan, however it failed
+    assert _states(data_dir) == dict.fromkeys(offers, "triaged")
+    assert len(backend.specs) == 6  # and once more in the next scan
+
+
+def test_one_offer_whose_triage_failed_is_a_french_error_in_the_singular(
+    data_dir: Path, network: Network, clock: Clock
+):
+    page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
+    network.pages[f"{SITE}/first"] = (200, page)
+    _seed(data_dir, _offer("first"))
+    backend = FakeBackend([AgentError(TRIAGE_AGENT, FailureKind.RATE_LIMIT, "code 1")])
+    watch = Watch(http=network.client, runner=AgentRunner(backend), ms_client_id=None)
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", watch=watch, clock=clock)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert errors[-1] == (
+        "Tri impossible pour 1 offre : limite d'usage atteinte. Nouvel essai au prochain scan."
+    )
 
 
 @pytest.mark.parametrize("cards", [2])

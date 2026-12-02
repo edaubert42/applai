@@ -417,7 +417,9 @@ def test_a_row_names_the_agent_running_on_it_until_its_run_ends(engine: Engine, 
 def test_a_run_that_fails_leaves_its_row_not_running_and_in_the_same_state(
     engine: Engine, tmp_path: Path
 ):
-    runner, client = _runner_client(tmp_path, FakeBackend([AgentError("review", FailureKind.EXIT)]))
+    runner, client = _runner_client(
+        tmp_path, FakeBackend([AgentError("review", FailureKind.UNKNOWN)])
+    )
     application_id = _application_id(engine, _application(engine, "chef-de-quai", "filled"))
 
     with client:

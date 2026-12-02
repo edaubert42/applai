@@ -89,7 +89,7 @@ def _stopped_during(data_dir: Path, url: str) -> Generator[None]:
     """Inside the block, the run the POST to url starts blocks, as if ApplAI had stopped
     during it; it ends, failing, on leaving the block."""
     hold = threading.Event()
-    backend = FakeBackend([AgentError("stopped", FailureKind.EXIT)], hold)
+    backend = FakeBackend([AgentError("stopped", FailureKind.UNKNOWN)], hold)
     with _client(data_dir, backend) as client, ThreadPoolExecutor() as pool:
         posted = pool.submit(client.post, url)
         try:

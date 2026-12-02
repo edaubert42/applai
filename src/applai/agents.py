@@ -46,7 +46,11 @@ REPLAY_MAX_WAIT_S = 3.0  # a replay waits the recorded duration, at most this
 
 class FailureKind(StrEnum):
     CLI_MISSING = "cli_missing"
-    EXIT = "exit"
+    # The CLI failed: what its api_error_status says, or unknown when it says nothing.
+    RATE_LIMIT = "rate_limit"
+    OVERLOADED = "overloaded"
+    API_ERROR = "api_error"
+    UNKNOWN = "unknown"
     TIMEOUT = "timeout"
     UNREADABLE_OUTPUT = "unreadable_output"
     SCHEMA_MISMATCH = "schema_mismatch"
@@ -293,6 +297,13 @@ class _CLIModelUsage(BaseModel):
     output_tokens: int = Field(0, alias="outputTokens")
 
 
+class _CLIStatus(BaseModel):
+    """How a run ended, in a reply that may hold nothing else when it failed."""
+
+    is_error: bool = False
+    api_error_status: int | None = None
+
+
 class _CLIReply(BaseModel):
     """The part of `claude -p --output-format json` ApplAI reads."""
 
@@ -351,18 +362,32 @@ class ClaudeCLI:
             detail = f"after {self.timeout_s:g} s" if done is FailureKind.TIMEOUT else ""
             raise AgentError(spec.name, done, detail)
         if done.returncode != 0:
-            raise AgentError(spec.name, FailureKind.EXIT, f"code {done.returncode}")
+            raise AgentError(spec.name, _error_kind(done.stdout), f"code {done.returncode}")
         return _read(spec, done.stdout)
 
 
+def _error_kind(stdout: str) -> FailureKind:
+    """What a failed CLI run says its error is: the status of the API's answer, never its text."""
+    status: _CLIStatus | None = None
+    with suppress(ValidationError):
+        status = _CLIStatus.model_validate_json(stdout)
+    code = status.api_error_status if status else None
+    if code == 429:
+        return FailureKind.RATE_LIMIT
+    if code == 529:
+        return FailureKind.OVERLOADED
+    return FailureKind.UNKNOWN if code is None else FailureKind.API_ERROR
+
+
 def _read(spec: AgentSpec, stdout: str) -> AgentResult:
+    with suppress(ValidationError):
+        if _CLIStatus.model_validate_json(stdout).is_error:
+            raise AgentError(spec.name, _error_kind(stdout), "the CLI reported an error")
     reply: _CLIReply | None = None
     with suppress(ValidationError):
         reply = _CLIReply.model_validate_json(stdout)
     if reply is None:
         raise AgentError(spec.name, FailureKind.UNREADABLE_OUTPUT)
-    if reply.is_error:
-        raise AgentError(spec.name, FailureKind.EXIT, "the CLI reported an error")
     if reply.structured_output is None:
         raise AgentError(spec.name, FailureKind.UNREADABLE_OUTPUT, "no structured output")
     models = reply.model_usage
