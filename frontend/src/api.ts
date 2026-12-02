@@ -372,14 +372,17 @@ export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type Services = Record<Category, Service[]>;
 
-/** One writing rule kept from a remark on a drafted text (src/applai/correct.py). */
+/**
+ * One writing rule kept from a remark on a drafted text, or a general rule the candidate added,
+ * with no application, title or company and an empty passage (src/applai/correct.py).
+ */
 export interface WritingRule {
   id: number;
   passage: string;
   text: string;
-  application_id: number;
-  title: string;
-  company: string;
+  application_id: number | null;
+  title: string | null;
+  company: string | null;
   created_at: string;
 }
 
@@ -475,6 +478,7 @@ export const api = {
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   writingRules: () => request<WritingRule[]>("GET", "/api/writing-rules"),
+  addWritingRule: (text: string) => request<WritingRule>("POST", "/api/writing-rules", { text }),
   editWritingRule: (id: number, text: string) =>
     request<WritingRule>("PATCH", `/api/writing-rules/${id}`, { text }),
   deleteWritingRule: (id: number) => requestEmpty("DELETE", `/api/writing-rules/${id}`),
