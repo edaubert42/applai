@@ -627,6 +627,88 @@
       "output_tokens": 326
     }
   },
+  "review:8e7015eb4cbfd4cec6e0757a555f5882ae44920d025907a08656c588299cb3e8": {
+    "output": {
+      "problems": [
+        {
+          "field": "attachments.cover_letter.text",
+          "message": "La lettre dit « heureuse » (féminin), alors que grammatical_gender est null dans l'identité. Utilisez une formulation neutre ou renseignez le genre.",
+          "severity": "warning"
+        },
+        {
+          "field": "attachments.cv",
+          "message": "Aucun CV n'est fourni dans les pièces jointes, et le formulaire n'a pas de champ CV. Vérifiez que le CV n'est pas requis. S'il doit être joint, son titre et son nom (CV_Jeanne_Dupont.pdf) n'ont pas pu être contrôlés.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.016873,
+      "duration_ms": 5784,
+      "input_tokens": 11759,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 622
+    }
+  },
+  "review:968435c29fa8ceaa37677dcea7e3baf1f805df0a554d5e6c2e0dde64166cb7e8": {
+    "output": {
+      "problems": [
+        {
+          "field": "attachments",
+          "message": "Aucune pièce jointe reçue : ni CV ni lettre de motivation. Impossible de vérifier le titre du CV (« Data engineer »), l'entreprise et l'objet de la lettre, ni les noms de fichiers (CV_Jeanne_Dupont.pdf, Lettre_de_motivation_Jeanne_Dupont.pdf). Le formulaire n'a pas de champ fichier ; vérifiez qu'il ne faut rien joindre.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.017226,
+      "duration_ms": 8008,
+      "input_tokens": 11018,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 662
+    }
+  },
+  "review:a4490ce71d1dbd47502e7b28f25ff2b9357c0c1537f250969a8173be0f55f7d7": {
+    "output": {
+      "problems": [
+        {
+          "field": "attachments",
+          "message": "Aucune pièce jointe fournie (ni CV ni lettre de motivation). Impossible de vérifier le titre du CV (« Data engineer plateforme » raccourci, sans contrat ni H/F), la lettre (société « Glycine Réseaux », objet « Data engineer plateforme ») ni les noms de fichiers CV_Jeanne_Dupont.pdf et Lettre_de_motivation_Jeanne_Dupont.pdf. Vérifier que le formulaire n'en demande pas, sinon c'est bloquant.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.016266,
+      "duration_ms": 5141,
+      "input_tokens": 10547,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 573
+    }
+  },
+  "review:ce6529610b3ca19039fffb8db00e111af627c1afc030b82e3bb79eb5ebf171f2": {
+    "output": {
+      "problems": [
+        {
+          "field": "attachments",
+          "message": "Aucune pièce jointe : ni CV (CV_Jeanne_Dupont.pdf, titre « Data engineer ») ni lettre de motivation (Lavande Freight, objet « Data engineer », Lettre_de_motivation_Jeanne_Dupont.pdf). Impossible de vérifier le titre du CV, l'entreprise et l'objet de la lettre, ni les noms de fichiers. Générez et joignez les deux avant l'envoi.",
+          "severity": "blocking"
+        },
+        {
+          "field": "filled_fields",
+          "message": "Les libellés du formulaire sont en français (Prénom, Nom, E-mail, Téléphone) alors que l'offre et les questions sont en anglais. Les réponses sont en anglais, cohérent avec l'offre. Vérifiez seulement la langue attendue pour les pièces jointes.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.017123,
+      "duration_ms": 6155,
+      "input_tokens": 10864,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 656
+    }
+  },
   "review:ea84d0425872f163ea3b2ccae09d2c54b87fd0a64b36eda28006bde8e45573fb": {
     "output": {
       "problems": []
