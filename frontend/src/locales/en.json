@@ -111,6 +111,8 @@
   "time.ago.years": "{n} yrs ago",
   "card.original": "See the original offer",
   "card.fullTextNotRead": "full text not read",
+  "card.earlierApplication": "Already applied at {company}: {title} ({status})",
+  "card.earlierApplicationMore": " · {n} applications in all",
   "card.reread": "Read the offer again",
   "card.rereading": "Reading again…",
   "card.rereadError": "Could not read it again: {reason}",

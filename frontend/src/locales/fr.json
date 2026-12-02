@@ -111,6 +111,8 @@
   "time.ago.years": "il y a {n} ans",
   "card.original": "Voir l’offre d’origine",
   "card.fullTextNotRead": "texte complet non lu",
+  "card.earlierApplication": "Déjà postulé chez {company} : {title} ({status})",
+  "card.earlierApplicationMore": " · {n} candidatures au total",
   "card.reread": "Relire l’offre",
   "card.rereading": "Nouvelle lecture en cours…",
   "card.rereadError": "Nouvelle lecture impossible : {reason}",
