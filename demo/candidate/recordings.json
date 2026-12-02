@@ -585,140 +585,70 @@
       "output_tokens": 475
     }
   },
-  "review:26bdabe417b436b8b470cd9954790dc49e4aa4a5742a3ad06eedb7270dad1bb7": {
-    "output": {
-      "problems": []
-    },
-    "usage": {
-      "cost_usd": 0.040811,
-      "duration_ms": 3948,
-      "input_tokens": 10081,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 333
-    }
-  },
-  "review:41663af3a68a6ffe9ee4db8d5ea527866b4c80490c2e2eab726bb79c4a04bc34": {
-    "output": {
-      "problems": [
-        {
-          "field": "Lettre de motivation",
-          "message": "La lettre emploie le féminin (« Je serais heureuse ») alors que le genre grammatical n'est pas renseigné dans le profil. Confirmez cet accord ou utilisez une tournure neutre, par exemple « J'aurais plaisir à échanger avec vous ».",
-          "severity": "warning"
-        }
-      ]
-    },
-    "usage": {
-      "cost_usd": 0.050372,
-      "duration_ms": 8060,
-      "input_tokens": 10519,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 830
-    }
-  },
-  "review:724543eb1ca94932eefccc85de00b8692ad6e75293a0de19b2444525ab37a02d": {
-    "output": {
-      "problems": []
-    },
-    "usage": {
-      "cost_usd": 0.039461,
-      "duration_ms": 3876,
-      "input_tokens": 9761,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 326
-    }
-  },
   "review:8e7015eb4cbfd4cec6e0757a555f5882ae44920d025907a08656c588299cb3e8": {
     "output": {
       "problems": [
         {
-          "field": "attachments.cover_letter.text",
-          "message": "La lettre dit « heureuse » (féminin), alors que grammatical_gender est null dans l'identité. Utilisez une formulation neutre ou renseignez le genre.",
-          "severity": "warning"
-        },
-        {
-          "field": "attachments.cv",
-          "message": "Aucun CV n'est fourni dans les pièces jointes, et le formulaire n'a pas de champ CV. Vérifiez que le CV n'est pas requis. S'il doit être joint, son titre et son nom (CV_Jeanne_Dupont.pdf) n'ont pas pu être contrôlés.",
+          "field": "attachments.cover_letter",
+          "message": "Le genre grammatical du profil est null, mais la lettre dit « Je serais heureuse ». Le féminin est supposé : vérifier ou reformuler de façon neutre (ex. « Je serais ravi·e » à éviter, préférer « Je serai disponible pour échanger »).",
           "severity": "warning"
         }
       ]
     },
     "usage": {
-      "cost_usd": 0.016873,
-      "duration_ms": 5784,
-      "input_tokens": 11759,
+      "cost_usd": 0.049697,
+      "duration_ms": 8242,
+      "input_tokens": 11792,
       "model": "claude-sonnet-5-5",
-      "output_tokens": 622
+      "output_tokens": 476
     }
   },
   "review:968435c29fa8ceaa37677dcea7e3baf1f805df0a554d5e6c2e0dde64166cb7e8": {
     "output": {
       "problems": [
         {
-          "field": "attachments",
-          "message": "Aucune pièce jointe reçue : ni CV ni lettre de motivation. Impossible de vérifier le titre du CV (« Data engineer »), l'entreprise et l'objet de la lettre, ni les noms de fichiers (CV_Jeanne_Dupont.pdf, Lettre_de_motivation_Jeanne_Dupont.pdf). Le formulaire n'a pas de champ fichier ; vérifiez qu'il ne faut rien joindre.",
+          "field": "1",
+          "message": "« j'ai repris le pipeline nocturne » : le fait F2 dit seulement que le pipeline a été réduit de 6 h à 40 min. « Repris » (prise en charge d'un pipeline existant) n'est pas dans les faits. À reformuler, par exemple « j'ai ramené le pipeline nocturne de 6 heures à 40 minutes ».",
           "severity": "warning"
         }
       ]
     },
     "usage": {
-      "cost_usd": 0.017226,
-      "duration_ms": 8008,
-      "input_tokens": 11018,
+      "cost_usd": 0.045405,
+      "duration_ms": 5234,
+      "input_tokens": 11047,
       "model": "claude-sonnet-5-5",
-      "output_tokens": 662
+      "output_tokens": 525
     }
   },
   "review:a4490ce71d1dbd47502e7b28f25ff2b9357c0c1537f250969a8173be0f55f7d7": {
     "output": {
-      "problems": [
-        {
-          "field": "attachments",
-          "message": "Aucune pièce jointe fournie (ni CV ni lettre de motivation). Impossible de vérifier le titre du CV (« Data engineer plateforme » raccourci, sans contrat ni H/F), la lettre (société « Glycine Réseaux », objet « Data engineer plateforme ») ni les noms de fichiers CV_Jeanne_Dupont.pdf et Lettre_de_motivation_Jeanne_Dupont.pdf. Vérifier que le formulaire n'en demande pas, sinon c'est bloquant.",
-          "severity": "warning"
-        }
-      ]
+      "problems": []
     },
     "usage": {
-      "cost_usd": 0.016266,
-      "duration_ms": 5141,
-      "input_tokens": 10547,
+      "cost_usd": 0.041001,
+      "duration_ms": 4229,
+      "input_tokens": 10576,
       "model": "claude-sonnet-5-5",
-      "output_tokens": 573
+      "output_tokens": 273
     }
   },
   "review:ce6529610b3ca19039fffb8db00e111af627c1afc030b82e3bb79eb5ebf171f2": {
     "output": {
       "problems": [
         {
-          "field": "attachments",
-          "message": "Aucune pièce jointe : ni CV (CV_Jeanne_Dupont.pdf, titre « Data engineer ») ni lettre de motivation (Lavande Freight, objet « Data engineer », Lettre_de_motivation_Jeanne_Dupont.pdf). Impossible de vérifier le titre du CV, l'entreprise et l'objet de la lettre, ni les noms de fichiers. Générez et joignez les deux avant l'envoi.",
-          "severity": "blocking"
-        },
-        {
-          "field": "filled_fields",
-          "message": "Les libellés du formulaire sont en français (Prénom, Nom, E-mail, Téléphone) alors que l'offre et les questions sont en anglais. Les réponses sont en anglais, cohérent avec l'offre. Vérifiez seulement la langue attendue pour les pièces jointes.",
+          "field": "0",
+          "message": "« first in logistics … then in energy » : les secteurs ne figurent pas dans les faits (F1 donne seulement les noms des entreprises). Déduit des noms ; à vérifier par la candidate.",
           "severity": "warning"
         }
       ]
     },
     "usage": {
-      "cost_usd": 0.017123,
-      "duration_ms": 6155,
-      "input_tokens": 10864,
+      "cost_usd": 0.045049,
+      "duration_ms": 6076,
+      "input_tokens": 10898,
       "model": "claude-sonnet-5-5",
-      "output_tokens": 656
-    }
-  },
-  "review:ea84d0425872f163ea3b2ccae09d2c54b87fd0a64b36eda28006bde8e45573fb": {
-    "output": {
-      "problems": []
-    },
-    "usage": {
-      "cost_usd": 0.041987,
-      "duration_ms": 4360,
-      "input_tokens": 10225,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 393
+      "output_tokens": 549
     }
   },
   "triage:04043a62096492aa0684b1868268a28e45ef66f59eb996b69f0789f1b9c3c647": {
