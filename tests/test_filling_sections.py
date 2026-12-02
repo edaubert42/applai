@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from demo_profile import profile_without_cv_sources
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Browser
 from sqlalchemy import Engine
 from test_filling import (  # type: ignore[import-not-found]
     ANSWER,
@@ -26,6 +26,7 @@ from test_filling import (  # type: ignore[import-not-found]
 from test_filling_cv import _edit, _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
+from applai.cv import run_in_chromium
 from applai.database import open_database
 from applai.demo_fill import FILL_JS
 from applai.drafting import drafted_fields
@@ -268,19 +269,21 @@ def test_a_form_with_one_block_per_section_gets_every_cv_entry_added_and_filled(
 
     with _client(data_dir) as client:
         [fill] = client.get("/api/browser/fills", headers=EXTENSION).json()
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+
+        def _run(browser: Browser) -> tuple[Any, int]:
+            page = browser.new_page()
             try:
-                page = browser.new_page()
                 page.set_content(FORM_HTML)
                 page.add_script_tag(content=script)
-                filled = page.evaluate(
+                res = page.evaluate(
                     "(fill) => fillForm(fill.actions, {}, document, fill.labels, fill.sections)",
                     fill,
                 )
-                blocks = page.locator(".block").count()
+                return res, page.locator(".block").count()
             finally:
-                browser.close()
+                page.close()
+
+        filled, blocks = run_in_chromium(_run)
         sent = client.post(f"/api/browser/fills/{application_id}", headers=EXTENSION,
                            json={"fields": filled, "screenshot": PNG})  # fmt: skip
 

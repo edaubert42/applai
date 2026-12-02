@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Browser
+
+from applai.cv import run_in_chromium
 
 SEND_JS = Path(__file__).parents[1] / "extension" / "send.js"
 
@@ -31,17 +33,17 @@ def _apply(buttons: str) -> str:
 def _submit(html: str) -> tuple[dict[str, Any], list[str]]:
     """submitForm's result on the page, and the labels of the controls clicked."""
     script = SEND_JS.read_text(encoding="utf-8").replace("export ", "")  # globals
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+
+    def _run(browser: Browser) -> tuple[dict[str, Any], list[str]]:
+        page = browser.new_page()
         try:
-            page = browser.new_page()
             page.set_content(f"{RECORD}<body>{html}</body>")
             page.add_script_tag(content=script)
-            result = page.evaluate("() => submitForm()")
-            clicked = page.evaluate("() => window.clicked")
+            return page.evaluate("() => submitForm()"), page.evaluate("() => window.clicked")
         finally:
-            browser.close()
-    return result, clicked
+            page.close()
+
+    return run_in_chromium(_run)
 
 
 @pytest.mark.parametrize("first", ["Ajouter aux favoris", "Recevoir les offres"])

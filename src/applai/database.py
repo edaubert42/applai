@@ -13,6 +13,7 @@ while migrating, so a migration that rebuilds a table others reference must allo
 import os
 import sqlite3
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
 from alembic import command
@@ -27,7 +28,7 @@ from applai.profile import DATA_DIR_VARIABLE
 
 DATABASE_FILE = "applai.db"
 BUSY_TIMEOUT_MS = 10_000  # how long a connection waits for another one to finish writing
-_PRAGMAS = ("foreign_keys = ON", "journal_mode = WAL", f"busy_timeout = {BUSY_TIMEOUT_MS}")
+_PRAGMAS = (f"busy_timeout = {BUSY_TIMEOUT_MS}", "foreign_keys = ON", "journal_mode = WAL")
 
 
 class DatabaseError(Exception):
@@ -76,10 +77,16 @@ def _configure(dbapi_connection: sqlite3.Connection, _: object) -> None:
         dbapi_connection.execute(f"PRAGMA {pragma}")
 
 
-def _upgrade(engine: Engine, path: Path) -> None:
+@lru_cache(maxsize=1)
+def _head_revision() -> str | None:
+    """The head migration revision, read once per process."""
     config = Config()
     config.set_main_option("script_location", "applai:migrations")
-    head = ScriptDirectory.from_config(config).get_current_head()
+    return ScriptDirectory.from_config(config).get_current_head()
+
+
+def _upgrade(engine: Engine, path: Path) -> None:
+    head = _head_revision()
     with engine.begin() as connection:
         # sqlite3 would run each CREATE or ALTER on its own. IMMEDIATE also makes a second
         # ApplAI opening the database at the same time wait, then find it up to date.
@@ -89,6 +96,8 @@ def _upgrade(engine: Engine, path: Path) -> None:
             return
         if inspect(connection).get_table_names():
             _copy(path, path.with_name(f"{path.name}.bak-{revision or 'base'}"))
+        config = Config()
+        config.set_main_option("script_location", "applai:migrations")
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
 

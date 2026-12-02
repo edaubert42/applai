@@ -30,6 +30,7 @@ dev = [
     "pypdf>=7.1.1",
     "pyright",
     "pytest",
+    "pytest-xdist>=3.8.0",
     "ruff",
     "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml>=6.0.12.20261113",

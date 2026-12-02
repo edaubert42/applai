@@ -4,7 +4,9 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,68 @@ ENV = {
 
 def _files(directory: Path) -> dict[str, int]:
     return {str(path): path.stat().st_mtime_ns for path in directory.rglob("*")}
+
+
+_DEFAULT_RECORDINGS = demo.RECORDINGS
+_DEFAULT_FILLS = demo_fill.FILLS
+
+
+@pytest.fixture(scope="module")
+def demo_snapshot(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, Path, list[str]]:
+    """Build the real demo database and candidate copy once per module/worker."""
+    snap_db = tmp_path_factory.mktemp("demo_snap_db")
+    snap_bak = tmp_path_factory.mktemp("demo_snap_bak")
+    data_dir = shutil.copytree(DEMO_DIR, snap_db / "candidate")
+    recordings = agents.read_recordings(_DEFAULT_RECORDINGS)
+    database = open_database(snap_db, snap_bak)
+    try:
+        replay = agents.AgentRunner(agents.ReplayBackend(recordings, max_wait_s=0))
+        failures = demo.run_demo(replay, database, data_dir)
+    finally:
+        database.dispose()
+    db_file = snap_db / "applai.db"
+    with closing(sqlite3.connect(db_file)) as connection:
+        connection.execute("PRAGMA journal_mode = DELETE")
+    return db_file, data_dir, failures
+
+
+@pytest.fixture(autouse=True)
+def fast_demo_app(
+    demo_snapshot: tuple[Path, Path, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Seed demo_app() from the real snapshot when recordings and fills are untouched."""
+    real_demo_app = demo.demo_app
+    snap_db_file, snap_data, snap_failures = demo_snapshot
+
+    def _seeded_demo_app(
+        database_dir: Path, backup_dir: Path, public_host: str | None = None
+    ) -> tuple[FastAPI, list[str]]:
+        if demo.RECORDINGS != _DEFAULT_RECORDINGS or demo_fill.FILLS != _DEFAULT_FILLS:
+            return real_demo_app(database_dir, backup_dir, public_host)
+        data_dir = shutil.copytree(snap_data, database_dir / "candidate")
+        shutil.copy2(snap_db_file, database_dir / "applai.db")
+        recordings = agents.read_recordings(demo.RECORDINGS)
+        watch = Watch(
+            http=httpx2.Client(
+                transport=httpx2.MockTransport(demo._refuse)  # pyright: ignore[reportPrivateUsage]
+            ),
+            runner=agents.AgentRunner(agents.ReplayBackend(recordings)),
+            ms_client_id=None,
+        )
+        app = create_app(
+            data_dir,
+            watch=watch,
+            database_dir=database_dir,
+            backup_dir=backup_dir,
+            demo=True,
+            public_host=public_host,
+        )
+        return app, list(snap_failures)
+
+    monkeypatch.setattr(demo, "demo_app", _seeded_demo_app)
 
 
 @pytest.fixture
