@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
+from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -409,3 +410,65 @@ def test_the_fallback_is_refused_for_another_origin_or_an_application_not_waitin
     assert (foreign.status_code, refused) == (403, [409, 409, 404])
     assert model.specs == []
     assert _get(engine, waiting).state == "created"
+
+
+CAPTCHAS = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"]
+
+
+def _captcha(label: str) -> dict[str, Any]:
+    return {"label": label, "type": "textarea", "required": False, "options": []}
+
+
+@pytest.mark.parametrize("name", CAPTCHAS)
+def test_a_captcha_s_response_field_is_stored_by_no_form_and_drafting_gets_no_question_for_it(
+    tmp_path: Path, engine: Engine, name: str
+):
+    write_profile_without_cv_sources(tmp_path)
+    application_id = _application(engine)
+    fields = [FIELDS[0], _captcha(name.upper()), FIELDS[5]]  # the captcha is read as is
+    model = Scripted()  # no answer: Drafting fails, after it was sent its questions
+
+    with _with_agent(tmp_path, engine, model) as client:
+        sent = client.post(f"/api/browser/forms/{application_id}", json={"fields": fields},
+                           headers=EXTENSION)  # fmt: skip
+
+    assert sent.status_code == 204
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields) == ("form_captured", [FIELDS[0], FIELDS[5]])
+    [spec] = [s for s in model.specs if s.name == "drafting"]
+    assert json.loads(spec.input)["questions"] == [{"field": 1, "label": FIELDS[5]["label"]}]
+
+
+def test_a_captcha_s_response_field_the_form_capture_agent_reads_is_dropped_too(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    output = {"fields": [*FIELDS, _captcha("g-recaptcha-response")]}
+    read = AgentResult(output=output, usage=Usage(model=FORM_MODEL, input_tokens=1200))
+
+    with _with_agent(tmp_path, engine, Scripted(read)) as client:
+        sent = client.post(f"/api/browser/forms/{application_id}",
+                           json={"fields": [], "text": PAGE_TEXT}, headers=EXTENSION)  # fmt: skip
+
+    assert sent.status_code == 204
+    assert _get(engine, application_id).form_fields == FIELDS
+
+
+def test_a_form_holding_only_a_captcha_s_response_field_is_a_failed_form_and_the_state_stays(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine)
+    path = f"/api/browser/forms/{application_id}"
+
+    sent = client.post(path, json={"fields": [_captcha("g-recaptcha-response")]},
+                       headers=EXTENSION)  # fmt: skip
+
+    application = _get(engine, application_id)
+    assert (sent.status_code, application.state, application.form_fields) == (204, "created", None)
+    assert (application.form_failures, application.form_failed_at is not None) == (1, True)
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []  # asked after a scan
+    with Session(engine) as session, session.begin():  # a scan finishes: it is asked again
+        done = datetime(2026, 11, 20, 11, 1)  # UTC
+        session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done, errors=[]))
+    again = client.post(path, json={"fields": FIELDS}, headers=EXTENSION)  # a retry is safe
+    assert (again.status_code, _get(engine, application_id).form_fields) == (204, FIELDS)

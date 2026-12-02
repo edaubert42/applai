@@ -14,6 +14,10 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
+  // A captcha's response field is skipped as readForm skips it (forms.js).
+  const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
+  const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
+  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
   const win = root.defaultView ?? globalThis;
   const words = (n) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
   const ownWords = (label) => {
@@ -84,7 +88,8 @@ export async function fillForm(actions, files = {}, root = document, labels = nu
   };
   const clean = (label, c) => (label.replace(MARK, "").trim() || c.name || c.type).slice(0, MAX_LABEL);
   const collect = () => { // the page's fields, as readForm lists them
-    const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)];
+    const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
+      .filter((c) => !captcha(c));
     const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
     const kindOf = (c) => widgets.has(c) ? "select"
       : c.tagName === "INPUT" ? (yearOf(c) ? "month" : TYPES[c.type] ?? "text") : c.tagName.toLowerCase();

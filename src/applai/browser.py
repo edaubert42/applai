@@ -78,7 +78,7 @@ from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -93,6 +93,7 @@ from applai.capture import (
     jobteaser_apply_url,
     linkedin_apply_url,
     read_fields,
+    without_captcha,
 )
 from applai.details import (
     MAX_PAGE_FAILURES,
@@ -190,6 +191,11 @@ class FormSent(BaseModel):
     fields: list[FormField] = Field(max_length=MAX_FIELDS)  # none: read from text, if sent
     text: str | None = Field(None, max_length=MAX_TEXT)  # the page's visible text
     page: int | None = Field(None, ge=1, le=MAX_FIELDS)  # none: the whole form at once
+
+    @field_validator("fields")
+    @classmethod
+    def _without_captcha(cls, fields: list[FormField]) -> list[FormField]:
+        return without_captcha(fields)
 
 
 class FormFailed(BaseModel):

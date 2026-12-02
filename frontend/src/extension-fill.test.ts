@@ -308,3 +308,26 @@ test("filledInView is false when no control fillForm filled has a box, or the co
   document.body.innerHTML = "";
   expect(filledInView()).toBe(false);
 });
+
+test("fillForm types nothing in a captcha's response field a fill plan names", async () => {
+  document.body.innerHTML = `<form>
+    <label for="name">Nom complet</label><input id="name" name="name">
+    <textarea id="g-recaptcha-response" name="g-recaptcha-response"></textarea>
+    <div class="h-captcha"><input name="token"></div></form>`;
+  const actions = [
+    { field: 0, label: "Nom complet", kind: "fill" as const, value: "Camille Moreau" },
+    { field: 1, label: "g-recaptcha-response", kind: "fill" as const, value: "Mission data solide." },
+    { field: 2, label: "token", kind: "fill" as const, value: "x" },
+  ];
+
+  const filled = await fillForm(actions);
+
+  expect((document.querySelector("#name") as HTMLInputElement).value).toBe("Camille Moreau");
+  expect((document.querySelector("#g-recaptcha-response") as HTMLTextAreaElement).value).toBe("");
+  expect((document.querySelector('[name="token"]') as HTMLInputElement).value).toBe("");
+  expect(filled).toEqual([
+    { field: 0, value: "Camille Moreau" },
+    { field: 1, unfilled: "changed" },
+    { field: 2, unfilled: "changed" },
+  ]);
+});
