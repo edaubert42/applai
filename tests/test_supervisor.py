@@ -30,7 +30,7 @@ EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 FORM = "https://jobs.lever.co/pivoine/1/apply"
 SENTENCE = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
-FAILED = AgentError("drafting", FailureKind.EXIT)
+FAILED = AgentError("drafting", FailureKind.UNKNOWN)
 
 
 def _field(label: str, kind: str, options: list[str] | None = None) -> dict[str, Any]:
@@ -131,7 +131,7 @@ def _failed_drafting(engine: Engine, data_dir: Path, watch: Watch) -> int:
     """An application whose Drafting just failed with an agent error, as in the background."""
     application_id = _application(engine, "form_captured", [*IDENTITY, QUESTION])
     draft_in_background(engine, data_dir, watch.runner, application_id)
-    assert _get(engine, application_id).draft_error == "agent drafting failed: exit"
+    assert _get(engine, application_id).draft_error == "agent drafting failed: unknown"
     return application_id
 
 
@@ -147,7 +147,7 @@ def test_a_drafting_failed_with_an_agent_error_is_drafted_again_once_without_the
 
     application = _get(engine, application_id)
     assert (application.state, application.draft_error) == ("drafted", None)
-    assert _runs(engine) == [("drafting", "exit"), ("drafting", "ok"), ("drafting_judge", "ok")]
+    assert _runs(engine) == [("drafting", "unknown"), ("drafting", "ok"), ("drafting_judge", "ok")]
 
 
 def test_a_drafting_that_fails_again_after_its_retry_is_not_retried_but_marked_blocked(
@@ -159,12 +159,12 @@ def test_a_drafting_that_fails_again_after_its_retry_is_not_retried_but_marked_b
     for minutes in (3, 6, 9):
         _tick(engine, data_dir, watch, minutes)
 
-    assert _runs(engine) == [("drafting", "exit")] * 2
+    assert _runs(engine) == [("drafting", "unknown")] * 2
     with _client(data_dir, watch) as client:
         row = _row(client, application_id)
     assert row["state"] == "form_captured"
     assert row["blocked"] == {
-        "stage": "drafting", "error": "agent drafting failed: exit", "step": "retry"
+        "stage": "drafting", "error": "agent drafting failed: unknown", "step": "retry"
     }  # fmt: skip
 
 
@@ -273,7 +273,7 @@ def test_nothing_runs_twice_when_the_candidate_acts_before_the_tick(
 
     drafting = [run for run in _runs(engine) if run[0] == "drafting"]
     retried = act is _retried_by_the_candidate
-    assert drafting == [("drafting", "exit"), *([("drafting", "ok")] if retried else [])]
+    assert drafting == [("drafting", "unknown"), *([("drafting", "ok")] if retried else [])]
     assert _get(engine, application_id).state == state
 
 
@@ -313,7 +313,7 @@ def test_each_retry_and_each_blocked_mark_shows_in_the_trace_with_its_reason(
 
     with _client(data_dir, watch) as client:
         assert _acts(client, application_id) == [
-            ("retried", "drafting", "agent drafting failed: exit", None),
+            ("retried", "drafting", "agent drafting failed: unknown", None),
             ("blocked", "drafting", "agent drafting failed: timeout", "retry"),
         ]
 
