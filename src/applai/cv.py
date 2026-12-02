@@ -13,6 +13,7 @@ import json
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
 
@@ -424,6 +425,7 @@ def _typography(value: Any, lang: Lang) -> Any:
     return value
 
 
+@lru_cache(maxsize=32)
 def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) -> RenderedCv:
     """The A4 PDF of html, whose @page has these margins (top, right, bottom, left), with checks."""
     width_mm = _PAGE_MM[0] - margins_mm[1] - margins_mm[3]
