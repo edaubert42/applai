@@ -87,6 +87,8 @@
   "services.chip.red": "{n} en panne",
   "services.chip.orange.one": "{n} erreur récente",
   "services.chip.orange.other": "{n} erreurs récentes",
+  "services.reload": "Relancer",
+  "services.reload.silent": "L’extension n’a pas répondu.",
   "scan.last": "Dernière recherche {time}",
   "scan.last_next": "Dernière recherche {time} · prochaine {next}",
   "scan.last_24h.one": "{n} nouvelle en 24 h :",

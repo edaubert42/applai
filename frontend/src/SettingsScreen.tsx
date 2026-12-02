@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
+import ReloadExtension from "./ReloadExtension";
 import { ServiceLogo } from "./ServiceLogo";
 import { modelName, serviceHint, serviceName } from "./service-state";
 import { useSettings } from "./settings";
@@ -9,7 +10,8 @@ import { button } from "./styles";
  * The Réglages page: the theme and the language, each in its own block, the candidate's
  * writing rules (listed newest first, editable and deletable, general ones added here), then every service in its own
  * block, by category, its state as a light, as /api/services computes it.
- * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends.
+ * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends;
+ * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only.
  * (settings.tsx is the theme and language context, not this page.)
  */
 export default function SettingsScreen() {
@@ -41,7 +43,7 @@ export default function SettingsScreen() {
             </h2>
             <ul className="space-y-3">
               {services[category].map((service) => (
-                <ServiceRow key={service.id} service={service} category={category} />
+                <ServiceRow key={service.id} service={service} category={category} onServices={setServices} />
               ))}
             </ul>
           </section>
@@ -181,7 +183,7 @@ const LIGHT: Record<ServiceState, string> = {
   green: "bg-status-green ring-status-green/22",
 };
 
-function ServiceRow({ service, category }: { service: Service; category: Category }) {
+function ServiceRow({ service, category, onServices }: { service: Service; category: Category; onServices: (services: Services) => void }) {
   const { t, lookup } = useSettings();
   const name = serviceName(service.id, lookup);
   const state = t(`settings.state.${service.state}`);
@@ -194,6 +196,7 @@ function ServiceRow({ service, category }: { service: Service; category: Categor
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <h3 className="text-[17px] font-semibold">{name}</h3>
         {sub && <p className="text-sm text-muted">{sub}</p>}
+        <ReloadExtension service={service} onServices={onServices} />
       </div>
       <span role="img" aria-label={state} title={state} className={`mr-1.5 size-4 shrink-0 rounded-full ring-5 ${LIGHT[service.state]}`} />
     </li>

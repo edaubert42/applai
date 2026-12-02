@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Services } from "./api";
+import ReloadExtension from "./ReloadExtension";
 import { serverMessage } from "./server-message";
 import { STATE_DOT, serviceHint, serviceName, worstState } from "./service-state";
 import { useSettings } from "./settings";
@@ -71,6 +72,7 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
                   {service.last_error_at && <span className="ml-2 font-normal text-muted">{formatTime(service.last_error_at)}</span>}
                 </p>
                 <p>{service.last_error ? serverMessage(service.last_error, lookup) : serviceHint(service, lookup)}</p>
+                <ReloadExtension service={service} onServices={setServices} />
               </li>
             ))}
           </ul>

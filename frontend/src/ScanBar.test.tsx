@@ -80,6 +80,30 @@ describe("the header's services chip", () => {
     expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
   });
 
+  it("shows Relancer under the extension in the open list, not under another service, and turns green once it answers", async () => {
+    const post = vi.spyOn(window, "postMessage");
+    let extension = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
+    const mailbox = aService({ id: "mailbox", state: "red", hint: "mail_login" });
+    const calls = fakeApi({ ...reviewRoutes(), "GET /api/services": () => ({ ...servicesRoutes()["GET /api/services"], sites: [extension], mailbox: [mailbox] }) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+
+    fireEvent.click(await header().findByRole("button", { name: CHIP }));
+    const [extensionItem, mailboxItem] = within(screen.getByRole("list", { name: fr["services.errors"] }))
+      .getAllByRole("listitem") as [HTMLElement, HTMLElement];
+    expect(within(mailboxItem).queryByRole("button", { name: fr["services.reload"] })).toBeNull();
+    fireEvent.click(within(extensionItem).getByRole("button", { name: fr["services.reload"] }));
+    expect(post.mock.calls).toEqual([[{ type: "applai-reload" }, window.location.origin]]);
+
+    extension = aService({ id: "extension", state: "green", connected: true });
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    const items = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([expect.stringContaining(fr["settings.service.mailbox"])]);
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+    post.mockRestore();
+  });
+
   it("counts and names every red service", async () => {
     const extension = aService({ id: "extension", state: "red", hint: "Install the extension." });
     openReview({ sites: [extension], mailbox: [red] });

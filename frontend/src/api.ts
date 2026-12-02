@@ -371,6 +371,8 @@ export interface Service {
   hint: string | null;
   /** The model of an agent row. */
   model?: string;
+  /** Whether the service is reachable now (the extension: it asked ApplAI within 5 minutes); null when it cannot tell. */
+  connected?: boolean | null;
 }
 
 export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;

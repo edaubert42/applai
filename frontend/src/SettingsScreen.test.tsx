@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import type { Service } from "./api";
 import { aService, aWritingRule, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
@@ -162,6 +163,101 @@ describe("the Settings page", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.error"]);
+  });
+
+  describe("the extension's Relancer button", () => {
+    const lost = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
+    const back = aService({ id: "extension", state: "green", hint: null, connected: true });
+    const main = () => within(screen.getByRole("main"));
+    const extensionRow = () => within(main().getByText(fr["settings.service.extension"]).closest("li") as HTMLElement);
+    const reloadButton = () => extensionRow().queryByRole("button", { name: fr["services.reload"] }) as HTMLButtonElement | null;
+    const servicesAsked = (calls: { path: string }[]) => calls.filter((call) => call.path === "/api/services").length;
+
+    /** Réglages with the extension's row as `shown.current` at each ask of /api/services, or a failure when it is null. */
+    async function openWith(first: Service) {
+      const shown: { current: Service | null } = { current: first };
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const opened = await openPage("fr", {
+        ...servicesRoutes(services),
+        "GET /api/services": () =>
+          shown.current ? { ...services, sites: [shown.current], agents: [], mailbox: [] } : new Response("err", { status: 500 }),
+      });
+      await main().findByText(fr["settings.service.extension"]);
+      return { ...opened, shown };
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it("shows on the extension's row when its hint is reload_extension, with the hint", async () => {
+      await openWith(lost);
+
+      expect(reloadButton()).not.toBeNull();
+      expect(extensionRow().getByText(fr["settings.hint.reload_extension"])).toBeTruthy();
+    });
+
+    it.each(["open_site", "set_extension_id", null])("does not show for the hint %s", async (hint) => {
+      await openWith(aService({ id: "extension", state: hint ? "red" : "green", hint, connected: true }));
+
+      expect(reloadButton()).toBeNull();
+    });
+
+    it("posts the reload to the page's own window on a click, and sends nothing to ApplAI", async () => {
+      const post = vi.spyOn(window, "postMessage");
+      const { calls } = await openWith(lost);
+
+      fireEvent.click(reloadButton() as HTMLButtonElement);
+
+      expect(post.mock.calls).toEqual([[{ type: "applai-reload" }, window.location.origin]]);
+      expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+      post.mockRestore();
+    });
+
+    it("asks the services again 10 s later: still not connected, the row says so and keeps its hint", async () => {
+      const { calls } = await openWith(lost);
+      const before = servicesAsked(calls);
+
+      fireEvent.click(reloadButton() as HTMLButtonElement);
+      expect(reloadButton()?.disabled).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
+      expect(servicesAsked(calls)).toBe(before);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+      expect(servicesAsked(calls)).toBe(before + 1);
+      expect(await extensionRow().findByText(fr["services.reload.silent"])).toBeTruthy();
+      expect(extensionRow().getByText(fr["settings.hint.reload_extension"])).toBeTruthy();
+      expect(reloadButton()?.disabled).toBe(false);
+    });
+
+    it("shows the extension green, with no message, when it answers within 10 s", async () => {
+      const { shown } = await openWith(lost);
+
+      fireEvent.click(reloadButton() as HTMLButtonElement);
+      shown.current = back;
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+      expect(await extensionRow().findByRole("img", { name: fr["settings.state.green"] })).toBeTruthy();
+      expect(reloadButton()).toBeNull();
+      expect(extensionRow().queryByText(fr["services.reload.silent"])).toBeNull();
+    });
+
+    it("says so when the services cannot be asked again, keeps the row, and a second click posts one more reload", async () => {
+      const post = vi.spyOn(window, "postMessage");
+      const { shown } = await openWith(lost);
+
+      fireEvent.click(reloadButton() as HTMLButtonElement);
+      shown.current = null;
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+      expect((await extensionRow().findByRole("alert")).textContent).toBe(fr["settings.error"]);
+      expect(extensionRow().queryByText(fr["services.reload.silent"])).toBeNull();
+      expect(extensionRow().getByRole("img", { name: fr["settings.state.red"] })).toBeTruthy();
+      fireEvent.click(reloadButton() as HTMLButtonElement);
+      expect(post.mock.calls).toEqual([
+        [{ type: "applai-reload" }, window.location.origin],
+        [{ type: "applai-reload" }, window.location.origin],
+      ]);
+      post.mockRestore();
+    });
   });
 
   it.each(["fr", "en"] as const)("lists writing rules newest first, edits and deletes them in %s", async (language) => {
