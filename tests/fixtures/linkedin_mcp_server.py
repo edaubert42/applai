@@ -4,6 +4,9 @@ JOBS is a JSON file mapping a job id to what get_job_details returns; an id it l
 the tool fail. Every tool call is appended to CALLS, one JSON line each, before it runs.
 Each start appends the server's process id to STARTS, when given, one line each.
 Like the candidate's real server, it also has a tool that acts on LinkedIn.
+
+Uses only the standard library for the stdio JSON-RPC framing so starting dozens of test
+subprocesses does not pay `mcp` / `pydantic` / `uvicorn` import time on every spawn.
 """
 
 import json
@@ -12,47 +15,83 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from mcp.server.mcpserver import MCPServer
-from mcp.types import TextContent
-
 jobs_file, calls_file = Path(sys.argv[1]), Path(sys.argv[2])
 starts_file = Path(sys.argv[3]) if len(sys.argv) > 3 else None
-server = MCPServer("fictional-linkedin")
 
 
-def _record(tool: str, arguments: dict[str, str]) -> None:
+def _record(tool: str, arguments: dict[str, Any]) -> None:
     with calls_file.open("a") as calls:
         calls.write(json.dumps({"tool": tool, "arguments": arguments}) + "\n")
 
 
-@server.tool()
-def get_job_details(job_id: str) -> str | list[TextContent]:
+def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    if name == "connect_with_person":
+        _record("connect_with_person", {"profile_url": arguments.get("profile_url", "")})
+        return {"content": [{"type": "text", "text": "connection request sent"}], "isError": False}
+    if name != "get_job_details":
+        return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
+    job_id = str(arguments["job_id"])
     _record("get_job_details", {"job_id": job_id})
     jobs: dict[str, Any] = json.loads(jobs_file.read_text())
     if job_id not in jobs:
-        raise ValueError(f"no job {job_id}")
+        return {"content": [{"type": "text", "text": f"no job {job_id}"}], "isError": True}
     payload: Any = jobs[job_id]
     if isinstance(payload, dict) and "_extra_blocks" in payload:
         raw = cast(dict[str, Any], payload)
         job = {k: v for k, v in raw.items() if k != "_extra_blocks"}
         extras = cast(list[str], raw["_extra_blocks"])
-        return [
-            TextContent(type="text", text=json.dumps(job)),
-            *(TextContent(type="text", text=text) for text in extras),
+        blocks = [
+            {"type": "text", "text": json.dumps(job)},
+            *({"type": "text", "text": text} for text in extras),
         ]
-    if isinstance(payload, str):
-        return payload
-    return json.dumps(payload)
+        return {"content": blocks, "isError": False}
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    return {"content": [{"type": "text", "text": text}], "isError": False}
 
 
-@server.tool()
-def connect_with_person(profile_url: str) -> str:
-    _record("connect_with_person", {"profile_url": profile_url})
-    return "connection request sent"
+def _reply(message_id: Any, result: dict[str, Any]) -> None:
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message_id, "result": result}) + "\n")
+    sys.stdout.flush()
+
+
+def _serve() -> None:
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        message: dict[str, Any] = json.loads(line)
+        if "id" not in message:
+            continue  # notification
+        msg_id = message["id"]
+        method = message.get("method")
+        params: dict[str, Any] = message.get("params") or {}
+        if method == "initialize":
+            _reply(
+                msg_id,
+                {
+                    "protocolVersion": params.get("protocolVersion", "2024-11-05"),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "fictional-linkedin", "version": "1.0"},
+                },
+            )
+        elif method == "tools/list":
+            _reply(
+                msg_id,
+                {
+                    "tools": [
+                        {"name": "get_job_details", "inputSchema": {"type": "object"}},
+                        {"name": "connect_with_person", "inputSchema": {"type": "object"}},
+                    ]
+                },
+            )
+        elif method == "tools/call":
+            _reply(msg_id, _call_tool(str(params["name"]), dict(params.get("arguments") or {})))
+        else:
+            _reply(msg_id, {})
 
 
 if __name__ == "__main__":
     if starts_file:
         with starts_file.open("a") as starts:
             starts.write(f"{os.getpid()}\n")
-    server.run("stdio")
+    _serve()

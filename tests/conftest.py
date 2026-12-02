@@ -17,6 +17,8 @@ import applai.database as _database
 _SLOW_FIRST = (
     "test_screenshot.py",
     "test_railway.py",
+    "test_serve.py",
+    "test_secret_scan.py",
     "test_demo.py",
     "test_demo_app.py",
     "test_demo_history.py",
