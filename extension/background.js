@@ -3,7 +3,7 @@
 import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
-import { signInShown, turnPage, workdayStep } from "./pages.js";
+import { clickApply, signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
@@ -12,6 +12,7 @@ const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
+const CLICKED_WITHIN_MS = 10_000; // an offer's « Postuler » clicked, then it is reported as no form
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"];
 
@@ -72,6 +73,65 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
     }
     await send(fetch, browser, `/api/browser/apply-links/${application_id}${path}`, body);
   }
+}
+
+// Ask ApplAI for the offer pages that hold no form URL; open each, on the manifest's hosts only
+// (never LinkedIn's), in an inactive tab, click its « Postuler » once (pages.js: never a submit),
+// and post where it lands: a tab the click opened, or the offer's tab gone to another page, within
+// 10 s, once loaded. A sign-in page there is reported, its URL never posted; a landing outside the
+// manifest's hosts is posted unread. Nothing is filled; every tab is closed. ApplAI asks once.
+export async function clickApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
+  let pages;
+  try {
+    const asked = await applaiFetch(fetch, browser, "/api/browser/clicks");
+    if (!asked.ok) return;
+    pages = await asked.json();
+  } catch {
+    return; // ApplAI is not running
+  }
+  for (const { application_id, url } of pages) {
+    if (!onHosts(url, browser.runtime.getManifest().host_permissions)) continue; // ApplAI keeps its error
+    let path, body;
+    try {
+      [path, body] = await inTab(url, browser, wait, (tab) => landing(tab, browser, wait));
+    } catch (error) {
+      [path, body] = ["/failure", { reason: ["no_form", "not_loaded"].includes(error?.message) ? error.message : "not_read" }];
+    }
+    const sent = await send(fetch, browser, `/api/browser/clicks/${application_id}${path}`, body);
+    if (sent?.status === 422) { // ApplAI refused the URL: a failure, never a page clicked every minute
+      await send(fetch, browser, `/api/browser/clicks/${application_id}/failure`, { reason: "not_read" });
+    }
+  }
+}
+
+// Click « Postuler » in the offer's tab and wait for where it lands: the path and body to post.
+async function landing(tab, browser, wait) {
+  const before = withoutHash((await browser.tabs.get(tab.id)).url);
+  const [clicked] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: clickApply });
+  if (clicked?.result !== "clicked") throw new Error("no_form");
+  let opened = null;
+  try {
+    for (let waited = 0; ; waited += 500) {
+      opened = ((await browser.tabs.query({})) ?? []).find((t) => t.openerTabId === tab.id) ?? null;
+      const shown = opened ?? (await browser.tabs.get(tab.id));
+      if (opened || withoutHash(shown.pendingUrl || shown.url) !== before) {
+        await loaded(shown, browser, wait);
+        const { url } = await browser.tabs.get(shown.id);
+        if (!/^https?:/.test(url ?? "")) throw new Error("no_form");
+        if (!onHosts(url, browser.runtime.getManifest().host_permissions)) return ["", { url }]; // read nowhere
+        const [signIn] = await browser.scripting.executeScript({ target: { tabId: shown.id }, func: signInShown });
+        return signIn?.result ? ["/failure", { reason: "sign_in_needed" }] : ["", { url }];
+      }
+      if (waited >= CLICKED_WITHIN_MS) throw new Error("no_form");
+      await wait(500);
+    }
+  } finally {
+    if (opened) await browser.tabs.remove(opened.id).catch(() => {}); // the offer's tab closes in inTab
+  }
+}
+
+function withoutHash(url) {
+  return (url ?? "").split("#")[0];
 }
 
 // Only a page it fetches, never a tab: these offer pages are not forms.
@@ -624,6 +684,7 @@ if (globalThis.chrome?.alarms) {
     try {
       if (all) await readPages();
       if (all) await readApplyPages();
+      if (all) await clickApplyPages();
       await readForms();
       await fillForms();
       if (all) await sendForms();

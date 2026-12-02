@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 
 import { APPLAI, fillForms, readForms } from "../../extension/background.js";
 import { hideOverlay, showOverlay, showSignIn } from "../../extension/overlay.js";
-import { signInShown, turnPage, workdayStep } from "../../extension/pages.js";
+import { clickApply, signInShown, turnPage, workdayStep } from "../../extension/pages.js";
 
 function page(buttons: string): HTMLButtonElement[] {
   document.body.innerHTML = `<form action="/apply" method="post">
@@ -207,4 +207,53 @@ test("the note asks to sign in in the page's language, catches no click, and goe
     hideOverlay();
   }
   document.documentElement.lang = "";
+});
+
+// A fictional board's offer page; each click on a link or button is recorded, and no link navigates.
+function offer(html: string): string[] {
+  document.body.innerHTML = `<main>${html}</main>`;
+  const clicked: string[] = [];
+  document.querySelector("main")!.addEventListener("click", (event) => {
+    const target = (event.target as HTMLElement).closest("a, button, input");
+    if (target) clicked.push(target.textContent?.trim() || (target as HTMLInputElement).value);
+    if (target?.getAttribute("href")?.startsWith("http")) event.preventDefault();
+  });
+  return clicked;
+}
+
+test("a « Postuler » button with no link is clicked once, and nothing else", () => {
+  const clicked = offer(`<a href="/offres">Offres</a><button type="button">Postuler sur le site de l'entreprise</button><button>Postuler</button>`);
+
+  expect(clickApply()).toBe("clicked");
+  expect(clicked).toEqual(["Postuler sur le site de l'entreprise"]);
+});
+
+test("a « Postuler » link to a block of the page is followed by the first « Postuler » in it: 2 clicks", () => {
+  const clicked = offer(`<a href="#postuler">Postuler sur le site du recruteur</a>
+    <div id="postuler" hidden><p>Brightlake recrute sur son site.</p>
+      <a href="https://careers.brightlake.example/jobs/42" target="_blank">Postuler</a><a href="https://careers.brightlake.example/">Apply</a></div>`);
+  document.querySelector('a[href="#postuler"]')!.addEventListener("click", () => document.getElementById("postuler")!.removeAttribute("hidden"));
+
+  expect(clickApply()).toBe("clicked");
+  expect(clicked).toEqual(["Postuler sur le site du recruteur", "Postuler"]);
+});
+
+test("a submit button, a control inside a form, or one labeled with a send word is never clicked", () => {
+  for (const html of [
+    `<button type="submit">Postuler</button>`,
+    `<input type="submit" value="Postuler">`,
+    `<form><button type="button">Postuler</button></form>`,
+    `<form><a href="https://careers.brightlake.example/jobs/42">Apply</a></form>`,
+    `<button type="button">Postuler et envoyer</button><button type="button">Valider ma candidature</button>`,
+    `<button type="button" aria-label="Confirmer et postuler">Postuler</button>`,
+    `<button type="button" disabled>Postuler</button><a href="/offres">Offres</a>`,
+  ]) {
+    const clicked = offer(html);
+    let submitted = 0;
+    document.querySelector("form")?.addEventListener("submit", () => (submitted += 1));
+
+    expect(clickApply(), html).toBe("none");
+    expect(clicked, html).toEqual([]);
+    expect(submitted).toBe(0);
+  }
 });
