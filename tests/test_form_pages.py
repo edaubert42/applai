@@ -490,6 +490,37 @@ def test_a_3_page_form_with_no_open_question_is_filled_page_by_page_then_reviewe
     assert all(entry["value"] for entry in filled_fields)
 
 
+def test_the_final_page_without_a_screenshot_is_refused_and_filled_once_after_a_retry(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine)
+
+    with _client(data_dir, NO_PROBLEM) as (client, model):
+        _post(client, application_id, PAGE_1, 1)
+        _report(client, application_id, 1)
+        _post(client, application_id, CITY_ONLY, 2)
+        _report(client, application_id, 2)
+        _post(client, application_id, CONFIRM, 3)
+        _report(client, application_id, 3, final=True, screenshot=SHOT)
+        client.post(f"/api/applications/{application_id}/answers-checked")
+        refused = _report(client, application_id, 3, final=True)  # no screenshot
+        [row] = client.get("/api/applications").json()["in_progress"]
+        held = _fills(client)
+        state = _get(engine, application_id).state
+        with Session(engine) as session, session.begin():  # the next scan starts
+            later = datetime(2026, 11, 20, 13, 0)
+            session.add(Scan(user_id=1, by_hand=False, started_at=later, errors=[]))
+        filled = _report(client, application_id, 3, final=True, screenshot=SHOT)
+        body: dict[str, object] = {"fields": [], "page": 3, "final": True, "screenshot": SHOT}
+        again = client.post(f"/api/browser/fills/{application_id}", json=body, headers=EXTENSION)
+
+    assert (refused, held, state) == (422, [], "answers_checked")
+    assert row["fill_error"] == "fill_no_screenshot"
+    assert (filled, again.status_code) == (204, 409)
+    assert [spec.name for spec in model.specs] == ["review"]  # reviewed once, after the screenshot
+    assert _get(engine, application_id).state == "reviewed"
+
+
 def test_a_failed_page_turn_keeps_the_state_and_is_served_again_after_the_next_scan(
     data_dir: Path, engine: Engine
 ):

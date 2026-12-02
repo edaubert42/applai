@@ -464,14 +464,15 @@ def rewrite(
 
 
 class WritingRuleView(BaseModel):
-    """One writing rule as Settings shows it: passage, text, date, and its application."""
+    """One writing rule as Settings shows it: passage, text, date, and its application (none,
+    and an empty passage, for a general rule)."""
 
     id: int
     passage: str
     text: str
-    application_id: int
-    title: str
-    company: str
+    application_id: int | None
+    title: str | None
+    company: str | None
     created_at: datetime
 
     @field_serializer("created_at")
@@ -480,7 +481,7 @@ class WritingRuleView(BaseModel):
 
 
 class WritingRuleUpdate(BaseModel):
-    """The edited text of a writing rule."""
+    """The text of a new general writing rule, or the edited text of any rule."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -494,18 +495,20 @@ class WritingRuleUpdate(BaseModel):
         return self
 
 
-def _rule_view(rule: WritingRule, offer: Offer) -> WritingRuleView:
+def _rule_view(rule: WritingRule, offer: Offer | None) -> WritingRuleView:
     return WritingRuleView(id=rule.id, passage=rule.passage, text=rule.text,
-                           application_id=rule.application_id, title=offer.title,
-                           company=offer.company, created_at=rule.created_at)  # fmt: skip
+                           application_id=rule.application_id,
+                           title=offer.title if offer else None,
+                           company=offer.company if offer else None,
+                           created_at=rule.created_at)  # fmt: skip
 
 
 def writing_rules(session: Session, user_id: int) -> list[WritingRuleView]:
-    """The candidate's writing rules, newest first."""
+    """The candidate's writing rules, general ones included, newest first."""
     rows = session.execute(
         select(WritingRule, Offer)
-        .join(Application, WritingRule.application_id == Application.id)
-        .join(Offer, Application.offer_id == Offer.id)
+        .outerjoin(Application, WritingRule.application_id == Application.id)
+        .outerjoin(Offer, Application.offer_id == Offer.id)
         .where(WritingRule.user_id == user_id)
         .order_by(WritingRule.created_at.desc(), WritingRule.id.desc())
     ).all()
@@ -526,8 +529,18 @@ def edit_writing_rule(
     rule = _rule(session, user_id, rule_id)
     rule.text = request.text
     session.flush()
+    if rule.application_id is None:
+        return _rule_view(rule, None)
     offer = session.get_one(Offer, session.get_one(Application, rule.application_id).offer_id)
     return _rule_view(rule, offer)
+
+
+def add_writing_rule(session: Session, user_id: int, request: WritingRuleUpdate) -> WritingRuleView:
+    """Add a general writing rule: no application, an empty passage; Drafting follows it."""
+    rule = WritingRule(user_id=user_id, application_id=None, passage="", text=request.text)
+    session.add(rule)
+    session.flush()
+    return _rule_view(rule, None)
 
 
 def delete_writing_rule(session: Session, user_id: int, rule_id: int) -> None:
@@ -600,7 +613,7 @@ def edit_cv_headline(
     headline obeys hold: GateRefused says which one it breaks."""
     application = _tailored_draft(session, user_id, application_id)
     text = request.text.strip()
-    if problem := headline_problem(text):
+    if problem := headline_problem(text, session.get_one(Offer, application.offer_id).company):
         raise GateRefused(f"The headline {problem}.")
     before = application.cv_headline or ""
     application.cv_headline = text

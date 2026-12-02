@@ -26,8 +26,17 @@ from playwright.sync_api import Page, ViewportSize, sync_playwright
 from questions import BOT, comments
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
-SCREENS = ("review", "applications", "validation", "correct", "trace", "settings", "insights")
+SCREENS = (
+    "review", "applications", "validation", "correct", "trace", "settings", "insights", "sent"
+)  # fmt: skip
 DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-screenshots -->"
+# The screen of a changed file, in the order that settles a PR changing several.
+_FILE_SCREENS = (
+    ("SettingsScreen.tsx", "settings"), ("InsightsScreen.tsx", "insights"),
+    ("TraceScreen.tsx", "trace"), ("ReviewScreen.tsx", "review"),
+    ("CorrectScreen.tsx", "correct"), ("CvBlock.tsx", "correct"),
+    ("FinalValidationScreen.tsx", "validation"), ("SentApplication.tsx", "sent"),
+)  # fmt: skip
 VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
 _SECTION = re.compile(r"^##\s+Screen\s*$(.*?)(?=^##\s+|\Z)", re.M | re.S | re.I)
@@ -55,7 +64,7 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
     page.goto(base, wait_until="domcontentloaded")
     page.get_by_role("navigation").wait_for()
     waiting = page.get_by_role("heading", name=re.compile("En attente de vous"))
-    if screen in ("applications", "correct", "validation"):
+    if screen in ("applications", "correct", "validation", "sent"):
         page.get_by_role("button", name="Candidatures").click()
         back = page.get_by_role("button", name="Retour")
         waiting.or_(back).first.wait_for()
@@ -68,6 +77,9 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
     elif screen == "validation":
         page.get_by_role("button", name="Vérifier").first.click()
         page.get_by_role("heading", name="Points signalés par la Relecture").wait_for()
+    elif screen == "sent":
+        page.get_by_role("button", name=re.compile("Voir l.envoi")).first.click()
+        page.get_by_role("heading", name="Fichiers envoyés").wait_for()
     elif screen == "review":
         page.get_by_role("button", name="À revoir").click()
         page.locator("[data-row-id]").first.or_(page.get_by_text("Aucune offre ici.")).wait_for()
@@ -130,15 +142,16 @@ def capture_html(html_path: Path, out: Path, *, timeout_ms: int = TIMEOUT_MS) ->
     _render(out, f"HTML '{html_path}'", lambda p: p.goto(uri, wait_until="load"), timeout_ms)
 
 
-def screen_from_issue(body: str) -> str:
+def screen_from_issue(body: str) -> str | None:
+    """The screen a filled `## Screen` section names, None when it is absent or empty."""
     if not (match := _SECTION.search(body)):
-        return DEFAULT_SCREEN
+        return None
     lines = [
         t for raw in match.group(1).splitlines()
         if (t := raw.strip().lstrip("-* ").strip()) and not t.startswith("<!--")
     ]  # fmt: skip
     if not lines:
-        return DEFAULT_SCREEN
+        return None
     token = lines[0].split()[0].strip("`.,:;()[]").lower()
     if token in SCREENS:
         return token
@@ -146,15 +159,25 @@ def screen_from_issue(body: str) -> str:
     return next((name for name in quoted if name in SCREENS), token)
 
 
-def resolve_screen(run: Run, pr_body: str) -> str:
-    if not (match := _CLOSES.search(pr_body)):
-        return DEFAULT_SCREEN
-    issue = int(match.group(1))
-    cmd = ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{issue}", "--jq", ".body"]
-    done = run(cmd, capture_output=True, text=True)
+def screen_from_files(files: Sequence[str]) -> str:
+    names = {file.rsplit("/", 1)[-1] for file in files}
+    return next((screen for name, screen in _FILE_SCREENS if name in names), DEFAULT_SCREEN)
+
+
+def resolve_screen(run: Run, pr_body: str, pr: int | str) -> str:
+    """The linked issue's `## Screen` when filled, else the screen of the PR's changed files."""
+    if match := _CLOSES.search(pr_body):
+        issue = int(match.group(1))
+        cmd = ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{issue}", "--jq", ".body"]
+        done = run(cmd, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise ScreenshotError(f"could not read issue #{issue}: {done.stderr.strip()}")
+        if screen := screen_from_issue(done.stdout):
+            return screen
+    done = run(["gh", "pr", "diff", str(pr), "--name-only"], capture_output=True, text=True)
     if done.returncode != 0:
-        raise ScreenshotError(f"could not read issue #{issue}: {done.stderr.strip()}")
-    return screen_from_issue(done.stdout)
+        raise ScreenshotError(f"could not read the files of PR #{pr}: {done.stderr.strip()}")
+    return screen_from_files(done.stdout.split())
 
 
 def _git(
@@ -315,7 +338,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.screen:
-            print(resolve_screen(subprocess.run, os.environ.get("PR_BODY", "")))
+            pr_body, pr = os.environ.get("PR_BODY", ""), os.environ.get("PR", "")
+            print(resolve_screen(subprocess.run, pr_body, pr))
         elif a.target:
             issue, png = int(a.target[0]), Path(a.target[1])
             repo, remote = _resolve_repo_and_remote(a.repo, a.root)

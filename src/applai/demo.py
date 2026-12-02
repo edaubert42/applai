@@ -45,13 +45,16 @@ from applai.app import create_app
 from applai.bench.drafting import OfferCase, load_cases
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.correct import AnswerDecision, AnswerRequest
+from applai.cv import CvError
 from applai.database import open_database
 from applai.drafting import DraftingError, draft_application
+from applai.filling import CV_PDF, LETTER_PDF, FillingError, Slot, write_cv
 from applai.models import LOCAL_USER_ID, Application, CvChange, DraftAnswer, Offer, OfferState
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, load_profile
 from applai.review import Decision, DecisionRequest, Reason, decide
 from applai.scan import Watch, local_now
+from applai.sent import SentError, keep
 from applai.settings import review_min_score
 from applai.triage import TriageError, triage_offer
 from applai.validation import (
@@ -65,6 +68,7 @@ from applai.validation import (
 
 OFFERS = DEMO_DIR / "offers"
 RECORDINGS = DEMO_DIR / "recordings.json"
+SENT_ANSWERS = "sent_answers.json"  # in demo/candidate: what the sent application's form held
 DECIDED = 10  # the candidate decides the first offers; the others wait in À revoir for a visitor
 
 
@@ -91,7 +95,7 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     demo_history.seed_history(database)
     failures, checked = _build(runner, database)
     _fill(runner, database, data_dir, checked)
-    _send_first(database, checked)
+    failures += _send_first(database, data_dir, checked)
     return failures + _stuck(database, checked)
 
 
@@ -137,16 +141,31 @@ def _stuck(database: Engine, ids: list[int]) -> list[str]:
     return [f"application {application_id}: {error}" for application_id, error in stuck]
 
 
-def _send_first(database: Engine, checked: list[int]) -> None:
-    """The first checked application, if reviewed, is form-checked, validated and sent: the
-    candidate's labels, each a move(). It reaches no form: nothing is sent (ADR 0003)."""
-    with Session(database) as session, session.begin():
+def _send_first(database: Engine, data_dir: Path, checked: list[int]) -> list[str]:
+    """The first checked application, if reviewed, keeps what it sent (its CV and cover letter
+    PDFs, and the answers of demo/candidate/sent_answers.json), then is form-checked,
+    validated and sent: the candidate's labels, each a move(). It reaches no form: nothing is
+    sent (ADR 0003). When its files cannot be kept it stays reviewed; returns what failed."""
+    with Session(database) as session:
         application = session.get(Application, checked[0]) if checked else None
         if application is None or application.state != ApplicationState.REVIEWED:
-            return  # Filling or Review failed: shown on the application
-        check_form(session, LOCAL_USER_ID, application.id, FormCheckedRequest())
-        validate_application(session, LOCAL_USER_ID, application.id)
-        mark_sent(session, LOCAL_USER_ID, application.id)
+            return []  # Filling or Review failed: shown on the application
+        application_id, offer = application.id, session.get_one(Offer, application.offer_id)
+        offer_text = (offer.title, offer.description, offer.contract)
+        offer_url = offer.url
+    folder = data_dir / "applications" / str(application_id)
+    try:
+        write_cv(database, data_dir, application_id, load_profile(data_dir), offer_text)
+        with Session(database) as session:
+            files: dict[Slot, Path] = {"cv": folder / CV_PDF, "cover_letter": folder / LETTER_PDF}
+            keep(session, LOCAL_USER_ID, data_dir, offer_url, files, data_dir / SENT_ANSWERS)
+    except (CvError, FillingError, SentError) as error:  # they quote no offer
+        return [f"application {application_id}: {error}"]
+    with Session(database) as session, session.begin():
+        check_form(session, LOCAL_USER_ID, application_id, FormCheckedRequest())
+        validate_application(session, LOCAL_USER_ID, application_id)
+        mark_sent(session, LOCAL_USER_ID, application_id)
+    return []
 
 
 def _check_answers(session: Session, application_id: int) -> None:
@@ -270,7 +289,7 @@ def record(backend: Backend, path: Path) -> tuple[Recorder, list[str]]:
                 runner = AgentRunner(recorder)
                 failures, checked = _build(runner, database)
                 failures += _record_fills(runner, database, data_dir, checked)
-                _send_first(database, checked)
+                failures += _send_first(database, data_dir, checked)
             finally:
                 database.dispose()
     finally:

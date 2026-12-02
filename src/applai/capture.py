@@ -4,10 +4,10 @@ find_form() runs, with no model, right after the candidate accepts an offer. The
 is the offer's URL when it is on a known ATS host; else the first link of the offer's page to
 one; else the page's own apply link, for boards that host the form themselves. A Workday form
 opens at its job's /apply/applyManually URL, so « Postuler » is never clicked. Only pages read
-over HTTP are read (applai.details): an offer read by the extension or from Google gets an
-error asking the candidate to paste the URL, as does a page with no link. A LinkedIn offer
-waits instead for the extension to fetch its page with the browser's session, once
-(applai.browser): linkedin_apply_url() takes the form's URL from its Postuler link.
+over HTTP are read (applai.details): an offer from Google gets an error asking the candidate
+to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
+the extension to fetch its page with the browser's session, once (applai.browser):
+linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link.
 The application stays created: it moves when its form's fields are read.
 
 Its fields are read by the ApplAI extension (applai.browser). When its script finds no standard
@@ -28,7 +28,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
-from applai.details import on_linkedin, read_by_extension
+from applai.details import on_jobteaser, on_linkedin, read_by_extension
 from applai.models import Application, Offer
 
 # One list, no ATS-specific code yet: which ATS deserve a script comes from the first offers.
@@ -38,8 +38,11 @@ ATS_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "workable.com", "teamta
 # The alert boards (applai.alerts) whose apply link opens a form on the board itself.
 BOARD_HOSTS = ("hellowork.com", "lesjeudis.com")
 GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.alerts)
-# A LinkedIn offer's form_url_error: its page is to be fetched by the extension, or has no link.
+# A LinkedIn or JobTeaser offer's form_url_error: its page is to be fetched by the extension, or
+# has no link.
 LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
+JOBTEASER_WAITING, JOBTEASER_NO_LINK = "jobteaser_waiting", "jobteaser_no_link"
+WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING)
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
 WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
 _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
@@ -176,6 +179,8 @@ def form_url(offer: Offer, http: httpx2.Client) -> str:
         return _manually(offer.url)
     if on_linkedin(offer.url):
         raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.browser)
+    if on_jobteaser(offer.url):
+        raise FormNotFound(JOBTEASER_WAITING)  # likewise
     if read_by_extension(offer.url) or offer.source == GOOGLE:
         raise FormNotFound("page_not_ours")
     try:
@@ -216,6 +221,20 @@ def linkedin_apply_url(page: str, html: str) -> str:
             kept = [q for q in parts.query.split("&") if not q.lower().startswith("utm_")]
             return _manually(urlunsplit(parts._replace(query="&".join(q for q in kept if q))))
     raise FormNotFound(LINKEDIN_NO_LINK)
+
+
+def jobteaser_apply_url(page: str, html: str) -> str:
+    """The form's URL in a JobTeaser offer's HTML (fetched at page); raises FormNotFound.
+
+    It is the href of the first link labeled Postuler / Apply that leaves JobTeaser: an ATS, or
+    the employer's careers site, where ApplAI clicks nothing more.
+    """
+    for href, text in _Links.of(html):
+        link = urljoin(page, href)
+        leaves = urlsplit(link).scheme in ("http", "https") and not on_jobteaser(link)
+        if leaves and _APPLY.search(text):
+            return _manually(link)
+    raise FormNotFound(JOBTEASER_NO_LINK)
 
 
 def _manually(url: str) -> str:

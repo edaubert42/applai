@@ -50,12 +50,15 @@ class Setup:
         self.root = root
         self.fetched: list[str] = []  # the URLs the network was asked for
         self.pages: dict[str, int] = {}  # the status each URL answers, 404 for the others
+        self.texts: dict[str, str] = {}  # what a page says, NEW_TEXT for the others
         self.backend = FakeBackend([])
 
         def serve(request: httpx2.Request) -> httpx2.Response:
             self.fetched.append(str(request.url))
             status = self.pages.get(str(request.url), 404)
-            return httpx2.Response(status, text=f"<main>{NEW_TEXT}</main>")
+            return httpx2.Response(
+                status, text=f"<main>{self.texts.get(str(request.url), NEW_TEXT)}</main>"
+            )
 
         self.http = httpx2.Client(transport=httpx2.MockTransport(serve))
 
@@ -121,6 +124,24 @@ def test_a_triaged_or_later_offer_gets_the_new_text_and_a_new_card_and_keeps_its
     offer, triage = setup.stored(offer_id)
     assert (offer.state, offer.description, triage.score) == (state, NEW_TEXT, 77)
     assert NEW_TEXT in setup.backend.specs[0].input
+
+
+def test_a_page_saying_the_offer_is_closed_sets_it_aside_instead_of_triaging_it_again(
+    setup: Setup, capsys: pytest.CaptureFixture[str]
+):
+    closed, open_one = setup.offer(_url("1")), setup.offer(_url("2"), "later")
+    setup.pages |= {_url("1"): 200, _url("2"): 200}
+    setup.texts[_url("1")] = f"{NEW_TEXT} Cette offre a expiré."
+    setup.answer(77)
+
+    setup.retriage()
+
+    offer, triage = setup.stored(closed)
+    assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "closed", 40)
+    assert offer.closed_at is not None
+    assert setup.stored(open_one)[0].state == "later"
+    assert len(setup.backend.specs) == 1  # only the open offer was triaged again
+    assert "1 triaged again, 0 skipped, 0 failed, 1 closed" in capsys.readouterr().out
 
 
 def test_an_accepted_offer_is_not_read_or_triaged_again(setup: Setup):

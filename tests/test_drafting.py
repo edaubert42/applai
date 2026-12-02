@@ -182,6 +182,16 @@ def test_the_judge_checks_each_sentence_against_its_cited_facts_and_its_flags_ar
     assert all(facts[f] not in judge.input for f in ("F1", "F4", "F5", "F6", "F7"))
 
 
+def test_the_judge_is_told_to_write_its_reasons_in_french(engine: Engine, profile: Profile):
+    application_id = _application(engine, [*IDENTITY, QUESTION])
+    supported = _result({"verdicts": [{"supported": True, "reason": None}] * 2})
+    backend = FakeBackend([_result({"answers": {"4": TWO_SENTENCES}}), supported])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    assert "Write reason in French" in " ".join(backend.specs[1].system_prompt.split())
+
+
 @pytest.mark.parametrize(
     ("judged", "issues"),
     [(SUPPORTED, []), (_result({"verdicts": [FLAGGED]}), [{"sentence": 0, "reason": REASON}]),

@@ -1,6 +1,7 @@
 """CV tailoring: an agent adapts a copy of the chosen CV to the offer, code checks each change."""
 
 import io
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -26,7 +27,7 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.cv_tailoring import AGENT, CV_TAILORING_MODEL
+from applai.cv_tailoring import AGENT, CV_TAILORING_MODEL, SYSTEM_PROMPT
 from applai.database import open_database
 from applai.drafting import draft_application
 from applai.models import AgentRun, Application, CvChange, Offer
@@ -70,12 +71,13 @@ def _tailored(*changes: dict[str, Any], headline: str = "Analytics engineer",
 
 
 def _drafted(engine: Engine, data_dir: Path, *results: AgentResult,
-             profile: Profile | None = None) -> int:  # fmt: skip
+             profile: Profile | None = None, title: str = "Analytics engineer",
+             company: str = "Pivoine Analytics", contract: str | None = "CDI") -> int:  # fmt: skip
     """A form_captured application with nothing to draft, drafted: only CV tailoring runs."""
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title="Analytics engineer", company="Pivoine Analytics", state="accepted",
-                      description=FRENCH, contract="CDI")  # fmt: skip
+                      title=title, company=company, state="accepted",
+                      description=FRENCH, contract=contract)  # fmt: skip
         session.add(offer)
         session.flush()
         application = Application(user_id=1, offer_id=offer.id, state="form_captured",
@@ -203,6 +205,60 @@ def test_a_headline_over_30_characters_or_holding_both_forms_is_refused(
     assert _headline("fr", "permanent") in _text(pdf) and headline not in _text(pdf)
 
 
+INTERNSHIP = "Stage - Portfolio Analytics & AI Intern H/F"  # a fictional offer's title
+
+
+@pytest.mark.parametrize(
+    "headline", ["Portfolio Analytics & AI Intern", "Stagiaire Data Engineer", "Data Engineer CDI"]
+)
+def test_a_headline_holding_a_contract_word_is_refused(
+    engine: Engine, data_dir: Path, headline: str
+):
+    application_id = _drafted(engine, data_dir, _tailored(headline=headline), title=INTERNSHIP)
+
+    assert _application(engine, application_id).cv_headline is None
+    assert "headline: holds a contract word" in _run(engine).outcome
+
+
+def test_a_headline_holding_the_offers_company_is_refused(engine: Engine, data_dir: Path):
+    tailored = _tailored(headline="Data Engineer Brightlake")
+
+    application_id = _drafted(engine, data_dir, tailored, title="Data Engineer - Kafka (H/F) - CDI",
+                              company="Brightlake")  # fmt: skip
+
+    assert _application(engine, application_id).cv_headline is None
+    assert "headline: holds the company's name" in _run(engine).outcome
+
+
+def test_the_offers_english_title_cut_short_is_kept_on_a_french_cv(engine: Engine, data_dir: Path):
+    headline = "Portfolio Analytics & AI"
+
+    application_id = _drafted(engine, data_dir, _tailored(headline=headline), title=INTERNSHIP,
+                              company="Brightlake", contract=None)  # fmt: skip
+    pdf, _ = _filled(data_dir, application_id)
+
+    assert _application(engine, application_id).cv_headline == headline
+    assert _run(engine).outcome == "ok"
+    assert headline in _text(pdf) and _headline("fr", "permanent") not in _text(pdf)
+
+
+def test_the_prompt_states_the_headline_rules_and_their_examples():
+    for rule in ("1. Keep the offer title's own words", "2. Drop what is not the job",
+                 "3. When it is still over 30 characters", "4. Masculine form"):  # fmt: skip
+        assert rule in SYSTEM_PROMPT
+    for word in ("Stage", "Intern", "Internship", "Stagiaire", "CDI", "CDD", "Alternance",
+                 "Alternant", "Apprenti", "Apprenticeship", "Freelance"):  # fmt: skip
+        assert re.search(rf"\b{word}\b", SYSTEM_PROMPT), word
+    for offer, short in [
+        (INTERNSHIP, "Portfolio Analytics & AI"),
+        ("Data Engineer - Kafka (H/F) - CDI", "Data Engineer"),
+        ("Alternance - Chargé de projet IA F/H", "Chargé de projet IA"),
+        ("Ingénieur(e) IA - Plateforme Workflow - Lyon", "Ingénieur IA Workflow"),
+    ]:  # fmt: skip
+        assert f'"{offer}" → "{short}"' in SYSTEM_PROMPT
+    assert "translat" in SYSTEM_PROMPT and "masculine" in SYSTEM_PROMPT
+
+
 LONG = _change("reword", f"{BULLETS}[0]", text=" ".join(["données"] * 900) + ".", facts=("F3",))
 
 
@@ -239,6 +295,11 @@ def test_cv_tailoring_runs_on_the_demo_candidate_as_it_is(tmp_path: Path):
         assert _run(engine).outcome == "ok"
     finally:
         engine.dispose()
+
+
+def test_the_photo_reason_is_asked_in_french():
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "photo_reason says why in one sentence, in French" in prompt
 
 
 def test_an_agent_error_still_drafts_the_application_with_no_change(engine: Engine, data_dir: Path):

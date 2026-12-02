@@ -11,9 +11,9 @@ fails, reported by the extension or with no text, is asked for again only once t
 has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
 the offer is described from its alert's fields, then triaged.
 
-LinkedIn: an accepted LinkedIn offer's application has no form URL, its error says it waits
+LinkedIn and JobTeaser: an accepted offer's application has no form URL, its error says it waits
 for its page (applai.capture). It is listed for the extension (GET /apply-links), which fetches
-the job page with the browser's session, clicking nothing, and sends back its HTML, or a
+the offer page with the browser's session, clicking nothing, and sends back its HTML, or a
 failure. Code takes the form's URL from the page's Postuler link, or records an error asking
 the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
 is kept (409).
@@ -85,11 +85,12 @@ from sqlalchemy.orm import Session
 from applai import details, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
-    LINKEDIN_WAITING,
     MAX_FIELDS,
     MAX_LABEL,
+    WAITING,
     FormField,
     FormNotFound,
+    jobteaser_apply_url,
     linkedin_apply_url,
     read_fields,
 )
@@ -97,6 +98,7 @@ from applai.details import (
     MAX_PAGE_FAILURES,
     PageError,
     describe_offer,
+    on_jobteaser,
     on_linkedin,
     read_by_extension,
 )
@@ -374,14 +376,14 @@ class ApplyPageToRead(BaseModel):
 
 
 def _waiting_apply_page(session: Session, application_id: int) -> Application:
-    """An application waiting for its LinkedIn offer's page; 404, or 409 once it is not."""
+    """An application waiting for its LinkedIn or JobTeaser offer's page; 404, or 409 once not."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
     if (
         application.state != ApplicationState.CREATED
         or application.form_url is not None
-        or application.form_url_error != LINKEDIN_WAITING
+        or application.form_url_error not in WAITING
     ):
         raise HTTPException(409, f"Application {application_id} is not waiting for a page.")
     return application
@@ -389,8 +391,8 @@ def _waiting_apply_page(session: Session, application_id: int) -> Application:
 
 @router.get("/apply-links")
 def apply_pages(request: Request) -> list[ApplyPageToRead]:
-    """The LinkedIn job pages whose Postuler link the extension is to fetch, once each: an
-    answer, even a failure, ends the wait."""
+    """The LinkedIn and JobTeaser offer pages whose Postuler link the extension is to fetch, once
+    each: an answer, even a failure, ends the wait."""
     with Session(request.app.state.engine) as session:
         waiting = session.execute(
             select(Application, Offer)
@@ -399,25 +401,26 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
                 Application.user_id == LOCAL_USER_ID,
                 Application.state == ApplicationState.CREATED,
                 Application.form_url.is_(None),
-                Application.form_url_error == LINKEDIN_WAITING,
+                Application.form_url_error.in_(WAITING),
             )
             .order_by(Application.id)
         )
         return [
             ApplyPageToRead(application_id=a.id, url=o.url)
             for a, o in waiting
-            if on_linkedin(o.url)
+            if on_linkedin(o.url) or on_jobteaser(o.url)
         ]
 
 
 @router.post("/apply-links/{application_id}", status_code=204)
 def apply_page_sent(application_id: int, body: PageSent, request: Request) -> None:
-    """Record the form's URL found in a LinkedIn job page's HTML, or why there is none."""
+    """Record the form's URL found in an offer page's HTML, or why there is none."""
     with Session(request.app.state.engine) as session:
         application = _waiting_apply_page(session, application_id)
         offer = session.get_one(Offer, application.offer_id)
         try:
-            application.form_url = linkedin_apply_url(offer.url, body.html)
+            find = jobteaser_apply_url if on_jobteaser(offer.url) else linkedin_apply_url
+            application.form_url = find(offer.url, body.html)
             application.form_url_error = None
         except FormNotFound as not_found:
             application.form_url_error = str(not_found)
@@ -426,7 +429,7 @@ def apply_page_sent(application_id: int, body: PageSent, request: Request) -> No
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
 def apply_page_failed(application_id: int, body: PageFailed, request: Request) -> None:
-    """Record a LinkedIn job page the extension could not fetch."""
+    """Record an offer page the extension could not fetch."""
     with Session(request.app.state.engine) as session:
         application = _waiting_apply_page(session, application_id)
         application.form_url_error = (
@@ -692,7 +695,9 @@ class FormFilled(BaseModel):
 
 
 class FillFailed(BaseModel):
-    reason: Literal["not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed"]
+    reason: Literal[
+        "not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed", "no_screenshot"
+    ]
 
 
 def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
@@ -799,7 +804,9 @@ def fill_sent(
     authorization, moves a form checked or validated back to reviewed, and is reviewed again.
     Page by page, each page served is reported, its fields stored among the others'. A page
     turned keeps the state: its next page is read (forms). The final page before the answers
-    gate is drafted, then served again once planned, and filled from there."""
+    gate is drafted, then served again once planned, and filled from there. A fill without
+    its screenshot (the page of the filled fields) is refused with a 422: kept as the
+    fill_error fill_no_screenshot, the state, the fields and the old image stay."""
     screenshot = _png(body.screenshot) if body.screenshot else None
     state = request.app.state
     with Session(state.engine) as session:
@@ -813,18 +820,25 @@ def fill_sent(
             kept = [f for f in application.filled_fields or [] if f["field"] not in on]
             ours = [{**f, "field": f["field"] + on.start} for f in filled if f["field"] < len(on)]
             filled = sorted([*kept, *ours], key=lambda f: f["field"])
+        turned = body.page is not None and not body.final and not again
+        drafting = application.state == ApplicationState.FORM_CAPTURED
+        if screenshot is None and not turned and not drafting:  # the form shown is not checked
+            _fill_failed(application, "no_screenshot", utc(state.clock()))
+            session.commit()
+            raise HTTPException(422, "A filled form needs the screenshot of its filled fields.")
         application.fill_error = None
-        if body.page is not None and not body.final and not again:
+        if turned:
             application.filled_fields = filled
             session.commit()
             return
-        if application.state == ApplicationState.FORM_CAPTURED:
+        if drafting:
             application.fill_plan = None  # not served until planned after the answers gate
             session.commit()
             if state.watch is not None:
                 later.add_task(draft_in_background, state.engine, state.data_dir,
                                state.watch.runner, application_id)  # fmt: skip
             return
+        assert screenshot is not None
         application.filled_fields = filled
         application.fill_again_at = None
         try:
@@ -837,14 +851,9 @@ def fill_sent(
         if again:  # the problems and the authorization were of the old fields (ADR 0003)
             application.review_problems = application.review_error = None
             application.send_authorized_at = None
-        if screenshot is not None:
-            directory = state.data_dir / "applications" / str(application_id)
-            directory.mkdir(parents=True, exist_ok=True)
-            (directory / "filled.png").write_bytes(screenshot)
-        elif again:  # the old tab's image would sit beside the new fields
-            (state.data_dir / "applications" / str(application_id) / "filled.png").unlink(
-                missing_ok=True
-            )
+        directory = state.data_dir / "applications" / str(application_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "filled.png").write_bytes(screenshot)
         session.commit()
     if state.watch is not None:
         later.add_task(
@@ -868,11 +877,15 @@ def fill_failed(application_id: int, body: FillFailed, request: Request) -> None
     for a fill again, at the candidate's next ask."""
     with Session(request.app.state.engine) as session:
         application = _waiting_fill(session, application_id)
-        again = "again_" if application.fill_again_at is not None else ""
-        application.fill_error = f"fill_{again}{body.reason}"
-        application.fill_failed_at = utc(request.app.state.clock())
-        application.fill_again_at = None
+        _fill_failed(application, body.reason, utc(request.app.state.clock()))
         session.commit()
+
+
+def _fill_failed(application: Application, reason: str, now: datetime) -> None:
+    again = "again_" if application.fill_again_at is not None else ""
+    application.fill_error = f"fill_{again}{reason}"
+    application.fill_failed_at = now
+    application.fill_again_at = None
 
 
 @router.post("/fills/{application_id}/brought-forward", status_code=204)

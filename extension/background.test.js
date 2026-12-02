@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
-import { fillForm } from "./fill.js";
+import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
@@ -75,10 +75,30 @@ test("a LinkedIn page that fails, or that sends the session to its sign-in, is r
   assert.deepEqual((await readApplyWith(() => { throw new Error("offline"); })).at(-1), failure({}));
 });
 
-test("it fetches no page ApplAI lists outside LinkedIn", async () => {
-  const other = [{ application_id: 3, url: "https://evil.example.org/jobs/1" }, { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" }];
+test("it fetches no page ApplAI lists outside LinkedIn and JobTeaser", async () => {
+  const other = [
+    { application_id: 3, url: "https://evil.example.org/jobs/1" },
+    { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" },
+    { application_id: 5, url: "http://ecole-des-tilleuls.jobteaser.com/fr/job-offers/1" },
+    { application_id: 6, url: "https://jobteaser.com.evil.example.org/fr/job-offers/1" },
+  ];
 
   assert.deepEqual(await readApplyWith(() => new Response("x"), other), [[`${APPLAI}/api/browser/apply-links`, {}]]);
+});
+
+test("it fetches a JobTeaser offer page once with the browser's session and reports its failure", async () => {
+  const headers = { "Content-Type": "application/json" };
+  const listed = [{ application_id: 3, url: OFFER }];
+
+  assert.deepEqual(await readApplyWith(() => new Response("<html>offer</html>"), listed), [
+    [`${APPLAI}/api/browser/apply-links`, {}],
+    [OFFER, { credentials: "include" }],
+    [`${APPLAI}/api/browser/apply-links/3`, { method: "POST", headers, body: JSON.stringify({ html: "<html>offer</html>" }) }],
+  ]);
+  assert.deepEqual((await readApplyWith(() => new Response(null, { status: 500 }), listed)).at(-1), [
+    `${APPLAI}/api/browser/apply-links/3/failure`,
+    { method: "POST", headers, body: JSON.stringify({ status: 500 }) },
+  ]);
 });
 
 const SIGN_IN = "https://www.jobteaser.com/fr/users/sign_in";
@@ -298,7 +318,8 @@ const PLAN = [
 const FILLED = [{ field: 0, value: "Camille Moreau" }, { field: 1, file: "cv.pdf" }];
 
 // open: the tabs of the ApplAI group, as Chrome lists them; focusError: the tab or the window cannot be shown.
-function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false } = {}) {
+// inView: the first control filled is in the window once the tab is shown (filledInView).
+function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false, inView = true } = {}) {
   const fake = faked(calls, { groups: open.length ? [{ id: 100, windowId: 1, title: "ApplAI" }, ...groups] : groups });
   let opened = 8;
   return {
@@ -330,6 +351,7 @@ function fillChromeWith(calls, { status = "complete", filled = FILLED, captureEr
     scripting: {
       executeScript: async ({ target, func, args }) => {
         if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
+        if (func === filledInView) return calls.push(["view", target.tabId]) && [{ result: inView }];
         if (fake.overlay(target.tabId, func)) return [{ result: null }];
         calls.push(["run", target, func, args]);
         if (throws) throw new Error("tab crashed");
@@ -432,9 +454,30 @@ test("a form that does not load when resuming is reported, and its new tab close
   assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
 });
 
-test("fillForms posts without screenshot on capture failure, and reports load or host errors", async () => {
-  const noShot = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], { captureError: true });
-  assert.deepEqual(noShot.at(-1), [`${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED }) }]);
+const NO_SCREENSHOT = { ...SENT, body: JSON.stringify({ reason: "no_screenshot" }) };
+
+test("the screenshot is taken once the first filled control is in view, and of the tab shown", async () => {
+  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
+
+  assert.deepEqual(calls.filter(([k]) => ["run", "update", "view", "capture"].includes(k)).map(([k, ...rest]) => k === "run" ? "fill" : k), [
+    "fill", "update", "view", "capture", "update",
+  ]);
+  assert.deepEqual(calls.find(([k]) => k === "view"), ["view", 9]);
+});
+
+test("a fill whose view shows no filled control, or whose capture fails, is reported as no_screenshot and posts no form", async () => {
+  for (const options of [{ inView: false }, { captureError: true }]) {
+    const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], options);
+
+    assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
+    assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
+    assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]); // a failed fill leaves no tab open
+  }
+  const again = await fillFormsWith(RESUME, { inView: false });
+  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
+});
+
+test("fillForms reports load or host errors", async () => {
   const outside = await fillFormsWith([{ application_id: 13, url: "https://jobs.example.org/apply", actions: PLAN }]);
   assert.deepEqual(outside, [
     [`${APPLAI}/api/browser/fills`, ASKED],
@@ -457,7 +500,7 @@ test("a failed fill closes its tab: a timeout reports not_loaded, a throwing scr
 // A form at one URL whose pages a tab turns: turns[page] is what turnPage finds there ("next",
 // "final" or "none"); a page in stuck does not change when its button is clicked.
 // A tab in signIn shows a Workday sign-in page; Workday's progress bar shows the page a tab is at.
-function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [] } = {}) {
+function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [], blind = false } = {}) {
   const at = new Map(Object.entries(open).map(([id, page]) => [Number(id), page])); // tab -> page shown
   let opened = 9;
   return {
@@ -482,6 +525,7 @@ function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuc
         if (func === readForm) return [{ result: [{ label: `Page ${page}`, type: "text", required: true, options: [] }] }];
         if (func === fillForm) return calls.push(["fill", tabId, page]) && [{ result: [{ field: 0, value: "Lyon" }] }];
         if (func === signInShown) return [{ result: signIn.includes(tabId) }];
+        if (func === filledInView) return [{ result: !blind }];
         if (func === workdayStep) return [{ result: page }];
         if (func === showSignIn) return calls.push(["sign in here", tabId]) && [{ result: null }];
         if (func !== turnPage) return [{ result: null }]; // the frame
@@ -545,6 +589,16 @@ test("a page filled and turned is reported with its number; the final page with 
   }]);
   assert.deepEqual(turned, { "page-tab:4": { tabId: 9, page: 2 } }); // the tab shows page 2
   assert.equal(final.some(([kind]) => kind === "close"), false); // Send uses it (ADR 0003)
+});
+
+test("a final page seen with no filled control is posted without screenshot, and ApplAI's refusal is not overwritten", async () => {
+  const stored = { "page-tab:4": { tabId: 9, page: 3 } };
+  const asked = [{ application_id: 4, url: LEVER, page: 3, actions: CITY }];
+  const calls = await pagedWith(fillForms, asked, { open: { 9: 3 }, stored, blind: true }, 422);
+
+  assert.deepEqual(calls.slice(1).filter(([url]) => url.startsWith(APPLAI)).map(([url, init]) => [url, init.body]), [
+    [`${APPLAI}/api/browser/fills/4`, JSON.stringify({ fields: [{ field: 0, value: "Lyon" }], page: 3, final: true })],
+  ]); // the server decides: it records no_screenshot itself, and none is asked for a draft
 });
 
 test("a page turn that fails is reported as not_turned, and its tab stays open on that page", async () => {
@@ -649,45 +703,20 @@ test("a retry on Workday resumes at its progress bar's step: an earlier one turn
   ]);
 });
 
-function fakeDom({ captcha = false, buttons = [], text = "Formulaire", href = LEVER, onClick } = {}) {
-  const loc = { href };
-  const doc = {
-    defaultView: { location: loc },
-    body: { textContent: text },
-    querySelector: () => (captcha ? {} : null),
-    querySelectorAll: () => buttons.map((b) => ({
-      disabled: false, hidden: false, getAttribute: () => null,
-      click: () => { b.clicked = true; onClick?.(doc, loc); }, ...b,
-    })),
-  };
-  return doc;
+function fakeDom({ text = "Formulaire", href = LEVER } = {}) {
+  return { defaultView: { location: { href } }, body: { textContent: text } };
 }
 
-test("submitForm and isConfirmed ignore pre-existing text, stop on captcha/no button, and detect new confirmation", () => {
-  const runSubmit = new Function(`return (${submitForm.toString()})`)();
+// submitForm runs in Chromium on fictional pages: tests/test_send.py.
+test("isConfirmed ignores pre-existing text, and detects new confirmation text or a new URL", () => {
   const runConfirm = new Function(`return (${isConfirmed.toString()})`)();
-  const capBtn = { clicked: false };
-  assert.deepEqual(runSubmit(fakeDom({ captcha: true, buttons: [capBtn] })), { ok: false, reason: "captcha" });
-  assert.equal(capBtn.clicked, false);
-  assert.deepEqual(runSubmit(fakeDom({ buttons: [{ disabled: true }, { hidden: true }] })), { ok: false, reason: "no_button" });
-
   // Pre-existing "Thank you" / "confirmation" on the form never causes a false positive.
   const preText = "Thank you for reading our confirmation policy.";
-  const unchanged = fakeDom({ buttons: [{}], text: preText });
-  const r0 = runSubmit(unchanged);
-  assert.equal(r0.ok, true);
-  assert.equal(runConfirm(`${LEVER}/`, r0.beforeText, unchanged), false);
+  assert.equal(runConfirm(`${LEVER}/`, preText, fakeDom({ text: preText })), false);
 
   // Newly appearing confirmation text or normalized URL change confirms submission.
-  const btn = {};
-  const byWords = fakeDom({ buttons: [btn], onClick: (doc) => { doc.body.textContent = "Merci, candidature envoyée !"; } });
-  const r1 = runSubmit(byWords);
-  assert.equal(btn.clicked, true);
-  assert.equal(runConfirm(LEVER, r1.beforeText, byWords), true);
-
-  const byUrl = fakeDom({ buttons: [{}], onClick: (_d, loc) => { loc.href = `${LEVER}/thanks`; } });
-  const r2 = runSubmit(byUrl);
-  assert.equal(runConfirm(LEVER, r2.beforeText, byUrl), true);
+  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ text: "Merci, candidature envoyée !" })), true);
+  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ href: `${LEVER}/thanks` })), true);
 });
 
 async function sendFormsWith(
@@ -717,7 +746,8 @@ async function sendFormsWith(
       executeScript: async ({ target, func }) =>
         (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && [{ result: func === isConfirmed ? confirmedAfter : submit }]),
+        (calls.push(["run", target, func]) && (submit instanceof Error && func === submitForm ? Promise.reject(submit)
+          : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
     },
   };
   await sendForms(
@@ -777,6 +807,18 @@ test("a stored report is removed once ApplAI answers 2xx, 404 or 409", async () 
     await sendFormsWith([{ application_id: 28, url: LEVER }], { postStatus: status, pending: new Map(), stored });
     assert.deepEqual(stored, {}, `removed after ${status}`);
   }
+});
+
+test("a click that throws is reported as not_sent, kept when the post fails, and never clicked again", async () => {
+  const stored = {}, failed = [`${APPLAI}/api/browser/sends/29/failure`, { ...SENT, body: JSON.stringify({ reason: "not_sent" }) }];
+  const first = await sendFormsWith([{ application_id: 29, url: LEVER }], { submit: new Error("click"), postStatus: null, stored });
+  assert.deepEqual(first.at(-1), failed);
+  assert.equal(Object.keys(stored).length, 1, "kept while ApplAI has not taken it");
+
+  const next = await sendFormsWith([{ application_id: 29, url: LEVER }], { postStatus: 204, pending: new Map(), stored });
+  assert.equal(next.some(([k, , fn]) => k === "run" && fn === submitForm), false);
+  assert.deepEqual(next.at(-1), failed);
+  assert.deepEqual(stored, {});
 });
 
 // The ApplAI tab group, and the frame around a tab the extension uses.

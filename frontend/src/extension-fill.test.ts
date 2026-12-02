@@ -1,7 +1,7 @@
 // The ApplAI extension's form filler (extension/fill.js) on a fictional form.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { fillForm, type FillAction } from "../../extension/fill.js";
+import { fillForm, filledInView, type FillAction } from "../../extension/fill.js";
 import { readForm } from "../../extension/forms.js";
 
 const FORM = `
@@ -250,4 +250,61 @@ test("fillForm targets only the application form when another shown form sits on
     { field: 1, value: "camille.moreau@example.org" },
     { field: 2, file: "cv-camille.pdf" },
   ]);
+});
+
+// jsdom has no layout: the boxes are given by id, and scrollIntoView is recorded.
+const SIZED = new Set<string>();
+const scrolled: string[] = [];
+let top = 0;
+
+function layout() {
+  SIZED.clear();
+  scrolled.length = 0;
+  top = 300;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const sized = SIZED.has(this.id);
+    return { width: sized ? 200 : 0, height: sized ? 20 : 0, top, bottom: top + 20, left: 0, right: 200 } as DOMRect;
+  });
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+    scrolled.push(this.id);
+  });
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("innerWidth", 1200);
+}
+
+const PAIR = [
+  { field: 0, label: "Nom complet", kind: "fill" as const, value: "Camille Moreau" },
+  { field: 1, label: "E-mail", kind: "fill" as const, value: "camille.moreau@example.org" },
+];
+const TWO = `<label for="name">Nom complet</label><input id="name" name="name">
+  <label for="email">E-mail</label><input id="email" type="email" name="email">`;
+
+test("fillForm scrolls the first control it filled that has a box into view, and filledInView says so", async () => {
+  layout();
+  document.body.innerHTML = TWO;
+  SIZED.add("email"); // "name" has no box: the first one seen is the next
+
+  await fillForm(PAIR);
+
+  expect(scrolled).toEqual(["email"]);
+  expect(filledInView()).toBe(true);
+  top = -400; // scrolled away above the window
+  expect(filledInView()).toBe(false);
+  top = 900; // below it
+  expect(filledInView()).toBe(false);
+});
+
+test("filledInView is false when no control fillForm filled has a box, or the control left the page", async () => {
+  layout();
+  document.body.innerHTML = TWO;
+
+  await fillForm(PAIR);
+  expect(scrolled).toEqual([]);
+  expect(filledInView()).toBe(false);
+
+  SIZED.add("name");
+  await fillForm(PAIR);
+  expect(filledInView()).toBe(true);
+  document.body.innerHTML = "";
+  expect(filledInView()).toBe(false);
 });

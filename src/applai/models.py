@@ -92,6 +92,8 @@ class Offer(Base):
     logo: Mapped[str | None]  # a file name in the data directory's logos/; none: initials
     detail_error: Mapped[str | None]  # why the offer's page could not be read (applai.details)
     detail_failed_at: Mapped[datetime | None]  # the last of them, never cleared
+    closed_checked_at: Mapped[datetime | None]  # when its page was last read for being closed
+    closed_at: Mapped[datetime | None]  # when the site was found to have closed it (applai.closed)
     page_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
     page_failed_at: Mapped[datetime | None]  # the last of them (applai.browser)
     reread_requested_at: Mapped[datetime | None]  # the button: set until it ends (applai.reread)
@@ -360,19 +362,20 @@ class Label(Base):
 
 
 class WritingRule(Base):
-    """A writing rule kept from a candidate's remark on a drafted text (applai.correct).
+    """A writing rule kept from a candidate's remark on a drafted text (applai.correct), or a
+    general rule the candidate added in Settings, with no application and an empty passage.
 
     Drafting receives every rule for every later draft and rewrite, while ADR 0008 still
-    holds: a rule never allows a sentence without a valid fact. The candidate lists, edits
-    and deletes their rules in Settings.
+    holds: a rule never allows a sentence without a valid fact. The candidate lists, adds,
+    edits and deletes their rules in Settings.
     """
 
     __tablename__ = "writing_rules"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
-    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
-    passage: Mapped[str]
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
+    passage: Mapped[str]  # empty for a general rule
     text: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 

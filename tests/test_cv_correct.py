@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -182,13 +183,16 @@ def test_each_decision_is_a_label_and_a_reject_needs_its_reason(engine: Engine, 
     assert [c.status for c in _changes(engine)] == ["edited", "accepted"]
 
 
-def test_a_headline_that_holds_two_forms_is_refused(engine: Engine, data_dir: Path):
+@pytest.mark.parametrize(
+    "headline", ["Data engineer H/F", "Data engineer CDI", "Pivoine Analytics engineer"]
+)
+def test_a_headline_that_holds_two_forms_a_contract_or_the_company_is_refused(
+    engine: Engine, data_dir: Path, headline: str
+):
     application_id = _drafted(engine, data_dir, _tailored())
 
     with _client(data_dir) as client:
-        refused = client.post(
-            _url(application_id, "/cv/headline"), json={"text": "Data engineer H/F"}
-        )
+        refused = client.post(_url(application_id, "/cv/headline"), json={"text": headline})
 
     assert refused.status_code == 409
     with Session(engine) as session:

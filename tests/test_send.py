@@ -1,0 +1,106 @@
+"""Send clicks the submit of the form Filling filled, never another button on the page (ADR 0003):
+send.js's submitForm, run in Chromium on fictional pages."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+SEND_JS = Path(__file__).parents[1] / "extension" / "send.js"
+
+# Each click is recorded, and no form is really submitted.
+RECORD = """<script>
+  window.clicked = [];
+  document.addEventListener("click", (e) => {
+    const c = e.target.closest("button, input");
+    if (c) window.clicked.push((c.textContent || c.value).trim());
+  }, true);
+  document.addEventListener("submit", (e) => e.preventDefault(), true);
+</script>"""
+FIELDS = """<label>Nom <input name="nom" value="Jeanne Exemple"></label>
+<label>E-mail <input type="email" name="email" value="jeanne@example.org"></label>
+<label>CV <input type="file" name="cv"></label>"""
+
+
+def _apply(buttons: str) -> str:
+    """The filled application form, with these controls after its fields."""
+    return f'<form id="apply">{FIELDS}{buttons}</form>'
+
+
+def _submit(html: str) -> tuple[dict[str, Any], list[str]]:
+    """submitForm's result on the page, and the labels of the controls clicked."""
+    script = SEND_JS.read_text(encoding="utf-8").replace("export ", "")  # globals
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(f"{RECORD}<body>{html}</body>")
+            page.add_script_tag(content=script)
+            result = page.evaluate("() => submitForm()")
+            clicked = page.evaluate("() => window.clicked")
+        finally:
+            browser.close()
+    return result, clicked
+
+
+@pytest.mark.parametrize("first", ["Ajouter aux favoris", "Recevoir les offres"])
+def test_a_form_before_the_filled_one_never_has_its_submit_clicked(first: str):
+    other = f'<form><input type="hidden" name="offre"><button type="submit">{first}</button></form>'
+    result, clicked = _submit(other + _apply('<button type="submit">Postuler</button>'))
+
+    assert result["ok"] is True
+    assert clicked == ["Postuler"]
+
+
+def test_a_submit_tied_to_the_filled_form_by_its_form_attribute_is_its_own():
+    result, clicked = _submit('<button type="submit">Rechercher</button>' + _apply("")
+                              + '<button type="submit" form="apply">Postuler</button>')  # fmt: skip
+
+    assert result["ok"] is True
+    assert clicked == ["Postuler"]
+
+
+@pytest.mark.parametrize("buttons", [
+    '<button type="submit">Postuler</button><button>Envoyer</button>',
+    '<button type="button">Postuler</button>',  # no submit at all
+    '<button type="submit" disabled>Postuler</button><button type="submit" hidden>Envoyer</button>',
+], ids=["two", "none", "none-visible"])  # fmt: skip
+def test_a_filled_form_without_exactly_one_visible_submit_gets_no_click(buttons: str):
+    result, clicked = _submit(_apply(buttons))
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
+def test_fields_in_no_form_get_the_one_submit_of_the_page_clicked():
+    result, clicked = _submit(f'<div>{FIELDS}<button type="submit">Postuler</button></div>')
+
+    assert result["ok"] is True
+    assert clicked == ["Postuler"]
+
+
+def test_fields_in_no_form_with_two_submits_on_the_page_get_no_click():
+    result, clicked = _submit(f'<div>{FIELDS}<button type="submit">Postuler</button></div>'
+                              '<input type="submit" value="Rechercher">')  # fmt: skip
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
+@pytest.mark.parametrize("bookmark", [
+    '<button type="submit">Save job</button>', '<input type="submit" value="Créer une alerte">',
+    '<button type="submit" aria-label="Bookmark"><svg></svg></button>',
+])  # fmt: skip
+def test_a_bookmark_or_alert_submit_inside_the_filled_form_is_never_clicked(bookmark: str):
+    result, clicked = _submit(_apply(f'{bookmark}<button type="submit">Apply</button>'))
+
+    assert result["ok"] is True
+    assert clicked == ["Apply"]
+
+
+def test_a_page_with_a_captcha_gets_no_click():
+    result, clicked = _submit(_apply('<div class="g-recaptcha"></div><button>Postuler</button>'))
+
+    assert result == {"ok": False, "reason": "captcha"}
+    assert clicked == []

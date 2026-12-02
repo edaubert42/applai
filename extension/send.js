@@ -1,15 +1,36 @@
 // Submits an already-open form tab after per-application send authorization (ADR 0003 & ADR 0005).
 // Chrome injects each function alone via executeScript, so every helper stays inside it.
+// Only the filled form's own submit is clicked: its fields are found as fillForm's collect finds
+// them (fill.js), with nothing kept between the two. Fields in several forms, the form with the
+// file input when only one has it; fields in no form, the page's only submit. Anything else, or a
+// form with not exactly one submit, clicks nothing; a bookmark or alert control is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
   const SUBMIT = 'button[type="submit"], input[type="submit"], form button:not([type="button"]):not([type="reset"])';
-  const visible = (el) =>
-    !el.disabled && !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.checkVisibility?.() !== false;
-  const button = [...root.querySelectorAll(SUBMIT)].find(visible);
-  if (!button) return { ok: false, reason: "no_button" };
+  const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
+  const BOOKMARK = /\b(favoris?|bookmarks?|save jobs?|alertes?|alerts?)\b/;
+  const fold = (text) =>
+    (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const shown = (el) =>
+    !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const labels = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")];
+  const visible = (el) => !el.disabled && shown(el) && !labels(el).some((l) => BOOKMARK.test(fold(l)));
+  const formOf = (c) => c.form ?? c.closest("form");
+  const fields = [...root.querySelectorAll("input, select, textarea")].filter((c) =>
+    !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown)));
+  const forms = new Set(fields.map(formOf).filter(Boolean));
+  const withFile = [...forms].filter((f) => fields.some((c) => formOf(c) === f && c.type === "file"));
+  const filled = forms.size > 1 && withFile.length === 1 ? fields.filter((c) => formOf(c) === withFile[0]) : fields;
+  const holding = new Set(filled.map(formOf));
+  const [form] = holding;
+  const buttons = holding.size !== 1 ? []
+    : form ? [...root.querySelectorAll("button, input")].filter((b) => b.type === "submit" && b.form === form)
+    : [...root.querySelectorAll(SUBMIT)];
+  const shownButtons = buttons.filter(visible);
+  if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
-  button.click();
+  shownButtons[0].click();
   return { ok: true, beforeText };
 }
 
