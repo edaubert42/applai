@@ -88,6 +88,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     fill_error: null,
     draft_error: null,
     review_error: null,
+    send_error: null,
     running: null,
     reasons: [],
     tab_open: null,

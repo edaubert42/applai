@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
+import { aFormReview, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -975,5 +975,87 @@ describe("retrying a stage that failed", () => {
     expect((await rowOf("Chef de quai").findByRole("status")).textContent).toBe(fr["applications.running.review"]);
     expect(rowOf("Chef de quai").queryByText(fr["applications.retry_failed"])).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+  });
+});
+
+describe("a send that failed", () => {
+  const form = "https://jobs.lever.co/brindille/1/apply";
+  const failed = aRow({ state: "validated", form_url: form, send_error: "send_not_confirmed" });
+  const boardOf = (row: ReturnType<typeof aRow>) => applicationsRoutes({ waiting: [row] })["GET /api/applications"];
+  const rowOf = () => within(screen.getByRole("heading", { name: "Chef de quai" }).closest("li") as HTMLElement);
+  const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method === "POST").map((call) => call.path);
+
+  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
+    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    render(<App />);
+    const words = language === "en" ? en : fr;
+    fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
+    await screen.findAllByRole("region");
+    return calls;
+  }
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("shows on the row, in place of the gate, with the form and I applied, in %s", async (language, words) => {
+    await openBoard({ "GET /api/applications": boardOf(failed) }, language);
+
+    const row = rowOf();
+    const message = fill(words["validation.send_error"], { error: words["message.send_not_confirmed"] });
+    expect(row.getByRole("alert").textContent).toBe(message);
+    expect(row.queryByText(words["applications.next.validated"])).toBeNull();
+    expect(row.getByRole("link", { name: words["applications.form"] }).getAttribute("href")).toBe(form);
+    expect(row.getByRole("button", { name: words["applications.sent_outside.open"] })).toBeTruthy();
+    expect(row.getByRole("button", { name: words["validation.open"] })).toBeTruthy();
+  });
+
+  it("words the failure as the issue does", () => {
+    expect(fill(fr["validation.send_error"], { error: "x" })).toBe("L’envoi a échoué : x");
+  });
+
+  it("offers I applied on a failed send with no form, and records it once confirmed", async () => {
+    let board = boardOf({ ...failed, form_url: null });
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/1/sent-outside": () => {
+        board = applicationsRoutes({ sent: [{ ...failed, state: "sent", send_error: null }] })["GET /api/applications"];
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    expect(rowOf().queryByRole("link", { name: fr["applications.form"] })).toBeNull();
+    fireEvent.click(rowOf().getByRole("button", { name: fr["applications.sent_outside.open"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
+
+    expect(await screen.findByText(fr["applications.state.sent"])).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(posts(calls)).toEqual(["/api/applications/1/sent-outside"]);
+  });
+
+  it("shows the gate again and no failure once the send is authorized again", async () => {
+    let board = boardOf(failed);
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "GET /api/applications/1/review": aFormReview({ state: "validated", form_url: form, send_error: "send_not_confirmed" }),
+      "POST /api/applications/1/authorize-send": () => {
+        board = boardOf({ ...failed, send_error: null });
+        return new Response(null, { status: 204 });
+      },
+    });
+    fireEvent.click(rowOf().getByRole("button", { name: fr["validation.open"] }));
+    fireEvent.click(await screen.findByRole("button", { name: fr["validation.authorize_send"] }));
+    fireEvent.click(await screen.findByRole("button", { name: fr["correct.back"] }));
+
+    await waitFor(() => expect(rowOf().getByText(fr["applications.next.validated"])).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(posts(calls)).toEqual(["/api/applications/1/authorize-send"]);
+  });
+
+  it("shows no failure on a row that is not validated", async () => {
+    await openBoard({ "GET /api/applications": boardOf({ ...failed, state: "form_checked" }) });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(rowOf().getByText(fr["applications.next.form_checked"])).toBeTruthy();
   });
 });

@@ -232,7 +232,11 @@ function ApplicationRow({
   const host = notAllowed ? formHost(form.url) : null;
   // A Workday sign-in page: the candidate signs in, in the tab the extension kept; the URL stays.
   const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
-  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || notAllowed;
+  // A send that failed: the gate is the candidate's again, with the failure in its place.
+  const sendError = row.state === "validated" ? row.send_error : null;
+  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || notAllowed || sendError !== null;
+  // The form and « J’ai postulé » sit on the row, not behind « ⋯ », for a candidate who goes on by hand.
+  const byHand = notAllowed || sendError !== null;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
     row.state === "form_captured" && row.draft_error !== null
@@ -404,7 +408,7 @@ function ApplicationRow({
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
           </a>
-          {form.url && !notAllowed && (
+          {form.url && !byHand && (
             <a href={form.url} target="_blank" rel="noreferrer" className={button}>
               {t("applications.form")}
             </a>
@@ -414,7 +418,7 @@ function ApplicationRow({
               {t("trace.open")}
             </button>
           )}
-          {canDrop && !confirmSent && !notAllowed && (
+          {canDrop && !confirmSent && !byHand && (
             <button type="button" onClick={() => setConfirmSent(true)} className={button}>
               {t("applications.sent_outside.open")}
             </button>
@@ -444,10 +448,14 @@ function ApplicationRow({
           {t("applications.drop_failed")}
         </p>
       )}
-      {notAllowed && (
+      {byHand && (
         <div className="flex basis-full flex-wrap items-center gap-3">
           <p role="alert" className="basis-full text-sm text-minus">
-            {host ? t("applications.form_not_allowed_host", { host }) : serverMessage("form_not_allowed", lookup)}
+            {sendError !== null
+              ? t("validation.send_error", { error: serverMessage(sendError, lookup) })
+              : host
+                ? t("applications.form_not_allowed_host", { host })
+                : serverMessage("form_not_allowed", lookup)}
           </p>
           {form.url && (
             <a href={form.url} target="_blank" rel="noopener noreferrer" className={button}>
