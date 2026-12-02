@@ -224,6 +224,30 @@ describe("the Applications dashboard", () => {
     ]);
   });
 
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("says a created card's form has no field and keeps the paste box, in %s", async (language, words) => {
+    const page = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
+    const empty = aRow({ id: 7, offer_id: 7, state: "created", form_url: page, form_url_error: "form_no_field" });
+    await openScreen(applicationsRoutes({ in_progress: [empty] }), language);
+
+    const row = within(await screen.findByRole("listitem"));
+    expect(row.getByText(words["message.form_no_field"])).toBeTruthy();
+    expect(words["message.form_no_field"]).toContain(language === "fr" ? "Aucun formulaire trouvé à cette adresse." : "No form found at this address.");
+    expect(row.getByLabelText(words["applications.form_url.label"])).toBeTruthy();
+    expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
+  });
+
+  it("still offers to paste another URL on a created card whose form URL has no error", async () => {
+    const waiting = aRow({ id: 7, offer_id: 7, state: "created", form_url: "https://jobs.lever.co/brindille-logistique/chef-de-quai" });
+    await openScreen(applicationsRoutes({ in_progress: [waiting] }), "fr");
+
+    const row = within(await screen.findByRole("listitem"));
+    expect(row.getByLabelText(fr["applications.form_url.label"])).toBeTruthy();
+    expect(row.queryByRole("alert")).toBeNull();
+  });
+
   describe("a pasted form URL that fails", () => {
     const lever = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
 
@@ -430,13 +454,13 @@ describe("the Applications dashboard", () => {
     const sentButton = row.getByRole("button", { name: words["applications.sent_outside.open"] });
     expect(sentButton.closest("details")).toBeNull();
 
-    // Pasting a new form URL clears the error and removes the paste form.
+    // Pasting a new form URL clears the error; the paste form stays, a created card's form may fail again.
     fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
     fireEvent.click(row.getByRole("button", { name: words["applications.form_url.save"] }));
     await waitFor(() => expect(row.queryByText(expectedMessage)).toBeNull());
     const updatedLink = row.getByRole("link", { name: words["applications.form"] });
     expect(updatedLink.getAttribute("href")).toBe(lever);
-    expect(row.queryByRole("textbox", { name: words["applications.form_url.label"] })).toBeNull();
+    expect(row.getByRole("textbox", { name: words["applications.form_url.label"] })).toBeTruthy();
     expect(calls.filter((call) => call.method === "PUT")).toEqual([
       { method: "PUT", path: "/api/applications/10/form-url", body: { url: lever } },
     ]);

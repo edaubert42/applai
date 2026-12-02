@@ -184,7 +184,7 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
     application_id = _application(engine)
     path = f"/api/browser/forms/{application_id}"
 
-    empty = client.post(path, json={"fields": []}, headers=EXTENSION)  # no field found
+    empty = client.post(f"{path}/failure", json={"reason": "not_read"}, headers=EXTENSION)
     before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
     with Session(engine) as session, session.begin():  # a scan finishes after the failure
         done = datetime(2026, 11, 20, 11, 1)  # UTC
@@ -202,6 +202,38 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
     pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": LEVER})
     assert pasted.status_code == 200
     assert client.get("/api/browser/forms", headers=EXTENSION).json() == after_scan
+
+
+def test_a_form_with_no_field_is_reported_at_once_keeps_url_and_clears_on_paste(
+    engine: Engine, client: TestClient
+):
+    application_id = _application(engine)
+    path = f"/api/browser/forms/{application_id}"
+
+    empty = client.post(path, json={"fields": []}, headers=EXTENSION)  # the offer's page
+    [row] = client.get("/api/applications").json()["in_progress"]
+    before_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+    with Session(engine) as session, session.begin():  # even after a scan, it stays unlisted
+        done = datetime(2026, 11, 20, 11, 1)  # UTC
+        session.add(Scan(user_id=1, by_hand=True, started_at=done, finished_at=done, errors=[]))
+    after_scan = client.get("/api/browser/forms", headers=EXTENSION).json()
+    again = client.post(path, json={"fields": []}, headers=EXTENSION)  # a retry is refused
+
+    assert empty.status_code == 204
+    assert (row["state"], row["form_url"], row["form_url_error"]) == (
+        "created", LEVER, "form_no_field",
+    )  # fmt: skip
+    assert (before_scan, after_scan, again.status_code) == ([], [], 409)
+    assert _get(engine, application_id).form_failures == 0
+
+    other = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer"
+    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": other})
+    [updated] = client.get("/api/applications").json()["in_progress"]
+    assert pasted.status_code == 200
+    assert (updated["form_url"], updated["form_url_error"]) == (other, None)
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
+        {"application_id": application_id, "url": other}
+    ]
 
 
 BRIGHTLAKE = "https://careers.brightlake.example/jobs/data-engineer/apply"
@@ -402,8 +434,8 @@ def test_a_fallback_that_fails_or_finds_nothing_is_a_failure_and_the_second_drop
     assert (first.state, first.form_failures, first.form_url) == ("created", 1, LEVER)
     assert (agent["state"], agent["last_error"]) == ("red", "exit")
     second = _get(engine, application_id)
-    assert (second.state, second.form_fields, second.form_url) == ("created", None, None)
-    assert second.form_url_error == "form_no_field"
+    assert (second.state, second.form_fields, second.form_url) == ("created", None, LEVER)
+    assert (second.form_url_error, second.form_failures) == ("form_no_field", 1)
     runs = trace(engine, second.offer_id).runs
     assert [(run.agent, run.outcome) for run in runs] == [
         ("form_capture", "exit"), ("form_capture", "ok"),

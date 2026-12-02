@@ -411,7 +411,7 @@
   "message.form_not_allowed": "The form is on a site the ApplAI extension does not read: paste its address.",
   "message.form_not_loaded": "The form did not load: paste its address.",
   "message.form_not_read": "The form could not be read: paste its address.",
-  "message.form_no_field": "ApplAI recognizes no field on this form: paste its address.",
+  "message.form_no_field": "No form found at this address. Paste the address of the application form.",
   "message.form_sign_in_needed": "The form’s site asks you to sign in: sign in in its tab open in Chrome (ApplAI never types a password). It is read again after the next search.",
   "message.page_not_ours": "ApplAI does not read this offer’s page: paste the form’s address.",
   "message.page_http": "The offer’s page answered HTTP {detail}: paste the form’s address.",

@@ -22,11 +22,13 @@ Form capture: an application created with its form's URL (applai.capture) and no
 listed for the extension, which opens the form in a tab, lists its controls without filling
 anything and sends them back; the application moves to form_captured, and is drafted in the
 background (applai.drafting). With no control, it sends the page's text, and the form_capture
-agent reads the fields in it (applai.capture.read_fields). A form that fails, or shows no field,
-is asked for again only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the
-candidate pastes one, which counts from zero again. A sign-in page (extension/pages.js)
-is not counted: its tab is kept, the URL stays, and the error asks the candidate to sign in. Once
-that tab shows no sign-in page, the extension reports it (signed_in) and the form is served at once.
+agent reads the fields in it (applai.capture.read_fields). A form that fails is asked for again
+only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the candidate pastes
+one, which counts from zero again. A form that shows no field is not counted: its URL stays, the
+error shows at once, and it is not asked for again until the candidate pastes another. A
+sign-in page (extension/pages.js) is not counted: its tab is kept, the URL stays, and the error
+asks the candidate to sign in. Once that tab shows no sign-in page, the extension reports it
+(signed_in) and the form is served at once.
 A form spread over pages at one URL is posted page by page, each field stored with its page;
 indices count across pages. Page 1 moves it to form_captured; while it stays there, a page code
 fills alone (applai.filling.by_code_only) is planned by code and served as a fill, and the next
@@ -457,7 +459,7 @@ def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
         and application.state == ApplicationState.CREATED
         and application.form_url is not None
         and application.form_fields is None
-        and application.form_url_error != "form_not_allowed"
+        and application.form_url_error not in ("form_not_allowed", "form_no_field")
         and (failed is None or (last_scan is not None and last_scan > failed))
     )
 
@@ -653,15 +655,16 @@ def _clear_page_error(application: Application, page: int) -> None:
 
 def _form_failed(application: Application, reason: str, now: datetime, page: int | None) -> None:
     """Record a form not read, asked for again after the next scan; after the last failure
-    allowed, drop its URL so the candidate pastes one. A sign-in page or a site outside the
-    extension's list keeps its URL without counting; an unallowed site stops asking. A later
+    allowed, drop its URL so the candidate pastes one. A sign-in page, a site outside the
+    extension's list or a page with no field keeps its URL without counting; the last two stop
+    asking. A later
     page of a form read page by page keeps its URL, its pages and its state: the error shows
     until that page is posted."""
     application.form_failed_at = now.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
     if application.state != ApplicationState.CREATED:  # form_captured or answers_checked
         application.form_url_error, application.form_failed_page = f"form_{reason}", page
         return
-    if reason in ("sign_in_needed", "not_allowed"):
+    if reason in ("sign_in_needed", "not_allowed", "no_field"):
         application.form_url_error = f"form_{reason}"
         return
     application.form_url_error = None  # a sign-in page's: this failure is another

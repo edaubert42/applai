@@ -243,7 +243,8 @@ function ApplicationRow({
   // The form's URL the finder recorded, or the one the candidate pasted since.
   const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
   const formUrl = savedFormUrl ?? row.form_url;
-  const formError = savedFormUrl !== null ? null : row.form_url_error;
+  // The error is the row's until the row shows the pasted URL: its own read may then fail, and say so.
+  const formError = savedFormUrl !== null && savedFormUrl !== row.form_url ? null : row.form_url_error;
   const [pasted, setPasted] = useState("");
   // What the last paste failed on: the end of its message's key.
   const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
@@ -272,7 +273,8 @@ function ApplicationRow({
     error.startsWith("interrupted_") ? serverMessage(error, lookup) : t(key, { error: serverMessage(error, lookup) });
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
-  const canPaste = id !== null && row.state === "created" && (!formUrl || notAllowed);
+  // A created card always offers it: a URL kept may be the offer's page, not its form. A sign-in page keeps its URL.
+  const canPaste = id !== null && row.state === "created" && !signIn;
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);

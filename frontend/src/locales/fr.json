@@ -411,7 +411,7 @@
   "message.form_not_allowed": "Le formulaire est sur un site que l’extension ApplAI ne lit pas : collez son adresse.",
   "message.form_not_loaded": "Le formulaire ne s’est pas chargé : collez son adresse.",
   "message.form_not_read": "Le formulaire n’a pas pu être lu : collez son adresse.",
-  "message.form_no_field": "ApplAI ne reconnaît aucun champ sur ce formulaire : collez son adresse.",
+  "message.form_no_field": "Aucun formulaire trouvé à cette adresse. Collez l’adresse du formulaire de candidature.",
   "message.form_sign_in_needed": "Le site du formulaire demande de vous connecter : connectez-vous dans son onglet ouvert dans Chrome (ApplAI ne saisit jamais de mot de passe). Il est relu après la prochaine recherche.",
   "message.page_not_ours": "ApplAI ne lit pas la page de cette offre : collez l’adresse du formulaire.",
   "message.page_http": "La page de l’offre a répondu par l’erreur HTTP {detail} : collez l’adresse du formulaire.",
