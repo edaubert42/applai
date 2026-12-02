@@ -75,10 +75,30 @@ test("a LinkedIn page that fails, or that sends the session to its sign-in, is r
   assert.deepEqual((await readApplyWith(() => { throw new Error("offline"); })).at(-1), failure({}));
 });
 
-test("it fetches no page ApplAI lists outside LinkedIn", async () => {
-  const other = [{ application_id: 3, url: "https://evil.example.org/jobs/1" }, { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" }];
+test("it fetches no page ApplAI lists outside LinkedIn and JobTeaser", async () => {
+  const other = [
+    { application_id: 3, url: "https://evil.example.org/jobs/1" },
+    { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" },
+    { application_id: 5, url: "http://ecole-des-tilleuls.jobteaser.com/fr/job-offers/1" },
+    { application_id: 6, url: "https://jobteaser.com.evil.example.org/fr/job-offers/1" },
+  ];
 
   assert.deepEqual(await readApplyWith(() => new Response("x"), other), [[`${APPLAI}/api/browser/apply-links`, {}]]);
+});
+
+test("it fetches a JobTeaser offer page once with the browser's session and reports its failure", async () => {
+  const headers = { "Content-Type": "application/json" };
+  const listed = [{ application_id: 3, url: OFFER }];
+
+  assert.deepEqual(await readApplyWith(() => new Response("<html>offer</html>"), listed), [
+    [`${APPLAI}/api/browser/apply-links`, {}],
+    [OFFER, { credentials: "include" }],
+    [`${APPLAI}/api/browser/apply-links/3`, { method: "POST", headers, body: JSON.stringify({ html: "<html>offer</html>" }) }],
+  ]);
+  assert.deepEqual((await readApplyWith(() => new Response(null, { status: 500 }), listed)).at(-1), [
+    `${APPLAI}/api/browser/apply-links/3/failure`,
+    { method: "POST", headers, body: JSON.stringify({ status: 500 }) },
+  ]);
 });
 
 const SIGN_IN = "https://www.jobteaser.com/fr/users/sign_in";

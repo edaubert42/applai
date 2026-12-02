@@ -412,6 +412,8 @@
   "message.page_no_form": "The offer’s page links to no form: paste the form’s address.",
   "message.linkedin_waiting": "The extension is looking for the form’s address on the offer’s LinkedIn page; you can also paste it.",
   "message.linkedin_no_link": "The offer’s LinkedIn page has no « Apply » link to the company’s site: paste the form’s address.",
+  "message.jobteaser_waiting": "The extension is looking for the form’s address on the offer’s JobTeaser page; you can also paste it.",
+  "message.jobteaser_no_link": "The offer’s JobTeaser page has no « Apply » link to the company’s site: paste the form’s address.",
   "message.no_recording": "the demo has no recording for these answers",
   "message.fill_not_allowed": "the ApplAI extension does not reach this form’s site. Check that it is enabled in Chrome; it is tried again after the next search",
   "message.fill_not_loaded": "the form did not load. Check that the ApplAI extension is enabled in Chrome; it is tried again after the next search",

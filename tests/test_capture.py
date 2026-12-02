@@ -158,12 +158,11 @@ def test_a_board_page_linking_to_workday_gives_its_apply_manually_url(
 @pytest.mark.parametrize(
     ("url", "source"),
     [
-        ("https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer", None),
         ("https://www.google.com/search?q=data+engineer+pivoine", "alert_google"),
     ],
 )
 def test_an_offer_not_read_over_http_asks_to_paste_the_form_s_url_without_a_request(
-    engine: Engine, client: TestClient, asked: list[str], url: str, source: str
+    engine: Engine, client: TestClient, asked: list[str], url: str, source: str | None
 ):
     application = _application(engine, _accept(engine, client, url, source))
 
@@ -433,3 +432,130 @@ def test_only_a_linkedin_application_waiting_for_its_page_takes_one_and_only_the
     assert client.post(path, json=html, headers=foreign).status_code == 403
     assert client.post(f"{path}/failure", json={}, headers=foreign).status_code == 403
     assert _application(engine, waiting).form_url_error == "linkedin_waiting"
+
+
+JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
+GREENHOUSE = "https://boards.greenhouse.io/pivoine-analytics/jobs/4001234"
+CAREERS = "https://careers.brightlake.example/job/123"
+BRIGHTLAKE_LINK = f'<a href="{CAREERS}">Postuler</a>'
+
+
+def _jobteaser(engine: Engine, client: TestClient, tmp_path: Path) -> int:
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    return _accept(engine, client, JOBTEASER, "alert_jobteaser")
+
+
+def _offer_page(link: str) -> str:
+    """A saved fictional JobTeaser offer page: links of its own site, then the apply link."""
+    return (
+        '<a href="/fr/users/sign_in">Postuler plus tard</a>'  # its own site: no form
+        '<a href="/fr/companies/pivoine-analytics">Pivoine Analytics</a>' + link
+    )
+
+
+def test_an_accepted_jobteaser_offer_waits_for_its_page_and_no_request_is_made(
+    engine: Engine, client: TestClient, asked: list[str], tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "jobteaser_waiting")
+    assert _listed(client) == [{"application_id": application_id, "url": JOBTEASER}]
+    assert asked == []
+
+
+def test_a_jobteaser_postuler_link_to_an_ats_is_the_form_and_the_form_is_asked_for(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+    link = f'<a href="{GREENHOUSE}">Postuler</a>'
+
+    assert _post(client, application_id, _offer_page(link)) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (GREENHOUSE, None)
+    assert application.state == "created"
+    assert _listed(client) == []
+    forms = client.get("/api/browser/forms", headers=EXTENSION).json()
+    assert forms == [{"application_id": application_id, "url": GREENHOUSE}]
+
+
+def test_a_jobteaser_postuler_link_to_a_workday_job_goes_through_the_workday_rule(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    job = "https://pivoine.wd3.myworkdayjobs.com/fr-FR/careers/job/Paris/Data-engineer_R-1"
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _post(client, application_id, _offer_page(f'<a href="{job}/apply">Apply</a>')) == 204
+
+    assert _application(engine, application_id).form_url == f"{job}/apply/applyManually"
+
+
+def test_a_jobteaser_postuler_link_to_a_careers_site_is_the_form_s_url(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _post(client, application_id, _offer_page(f'<a href="{CAREERS}"> Postuler </a>')) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (CAREERS, None)
+    assert application.state == "created"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        _offer_page(""),  # an offer closed: no apply link
+        _offer_page('<a href="mailto:jobs@example.org">Postuler</a>'),
+        _offer_page('<a href="javascript:void(0)">Postuler</a>'),
+        _offer_page(f'<a href="{CAREERS}">Enregistrer</a>'),  # not a Postuler link
+        "",
+    ],
+)
+def test_a_jobteaser_page_without_a_postuler_link_records_an_error_and_pasting_works(
+    engine: Engine, client: TestClient, tmp_path: Path, page: str
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "jobteaser_no_link")
+    assert application.state == "created"
+    assert _listed(client) == []
+    assert _post(client, application_id, _offer_page(BRIGHTLAKE_LINK)) == 409
+    assert _application(engine, application_id).form_url is None
+    path = f"/api/applications/{application_id}/form-url"
+    assert client.put(path, json={"url": LEVER}).status_code == 200
+
+
+def test_a_jobteaser_page_the_extension_failed_to_fetch_is_recorded_and_asked_once(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _fail(client, application_id, {"status": 500}) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "page_http:500")
+    assert application.state == "created"
+    assert _listed(client) == []  # one answer, even a failure, ends the wait (as LinkedIn's)
+    assert _fail(client, application_id, {"status": 500}) == 409
+    assert _post(client, application_id, _offer_page(BRIGHTLAKE_LINK)) == 409
+    assert _application(engine, application_id).form_url is None
+    path = f"/api/applications/{application_id}/form-url"
+    assert client.put(path, json={"url": LEVER}).status_code == 200
+
+
+def test_a_url_pasted_while_the_jobteaser_page_was_fetched_is_kept(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+    path = f"/api/applications/{application_id}/form-url"
+    assert client.put(path, json={"url": LEVER}).status_code == 200
+
+    assert _post(client, application_id, _offer_page(BRIGHTLAKE_LINK)) == 409
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (LEVER, None)
