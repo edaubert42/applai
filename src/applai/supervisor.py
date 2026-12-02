@@ -9,7 +9,7 @@ Filling's plan or in Review, or a fill the extension failed with no_screenshot, 
 not_filled. Any other failure, or one after that retry, is marked blocked at once, with the
 step the candidate takes. Each retry and each mark is a row of supervisions, which the Trace
 shows; a mark shows on Applications while its error stays. An application that moves is never
-touched: a retry is claimed only if the application still holds the error, in the same
+touched: a retry is taken only if the application still holds the error, in the same
 state, in the transaction that clears it, and Drafting's retry under Drafting's lock. The
 supervisor never sends nor authorizes a send (ADR 0003).
 """
@@ -157,21 +157,21 @@ def _retry(
             lock = runner.lock(DRAFTING, application_id=application_id)
         except AlreadyRunning:  # the candidate's retry runs
             return
-        if not _claim(engine, application_id, failure, now, (_S.FORM_CAPTURED,),
+        if not _take_retry(engine, application_id, failure, now, (_S.FORM_CAPTURED,),
                       {"draft_error": None}):  # fmt: skip
             lock.release()
             return
         draft_in_background(engine, data_dir, runner, application_id, lock)
     elif failure.stage == FILLING:
         clear = {"fill_error": None, "fill_failed_at": None}  # as Retry does
-        if _claim(engine, application_id, failure, now, (_S.ANSWERS_CHECKED,), clear):
+        if _take_retry(engine, application_id, failure, now, (_S.ANSWERS_CHECKED,), clear):
             plan_in_background(engine, data_dir, runner, application_id, clock)
-    elif _claim(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
+    elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
                 {"review_error": None}):  # fmt: skip
         review_in_background(engine, data_dir, runner, application_id)
 
 
-def _claim(
+def _take_retry(
     engine: Engine,
     application_id: int,
     failure: _Failure,
