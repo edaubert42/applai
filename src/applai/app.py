@@ -28,7 +28,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from applai import browser, correct, demo_fill, notion, reread, review_form, trace, validation
+from applai import (
+    browser,
+    correct,
+    demo_fill,
+    notion,
+    reread,
+    review_form,
+    supervisor,
+    trace,
+    validation,
+)
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
 from applai.bench.triage import BenchError, BenchResults, bench_results
@@ -176,7 +186,8 @@ def applications(session: _Session, request: Request) -> Board:
     """The candidate's applications: in progress, waiting for them, sent and dropped."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
-    return board(session, LOCAL_USER_ID, browser.open_tabs(request), running)
+    blocked = supervisor.blocked(session, LOCAL_USER_ID)
+    return board(session, LOCAL_USER_ID, browser.open_tabs(request), running, blocked)
 
 
 @api.get("/applications/{application_id}/trace")
@@ -1004,6 +1015,7 @@ def create_app(
         if not demo:  # a rule added to the profile while ApplAI was off
             rescreen_waiting(engine, data_dir)
         app.state.scanner = None
+        schedule: supervisor.Schedule | None = None  # the supervisor's, beside the scans'
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
@@ -1012,11 +1024,17 @@ def create_app(
                 engine, partial(run_scan, engine, data_dir, watch, LOCAL_USER_ID, clock), clock
             )
             app.state.scanner.start_schedule()
+            schedule = supervisor.Schedule(
+                partial(supervisor.tick, engine, data_dir, watch.runner, clock)
+            )
+            schedule.start()
         elif demo:  # no schedule: a visitor starts it
             app.state.scanner = Scanner(engine, demo_fill.demo_scan, clock, scan_times=())
         try:
             yield
         finally:
+            if schedule is not None:
+                schedule.stop()
             if app.state.scanner is not None:
                 app.state.scanner.stop_schedule()
             engine.dispose()

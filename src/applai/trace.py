@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, field_serializer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.models import AgentRun, Application, Label, Offer, StateChange
+from applai.models import AgentRun, Application, Label, Offer, StateChange, Supervision
 from applai.orchestrator import ApplicationState
 
 OK = "ok"
@@ -99,10 +99,22 @@ class GateStep(_Step):
     rejections: list[Rejection] = []
 
 
+class SupervisionStep(_Step):
+    """What the supervisor did on a failed stage (applai.supervisor): a retry, or a blocked
+    mark with the candidate's step."""
+
+    kind: Literal["supervision"] = "supervision"
+    action: str  # "retried" or "blocked"
+    stage: str
+    error: str  # the failure it acted on
+    step: str | None
+
+
 class ApplicationTrace(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     steps: list[RunStep | GateStep]  # in time order
+    supervisions: list[SupervisionStep] = []  # in time order
     total_cost_usd: float
     total_duration_ms: int  # the agents' time, not the candidate's waiting
 
@@ -175,6 +187,14 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
         ).all()
         labels = list(session.scalars(select(Label).where(Label.offer_id == offer_id)))
         gates = [_gate(change, labels, list(changes)) for change in changes]
+        supervisions = [
+            SupervisionStep(at=s.at, action=s.action, stage=s.stage, error=s.error, step=s.step)
+            for s in session.scalars(
+                select(Supervision)
+                .where(Supervision.application_id == application_id)
+                .order_by(Supervision.id)
+            )
+        ]
     runs = trace(database, offer_id).runs
     steps: list[RunStep | GateStep] = [
         RunStep(
@@ -187,6 +207,7 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
     steps.sort(key=lambda step: (step.at, step.kind == "gate"))
     return ApplicationTrace(
         steps=steps,
+        supervisions=supervisions,
         total_cost_usd=sum(run.cost_usd or 0.0 for run in runs),
         total_duration_ms=sum(run.duration_ms for run in runs),
     )

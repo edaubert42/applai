@@ -22,11 +22,12 @@ from applai.trace import application_trace
 TABLES = {
     "offers", "applications", "state_changes", "agent_runs", "triages", "mails_read",
     "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes", "writing_rules",
+    "supervisions",
 }  # fmt: skip
-# From 0004, 0008 to 0010, 0017, 0023 and 0030.
+# From 0004, 0008 to 0010, 0017, 0023, 0030 and 0036.
 LATER_TABLES = {
     "mails_read", "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes",
-    "writing_rules",
+    "writing_rules", "supervisions",
 }  # fmt: skip
 OFFER_URL = "https://jobs.example.org/brindille-logistique/data-engineer"
 
