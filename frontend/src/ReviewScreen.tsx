@@ -28,6 +28,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const [problem, setProblem] = useState(false); // a decision the API refused
   const [rereadFailed, setRereadFailed] = useState(false);
   const [declining, setDeclining] = useState<number | null>(null);
+  const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null); // the card open among the rows of To review
   const refocus = useRef<number | null>(null); // the row to give the focus back to once its card closed
   const deciding = useRef(false);
@@ -123,6 +124,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     if (deciding.current) return;
     deciding.current = true;
     setProblem(false);
+    if (decision.decision === "interested") setAcceptingId(card.id);
     try {
       await api.decide(card.id, decision);
       if (asRows && open === card.id) {
@@ -140,6 +142,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       setProblem(true);
     } finally {
       deciding.current = false;
+      setAcceptingId(null);
     }
   }
 
@@ -215,6 +218,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         ) : (
           <ReviewCard
             card={card}
+            accepted={card.state === "accepted" || acceptingId === card.id}
             onInterested={() => void decide(card, { decision: "interested" })}
             onNotInterested={() => setDeclining(card.id)}
             onLater={() => void decide(card, { decision: "later" })}
@@ -232,64 +236,66 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   return (
     <div className="mx-auto max-w-215 space-y-7">
       <ScanBar onScanned={scanned} onAdded={reload} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label={t("review.tabs")} className="flex flex-wrap gap-1 rounded-pill bg-surface p-1">
-          {VIEWS.map((name) => (
-            <button
-              key={name}
-              type="button"
-              role="tab"
-              aria-selected={name === view}
-              onClick={() => {
-                setView(name);
+      {lists && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="tablist" aria-label={t("review.tabs")} className="flex flex-wrap gap-1 rounded-pill bg-surface p-1">
+            {VIEWS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={name === view}
+                onClick={() => {
+                  setView(name);
+                  openOnly(null);
+                }}
+                className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
+                  name === view ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+                }`}
+              >
+                {t(`review.tab.${name}`, { n: lists[name].length })}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {view !== "screened_out" && (
+              <p className="text-muted">
+                {t(shown.length === 1 ? "review.summary.one" : "review.summary.other", { n: shown.length })}
+              </p>
+            )}
+            <ContractFilter
+              items={lists[view]}
+              choice={contract}
+              onChoose={(type) => {
+                setContract(type);
                 openOnly(null);
               }}
-              className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
-                name === view ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
-              }`}
-            >
-              {t(`review.tab.${name}`, { n: lists?.[name].length ?? 0 })}
-            </button>
-          ))}
+            />
+            {view !== "screened_out" && (
+              <div role="group" aria-label={t("review.sort.label")} className="flex gap-1 rounded-pill bg-surface p-1">
+                {SORTS.map((by) => (
+                  <button
+                    key={by}
+                    type="button"
+                    aria-pressed={by === sort}
+                    onClick={() => setSort(by)}
+                    className={`min-h-11 cursor-pointer rounded-pill px-4 font-medium ${focus} ${
+                      by === sort ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    {t(`review.sort.${by}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {view !== "screened_out" && (
-            <p className="text-muted">
-              {t(shown.length === 1 ? "review.summary.one" : "review.summary.other", { n: shown.length })}
-            </p>
-          )}
-          <ContractFilter
-            items={lists?.[view] ?? []}
-            choice={contract}
-            onChoose={(type) => {
-              setContract(type);
-              openOnly(null);
-            }}
-          />
-          {view !== "screened_out" && (
-            <div role="group" aria-label={t("review.sort.label")} className="flex gap-1 rounded-pill bg-surface p-1">
-              {SORTS.map((by) => (
-                <button
-                  key={by}
-                  type="button"
-                  aria-pressed={by === sort}
-                  onClick={() => setSort(by)}
-                  className={`min-h-11 cursor-pointer rounded-pill px-4 font-medium ${focus} ${
-                    by === sort ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
-                  }`}
-                >
-                  {t(`review.sort.${by}`)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      )}
       {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
       {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
       {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}
       {view === "screened_out" ? (
-        <ScreenedOut cards={shown} onRescue={(card) => void decide(card, { decision: "interested" })} />
+        <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
       ) : (
         <>
           {lists && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
@@ -317,7 +323,15 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   );
 }
 
-function ScreenedOut({ cards, onRescue }: { cards: Card[]; onRescue: (card: Card) => void }) {
+function ScreenedOut({
+  cards,
+  acceptingId,
+  onRescue,
+}: {
+  cards: Card[];
+  acceptingId: number | null;
+  onRescue: (card: Card) => void;
+}) {
   const { t, lookup } = useSettings();
   const sourceName = useSourceName();
   // applai.screening names a rule by its code; title_word carries the word.
@@ -342,13 +356,15 @@ function ScreenedOut({ cards, onRescue }: { cards: Card[]; onRescue: (card: Card
             <span className="rounded-pill bg-raised px-3 py-1 text-sm">
               {card.rule ? t("screened.rule", { rule: ruleText(card.rule) }) : t("card.score", { n: card.score ?? 0 })}
             </span>
-            <button
-              type="button"
-              onClick={() => onRescue(card)}
-              className={`min-h-11 cursor-pointer rounded-pill border border-outline px-5 font-semibold text-link hover:bg-raised ${focus}`}
-            >
-              {t("screened.rescue")}
-            </button>
+            {acceptingId !== card.id && card.state !== "accepted" && (
+              <button
+                type="button"
+                onClick={() => onRescue(card)}
+                className={`min-h-11 cursor-pointer rounded-pill border border-outline px-5 font-semibold text-link hover:bg-raised ${focus}`}
+              >
+                {t("screened.rescue")}
+              </button>
+            )}
           </li>
         ))}
       </ul>

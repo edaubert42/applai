@@ -286,14 +286,16 @@ function AnswerCard({
 
       {mode === "view" && (
         <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy || rewriting || answer.status === "rejected"}
-            onClick={() => send({ decision: "accept" })}
-            className={button}
-          >
-            {t("correct.accept")}
-          </button>
+          {answer.status !== "accepted" && (
+            <button
+              type="button"
+              disabled={busy || rewriting || answer.status === "rejected"}
+              onClick={() => send({ decision: "accept" })}
+              className={button}
+            >
+              {t("correct.accept")}
+            </button>
+          )}
           <button type="button" disabled={busy || rewriting} onClick={() => open("edit")} className={button}>
             {t("correct.edit")}
           </button>

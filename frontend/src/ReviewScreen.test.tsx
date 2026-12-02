@@ -2,9 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { ReviewCard } from "./ReviewCard";
 import { DECISION, REVIEW, aCard, aScan, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
+import { SettingsProvider } from "./settings";
 
 const indexCss = readFileSync(existsSync("src/index.css") ? "src/index.css" : "frontend/src/index.css", "utf8");
 
@@ -915,5 +917,51 @@ describe("adding an offer by its URL", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr[key]);
     expect(screen.queryByText(fr["review.add.added"])).toBeNull();
+  });
+});
+
+describe("accepting an offer and loading counts", () => {
+  it("hides the Interested button immediately while accepting is in flight and when already accepted", async () => {
+    let finishDecision: () => void = () => {};
+    await openScreen({
+      ...reviewRoutes({ to_review: [aCard()] }),
+      [DECISION(1)]: () => new Promise<object>((resolve) => (finishDecision = () => resolve({}))),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: fr["card.interested"] }));
+    expect(screen.queryByRole("button", { name: fr["card.interested"] })).toBeNull();
+
+    finishDecision();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
+
+    cleanup();
+    render(
+      <SettingsProvider>
+        <ReviewCard
+          card={aCard({ state: "accepted" })}
+          onInterested={() => {}}
+          onNotInterested={() => {}}
+          onLater={() => {}}
+          onAlreadyApplied={() => {}}
+          onReread={() => {}}
+        />
+      </SettingsProvider>,
+    );
+    expect(screen.queryByRole("button", { name: fr["card.interested"] })).toBeNull();
+  });
+
+  it("shows no « À revoir · 0 » count badge before cards finish loading", async () => {
+    let resolveToReview: (cards: ReturnType<typeof aCard>[]) => void = () => {};
+    fakeApi({
+      ...reviewRoutes(),
+      [REVIEW("to_review")]: () => new Promise((resolve) => (resolveToReview = resolve)),
+    });
+    render(<App />);
+
+    expect(screen.queryByText(/·\s*0/)).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+
+    resolveToReview([aCard()]);
+    expect(await screen.findByRole("tab", { name: fill(fr["review.tab.to_review"], { n: 1 }) })).toBeTruthy();
   });
 });

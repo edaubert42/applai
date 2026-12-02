@@ -218,6 +218,7 @@ const button = `min-h-13 flex-1 cursor-pointer rounded-pill px-6 font-semibold $
 /** An offer's card, with its decisions, and « Déjà postulé » as a decline in one click. */
 export function ReviewCard({
   card,
+  accepted = card.state === "accepted",
   onInterested,
   onNotInterested,
   onLater,
@@ -226,6 +227,7 @@ export function ReviewCard({
   onClose,
 }: {
   card: Card;
+  accepted?: boolean;
   onInterested: () => void;
   onNotInterested: () => void;
   onLater: () => void;
@@ -300,9 +302,11 @@ export function ReviewCard({
             {t("card.later")}
           </button>
         )}
-        <button type="button" onClick={onInterested} className={`${button} bg-primary text-on-primary hover:brightness-90`}>
-          {t("card.interested")}
-        </button>
+        {!accepted && (
+          <button type="button" onClick={onInterested} className={`${button} bg-primary text-on-primary hover:brightness-90`}>
+            {t("card.interested")}
+          </button>
+        )}
       </div>
     </>
   );
