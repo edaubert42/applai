@@ -112,6 +112,8 @@
   "card.original": "See the original offer",
   "card.fullTextNotRead": "full text not read",
   "card.earlierApplication": "Already applied at {company}: {title} ({status})",
+  "card.quota": "Quota at {company}: {used}/{max} over {days} days",
+  "card.quotaNext": " · next place on {date}",
   "card.earlierApplicationMore": " · {n} applications in all",
   "card.reread": "Read the offer again",
   "card.rereading": "Reading again…",

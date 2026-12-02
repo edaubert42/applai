@@ -112,6 +112,8 @@
   "card.original": "Voir l’offre d’origine",
   "card.fullTextNotRead": "texte complet non lu",
   "card.earlierApplication": "Déjà postulé chez {company} : {title} ({status})",
+  "card.quota": "Quota chez {company} : {used}/{max} sur {days} jours",
+  "card.quotaNext": " · prochaine place le {date}",
   "card.earlierApplicationMore": " · {n} candidatures au total",
   "card.reread": "Relire l’offre",
   "card.rereading": "Nouvelle lecture en cours…",
