@@ -164,7 +164,7 @@ def _reply(
         page: dict[str, Any] = {
             "object": "page",
             "id": f"p-{len(notion.rows) + 1}",
-            "properties": body["properties"],
+            "properties": {name: _as_read(value) for name, value in body["properties"].items()},
         }
         if "icon" in body:
             page["icon"] = body["icon"]
@@ -179,6 +179,15 @@ def _reply(
                     row["icon"] = body["icon"]
                 return 200, row
     return 404, {"object": "error", "code": "object_not_found"}
+
+
+def _as_read(written: dict[str, Any]) -> dict[str, Any]:
+    """A property as the API returns it once written: with its type and the parts' plain_text."""
+    (kind, value), *_ = written.items()
+    if isinstance(value, list):
+        parts = cast(list[dict[str, Any]], value)
+        value = [{**part, "plain_text": part["text"]["content"]} for part in parts]
+    return {"type": kind, kind: value}
 
 
 def _page(rows: list[dict[str, Any]], start: int) -> dict[str, Any]:
@@ -969,3 +978,103 @@ def test_second_page_query_failure_writes_nothing_and_retry_updates_once(
     assert notion.requests[-1][0] == f"/v1/pages/{second_id}"
     status = last_write_status(data_dir)
     assert status.last_error is None and status.last_ok_at is not None
+
+
+def _sent_application(
+    engine: Engine, title: str, url: str, *, letter: bool | None = None, company: str = "Brindille"
+) -> int:
+    """A sent application of a fictional offer; letter says whether its form got a letter."""
+    application = Application(user_id=1, offer_id=0, state=ApplicationState.SENT)
+    if letter is not None:
+        application.form_fields = [
+            {"label": "CV", "type": "file", "required": True, "options": []},
+            {"label": "Lettre", "type": "file", "required": False, "options": []},
+        ]
+        application.fill_plan = [
+            {"field": 0, "kind": "attach", "value": "cv"},
+            {"field": 1, "kind": "attach", "value": "cover_letter"},
+        ]
+        application.filled_fields = [
+            {"field": 0, "file": "cv.pdf"},
+            {"field": 1, "file": "cover_letter.pdf" if letter else None},
+        ]
+    with Session(engine) as session:
+        offer = Offer(user_id=1, url=url, title=title, company=company)
+        session.add(offer)
+        session.flush()
+        application.offer_id = offer.id
+        session.add(application)
+        session.commit()
+        return application.id
+
+
+def test_the_written_title_has_no_gender_marker_but_the_row_is_still_matched_by_it(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    offers = (
+        ("Data Engineer (H/F)", DATA_ENGINEER, "Brindille"),
+        ("Chargé(e) de projet F/H", ANALYST, "Casoar"),
+        ("Data/ML Engineer", ML_ENGINEER, "Verger"),
+    )
+    for title, url, company in offers:
+        app_id = _sent_application(engine, title, url, company=company)
+        write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    titles = [row["properties"]["Poste"]["title"][0]["text"]["content"] for row in notion.rows]
+    assert titles == ["Data Engineer", "Chargé de projet", "Data/ML Engineer"]
+
+    # The row exists under its marked title: the offer is found by it, not duplicated.
+    notion.rows = [_row(ML_ENGINEER, "Data/ML Engineer (H/F)", "Brindille", "À faire")]
+    other = "https://board.example.org/jobs/ml"
+    app_id = _sent_application(engine, "Data/ML Engineer (H/F)", other)
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    assert len(notion.rows) == 1 and notion.methods[-1] == "PATCH"
+
+
+def test_cover_letter_property_is_checked_when_a_letter_was_attached_and_unchecked_otherwise(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  cover_letter: Lettre\n")
+    notion.rows.clear()
+    cases = [
+        (True, DATA_ENGINEER, "Brindille"),
+        (False, ANALYST, "Casoar"),
+        (None, ML_ENGINEER, "V"),
+    ]
+    for letter, url, company in cases:
+        app_id = _sent_application(engine, "Data Engineer", url, letter=letter, company=company)
+        write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    boxes = [row["properties"]["Lettre"]["checkbox"] for row in notion.rows]
+    assert boxes == [True, False, False]
+
+
+def test_without_cover_letter_configured_the_request_holds_no_such_property(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER, letter=True)
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    assert set(notion.requests[-1][2]["properties"]) == {"Poste", "Entreprise", "Lien", "Statut"}
+
+
+def test_a_notion_500_keeps_the_application_sent_and_the_retries_leave_one_row(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  cover_letter: Lettre\n")
+    notion.rows.clear()
+    app_id = _sent_application(engine, "Data Engineer (H/F)", DATA_ENGINEER, letter=True)
+    notion.write_answer = (500, {"object": "error", "message": "upstream-secret"})
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    status = last_write_status(data_dir)
+    assert status.last_error is not None and "500" in status.last_error
+    assert "upstream-secret" not in status.last_error and notion.rows == []
+    with Session(engine) as session:
+        assert session.get_one(Application, app_id).state == ApplicationState.SENT
+
+    notion.write_answer = None
+    for _ in range(2):  # the second retry finds the row the first created and updates it
+        write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    assert len(notion.rows) == 1
+    assert notion.rows[0]["properties"]["Poste"]["title"][0]["text"]["content"] == "Data Engineer"
+    assert notion.methods.count("PATCH") == 1 and last_write_status(data_dir).last_error is None
