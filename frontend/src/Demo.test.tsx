@@ -126,7 +126,7 @@ describe("the demo", () => {
     await openValidation(w);
 
     expect(screen.getByRole("button", { name: w["validation.resume"] })).toBeTruthy();
-    for (const name of ["validation.authorize_send", "validation.send_authorized", "validation.mark_sent"] as const) {
+    for (const name of ["validation.all_good", "validation.send_authorized", "validation.mark_sent"] as const) {
       expect(screen.queryByRole("button", { name: w[name] })).toBeNull();
     }
   });
@@ -137,7 +137,7 @@ describe("the demo", () => {
     fireEvent.click(await screen.findByRole("button", { name: fr["validation.open"] }));
     await screen.findByRole("heading", { name: "Analyste logistique" });
 
-    expect(screen.getByRole("button", { name: fr["validation.authorize_send"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: fr["validation.all_good"] })).toBeTruthy();
     expect(screen.getByRole("button", { name: fr["validation.mark_sent"] })).toBeTruthy();
   });
 });

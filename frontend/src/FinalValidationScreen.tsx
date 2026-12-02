@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DROP_REASONS, api, type FormReview, type Row } from "./api";
+import { ApiError, DROP_REASONS, api, type FormReview, type Row } from "./api";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
 import Paragraphs from "./Paragraphs";
@@ -41,7 +41,8 @@ export default function FinalValidationScreen({
   const [failed, setFailed] = useState(id === null);
   const [corrected, setCorrected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
-  const [actionFailed, setActionFailed] = useState(false);
+  // Why the last action failed, in the candidate's language.
+  const [actionFailed, setActionFailed] = useState<string | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
   // Bumped when a fill again ends, so the browser fetches the new tab's screenshot.
   const [shot, setShot] = useState(0);
@@ -83,10 +84,16 @@ export default function FinalValidationScreen({
   function run(work: () => Promise<void>, after: () => void) {
     if (busy) return;
     setBusy(true);
-    setActionFailed(false);
+    setActionFailed(null);
     work().then(
       () => { setBusy(false); after(); },
-      () => { setBusy(false); setActionFailed(true); },
+      (error: unknown) => {
+        setBusy(false);
+        // A refusal the API words with a message code, or a failure with no reason to show.
+        const code = error instanceof ApiError && typeof error.detail === "string" ? error.detail : "";
+        setActionFailed(lookup(`message.${code}`) ?? t("validation.action_failed"));
+        if (code === "validation_stale" && id !== null) api.formReview(id).then(setReview, () => {});
+      },
     );
   }
 
@@ -96,6 +103,8 @@ export default function FinalValidationScreen({
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
   const canFillAgain =review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
+  const canAuthorize = review !== null && ["reviewed", "form_checked", "validated"].includes(review.state);
 
   return (
     <div className="mx-auto max-w-215 space-y-6">
@@ -236,40 +245,28 @@ export default function FinalValidationScreen({
 
           {preview && <PdfDialog id={id} slot={preview.slot} name={preview.name} onClose={closePreview} />}
 
-          {actionFailed && <p role="alert" className="text-minus">{t("validation.action_failed")}</p>}
+          {actionFailed && <p role="alert" className="text-minus">{actionFailed}</p>}
 
           <div className="flex flex-wrap items-center gap-3">
-            {review.state === "reviewed" && (
+            {/* The demo sends nothing (ADR 0003): the API refuses these anyway. */}
+            {!demo && canAuthorize && (review.send_authorized ? (
+              <button type="button" disabled className={button}>{t("validation.send_authorized")}</button>
+            ) : !review.fill_again && (
               <button
                 type="button" disabled={busy} className={button}
                 onClick={() => {
                   const labels = review.fields.filter((f) => corrected.includes(f.field)).map((f) => f.label);
-                  run(() => api.formChecked(id, labels), () => setReview((old) => old && { ...old, state: "form_checked" }));
+                  run(
+                    () => api.validateAndAuthorize(id, review.state, labels),
+                    () => setReview((old) => old && { ...old, state: "validated", send_authorized: true, send_error: null }),
+                  );
                 }}
               >
-                {t("validation.form_checked")}
+                {t("validation.all_good")}
               </button>
-            )}
-            {review.state === "form_checked" && (
-              <button type="button" disabled={busy} className={button} onClick={() => run(() => api.validateApplication(id), () => setReview((old) => old && { ...old, state: "validated" }))}>
-                {t("validation.validate")}
-              </button>
-            )}
-            {review.state === "validated" && (
-              <>
-                {/* The demo sends nothing (ADR 0003): the API refuses both anyway. */}
-                {!demo && (
-                  <>
-                    <button
-                      type="button" disabled={busy || review.send_authorized || review.fill_again} className={button}
-                      onClick={() => run(() => api.authorizeSend(id), () => setReview((old) => old && { ...old, send_authorized: true, send_error: null }))}
-                    >
-                      {t(review.send_authorized ? "validation.send_authorized" : "validation.authorize_send")}
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => run(() => api.markSent(id), onDone)} className={button}>{t("validation.mark_sent")}</button>
-                  </>
-                )}
-              </>
+            ))}
+            {!demo && review.state === "validated" && (
+              <button type="button" disabled={busy} onClick={() => run(() => api.markSent(id), onDone)} className={button}>{t("validation.mark_sent")}</button>
             )}
             {canFillAgain && (
               <button

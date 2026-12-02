@@ -440,7 +440,7 @@ async function requestEmpty(method: string, path: string, body?: unknown): Promi
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new ApiError(method, path, response.status);
+  if (!response.ok) throw new ApiError(method, path, response.status, await detailOf(response));
 }
 
 /** GET /api/health: demo is true when ApplAI runs as the public demo (applai demo). */
@@ -484,10 +484,10 @@ export const api = {
     if (!response.ok) throw new ApiError("GET", path, response.status);
     return response.blob();
   },
-  formChecked: (id: number, corrected_fields: string[], note?: string) =>
-    requestEmpty("POST", `/api/applications/${id}/form-checked`, note ? { corrected_fields, note } : { corrected_fields }),
-  validateApplication: (id: number) => requestEmpty("POST", `/api/applications/${id}/validate`),
-  authorizeSend: (id: number) => requestEmpty("POST", `/api/applications/${id}/authorize-send`),
+  /** « Tout est bon, envoyer »: the form check (reviewed only), final validation and send
+   * authorization still missing from the state the screen shows; a refusal's detail is a message code. */
+  validateAndAuthorize: (id: number, state: string, corrected_fields: string[]) =>
+    requestEmpty("POST", `/api/applications/${id}/validate-and-authorize`, state === "reviewed" ? { state, corrected_fields } : { state }),
   fillAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/fill-again`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
   /** Record a send the candidate already made outside ApplAI: ApplAI sends nothing. */

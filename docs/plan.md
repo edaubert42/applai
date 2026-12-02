@@ -45,7 +45,7 @@ Each call records tokens, estimated cost and duration in the application's trace
 
 - Each level's gate records a label: offer (accept, decline, later + reason), answer and letter (accept, edit with word-level diff + reason, reject and regenerate + reason), form (fields corrected), full application (validated, sent).
 - A level unlocks when its correction rate is at most 10 % over a sliding window **and** at least 20 applications have been checked at that level. It relocks on any invented fact or wrong field.
-- Final validation stays in ApplAI. After it, the candidate either opens the form and sends it themselves (required with a captcha or a consent box) or authorizes ApplAI to send this one application. Automatic sending is allowed only once the full-application level is unlocked.
+- Final validation stays in ApplAI. The screen shows every filled field in full, consent boxes included; one click, « Tout est bon, envoyer », then records the form check, the final validation and the send authorization of this one application, before any send. When the send stops at a captcha, the candidate sends the form themselves and marks it sent. Automatic sending is allowed only once the full-application level is unlocked.
 - Thresholds are settings.
 
 ## Data
