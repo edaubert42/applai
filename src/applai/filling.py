@@ -411,7 +411,7 @@ def _checked_value(
     return value  # options of its own, which the schema checked
 
 
-def _render_cv(
+def write_cv(
     database: Engine, data_dir: Path, application_id: int, profile: Profile,
     offer: tuple[str, str | None, str | None],
 ) -> None:  # fmt: skip
@@ -482,7 +482,7 @@ def plan_fill(
         if profile.cv_sources:
             (data_dir / "applications" / str(application_id) / CV_PDF).unlink(missing_ok=True)
             if any(a.kind == "attach" and a.value == CV for a in actions):
-                _render_cv(database, data_dir, application_id, profile, offer_text)
+                write_cv(database, data_dir, application_id, profile, offer_text)
         planned: list[list[Block]] = []
         if left or found:
             chosen, planned = _asked(runner, database, offer_id, application_id, fields, left,
