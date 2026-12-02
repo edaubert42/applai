@@ -93,6 +93,8 @@ export interface Row {
   review_error: string | null;
   /** Why the last send failed, until the send is authorized again. */
   send_error: string | null;
+  /** The site closed the offer after it was accepted. */
+  offer_closed: boolean;
   /** The agent running on it now (its name), or null. */
   running: string | null;
   /** Why the candidate dropped it; empty for any other application. */
@@ -254,7 +256,7 @@ export interface FormReview {
   url: string; form_url: string | null; state: string; fields: ReviewedField[];
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
-  fill_error: string | null; fill_again: boolean;
+  fill_error: string | null; fill_again: boolean; offer_closed: boolean;
   /** What was kept of an application sent outside ApplAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
 }
@@ -372,14 +374,17 @@ export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type Services = Record<Category, Service[]>;
 
-/** One writing rule kept from a remark on a drafted text (src/applai/correct.py). */
+/**
+ * One writing rule kept from a remark on a drafted text, or a general rule the candidate added,
+ * with no application, title or company and an empty passage (src/applai/correct.py).
+ */
 export interface WritingRule {
   id: number;
   passage: string;
   text: string;
-  application_id: number;
-  title: string;
-  company: string;
+  application_id: number | null;
+  title: string | null;
+  company: string | null;
   created_at: string;
 }
 
@@ -475,6 +480,7 @@ export const api = {
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   writingRules: () => request<WritingRule[]>("GET", "/api/writing-rules"),
+  addWritingRule: (text: string) => request<WritingRule>("POST", "/api/writing-rules", { text }),
   editWritingRule: (id: number, text: string) =>
     request<WritingRule>("PATCH", `/api/writing-rules/${id}`, { text }),
   deleteWritingRule: (id: number) => requestEmpty("DELETE", `/api/writing-rules/${id}`),

@@ -14,6 +14,8 @@ const fill = (template: string, values: Record<string, string>) =>
 
 const scanBar = () => within(screen.getByRole("region", { name: fr["scan.label"] }));
 const header = () => within(screen.getByRole("banner"));
+/** Every state of the chip says "voir les Réglages" in its label; the navigation buttons do not. */
+const CHIP = /voir les Réglages/;
 
 const red = aService({ id: "mailbox", state: "red", hint: "Run applai mail login." });
 const orange = aService({ id: "triage", state: "orange", hint: "Check Claude login, API key, or quota." });
@@ -24,21 +26,58 @@ function openReview(services: Parameters<typeof servicesRoutes>[0]) {
 }
 
 describe("the header's services chip", () => {
-  it("is red with one red service and one orange, counts and names the red one and leads to Réglages", async () => {
+  it("is red with one red service and one orange, counts and names the red one and opens its error", async () => {
     openReview({ sites: [aService()], agents: [orange], mailbox: [red] });
 
     const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    const link = await header().findByRole("link", { name });
-    expect(link.textContent).toBe(fill(fr["services.chip.red"], { n: "1" }));
-    expect(link.getAttribute("title")).toBe(name);
-    expect(link.querySelector(".bg-minus")).not.toBeNull();
-    expect(scanBar().queryByRole("link")).toBeNull();
+    const chip = await header().findByRole("button", { name });
+    expect(chip.textContent).toBe(fill(fr["services.chip.red"], { n: "1" }));
+    expect(chip.getAttribute("title")).toBe(name);
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(chip.querySelector(".bg-minus")).not.toBeNull();
+    expect(scanBar().queryByRole("button", { name })).toBeNull();
     expect(scanBar().queryByText(/en panne/i)).toBeNull();
+  });
 
-    fireEvent.click(link);
+  it("opens the recent errors on a click: each with its time, its service and its French message", async () => {
+    const at = "2026-11-22T09:30:00Z";
+    openReview({
+      sites: [aService({ id: "alert_wttj", state: "orange", last_error: "send_captcha", last_error_at: at })],
+      agents: [orange, aService({ id: "triage", state: "green" })],
+    });
+
+    const chip = await header().findByRole("button", { name: CHIP });
+    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
+    fireEvent.click(chip);
+
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    const items = within(screen.getByRole("list", { name: fr["services.errors"] }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    const time = new Date(at).toLocaleString("fr", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    expect(items).toHaveLength(2);
+    expect(items[0]).toContain(time);
+    expect(items[0]).toContain(fr["settings.service.alert_wttj"]);
+    expect(items[0]).toContain(fr["message.send_captcha"]);
+    expect(items[1]).toContain(fr["settings.service.triage"]);
+    expect(items[1]).toContain("Check Claude login, API key, or quota."); // no error recorded: its hint
+  });
+
+  it("leads to Réglages from the open list, and closes it on a second click", async () => {
+    openReview({ mailbox: [red] });
+
+    const chip = await header().findByRole("button", { name: CHIP });
+    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole("link", { name: fr["nav.settings"] }));
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.settings"]);
     expect(screen.getByRole("button", { name: fr["nav.settings"] }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
+
+    fireEvent.click(chip);
+    expect(screen.getByRole("list", { name: fr["services.errors"] })).toBeTruthy();
+    fireEvent.click(chip);
+    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
   });
 
   it("counts and names every red service", async () => {
@@ -46,33 +85,33 @@ describe("the header's services chip", () => {
     openReview({ sites: [extension], mailbox: [red] });
 
     const names = `${fr["settings.service.extension"]}, ${fr["settings.service.mailbox"]}`;
-    const link = await header().findByRole("link", { name: fill(fr["services.red"], { names }) });
-    expect(link.textContent).toBe(fill(fr["services.chip.red"], { n: "2" }));
+    const chip = await header().findByRole("button", { name: fill(fr["services.red"], { names }) });
+    expect(chip.textContent).toBe(fill(fr["services.chip.red"], { n: "2" }));
   });
 
-  it("is orange with only an orange service, counts it in the singular and leads to Réglages", async () => {
+  it("is orange with only an orange service, counts it in the singular", async () => {
     openReview({ sites: [aService()], agents: [orange] });
 
     const name = fill(fr["services.orange"], { names: fr["settings.service.triage"] });
-    const link = await header().findByRole("link", { name });
-    expect(link.textContent).toBe(fill(fr["services.chip.orange.one"], { n: "1" }));
-    expect(link.querySelector(".bg-unknown")).not.toBeNull();
+    const chip = await header().findByRole("button", { name });
+    expect(chip.textContent).toBe(fill(fr["services.chip.orange.one"], { n: "1" }));
+    expect(chip.querySelector(".bg-unknown")).not.toBeNull();
   });
 
   it("counts several orange services in the plural", async () => {
     openReview({ sites: [aService({ state: "orange" })], agents: [orange] });
 
-    const link = await header().findByRole("link");
-    expect(link.textContent).toBe(fill(fr["services.chip.orange.other"], { n: "2" }));
+    const chip = await header().findByRole("button", { name: CHIP });
+    expect(chip.textContent).toBe(fill(fr["services.chip.orange.other"], { n: "2" }));
   });
 
-  it("is a green dot alone, not a link, when no service is red or orange", async () => {
+  it("is a green dot alone, not a button, when no service is red or orange", async () => {
     openReview({ sites: [aService()], agents: [aService({ id: "triage" })] });
 
     const dot = await header().findByRole("img", { name: fr["services.green"] });
     expect(dot.className).toContain("bg-plus");
     expect(dot.textContent).toBe("");
-    expect(header().queryByRole("link")).toBeNull();
+    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
   });
 
   it("shows no dot when the services' state is unknown", async () => {
@@ -81,7 +120,7 @@ describe("the header's services chip", () => {
 
     await scanBar().findByText(/Dernière recherche/);
     expect(header().queryByRole("img", { name: fr["services.green"] })).toBeNull();
-    expect(header().queryByRole("link")).toBeNull();
+    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
   });
 });
 
@@ -256,7 +295,7 @@ describe("the header's chip stays fresh", () => {
     fireEvent.focus(window);
 
     const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    expect(await header().findByRole("link", { name })).toBeTruthy();
+    expect(await header().findByRole("button", { name })).toBeTruthy();
     expect(servicesCalls(calls)).toBe(2);
   });
 
@@ -282,7 +321,7 @@ describe("the header's chip stays fresh", () => {
     await act(() => vi.advanceTimersByTimeAsync(3_000));
 
     const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    expect(await header().findByRole("link", { name })).toBeTruthy();
+    expect(await header().findByRole("button", { name })).toBeTruthy();
     expect(servicesCalls(calls)).toBe(2);
   });
 });

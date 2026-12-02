@@ -60,6 +60,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.reread import RereadRefused
 from applai.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
+from applai.screening import rescreen_waiting
 from applai.sent import sent_file
 from applai.services import ServicesStatus, services_status
 from applai.settings import SettingsError, extension_id, review_min_score
@@ -798,6 +799,15 @@ def list_writing_rules(session: _Session) -> list[correct.WritingRuleView]:
     return correct.writing_rules(session, LOCAL_USER_ID)
 
 
+@api.post("/writing-rules", status_code=201)
+def create_writing_rule(
+    body: correct.WritingRuleUpdate, session: _Session
+) -> correct.WritingRuleView:
+    """Add a general writing rule, one tied to no application."""
+    with session.begin():
+        return correct.add_writing_rule(session, LOCAL_USER_ID, body)
+
+
 @api.patch("/writing-rules/{rule_id}")
 def update_writing_rule(
     rule_id: int, body: correct.WritingRuleUpdate, session: _Session
@@ -944,6 +954,8 @@ def create_app(
         app.state.data_dir = data_dir
         app.state.engine = engine = open_database(database_dir or data_dir, backup_dir)
         trace.interrupt_runs(engine)  # before the scanner starts a run of this process
+        if not demo:  # a rule added to the profile while ApplAI was off
+            rescreen_waiting(engine, data_dir)
         app.state.scanner = None
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route

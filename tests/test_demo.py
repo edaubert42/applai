@@ -27,7 +27,8 @@ from applai.agents import (
 from applai.bench.triage import DEMO_DIR
 from applai.cli import main
 from applai.database import open_database
-from applai.models import AgentRun
+from applai.models import AgentRun, Application
+from applai.sent import sent_answers, sent_slots
 from applai.trace import OK
 from applai.triage import TAGS
 
@@ -267,3 +268,59 @@ def test_every_demo_application_replays_from_the_recordings_in_the_repository(tm
     assert failed == [], f"no valid recording for {Counter(failed)}: run `applai demo record`"
     assert failures == []
     assert Counter(agent for agent, _ in runs)["review"] == 3
+
+
+def _replayed(
+    tmp_path: Path, answers: bool = True
+) -> tuple[Path, list[str], dict[int, str], list[int]]:
+    """The demo built from the recordings in the repository, in a copy of demo/candidate
+    (without its sent answers when answers is False): its data directory, what failed, the
+    state of each application, and those with files kept as sent."""
+    tmp_path.mkdir(exist_ok=True)
+    engine = open_database(tmp_path)
+    data_dir = shutil.copytree(DEMO_DIR, tmp_path / "candidate")
+    if not answers:
+        (data_dir / demo.SENT_ANSWERS).unlink()
+    try:
+        replay = ReplayBackend(read_recordings(demo.RECORDINGS), max_wait_s=0)
+        failures = demo.run_demo(AgentRunner(replay), engine, data_dir)
+        with Session(engine) as session:
+            rows = session.execute(select(Application.id, Application.state)).all()
+    finally:
+        engine.dispose()
+    states = {i: state for i, state in rows}
+    kept = [i for i in states if sent_slots(data_dir, i) or sent_answers(data_dir, i)]
+    return data_dir, failures, states, kept
+
+
+def test_the_sent_demo_application_keeps_its_cv_letter_and_fictional_answers(tmp_path: Path):
+    data_dir, failures, states, kept = _replayed(tmp_path)
+
+    assert failures == [] and len(kept) == 1
+    assert sent_slots(data_dir, kept[0]) == ["cv", "cover_letter"]  # PDFs, as keep checks
+    answers = sent_answers(data_dir, kept[0])
+    assert answers is not None
+    assert len(answers.questions) == 2 and len(answers.notes) == 1
+    assert {field.group for field in answers.fields} == {
+        "identity",
+        "situation",
+        "links",
+        "short",
+        "consent",
+    }
+    assert any(field.checked for field in answers.fields if field.group == "consent")
+    assert pii.main([str(DEMO_DIR / demo.SENT_ANSWERS)]) == 0
+    assert states[kept[0]] == "sent"
+
+
+def test_a_demo_sent_application_whose_files_cannot_be_kept_stays_reviewed_and_is_named(
+    tmp_path: Path,
+):
+    _, failures, states, _ = _replayed(tmp_path / "whole")
+
+    _, failed, after, kept = _replayed(tmp_path / "failed", answers=False)
+
+    assert len(failed) == 1 and demo.SENT_ANSWERS in failed[0] and failures == []
+    assert list(after.values()).count("sent") == list(states.values()).count("sent") - 1
+    assert list(after.values()).count("reviewed") == list(states.values()).count("reviewed") + 1
+    assert kept == []  # nothing half kept

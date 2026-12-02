@@ -70,7 +70,7 @@ def test_task_template_has_optional_screen_and_target_sections():
     assert "## Screen" in task and "## Target" in task
     for name in screenshot.SCREENS:
         assert name in task
-    assert screenshot.screen_from_issue(task) == screenshot.DEFAULT_SCREEN
+    assert screenshot.screen_from_issue(task) is None
     assert review_target.target_url_from_issue(task) is None
 
 

@@ -22,7 +22,7 @@ import math
 from collections.abc import Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from importlib.metadata import version
 from pathlib import Path
@@ -35,8 +35,8 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
-from applai.screening import REMOTE
-from applai.text import slugify
+from applai.screening import CLOSED, REMOTE, set_aside
+from applai.text import fold, slugify
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
@@ -52,6 +52,13 @@ IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
 # How Google's consent page opens, in lowercase, in the languages of the candidate's alerts.
 _CONSENT_WALLS = ("before you continue to google", "avant d'accéder à google",
                   "avant de continuer sur google")  # fmt: skip
+_RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
+# What a page says when it no longer takes applications, folded (applai.text.fold).
+_CLOSED_MARKERS = tuple(
+    fold(marker)
+    for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
+                   "offre expirée", "cette offre a expiré", "offre pourvue")
+)  # fmt: skip
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
 _BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquote", "pre",
            "h1", "h2", "h3", "h4", "h5", "h6"}  # fmt: skip
@@ -69,6 +76,7 @@ class Details:
     work_mode: str | None = None  # only remote: schema.org has no hybrid
     years_required: int | None = None
     logos: tuple[str, ...] = ()
+    closed: bool = False  # the posting ended (validThrough) or the page says it is closed
 
 
 @dataclass
@@ -123,6 +131,12 @@ def on_linkedin(url: str) -> bool:
     return host == "linkedin.com" or host.endswith(".linkedin.com")
 
 
+def on_jobteaser(url: str) -> bool:
+    """Whether an offer is JobTeaser's, whose pages the extension reads (EXTENSION_SITES)."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    return host == "jobteaser.com" or host.endswith(".jobteaser.com")
+
+
 def read_by_extension(url: str) -> bool:
     """Whether an offer's page is read by the ApplAI extension, not over HTTP (applai.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
@@ -160,7 +174,10 @@ def describe_offer(
     candidates = [urljoin(base, url) for url in (*details.logos, "/favicon.ico")]
     offer.logo = download_logo(http, offer.company, candidates, data_dir / LOGOS_DIR)
     offer.detail_error = None
-    move(session, offer, OfferState.DESCRIBED, Actor.WATCH)
+    if details.closed:  # a closed offer never reaches Triage
+        set_aside(session, offer, CLOSED)
+    else:
+        move(session, offer, OfferState.DESCRIBED, Actor.WATCH)
 
 
 def page_answered(status: int) -> str:
@@ -173,9 +190,14 @@ def offer_removed(error: str | None) -> bool:
     return error in (page_answered(404), page_answered(410))
 
 
+def read_details(http: httpx2.Client, url: str) -> Details:
+    """What the page at url says, or PageError; the caller's offer is not touched."""
+    return _read(http, url)[1]
+
+
 def read_description(http: httpx2.Client, url: str) -> str:
     """The text of the page at url, or PageError; the caller's offer is not touched."""
-    return _read(http, url)[1].description
+    return read_details(http, url).description
 
 
 def read_page(html: str) -> Details:
@@ -183,7 +205,8 @@ def read_page(html: str) -> Details:
     page = _Page.of(html)
     posting = next((item for block in page.json_ld for item in _postings(_json(block))), None)
     if posting is None:
-        return Details(page.text(), logos=(*page.og_images, *page.icons))
+        text = page.text()
+        return Details(text, logos=(*page.og_images, *page.icons), closed=_closed(text, None))
     organization = posting.get("hiringOrganization")
     logo = _at(organization, "logo")
     location_type = posting.get("jobLocationType")
@@ -196,7 +219,20 @@ def read_page(html: str) -> Details:
         work_mode=REMOTE if "TELECOMMUTE" in map(str.upper, _strings(location_type)) else None,
         years_required=_years(posting.get("experienceRequirements")),
         logos=(*_strings(_at(logo, "url") or logo), *page.og_images, *page.icons),
+        closed=_closed(page.text(), posting.get("validThrough")),
     )
+
+
+def _closed(text: str, valid_through: Any) -> bool:
+    """Whether a posting's validThrough is before today (UTC), or its page text says it closed."""
+    ended = _string(valid_through)
+    try:
+        if ended and date.fromisoformat(ended[:10]) < datetime.now(UTC).date():
+            return True
+    except ValueError:
+        pass  # not a date: the text still tells
+    folded = f" {fold(text.replace(_RIGHT_QUOTE, "'"))} "
+    return any(f" {marker} " in folded for marker in _CLOSED_MARKERS)
 
 
 def _description(page: str, posting: str) -> str:
@@ -233,7 +269,7 @@ def _parse(url: str, html: str) -> tuple[str, Details]:
 
 def is_consent_wall(text: str) -> bool:
     """Whether text is Google's consent page, which a request without cookies gets."""
-    text = text.replace("\N{RIGHT SINGLE QUOTATION MARK}", "'").lower()
+    text = text.replace(_RIGHT_QUOTE, "'").lower()
     return any(opening in text for opening in _CONSENT_WALLS)
 
 

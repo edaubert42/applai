@@ -131,6 +131,11 @@ export default function FinalValidationScreen({
               )}
             </div>
           )}
+          {canDrop && review.offer_closed && (
+            <p role="note" className="rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
+              {t("applications.offer_closed")}
+            </p>
+          )}
           {review.send_error && (
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
           )}
@@ -288,6 +293,7 @@ export default function FinalValidationScreen({
               <DeclinePanel
                 kind="drop"
                 reasons={DROP_REASONS}
+                initial={review.offer_closed ? ["offer_closed"] : undefined}
                 onCancel={() => setConfirmDrop(false)}
                 onSave={(reasons, note) => run(() => api.dropApplication(id, reasons, note || undefined), onDone)}
               />

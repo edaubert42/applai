@@ -15,6 +15,7 @@ from test_filling import (  # type: ignore[import-not-found]
     CV_BYTES,
     EXTENSION,
     EXTENSION_ID,
+    PNG,
     QUESTION,
     _application,  # pyright: ignore[reportPrivateUsage]
     _client,  # pyright: ignore[reportPrivateUsage]
@@ -205,7 +206,8 @@ def test_planned_blocks_are_inserted_in_their_section_and_served_reported_and_re
     with _client(data_dir) as client:
         [fill] = client.get("/api/browser/fills", headers=EXTENSION).json()
         sent = client.post(f"/api/browser/fills/{application_id}", headers=EXTENSION,
-                           json={"fields": _report(EXPECTED, len(expanded))})  # fmt: skip
+                           json={"fields": _report(EXPECTED, len(expanded)),
+                                 "screenshot": PNG})  # fmt: skip
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     application = _get(engine, application_id)
@@ -280,7 +282,7 @@ def test_a_form_with_one_block_per_section_gets_every_cv_entry_added_and_filled(
             finally:
                 browser.close()
         sent = client.post(f"/api/browser/fills/{application_id}", headers=EXTENSION,
-                           json={"fields": filled})  # fmt: skip
+                           json={"fields": filled, "screenshot": PNG})  # fmt: skip
 
     assert blocks == 5  # 3 experiences, 2 degrees: 3 blocks added
     assert sent.status_code == 204

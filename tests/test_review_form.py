@@ -181,7 +181,7 @@ def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
     app_id = _application(engine, state="answers_checked", fill_plan=PLAN)
     with _client(data_dir, AgentError("review", FailureKind.TIMEOUT), _ok([])) as client:
         r = client.post(f"/api/browser/fills/{app_id}", headers=EXTENSION,
-                        json={"fields": CLEAN_FILLED})  # fmt: skip
+                        json={"fields": CLEAN_FILLED, "screenshot": PNG_B64})  # fmt: skip
         assert r.status_code == 204
         first = client.get(f"/api/applications/{app_id}/review").json()
         assert first["state"] == "filled" and first["problems"] is None

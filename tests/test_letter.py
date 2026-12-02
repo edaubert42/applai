@@ -2,6 +2,7 @@
 
 import io
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -61,9 +62,9 @@ def _checked(engine: Engine, description: str | None, letter: str) -> int:
     return application_id
 
 
-def _plan(data_dir: Path, engine: Engine, application_id: int) -> None:
+def _plan(data_dir: Path, engine: Engine, application_id: int, now: datetime = NOON) -> None:
     plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id,
-              load_profile(data_dir), clock=lambda: NOON)  # fmt: skip
+              load_profile(data_dir), clock=lambda: now)  # fmt: skip
 
 
 def _pdf(data_dir: Path, application_id: int) -> PdfReader:
@@ -123,6 +124,33 @@ def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_withou
 
     text = _pdf(data_dir, application_id).pages[0].extract_text()
     assert "Objet : Ingénieur data" in text and "H/F" not in text and "(e)" not in text
+
+
+@pytest.mark.parametrize(
+    ("day", "dated"),
+    [(1, "le 1er mars 2027"), (2, "le 2 mars 2027"), (11, "le 11 mars 2027")],
+    ids=["first", "second", "eleventh"],
+)  # fmt: skip
+def test_a_french_letter_writes_the_first_of_the_month_as_1er(
+    data_dir: Path, engine: Engine, day: int, dated: str
+):
+    application_id = _checked(engine, None, _letter("fr", FIRST))
+
+    _plan(data_dir, engine, application_id, datetime(2027, 3, day, 12, 0, tzinfo=UTC))
+
+    text = " ".join(_pdf(data_dir, application_id).pages[0].extract_text().split())
+    assert f"Lyon, {dated}" in text
+
+
+def test_an_english_letter_writes_the_first_of_the_month_as_a_plain_number(
+    data_dir: Path, engine: Engine
+):
+    application_id = _checked(engine, ENGLISH, _letter("en", "I built delivery forecasts."))
+
+    _plan(data_dir, engine, application_id, datetime(2027, 3, 1, 12, 0, tzinfo=UTC))
+
+    text = " ".join(_pdf(data_dir, application_id).pages[0].extract_text().split())
+    assert "Lyon, 1 March 2027" in text
 
 
 def test_a_letter_over_one_page_fails_filling_and_a_shorter_one_succeeds_on_retry(

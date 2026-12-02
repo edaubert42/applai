@@ -33,7 +33,8 @@ def render_letter(
     identity: Identity, company: str, title: str, text: str, lang: Lang, day: date
 ) -> RenderedCv:
     """The PDF of the letter text (paragraphs split by a blank line) written on day."""
-    date_text = f"{day.day} {_MONTHS[lang][day.month - 1]} {day.year}"
+    first = "1er" if lang == "fr" and day.day == 1 else str(day.day)
+    date_text = f"{first} {_MONTHS[lang][day.month - 1]} {day.year}"
     paragraphs = [block for block in text.strip().split("\n\n") if block.strip()]
     environment = Environment(loader=PackageLoader("applai"), autoescape=True)
     html = environment.get_template("letter.html.j2").render(

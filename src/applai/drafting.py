@@ -95,9 +95,10 @@ the candidate's targets, base answers, and the facts about the candidate you may
   following every remark and instruction.
 - short, when given: write the cover_letter again as a shorter version, 150 to 200 words in
   all, keeping 3 to 4 paragraphs, cited sentences, and no address, greeting or sign-off.
-- writing_rules, when given: writing rules from the candidate's past remarks (each with its
-  passage and text). Follow every rule, but a rule never allows a sentence without a valid
-  fact from the fact list.
+- writing_rules, when given: the candidate's writing rules, each with its passage and text.
+  A rule from a past remark names the passage it was about; a rule with no passage holds for
+  every text. Follow every rule, but a rule never allows a sentence without a valid fact
+  from the fact list.
 
 Each sentence is {"text": ..., "facts": [...]}: facts lists the ids ("F3") of the facts the
 sentence relies on, at least one. A sentence no fact backs is not written. Never write a

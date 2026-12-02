@@ -21,6 +21,7 @@ OFFER_MOVES = {
     ("described", "triaged"): "triage",
     ("described", "screened_out"): "watch",  # a rule found after Triage (#107)
     ("triaged", "screened_out"): "watch",  # a rule found on a re-read text (#167)
+    ("later", "screened_out"): "watch",  # likewise: a closed page, a new profile rule (#415)
     ("triaged", "accepted"): "candidate",
     ("triaged", "declined"): "candidate",
     ("triaged", "later"): "candidate",
