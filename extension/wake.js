@@ -7,5 +7,11 @@ window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== window.location.origin) return;
   if (Object.keys(event.data ?? {}).join() !== "type") return;
   if (event.data.type !== "applai-wake" && event.data.type !== "applai-reload") return;
-  chrome.runtime.sendMessage({ type: event.data.type }).catch(() => { /* the alarm still starts the fill */ });
+  try {
+    chrome.runtime.sendMessage({ type: event.data.type }).catch(() => { /* the alarm still starts the fill */ });
+  } catch {
+    // After the extension reloaded, this script is orphaned and sendMessage throws: it reaches nothing. A reload
+    // then reloads the page, where the new script takes over; a wake is dropped, the alarm still starts the fill.
+    if (event.data.type === "applai-reload") window.location.reload();
+  }
 });

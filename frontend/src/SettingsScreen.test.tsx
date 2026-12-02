@@ -186,7 +186,10 @@ describe("the Settings page", () => {
       return { ...opened, shown };
     }
 
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
 
     it("shows on the extension's row when its hint is reload_extension, with the hint", async () => {
       await openWith(lost);
@@ -209,7 +212,6 @@ describe("the Settings page", () => {
 
       expect(post.mock.calls).toEqual([[{ type: "applai-reload" }, window.location.origin]]);
       expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-      post.mockRestore();
     });
 
     it("asks the services again 10 s later: still not connected, the row says so and keeps its hint", async () => {
@@ -256,7 +258,6 @@ describe("the Settings page", () => {
         [{ type: "applai-reload" }, window.location.origin],
         [{ type: "applai-reload" }, window.location.origin],
       ]);
-      post.mockRestore();
     });
   });
 

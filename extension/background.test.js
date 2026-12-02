@@ -1305,7 +1305,7 @@ async function pageWith() {
   await import(`./wake.js?page=${started++}`);
   const post = (data, { from = page, origin = page.location.origin } = {}) =>
     page.dispatchEvent(Object.assign(new Event("message"), { data, source: from, origin }));
-  return { post, relayed, done: () => { globalThis.window = real.window; globalThis.chrome = real.chrome; } };
+  return { post, relayed, location: page.location, done: () => { globalThis.window = real.window; globalThis.chrome = real.chrome; } };
 }
 
 test("the page's wake is relayed to the background, as it is and nothing more", async () => {
@@ -1357,6 +1357,19 @@ test("a page whose background does not answer relays without an error", async ()
     globalThis.chrome.runtime.sendMessage = async () => { throw new Error("Could not establish connection"); };
     page.post({ type: "applai-wake" });
     await new Promise((resolve) => setTimeout(resolve, 5)); // an unhandled rejection would fail the run
+  } finally { page.done(); }
+});
+
+test("an orphaned page script after a reload throws nothing: a reload reloads the page, a wake is dropped", async () => {
+  const page = await pageWith();
+  try {
+    let reloads = 0;
+    page.location.reload = () => { reloads++; };
+    globalThis.chrome.runtime.sendMessage = () => { throw new Error("Extension context invalidated."); };
+    page.post({ type: "applai-wake" });
+    assert.equal(reloads, 0);
+    page.post({ type: "applai-reload" });
+    assert.equal(reloads, 1);
   } finally { page.done(); }
 });
 

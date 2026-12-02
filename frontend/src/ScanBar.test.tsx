@@ -7,6 +7,7 @@ import fr from "./locales/fr.json";
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const fill = (template: string, values: Record<string, string>) =>
@@ -101,7 +102,6 @@ describe("the header's services chip", () => {
     const items = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([expect.stringContaining(fr["settings.service.mailbox"])]);
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-    post.mockRestore();
   });
 
   it("counts and names every red service", async () => {
