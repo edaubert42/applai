@@ -94,10 +94,13 @@ export async function readForm(root, open = true) {
       press(widget.input, "ArrowDown");
     } else if (!click(widget.node)) return [];
     let options = [];
-    for (let waited = 0; !options.length && waited <= LOADED_WITHIN_MS; waited += 100) {
-      if (waited) await new Promise((resolve) => setTimeout(resolve, 100));
+    // Real time, not steps: an inactive tab's timers fire once a second at most.
+    const until = Date.now() + LOADED_WITHIN_MS;
+    while (true) {
       const list = listOf(widget);
       options = list && shown(list) ? [...list.querySelectorAll('[role="option"]')].filter(shown) : [];
+      if (options.length || Date.now() >= until) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const read = options.map(words).filter(Boolean);
     press(widget.input ?? widget.node, "Escape");
@@ -123,7 +126,7 @@ export async function readForm(root, open = true) {
     if (added.has(section) || hasField(section)) continue;
     added.add(section);
     if (!click(add)) continue;
-    for (let waited = 0; !hasField(section) && waited < LOADED_WITHIN_MS; waited += 100) {
+    for (const until = Date.now() + LOADED_WITHIN_MS; !hasField(section) && Date.now() < until;) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }

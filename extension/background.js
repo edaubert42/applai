@@ -14,6 +14,8 @@ const RELOAD = "applai-reload"; // the type of the message its Relancer button s
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
 const CLICKED_WITHIN_MS = 10_000; // an offer's « Postuler » clicked, then it is reported as no form
+const READ_WITHIN_MS = 90_000; // a form's capture, then it is reported as not read
+const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"];
 
@@ -179,9 +181,9 @@ export async function readForms(fetch = globalThis.fetch, browser = globalThis.c
   for (const { application_id, url, page } of forms) {
     let path = "", body;
     try {
-      body = page
-        ? await onPage(application_id, url, page, browser, wait, async (tab) => ({ ...(await fieldsIn(tab, browser, wait)), page }))
-        : await readIn(application_id, url, browser, wait);
+      body = await within(READ_WITHIN_MS, page
+        ? onPage(application_id, url, page, browser, wait, async (tab) => ({ ...(await fieldsIn(tab, browser, wait)), page }))
+        : readIn(application_id, url, browser, wait));
     } catch (error) {
       const known = ["not_allowed", "not_loaded", "sign_in_needed"];
       const reason = known.includes(error?.message) ? error.message : "not_read";
@@ -195,6 +197,15 @@ export async function readForms(fetch = globalThis.fetch, browser = globalThis.c
     // Page 1's tab is kept for the fill only once ApplAI has taken the post.
     if (!page && body.page && !sent?.ok) await dropTab(application_id, browser);
   }
+}
+
+// The work's result, or not_read once ms have passed: a capture that never ends must not hold the
+// round. The work is not cancelled; it closes its own tab when it ends and its result is dropped.
+function within(ms, work) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("not_read")), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }
 
 // Open url in an inactive ApplAI tab, or use the tab given, run work there once it has loaded,
@@ -683,14 +694,16 @@ function onAllowedHost(url) {
 if (globalThis.chrome?.alarms) {
   // Chrome may clear alarms when it restarts: set the minute's one again when it is missing.
   chrome.alarms.get(READ).then((alarm) => alarm ?? chrome.alarms.create(READ, { periodInMinutes: 1 }));
-  let reading = false; // a minute may not be enough to read every form: never two rounds at once
+  // A minute may not be enough to read every form: never two rounds at once, unless one has run
+  // for 5 min, which is then stuck.
+  let reading = null;
   const round = async (steps) => {
-    if (reading) return;
-    reading = true;
+    if (reading && Date.now() - reading.at < ROUND_WITHIN_MS) return;
+    const mine = (reading = { at: Date.now() });
     try {
       for (const step of steps) await step();
     } finally {
-      reading = false;
+      if (reading === mine) reading = null; // a stuck round ending does not unlock a newer one
     }
   };
   const ALL = [readPages, readApplyPages, clickApplyPages, readForms, fillForms, sendForms, reportTabs];
