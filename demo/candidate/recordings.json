@@ -1,4 +1,31 @@
 {
+  "cv_tailoring:4480ca3d52d8e96811ed7674e9d217b06359e7669f8789d6286e2f0be3ec36b9": {
+    "output": {
+      "changes": [
+        {
+          "facts": [],
+          "op": "reorder",
+          "order": [
+            1,
+            0,
+            2
+          ],
+          "path": "skills",
+          "text": null
+        }
+      ],
+      "headline": "Data engineer",
+      "photo": "with",
+      "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
+    },
+    "usage": {
+      "cost_usd": 0.10558,
+      "duration_ms": 9759,
+      "input_tokens": 11081,
+      "model": "claude-opus-5-5",
+      "output_tokens": 847
+    }
+  },
   "cv_tailoring:b45b69fd8b91f2482d865686dc838f26c2d0fa979d37b13ad5be5c59cb8cb172": {
     "output": {
       "changes": [],
