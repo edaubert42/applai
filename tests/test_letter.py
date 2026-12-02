@@ -111,6 +111,21 @@ def test_an_english_offers_letter_has_its_date_and_subject_in_english(
     )  # fmt: skip
 
 
+def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_without_h_f(
+    data_dir: Path, engine: Engine
+):
+    application_id = _checked(engine, None, _letter("fr", FIRST))
+    with Session(engine) as session, session.begin():
+        session.get_one(Offer, _get(engine, application_id).offer_id).title = (
+            "Ingénieur(e) data H/F"
+        )
+
+    _plan(data_dir, engine, application_id)
+
+    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    assert "Objet : Ingénieur data" in text and "H/F" not in text and "(e)" not in text
+
+
 def test_a_letter_over_one_page_fails_filling_and_a_shorter_one_succeeds_on_retry(
     data_dir: Path, engine: Engine
 ):

@@ -128,7 +128,7 @@ def test_file_preview_serves_planned_pdfs_and_returns_404_when_unplanned_or_miss
     assert "CV_Jeanne_Dupont.pdf" in cv.headers["content-disposition"] and cv.content == CV_BYTES
     assert letter.status_code == 200 and letter.headers["content-type"] == "application/pdf"
     assert letter.headers["content-disposition"].startswith("inline;")
-    assert "cover_letter.pdf" in letter.headers["content-disposition"]
+    assert "Lettre_de_motivation_Jeanne_Dupont.pdf" in letter.headers["content-disposition"]
     assert letter.content == LETTER_BYTES
     assert client.get(f"/api/applications/{cv_only}/files/cover_letter").status_code == 404
     assert client.get(f"/api/applications/{missing_file}/files/cover_letter").status_code == 404
