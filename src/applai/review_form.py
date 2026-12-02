@@ -213,9 +213,10 @@ def review_form(
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED]),
         ).order_by(DraftAnswer.field_index))  # fmt: skip
         fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
-        answers = [{"field_index": a.field_index, "kind": a.kind, "label": a.label,
-                    "text": a.edited_text or a.text} for a in checked]  # fmt: skip
-        payload = {
+        answers: list[dict[str, Any]] = [{"field_index": a.field_index, "kind": a.kind,
+                                          "label": a.label, "text": a.edited_text or a.text}
+                                         for a in checked]  # fmt: skip
+        payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
             "profile": {

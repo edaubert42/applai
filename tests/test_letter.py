@@ -116,9 +116,8 @@ def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_withou
 ):
     application_id = _checked(engine, None, _letter("fr", FIRST))
     with Session(engine) as session, session.begin():
-        session.get_one(Offer, _get(engine, application_id).offer_id).title = (
-            "Ingénieur(e) data H/F"
-        )
+        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer.title = "Ingénieur(e) data H/F"
 
     _plan(data_dir, engine, application_id)
 

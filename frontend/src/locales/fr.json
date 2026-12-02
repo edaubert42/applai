@@ -433,6 +433,8 @@
   "message.cv_no_photo": "la photo n’est pas connue pour cette offre, le CV n’en a pas.",
   "message.cv_no_photo_file": "aucun fichier photo {detail}, le CV n’a pas de photo.",
   "message.required_empty": "Champ obligatoire vide.",
+  "message.cv_title_not_tailored": "La ligne de titre du CV joint n’est pas adaptée à l’offre.",
+  "message.gender_marker": "Le texte porte la marque de genre de l’offre (H/F, (e)…).",
   "message.not_judged": "le contrôle de la rédaction n’a pas relu cette réponse.",
   "message.judge_sentence": "phrase {detail}",
   "message.judge_unsupported": "la phrase {detail} n’est pas justifiée par les faits cités.",

@@ -121,9 +121,7 @@ def chosen_source(
 
 
 # An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (applai.review_form).
-GENDER_MARKER = re.compile(
-    r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE
-)
+GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
 _BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
 _TOKEN = re.compile(r"\w+")
 _EMPTY_PARENS = re.compile(r"\(\s*\)")

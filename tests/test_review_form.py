@@ -123,7 +123,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
     app_id = _application(engine, filled=filled)
     warn = {"severity": "warning", "field": "Pourquoi Pivoine Analytics ?", "message": "Incomplet."}
     backend, profile = _ScriptedBackend([_ok([warn])]), load_profile(data_dir)
-    problems = review_form(AgentRunner(backend), engine, data_dir, app_id,profile)
+    problems = review_form(AgentRunner(backend), engine, data_dir, app_id, profile)
     assert [(p.severity, p.field) for p in problems] == [
         ("blocking", "CV"), ("warning", "Pourquoi Pivoine Analytics ?"),
     ]  # fmt: skip
@@ -148,7 +148,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
 def test_clean_filled_form_moves_to_reviewed_with_no_problems(engine: Engine, data_dir: Path):
     app_id = _application(engine, filled=CLEAN_FILLED)
     runner = AgentRunner(_ScriptedBackend([_ok([])]))
-    assert review_form(runner, engine, data_dir, app_id,load_profile(data_dir)) == []
+    assert review_form(runner, engine, data_dir, app_id, load_profile(data_dir)) == []
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
         assert (app.state, app.review_problems, app.review_error) == ("reviewed", [], None)
@@ -218,7 +218,7 @@ def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
     backend = _RefilledMeanwhile(engine, app_id, outcome)
 
     with pytest.raises((ReviewError, AgentError)):  # stale, or the model's own error
-        review_form(AgentRunner(backend), engine, data_dir, app_id,load_profile(data_dir))
+        review_form(AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir))
 
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
@@ -290,7 +290,12 @@ def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_sa
 
 
 OFFER_TITLE = "Stage - Portfolio Analytics & AI Intern H/F"
-LETTER_FIELD = {"label": "Lettre de motivation", "type": "file", "required": False, "options": []}
+LETTER_FIELD: dict[str, Any] = {
+    "label": "Lettre de motivation",
+    "type": "file",
+    "required": False,
+    "options": [],
+}
 ATTACHED = [{"field": 1, "label": "CV", "kind": "attach", "value": "cv"},
             {"field": 4, "label": "Lettre de motivation", "kind": "attach",
              "value": "cover_letter"}]  # fmt: skip
@@ -446,8 +451,8 @@ def test_an_empty_required_field_refuses_the_form_gate_even_with_a_note(
 
 def test_no_cv_attached_gives_no_cv_title_not_tailored(engine: Engine, data_dir: Path):
     _with_cv_sources(data_dir)
-    no_file = [FIELDS[0], {"label": "Pseudo", "type": "text", "required": False, "options": []},
-               FIELDS[2], FIELDS[3]]  # fmt: skip
+    pseudo: dict[str, Any] = {"label": "Pseudo", "type": "text", "required": False, "options": []}
+    no_file: list[dict[str, Any]] = [FIELDS[0], pseudo, FIELDS[2], FIELDS[3]]
     filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "value": "jdupont"},
               {"field": 2, "value": ANSWER}, {"field": 3, "value": ""}]  # fmt: skip
     app_id = _application(engine, filled=filled, title=OFFER_TITLE, fields=no_file)
