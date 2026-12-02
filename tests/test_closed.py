@@ -320,3 +320,103 @@ def test_a_profile_that_cannot_be_read_screens_nothing_and_the_next_scan_screens
     _scan(engine, tmp_path, network)
 
     assert _state(engine, three) == ("screened_out", "years")
+
+
+LESJEUDIS = "https://lesjeudis.com/offers/0a1b2c3d-0000-4000-8000-000000000002"
+LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/0a1b2c3d-0000-4000-8000-000000000002"
+# Drawn by script: its HTML has neither a closed text nor a past validThrough.
+LESJEUDIS_PAGE = _posting(validThrough="2999-01-01") + OPEN
+
+
+def _lesjeudis_offer(engine: Engine, state: str = "triaged") -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=LESJEUDIS, title="Data engineer", state=state,
+                      company="Brightlake")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        return offer.id
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [("closed", ("screened_out", "closed")), ("active", ("triaged", None))],
+)
+def test_a_lesjeudis_offer_is_closed_when_its_api_says_so_whatever_its_page_says(
+    engine: Engine, tmp_path: Path, network: Network, status: str, expected: tuple[str, str | None]
+):
+    network.pages[LESJEUDIS] = (200, LESJEUDIS_PAGE)
+    network.pages[LESJEUDIS_API] = (200, json.dumps({"status": status, "apply_kind": "external"}))
+    offer_id = _lesjeudis_offer(engine)
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == expected
+
+
+def test_a_lesjeudis_api_answering_500_is_recorded_and_the_next_check_reads_it_once(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[LESJEUDIS] = (200, LESJEUDIS_PAGE)
+    network.pages[LESJEUDIS_API] = (500, "error")
+    offer_id = _lesjeudis_offer(engine)
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert f"Offer {offer_id}: its page was not read: the page answered HTTP 500." in errors
+    assert _state(engine, offer_id) == ("triaged", None)
+    assert _moves(engine, offer_id) == 0
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        assert offer.detail_error == "the page answered HTTP 500"
+        assert offer.closed_at is None
+
+    network.pages[LESJEUDIS_API] = (200, json.dumps({"status": "closed"}))
+    _scan(engine, tmp_path, network, NOON + timedelta(minutes=5))
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+    assert _moves(engine, offer_id) == 1
+    assert network.fetched.count(LESJEUDIS_API) == 2
+    _scan(engine, tmp_path, network, NOON + timedelta(days=2))
+    assert network.fetched.count(LESJEUDIS_API) == 2
+    assert _moves(engine, offer_id) == 1
+
+
+def test_a_lesjeudis_api_answering_404_closes_the_offer_as_a_removed_page_does(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[LESJEUDIS] = (200, LESJEUDIS_PAGE)  # the page still answers; the API says gone
+    offer_id = _lesjeudis_offer(engine)
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+    assert not any(f"Offer {offer_id}" in error for error in errors)
+    with Session(engine) as session:
+        assert session.get_one(Offer, offer_id).detail_error is None
+
+
+@pytest.mark.parametrize("body", ["not json", "[]", "{}", '{"status": null}'])
+def test_a_lesjeudis_api_without_a_status_is_an_error_not_a_closed_offer(
+    engine: Engine, tmp_path: Path, network: Network, body: str
+):
+    network.pages[LESJEUDIS] = (200, LESJEUDIS_PAGE)
+    network.pages[LESJEUDIS_API] = (200, body)
+    offer_id = _lesjeudis_offer(engine)
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert any(error.startswith(f"Offer {offer_id}: its page was not read") for error in errors)
+    assert _state(engine, offer_id) == ("triaged", None)
+
+
+def test_a_new_lesjeudis_offer_the_api_says_is_closed_never_reaches_triage(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.pages[LESJEUDIS] = (200, LESJEUDIS_PAGE)
+    network.pages[LESJEUDIS_API] = (200, json.dumps({"status": "closed"}))
+    offer_id = _lesjeudis_offer(engine, "new")
+
+    _scan(engine, tmp_path, network)  # no model answer is scripted: a Triage run would fail
+
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+    with Session(engine) as session:
+        assert "Pivoine" in (session.get_one(Offer, offer_id).description or "")  # the page's

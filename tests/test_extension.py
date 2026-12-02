@@ -32,8 +32,7 @@ def test_the_extension_may_read_a_form_a_board_hosts_itself():
     manifest = json.loads((Path(__file__).parents[1] / "extension/manifest.json").read_text())
     patterns = [p for p in manifest["host_permissions"] if p.startswith("https://*.")]
     hosts = {pattern.removeprefix("https://*.").removesuffix("/*") for pattern in patterns}
-    forms = ["https://www.hellowork.com/fr-fr/emplois/00000000.html",
-             "https://www.lesjeudis.com/offers/developpeur-python-00000"]  # fmt: skip
+    forms = ["https://www.hellowork.com/fr-fr/emplois/00000000.html"]
 
     for form in forms:
         host = urlsplit(form).hostname or ""

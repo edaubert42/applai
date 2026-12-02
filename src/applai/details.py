@@ -8,6 +8,8 @@ screening judged the alert's location and contract: from the JSON-LD, the work m
 only: schema.org has no hybrid), the years required (monthsOfExperience ÷ 12, rounded down)
 and the salary (baseSalary, else estimatedSalary). The offer then moves new → described. A page
 that fails records its error on the offer, which stays new and is read again on the next run.
+A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
+script) and removed when it answers 404; its description still comes from the page.
 LinkedIn offers are left new: their reader is another one, through the candidate's LinkedIn MCP
 server. So are those of EXTENSION_SITES, whose pages the ApplAI extension reads in the
 candidate's Chrome.
@@ -19,9 +21,10 @@ carries a generic User-Agent, never anything about the candidate.
 
 import json
 import math
+import re
 from collections.abc import Iterator
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from importlib.metadata import version
@@ -53,6 +56,8 @@ IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
 _CONSENT_WALLS = ("before you continue to google", "avant d'accéder à google",
                   "avant de continuer sur google")  # fmt: skip
 _RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
+LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/"
+_LESJEUDIS_OFFER = re.compile(r"/offers/([A-Za-z0-9_-]+)/?")
 # What a page says when it no longer takes applications, folded (applai.text.fold).
 _CLOSED_MARKERS = tuple(
     fold(marker)
@@ -245,7 +250,43 @@ def _description(page: str, posting: str) -> str:
     return page if posting and " ".join(posting.split()) in squeezed else posting
 
 
+def lesjeudis_api_url(url: str) -> str | None:
+    """The API address of a LesJeudis offer's page, else None.
+
+    The form's URL and whether the offer is closed are read there: the page's HTML, drawn by
+    script, has neither.
+    """
+    parts = urlsplit(url)
+    host = (parts.hostname or "").rstrip(".").lower()
+    offer = _LESJEUDIS_OFFER.fullmatch(parts.path)
+    if not (host == "lesjeudis.com" or host.endswith(".lesjeudis.com")) or offer is None:
+        return None
+    return LESJEUDIS_API + offer[1]
+
+
+def lesjeudis_offer(body: str) -> dict[str, Any]:
+    """A LesJeudis API's answer: a JSON object with a status, else PageError."""
+    try:
+        answer: Any = json.loads(body)
+    except ValueError:
+        answer = None
+    offer = cast(dict[str, Any], answer) if isinstance(answer, dict) else {}
+    if not isinstance(offer.get("status"), str):
+        raise PageError("the offer's API gave no status")
+    return offer
+
+
 def _read(http: httpx2.Client, url: str) -> tuple[str, Details]:
+    api = lesjeudis_api_url(url)
+    offer = lesjeudis_offer(_fetch(http, api).text) if api else None
+    response = _fetch(http, url)
+    base, details = _parse(str(response.url), response.text)
+    if offer is not None and offer["status"] != "active":
+        details = replace(details, closed=True)
+    return base, details
+
+
+def _fetch(http: httpx2.Client, url: str) -> httpx2.Response:
     try:
         response = http.get(url)
         response.raise_for_status()
@@ -255,7 +296,7 @@ def _read(http: httpx2.Client, url: str) -> tuple[str, Details]:
         raise PageError("the page did not answer in time") from None
     except httpx2.HTTPError as error:  # a message may hold the URL, which may hold a token
         raise PageError(f"the page could not be read: {type(error).__name__}") from None
-    return _parse(str(response.url), response.text)
+    return response
 
 
 def _parse(url: str, html: str) -> tuple[str, Details]:

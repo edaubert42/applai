@@ -1,5 +1,6 @@
 """Form capture's first step: an accepted offer's application gets its form's URL. Real app."""
 
+import json
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -722,3 +723,65 @@ def test_a_pasted_url_httpx_refuses_is_stored_as_pasted(engine: Engine, client: 
 
     assert _paste(client, application_id, bad).status_code == 200
     assert _form_url(engine, application_id) == (bad, None)
+
+
+LESJEUDIS_ID = "0a1b2c3d-0000-4000-8000-000000000001"
+LESJEUDIS = f"https://lesjeudis.com/offers/{LESJEUDIS_ID}"
+LESJEUDIS_API = f"https://api.lesjeudis.com/api/v1/offers/{LESJEUDIS_ID}"
+SMARTRECRUITERS = "https://jobs.smartrecruiters.com/Brightlake/123"
+
+
+def _lesjeudis(**fields: object) -> str:
+    return json.dumps({"status": "active", "apply_kind": "external_redirect", **fields})
+
+
+def test_a_lesjeudis_offer_s_form_is_the_external_apply_url_of_its_api_not_its_page(
+    engine: Engine, client: TestClient, pages: dict[str, str], asked: list[str]
+):
+    pages[LESJEUDIS_API] = _lesjeudis(external_apply_url=SMARTRECRUITERS)
+    pages[LESJEUDIS] = '<a href="/apply">Postuler</a>'  # LesJeudis's page is not asked
+
+    application = _application(engine, _accept(engine, client, LESJEUDIS))
+
+    assert (application.form_url, application.form_url_error) == (SMARTRECRUITERS, None)
+    assert application.state == "created"
+    assert asked == [LESJEUDIS_API]
+    assert _row(client)["form_url"] == SMARTRECRUITERS  # the form is asked for
+
+
+@pytest.mark.parametrize("apply_url", [None, "", "javascript:alert(1)", "ftp://example.org/job"])
+def test_a_lesjeudis_offer_without_an_http_apply_url_has_no_form_and_the_url_can_be_pasted(
+    engine: Engine, client: TestClient, pages: dict[str, str], apply_url: str | None
+):
+    pages[LESJEUDIS_API] = _lesjeudis(external_apply_url=apply_url)
+    application_id = _accept(engine, client, LESJEUDIS)
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "page_no_form")
+
+    assert _paste(client, application_id, LEVER).status_code == 200
+    assert _form_url(engine, application_id) == (LEVER, None)
+
+
+def test_a_lesjeudis_workday_apply_url_goes_through_the_workday_rule(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    pages[LESJEUDIS_API] = _lesjeudis(external_apply_url=f"{WORKDAY_JOB}/apply")
+
+    application = _application(engine, _accept(engine, client, LESJEUDIS))
+
+    assert application.form_url == f"{WORKDAY_JOB}/apply/applyManually"
+
+
+def test_a_lesjeudis_api_that_fails_leaves_the_failure_and_the_paste_hint(
+    engine: Engine, client: TestClient, pages: dict[str, str], timeouts: set[str]
+):
+    gone = _application(engine, _accept(engine, client, LESJEUDIS))  # the API answers 404
+    pages[LESJEUDIS_API + "-b"] = "not json"
+    timeouts.add(LESJEUDIS_API + "-c")
+    garbled = _application(engine, _accept(engine, client, LESJEUDIS + "-b"))
+    silent = _application(engine, _accept(engine, client, LESJEUDIS + "-c"))
+
+    assert (gone.form_url, gone.form_url_error) == (None, "page_http:404")
+    assert (garbled.form_url, garbled.form_url_error) == (None, "page_not_read:PageError")
+    assert (silent.form_url, silent.form_url_error) == (None, "page_not_read:ReadTimeout")
