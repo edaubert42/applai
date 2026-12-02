@@ -418,7 +418,6 @@
   "message.page_not_read": "The offer’s page could not be read ({detail}): paste the form’s address.",
   "message.page_no_form": "The offer’s page links to no form: paste the form’s address.",
   "message.click_no_form": "« Postuler » on the offer’s page leads to no form: paste the form’s address.",
-  "message.click_sign_in_needed": "After « Postuler », the site asked to sign in: sign in there, then paste the form’s address.",
   "message.linkedin_waiting": "The extension is looking for the form’s address on the offer’s LinkedIn page; you can also paste it.",
   "message.linkedin_no_link": "The offer’s LinkedIn page has no « Apply » link to the company’s site: paste the form’s address.",
   "message.jobteaser_waiting": "The extension is looking for the form’s address on the offer’s JobTeaser page; you can also paste it.",

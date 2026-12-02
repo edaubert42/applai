@@ -1171,7 +1171,7 @@ def test_a_click_landing_outside_the_extension_list_is_kept_and_the_failure_name
     ("reason", "error"),
     [
         ("no_form", "click_no_form"),
-        ("sign_in_needed", "click_sign_in_needed"),
+        ("sign_in_needed", "form_sign_in_needed"),
         ("not_loaded", "page_not_read:not_loaded"),
         ("not_read", "page_not_read:not_read"),
     ],

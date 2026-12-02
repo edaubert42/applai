@@ -21,7 +21,7 @@ is kept (409).
 An offer page that holds no form URL (applai.capture.CLICKED) is listed too (GET /clicks): the
 extension opens it, clicks its « Postuler » once, never a submit, and sends back where it landed,
 stored as the form's URL as a pasted one is, or why it found none (click_no_form,
-click_sign_in_needed). Same rules: one answer ends the wait, a URL pasted meanwhile is kept.
+form_sign_in_needed). Same rules: one answer ends the wait, a URL pasted meanwhile is kept.
 
 Form capture: an application created with its form's URL (applai.capture) and no fields is
 listed for the extension, which opens the form in a tab, lists its controls without filling
@@ -575,8 +575,8 @@ def click_failed(application_id: int, body: ClickFailed, request: Request) -> No
     with Session(request.app.state.engine) as session:
         application = _waiting_click(session, application_id)
         reason = body.reason
-        clicked = reason in ("no_form", "sign_in_needed")
-        application.form_url_error = f"click_{reason}" if clicked else f"page_not_read:{reason}"
+        errors = {"no_form": "click_no_form", "sign_in_needed": "form_sign_in_needed"}
+        application.form_url_error = errors.get(reason, f"page_not_read:{reason}")
         session.commit()
 
 

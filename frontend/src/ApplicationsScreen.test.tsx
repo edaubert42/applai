@@ -242,8 +242,6 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr, "click_no_form"],
     ["en", en, "click_no_form"],
-    ["fr", fr, "click_sign_in_needed"],
-    ["en", en, "click_sign_in_needed"],
   ] as const)("words a « Postuler » click that found no form and keeps the paste box, in %s: %s", async (language, words, code) => {
     await openScreen(applicationsRoutes({ in_progress: [aRow({ id: 7, offer_id: 7, state: "created", form_url_error: code })] }), language);
 
