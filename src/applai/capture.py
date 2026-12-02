@@ -8,7 +8,9 @@ over HTTP are read (applai.details): an offer from Google gets an error asking t
 to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
 the extension to fetch its page with the browser's session, once (applai.browser):
 linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link.
-The application stays created: it moves when its form's fields are read.
+The URL stored, found, taken from a Postuler link or pasted, is the one its redirects land on
+(landed()): the extension judges the site the form is on. The application stays created: it
+moves when its form's fields are read.
 
 Its fields are read by the ApplAI extension (applai.browser). When its script finds no standard
 control (a custom widget, a shadow DOM), read_fields() runs the form_capture agent on the page's
@@ -170,7 +172,7 @@ def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
         offer = session.get_one(Offer, application.offer_id)
         session.commit()  # no transaction is held while the page is read
         try:
-            found, error = form_url(offer, http), None
+            found, error = landed(form_url(offer, http), http), None
         except FormNotFound as not_found:
             found, error = None, str(not_found)
         except Exception as unexpected:  # nothing escapes: the row says what to do
@@ -245,6 +247,24 @@ def jobteaser_apply_url(page: str, html: str) -> str:
         if leaves and _APPLY.search(text):
             return _manually(link)
     raise FormNotFound(JOBTEASER_NO_LINK)
+
+
+def landed(url: str, http: httpx2.Client | None) -> str:
+    """The URL a form's url lands on after its HTTP redirects, followed with a GET, as form_url
+    does; url itself when it is on an ATS (a Workday or other ATS page may redirect to its
+    sign-in), when it did not redirect, when the GET fails, or without http. Redirects done by
+    JavaScript are not followed. The extension judges the URL stored, not the one given."""
+    if http is None or on_ats(url):
+        return url
+    try:
+        response = http.get(url)
+        response.raise_for_status()
+    except (httpx2.HTTPError, httpx2.InvalidURL):
+        return url
+    if not response.history:
+        return url
+    final = str(response.url)
+    return _manually(final) if urlsplit(final).scheme in ("http", "https") else url
 
 
 def _manually(url: str) -> str:

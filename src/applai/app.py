@@ -32,7 +32,7 @@ from applai import browser, correct, demo_fill, notion, reread, review_form, tra
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import Board, board
 from applai.bench.triage import BenchError, BenchResults, bench_results
-from applai.capture import find_form
+from applai.capture import find_form, landed
 from applai.control import Control, level_rates
 from applai.costs import Costs, costs
 from applai.database import open_database
@@ -290,7 +290,9 @@ class FormUrlRecorded(BaseModel):
 
 
 @api.put("/applications/{application_id}/form-url")
-def paste_form_url(application_id: int, body: FormUrl, session: _Session) -> FormUrlRecorded:
+def paste_form_url(
+    application_id: int, body: FormUrl, session: _Session, request: Request
+) -> FormUrlRecorded:
     """Record the form's URL the candidate pasted on an application still created; the
     extension reads it at once, the failures of the form before forgotten (applai.browser)."""
     application = session.get(Application, application_id)
@@ -298,10 +300,12 @@ def paste_form_url(application_id: int, body: FormUrl, session: _Session) -> For
         raise HTTPException(404, "no such application")
     if application.state != ApplicationState.CREATED:
         raise HTTPException(409, f"Application {application_id} is past form capture.")
-    application.form_url, application.form_url_error = body.url, None
+    watch: Watch | None = request.app.state.watch
+    url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
+    application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
     session.commit()
-    return FormUrlRecorded(form_url=body.url)
+    return FormUrlRecorded(form_url=url)
 
 
 @api.post("/applications/{application_id}/draft", status_code=202)

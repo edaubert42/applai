@@ -91,6 +91,7 @@ from applai.capture import (
     FormField,
     FormNotFound,
     jobteaser_apply_url,
+    landed,
     linkedin_apply_url,
     read_fields,
     without_captcha,
@@ -421,15 +422,18 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
 @router.post("/apply-links/{application_id}", status_code=204)
 def apply_page_sent(application_id: int, body: PageSent, request: Request) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
+    watch: Watch | None = request.app.state.watch
+    with Session(request.app.state.engine) as session:
+        offer_id = _waiting_apply_page(session, application_id).offer_id
+        offer_url = session.get_one(Offer, offer_id).url
+    find = jobteaser_apply_url if on_jobteaser(offer_url) else linkedin_apply_url
+    try:  # found and followed outside any session: a slow redirect holds no database lock
+        found, error = landed(find(offer_url, body.html), watch and watch.http), None
+    except FormNotFound as not_found:
+        found, error = None, str(not_found)
     with Session(request.app.state.engine) as session:
         application = _waiting_apply_page(session, application_id)
-        offer = session.get_one(Offer, application.offer_id)
-        try:
-            find = jobteaser_apply_url if on_jobteaser(offer.url) else linkedin_apply_url
-            application.form_url = find(offer.url, body.html)
-            application.form_url_error = None
-        except FormNotFound as not_found:
-            application.form_url_error = str(not_found)
+        application.form_url, application.form_url_error = found, error
         session.commit()
 
 
