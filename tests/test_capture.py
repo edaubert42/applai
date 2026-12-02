@@ -800,3 +800,220 @@ def test_a_pasted_url_httpx_refuses_is_stored_as_pasted(engine: Engine, client: 
 
     assert _paste(client, application_id, bad).status_code == 200
     assert _form_url(engine, application_id) == (bad, None)
+
+
+NORTHFIELD = "https://jobs.northfield.example/offer/7"
+BRIGHTLAKE = "https://careers.brightlake.example/jobs/42"
+RECRUITEE = "https://brightlake.recruitee.com/o/data-engineer"
+
+
+def _data(url: str, key: str = "applyUrl") -> str:
+    return f'<script>window.__DATA__ = {{"{key}":"{url}"}}</script>'
+
+
+def _board_form(
+    engine: Engine, client: TestClient, pages: dict[str, str], html: str
+) -> tuple[str | None, str | None]:
+    pages[NORTHFIELD] = html
+    return _form_url(engine, _accept(engine, client, NORTHFIELD))
+
+
+def test_a_board_page_with_no_apply_link_takes_the_url_of_its_apply_data_key(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    form = _board_form(engine, client, pages, "<main>Data engineer</main>" + _data(BRIGHTLAKE))
+
+    assert form == (BRIGHTLAKE, None)
+
+
+@pytest.mark.parametrize("key", ["applyUrl", "APPLY_URL", "externUrl", "applyLink"])
+def test_a_data_key_starting_with_apply_or_extern_in_any_case_gives_its_url(
+    engine: Engine, client: TestClient, pages: dict[str, str], key: str
+):
+    assert _board_form(engine, client, pages, _data(BRIGHTLAKE, key)) == (BRIGHTLAKE, None)
+
+
+def test_a_data_key_in_an_escaped_json_string_is_decoded(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    escaped = r"\"applyUrl\":\"https://careers.brightlake.example/jobs/42?a=1&b=2\""
+    page = '<script>self.__next_f.push([1,"{' + escaped + '}"])</script>'
+
+    assert _board_form(engine, client, pages, page) == (BRIGHTLAKE + "?a=1&b=2", None)
+
+
+def test_the_first_usable_data_value_wins_over_null_and_text_values(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    page = (
+        f'<script>{{"applyUrl":null,"applyLabel":"Postuler","applyUrl2":"{BRIGHTLAKE}"}}</script>'
+    )
+
+    assert _board_form(engine, client, pages, page) == (BRIGHTLAKE, None)
+
+
+def test_a_postuler_link_wrapping_a_url_that_leaves_the_site_gives_the_wrapped_url(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    out = "https://jobs.northfield.example/out?to=" + quote(BRIGHTLAKE, safe="")
+
+    assert _board_form(engine, client, pages, _link(out)) == (BRIGHTLAKE, None)
+
+
+def test_a_wrapped_url_goes_through_the_workday_rule(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    out = "/out?to=" + quote(WORKDAY_JOB + "/apply", safe="")
+
+    form = _board_form(engine, client, pages, f'<a href="{out}">Apply</a>')
+
+    assert form == (f"{WORKDAY_JOB}/apply/applyManually", None)
+
+
+def test_a_known_ats_url_in_the_page_source_is_the_form(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    page = f'<script>var jobs = ["https://www.lever.co/", "{RECRUITEE}"];</script>'
+
+    assert _board_form(engine, client, pages, page) == (RECRUITEE, None)
+
+
+def test_a_data_url_that_redirects_is_stored_as_the_final_url(
+    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str]
+):
+    redirects[BRIGHTLAKE], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    assert _board_form(engine, client, pages, _data(BRIGHTLAKE)) == (GREENHOUSE, None)
+
+
+def _link(href: str, label: str = "Postuler") -> str:
+    return f'<a href="{href}">{label}</a>'
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        _data("https://jobs.northfield.example/apply/7"),  # its own site
+        _data("https://www.northfield.example/apply/7"),
+        _data("mailto:jobs@example.org"),
+        _data("javascript:void(0)"),
+        _data("ftp://careers.brightlake.example/jobs/42"),
+        _data(""),
+        f'<script>{{"applyUrl":null,"url":"{BRIGHTLAKE}"}}</script>',
+        _data(BRIGHTLAKE, "other"),  # not an apply or extern key
+        f'<p>"applyUrl":"{BRIGHTLAKE}"</p>',  # not in a script
+        '<script>var u = "https://brightlake.recruitee.com/";</script>',  # no path
+        '<script>var u = "ftp://brightlake.recruitee.com/o/data-engineer";</script>',
+        '<script>var u = "https://jobs.lever.co.northfield.example/x";</script>',
+    ],
+)
+def test_a_page_without_a_usable_data_url_records_an_error_and_pasting_works(
+    engine: Engine, client: TestClient, pages: dict[str, str], page: str
+):
+    pages[NORTHFIELD] = page
+    application_id = _accept(engine, client, NORTHFIELD)
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "page_no_form")
+    assert application.state == "created"
+    assert _paste(client, application_id, LEVER).status_code == 200
+    assert _form_url(engine, application_id) == (LEVER, None)
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "/out?to=mailto%3Ajobs%40example.org",
+        "/out?to=https%3A%2F%2Fwww.northfield.example%2Fx",
+        "/out",
+    ],
+)
+def test_a_postuler_link_wrapping_no_url_that_leaves_the_site_is_the_form_itself(
+    engine: Engine, client: TestClient, pages: dict[str, str], href: str
+):
+    form = _board_form(engine, client, pages, _link(href) + _data(BRIGHTLAKE))
+
+    assert form == ("https://jobs.northfield.example" + href, None)
+
+
+def test_a_page_s_apply_link_wins_over_its_data(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    page = _link("/apply/7") + _data(BRIGHTLAKE) + f"<p>{RECRUITEE}</p>"
+
+    assert _board_form(engine, client, pages, page) == (f"{NORTHFIELD[:-8]}/apply/7", None)
+
+
+def test_a_page_linking_to_an_ats_wins_over_its_data(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    page = _data(BRIGHTLAKE) + _link(LEVER, "ici")
+
+    assert _board_form(engine, client, pages, page) == (LEVER, None)
+
+
+def test_a_linkedin_page_with_no_safety_link_takes_the_url_of_its_apply_data_key(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _post(client, application_id, "<main>Data engineer</main>" + _data(BRIGHTLAKE)) == 204
+
+    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
+    assert _application(engine, application_id).state == "created"
+    assert _listed(client) == []
+
+
+def test_a_linkedin_safety_link_wins_over_the_page_s_data(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _post(client, application_id, _apply(ASHBY) + _data(BRIGHTLAKE)) == 204
+
+    assert _form_url(engine, application_id) == (ASHBY, None)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<main>Data engineer</main>",
+        _data("https://www.linkedin.com/jobs/view/4100000001"),  # LinkedIn's own site
+        _data("mailto:jobs@example.org"),
+        _link("https://www.linkedin.com/jobs/view/1?to=mailto%3Ajobs%40example.org"),
+        _link("https://www.linkedin.com/jobs/view/1?to=https%3A%2F%2Fwww.linkedin.com%2Fx"),
+        _link("https://www.linkedin.com/jobs/view/1?to=" + quote(BRIGHTLAKE, safe=""), "Save"),
+    ],
+)
+def test_a_linkedin_page_with_no_usable_url_keeps_its_error_and_is_not_fetched_again(
+    engine: Engine, client: TestClient, tmp_path: Path, page: str
+):
+    application_id = _linkedin(engine, client, tmp_path)
+
+    assert _post(client, application_id, page) == 204
+
+    assert _form_url(engine, application_id) == (None, "linkedin_no_link")
+    assert _listed(client) == []
+    assert _post(client, application_id, _data(BRIGHTLAKE)) == 409
+    assert _paste(client, application_id, LEVER).status_code == 200
+
+
+def test_a_jobteaser_postuler_link_wrapping_a_url_gives_the_wrapped_url(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+    wrapper = "https://www.jobteaser.com/out?to=" + quote(BRIGHTLAKE, safe="")
+
+    assert _post(client, application_id, _offer_page(_link(wrapper))) == 204
+
+    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
+
+
+def test_a_jobteaser_page_with_no_link_takes_an_apply_data_key_in_any_script(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _jobteaser(engine, client, tmp_path)
+
+    assert _post(client, application_id, _offer_page(BUTTON) + _data(BRIGHTLAKE)) == 204
+
+    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
