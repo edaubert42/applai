@@ -328,3 +328,132 @@ def test_a_page_that_failed_before_the_last_scan_started_is_listed(data_dir: Pat
         listed = client.get("/api/browser/pages", headers=EXTENSION).json()
 
     assert listed == [{"offer_id": offer_id, "url": JOBTEASER}]
+
+
+LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000"
+CLOSED_PAGE = "<main>Data engineer. Cette offre a expiré.</main>"
+OPEN_PAGE = "<main>Data engineer. Envoyez votre candidature.</main>"
+
+
+@pytest.mark.parametrize("state", ["triaged", "later"])
+def test_the_waiting_offers_of_linkedin_and_jobteaser_are_listed_with_the_new_ones(
+    data_dir: Path, app: FastAPI, state: str
+):
+    jobteaser, linkedin, _ = _seed(data_dir, JOBTEASER, LINKEDIN, SITE, state=state)
+    (fresh,) = _seed(data_dir, f"{JOBTEASER}-2")  # new: described, as before
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert listed == [
+        {"offer_id": fresh, "url": f"{JOBTEASER}-2"},
+        {"offer_id": jobteaser, "url": JOBTEASER},
+        {"offer_id": linkedin, "url": LINKEDIN},
+    ]
+
+
+def test_a_waiting_jobteaser_offer_whose_page_says_it_expired_is_set_aside_as_closed(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, JOBTEASER, state="triaged")
+    path = f"/api/browser/pages/{offer_id}"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(path, json={"html": CLOSED_PAGE}, headers=EXTENSION)
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+        again = client.post(path, json={"html": CLOSED_PAGE}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule) == ("screened_out", "closed")
+    assert offer.closed_at == NOON.astimezone(UTC).replace(tzinfo=None)
+    assert (listed, again.status_code) == ([], 409)  # never read again, never moved twice
+
+
+def test_a_waiting_linkedin_offer_whose_page_is_open_stays_and_waits_24_hours(
+    data_dir: Path, app: FastAPI, now: list[datetime]
+):
+    (offer_id,) = _seed(data_dir, LINKEDIN, state="later")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        path = f"/api/browser/pages/{offer_id}"
+        sent = client.post(path, json={"html": OPEN_PAGE}, headers=EXTENSION)
+        now[0] = NOON + timedelta(hours=23)
+        before = client.get("/api/browser/pages", headers=EXTENSION).json()
+        now[0] = NOON + timedelta(hours=25)
+        after = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert sent.status_code == 204
+    assert (_offers(data_dir)[offer_id].state, before) == ("later", [])
+    assert after == [{"offer_id": offer_id, "url": LINKEDIN}]
+
+
+@pytest.mark.parametrize("url", [JOBTEASER, LINKEDIN])
+def test_a_failed_read_of_a_waiting_offer_is_recorded_and_asked_again_after_24_hours(
+    data_dir: Path, app: FastAPI, now: list[datetime], url: str
+):
+    (offer_id,) = _seed(data_dir, url, state="triaged")
+    failure = f"/api/browser/pages/{offer_id}/failure"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        failed = client.post(failure, json={"status": 500}, headers=EXTENSION)
+        retried = client.post(failure, json={"status": 500}, headers=EXTENSION)
+        now[0] = NOON + timedelta(hours=23)
+        before = client.get("/api/browser/pages", headers=EXTENSION).json()
+        now[0] = NOON + timedelta(hours=25)
+        after = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert (failed.status_code, retried.status_code) == (204, 409)  # a retry changes nothing
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.detail_error) == ("triaged", "the page answered HTTP 500")
+    assert offer.detail_failed_at == NOON.astimezone(UTC).replace(tzinfo=None)
+    assert (before, after) == ([], [{"offer_id": offer_id, "url": url}])
+
+
+def test_a_good_read_after_a_failed_one_clears_the_error(
+    data_dir: Path, app: FastAPI, now: list[datetime]
+):
+    (offer_id,) = _seed(data_dir, LINKEDIN, state="triaged")
+    path = f"/api/browser/pages/{offer_id}"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.post(f"{path}/failure", json={}, headers=EXTENSION)
+        assert _offers(data_dir)[offer_id].detail_error == "the page was not fetched"
+        now[0] = NOON + timedelta(hours=25)
+        client.post(path, json={"html": OPEN_PAGE}, headers=EXTENSION)
+
+    assert _offers(data_dir)[offer_id].detail_error is None
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_a_waiting_offer_the_site_took_down_is_set_aside_as_closed(
+    data_dir: Path, app: FastAPI, status: int
+):
+    (offer_id,) = _seed(data_dir, LINKEDIN, state="triaged")
+    path = f"/api/browser/pages/{offer_id}/failure"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(path, json={"status": status}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule) == ("screened_out", "closed")
+    assert offer.detail_error is None
+
+
+@pytest.mark.parametrize(
+    ("url", "state"), [(SITE, "triaged"), (LINKEDIN, "described"), (LINKEDIN, "screened_out")]
+)
+def test_a_page_for_an_offer_the_extension_is_not_to_read_is_refused(
+    data_dir: Path, app: FastAPI, url: str, state: str
+):
+    (offer_id,) = _seed(data_dir, url, state=state)
+    path = f"/api/browser/pages/{offer_id}"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(path, json={"html": CLOSED_PAGE}, headers=EXTENSION)
+        failed = client.post(f"{path}/failure", json={"status": 404}, headers=EXTENSION)
+
+    assert (sent.status_code, failed.status_code) == (409, 409)
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.closed_at) == (state, None)

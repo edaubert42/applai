@@ -1,7 +1,7 @@
 """Form capture's first step: an accepted offer's application gets its form's URL. Real app."""
 
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -454,6 +454,23 @@ def test_only_a_linkedin_application_waiting_for_its_page_takes_one_and_only_the
     assert client.post(path, json=html, headers=foreign).status_code == 403
     assert client.post(f"{path}/failure", json={}, headers=foreign).status_code == 403
     assert _application(engine, waiting).form_url_error == "linkedin_waiting"
+
+
+def test_a_linkedin_page_saying_the_offer_is_closed_closes_the_offer_and_gives_no_form(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _linkedin(engine, client, tmp_path)
+    page = "<main>Data engineer. Pivoine Analytics n'accepte plus de candidatures.</main>"
+
+    assert _post(client, application_id, page + _apply(ASHBY)) == 204
+
+    application = _application(engine, application_id)
+    assert (application.state, application.form_url) == ("created", None)
+    with Session(engine) as session:
+        offer = session.get_one(Offer, application.offer_id)
+        assert offer.state == "accepted"
+        assert offer.closed_at == NOON.astimezone(UTC).replace(tzinfo=None)
+    assert _listed(client) == []  # its page is not asked again
 
 
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"

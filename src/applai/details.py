@@ -57,7 +57,8 @@ _RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
 _CLOSED_MARKERS = tuple(
     fold(marker)
     for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
-                   "offre expirée", "cette offre a expiré", "offre pourvue")
+                   "offre expirée", "cette offre a expiré", "offre pourvue",
+                   "les candidatures ne sont pas acceptées pour le moment")  # LinkedIn's
 )  # fmt: skip
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
 _BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquote", "pre",
