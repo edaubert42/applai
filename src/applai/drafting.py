@@ -6,7 +6,9 @@ form with no open question, a slot for other documents. A form with neither move
 with no agent run. Each answer is a list of sentences, each citing the facts it states; code
 checks every cited fact is in the profile, validated, and not of diffusion never (ADR 0008),
 else nothing is stored, the run's outcome says why, and the application stays form_captured
-with its draft_error. Only those facts reach the agent. The cover letter's body comes in 3 or
+with its draft_error. Only those facts reach the agent. A question no fact answers gets what
+the facts do not say in place of sentences: it is stored with no text, missing, for the
+candidate to write (applai.correct). The cover letter's body comes in 3 or
 4 paragraphs of cited sentences, 300 words at most or refused the same way; code adds its
 greeting and sign-off, in the offer's language, which cite no fact. Then the judge checks
 each sentence against its facts (applai.drafting_judge); its warnings are kept, never
@@ -51,12 +53,14 @@ _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
 
 
 class AnswerStatus(StrEnum):
-    """draft_answers.status: pending until the candidate's label (applai.correct)."""
+    """draft_answers.status: pending until the candidate's label (applai.correct); missing
+    when no fact answers the question, until the candidate writes its text (edited)."""
 
     PENDING = "pending"
     ACCEPTED = "accepted"
     EDITED = "edited"
     REJECTED = "rejected"
+    MISSING = "missing"
 
 
 # Matched on folded labels (applai.text.fold): what Filling enters from the profile.
@@ -66,6 +70,11 @@ _IDENTITY = re.compile(
 )
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
+# Where the candidate found the offer: Filling answers it from the offer's source.
+SOURCE_QUESTION = re.compile(
+    r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
+    r"|trouve)|ou avez vous (vu|trouve|connu))\b"
+)
 _CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
 
 
@@ -80,13 +89,19 @@ _SENTENCE = _object({"text": {"type": "string", "minLength": 1},
                      "facts": {"type": "array", "items": _FACT_ID, "minItems": 1}})  # fmt: skip
 _SENTENCES: dict[str, Any] = {"type": "array", "items": _SENTENCE, "minItems": 1}
 _PARAGRAPHS: dict[str, Any] = {"type": "array", "items": _SENTENCES, "minItems": 3, "maxItems": 4}
+_ANSWER: dict[str, Any] = {  # its sentences, or what the facts do not say
+    "anyOf": [_SENTENCES, _object({"missing": {"type": "string", "minLength": 1}})]
+}
 
 SYSTEM_PROMPT = """\
 You draft parts of one job application for one candidate. You receive a JSON document: the
 offer, the form's open questions (each with its field number), maybe a cover_letter to write,
 the candidate's targets, base answers, and the facts about the candidate you may rely on.
 
-- answers: for each question, under its field number, the answer as a list of sentences.
+- answers: for each question, under its field number, the answer as a list of sentences;
+  or {"missing": ...}, saying in a short sentence what the facts do not say, when no fact
+  states what the question asks (a salary, a start date, a notice period, say): the
+  candidate will write that answer.
 - cover_letter, when asked: the letter's body as 3 to 4 paragraphs, each a list of
   sentences, 300 words at most in all, with no address, no greeting and no sign-off: they
   are added for you.
@@ -116,14 +131,15 @@ class DraftingError(Exception):
 def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]:
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
-    A field of an add-another section is none: Filling plans it from the CV source.
+    A field of an add-another section is none: Filling plans it from the CV source. Nor is a
+    question on where the candidate found the offer: Filling answers it from its source.
     """
     questions: list[int] = []
     asked: list[int] = []
     files: list[int] = []
     for index, field in enumerate(fields):
         label, kind = fold(field["label"]), field["type"]
-        if field.get("section") and kind != "file":
+        if (field.get("section") and kind != "file") or SOURCE_QUESTION.search(label):
             continue
         if kind in ("text", "textarea", "file") and _LETTER.search(label):
             asked.append(index)
@@ -208,7 +224,7 @@ def drafting_spec(
         "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
     }
-    output = {"answers": _object({str(i): _SENTENCES for i in questions})}
+    output = {"answers": _object({str(i): _ANSWER for i in questions})}
     if letter is not None:
         sent["cover_letter"] = {"field": letter, "label": fields[letter]["label"]}
         output["cover_letter"] = _PARAGRAPHS
@@ -327,18 +343,33 @@ def _run(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
     run_id = _run_id(result.run_id)
-    drafted = [(i, QUESTION, result.output["answers"][str(i)]) for i in questions]
+    output = result.output["answers"]
+    missing = {i: output[str(i)]["missing"] for i in questions if isinstance(output[str(i)], dict)}
+    drafted = [(i, QUESTION, output[str(i)]) for i in questions if i not in missing]
     if letter is not None:
         drafted.append((letter, COVER_LETTER, paragraphed(result.output["cover_letter"])))
     _check_citations(database, run_id, [sentences for _, _, sentences in drafted], profile)
     if letter is not None:
         _check_length(database, run_id, drafted[-1][2])
-    return [
-        DraftAnswer(application_id=application_id, agent_run_id=run_id, kind=kind,
-                    field_index=i, label=fields[i]["label"], sentences=sentences,
-                    text=_text(kind, sentences, offer, profile))
-        for i, kind, sentences in drafted
-    ]  # fmt: skip
+    texts = {i: (kind, sentences) for i, kind, sentences in drafted}
+    rows: list[DraftAnswer] = []
+    for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
+        row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
+                          field_index=i, label=fields[i]["label"])  # fmt: skip
+        if i in missing:
+            rows.append(_missing(row, missing[i]))
+            continue
+        row.kind, row.sentences = texts[i]
+        row.text = _text(row.kind, row.sentences, offer, profile)
+        rows.append(row)
+    return rows
+
+
+def _missing(answer: DraftAnswer, reason: str) -> DraftAnswer:
+    """The question's answer, set as one no fact backs: no sentence, no text, no judging."""
+    answer.kind, answer.sentences, answer.text, answer.missing = QUESTION, [], "", reason
+    answer.status, answer.edited_text, answer.judge_issues = AnswerStatus.MISSING, None, []
+    return answer
 
 
 def _run_id(run_id: int | None) -> int:
@@ -418,7 +449,8 @@ def redraft_answer(
     require_rejected: bool = True,
     on_replace: Callable[[Session, Application, DraftAnswer, str], None] | None = None,
 ) -> DraftAnswer:
-    """Draft one answer again with the candidate's reason, remarks or instruction, pending.
+    """Draft one answer again with the candidate's reason, remarks or instruction, pending, or
+    missing when no fact answers its question.
 
     The application's other answers are not sent nor touched. Citations are checked as in a
     full Drafting (ADR 0008), then the judge reads the new text; on failure the answer keeps
@@ -449,7 +481,9 @@ def redraft_answer(
     )
     run_id = _run_id(result.run_id)
     output = result.output
-    sentences = paragraphed(output["cover_letter"]) if is_letter else output["answers"][str(index)]
+    drafted = paragraphed(output["cover_letter"]) if is_letter else output["answers"][str(index)]
+    missing = drafted["missing"] if isinstance(drafted, dict) else None
+    sentences = [] if missing is not None else drafted
     _check_citations(database, run_id, [sentences], profile)
     if is_letter:
         _check_length(database, run_id, sentences)
@@ -465,10 +499,12 @@ def redraft_answer(
         )
         if changed or application.state != ApplicationState.DRAFTED:
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
-        answer.agent_run_id, answer.sentences = run_id, sentences
+        answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text = _text(answer.kind, sentences, sent, profile)
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
+        if missing is not None:  # no fact answers it still: the candidate writes it
+            _missing(answer, missing)
         if on_replace is not None:
             on_replace(session, application, answer, shown)
     return answer

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import DRAFTING_MODEL, DraftingError, draft_application, redraft_answer
@@ -483,3 +483,49 @@ def test_a_draft_that_crashed_does_not_block_its_application(data_dir: Path, eng
     assert (crashed.status_code, retried.status_code) == (202, 202)
     assert error == "RuntimeError"
     assert _get(engine, application_id).state == "drafted"
+
+
+SALARY = _field("Quelles sont vos prétentions salariales ?", "textarea")  # field 5
+NO_SALARY = "Les faits ne donnent pas de prétentions salariales."
+WITH_MISSING = _result({"answers": {"4": _sentences("F3"), "5": {"missing": NO_SALARY}}})
+
+
+def test_a_question_no_fact_answers_is_stored_missing_with_its_reason_and_no_text(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [*IDENTITY, QUESTION, SALARY])
+    backend = FakeBackend([WITH_MISSING, SUPPORTED])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    answered, missing = _answers(engine)
+    assert (answered.field_index, answered.text, answered.status) == (4, SENTENCE, "pending")
+    assert (missing.field_index, missing.label, missing.kind) == (5, SALARY["label"], "question")
+    assert (missing.status, missing.text, missing.missing, missing.sentences) == (
+        "missing", "", NO_SALARY, [],
+    )  # fmt: skip
+    assert missing.judge_issues == []  # nothing to judge: no warning
+    assert '{"missing": ...}' in backend.specs[0].system_prompt
+    assert _get(engine, application_id).state == "drafted"
+
+
+def test_a_failed_drafting_stores_nothing_and_its_retry_drafts_once(data_dir: Path, engine: Engine):
+    application_id = _application(engine, [*IDENTITY, QUESTION, SALARY])
+    failure = AgentError("drafting", FailureKind.TIMEOUT)
+    backend = FakeBackend([failure, WITH_MISSING, SUPPORTED])
+    url = f"/api/applications/{application_id}/draft"
+
+    with _client_on(data_dir, backend) as (client, _):
+        failed = client.post(url)
+        application, stored = _get(engine, application_id), _answers(engine)
+        retried = client.post(url)
+
+    assert failed.status_code == 202
+    assert (application.state, stored) == ("form_captured", [])
+    assert application.draft_error == "agent drafting failed: timeout"
+    assert retried.status_code == 202
+    assert [(a.field_index, a.status) for a in _answers(engine)] == [(4, "pending"), (5, "missing")]
+    assert [spec.name for spec in backend.specs] == ["drafting", "drafting", "drafting_judge"]
+    assert (_get(engine, application_id).state, _get(engine, application_id).draft_error) == (
+        "drafted", None,
+    )  # fmt: skip

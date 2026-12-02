@@ -46,7 +46,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.alerts import SITE_NAMES
 from applai.cv import CvError, offer_contract_type, offer_language, render_cv, source_dump
 from applai.cv_tailoring import chosen_source, tailored_pdf
-from applai.drafting import COVER_LETTER, AnswerStatus, drafted_fields
+from applai.drafting import COVER_LETTER, SOURCE_QUESTION, AnswerStatus, drafted_fields
 from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
@@ -145,9 +145,11 @@ def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> st
 
 
 def by_code(
-    fields: list[dict[str, Any]], answers: dict[int, tuple[str, str]], profile: Profile, cv: bool
-) -> tuple[list[FillAction], list[int]]:
-    """The actions code plans, and the choice fields left to the agent."""
+    fields: list[dict[str, Any]], answers: dict[int, tuple[str, str]], profile: Profile, cv: bool,
+    source: str | None = None,
+) -> tuple[list[FillAction], list[int]]:  # fmt: skip
+    """The actions code plans, and the choice fields left to the agent. A text field asking
+    where the candidate found the offer, which Drafting leaves, gets the offer's source."""
     files = [i for i, field in enumerate(fields) if field["type"] == "file" and i not in answers]
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
     asks_first = any(_FIRST_NAME.search(fold(field["label"])) for field in fields)
@@ -170,6 +172,9 @@ def by_code(
                 plan(index, "fill", text)
         elif kind == "file" and cv and cvs and index == cvs[0]:
             plan(index, "attach", CV)
+        elif kind in ("text", "textarea") and SOURCE_QUESTION.search(fold(field["label"])):
+            if source:
+                plan(index, "fill", source)
         elif kind in ("text", "email", "phone") and (
             value := _identity(field, profile.identity, asks_first)
         ):
@@ -476,7 +481,7 @@ def plan_fill(
     try:
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
-        actions, left = by_code(fields, answers, profile, has_cv)
+        actions, left = by_code(fields, answers, profile, has_cv, known.get("source"))
         found, entries = (_sections(fields) if profile.cv_sources else []), {}
         if found:
             source = chosen_source(data_dir, profile, *offer_text)[1]

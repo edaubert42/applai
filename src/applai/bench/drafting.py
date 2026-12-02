@@ -167,7 +167,9 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
         totals.drafting_failed += 1
         return
     totals.drafting_cost += result.usage.cost_usd
-    answers: list[list[dict[str, Any]]] = list(result.output["answers"].values())
+    answers: list[list[dict[str, Any]]] = [  # a missing answer has no sentence to measure
+        answer for answer in result.output["answers"].values() if isinstance(answer, list)
+    ]
     letter = paragraphed(result.output.get("cover_letter", []))  # every paragraph's sentences
     sentences = [s for answer in [*answers, letter] for s in answer]
     totals.sentences += len(sentences)
