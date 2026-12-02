@@ -18,7 +18,8 @@ those captured are inserted in fill_fields, which the plan and the fill index. A
 for the candidate. With cv_sources in the profile, the CV is rendered for the offer
 (applai.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.cv_tailoring), and a source's CV that fails its checks
-fails Filling. Served, the CV is named CV_<first>_<last>.pdf. A failure is kept
+fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
+Lettre_de_motivation_<first>_<last>.pdf. A failure is kept
 as the application's fill_error, for a retry by hand.
 On a form read page by page, a page code fills alone (by_code_only) is planned by code as it
 is posted, before the answers gate (applai.browser).
@@ -60,6 +61,7 @@ FILLING_EFFORT: Effort = "medium"
 CV = "cv"  # the file slots: CV and COVER_LETTER (GET /api/browser/fills/{id}/files/{slot})
 type Slot = Literal["cv", "cover_letter"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
+LETTER_PREFIX = "Lettre_de_motivation"  # the served letter's name (file_path)
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 _CHOICES = ("select", "radio", "checkbox")
 
@@ -534,26 +536,27 @@ def plan_in_background(
         plan_fill(runner, database, data_dir, application_id, profile, clock)
 
 
-def cv_name(identity: Identity) -> str:
-    """CV_<first>_<last>.pdf: accents removed, spaces and apostrophes turned into hyphens."""
+def cv_name(identity: Identity, prefix: str = "CV") -> str:
+    """CV_<first>_<last>.pdf, or another prefix's: accents removed, spaces and apostrophes
+    turned into hyphens."""
     parts: list[str] = []
     for name in (identity.first_name, identity.last_name):
         hyphenated = re.sub(_NAME_SEPARATORS, "-", name)
         ascii_name = unicodedata.normalize("NFKD", hyphenated).encode("ascii", "ignore").decode()
         parts.append(re.sub(r"[^A-Za-z0-9-]", "", ascii_name))
-    return f"CV_{parts[0]}_{parts[1]}.pdf"
+    return f"{prefix}_{parts[0]}_{parts[1]}.pdf"
 
 
 def file_path(data_dir: Path, application_id: int, slot: Slot) -> tuple[Path, str] | None:
     """The file of a slot with its name: the CV, or the application's cover letter PDF.
 
-    The CV is the one rendered for the application, or the profile's fixed one; either way
-    it is named after the candidate.
+    The CV is the one rendered for the application, or the profile's fixed one. Both are
+    named after the candidate: CV_<first>_<last>.pdf, Lettre_de_motivation_<first>_<last>.pdf.
     """
     directory = data_dir / "applications" / str(application_id)
+    profile = load_profile(data_dir)
     if slot == CV:
-        profile = load_profile(data_dir)
         path = directory / CV_PDF if profile.cv_sources else cv_file(data_dir, profile)
         return (path, cv_name(profile.identity)) if path and path.is_file() else None
     path = directory / LETTER_PDF
-    return (path, path.name) if path.is_file() else None
+    return (path, cv_name(profile.identity, LETTER_PREFIX)) if path.is_file() else None

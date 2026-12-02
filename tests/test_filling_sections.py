@@ -264,7 +264,7 @@ def test_a_form_with_one_block_per_section_gets_every_cv_entry_added_and_filled(
     data_dir: Path, engine: Engine
 ):
     application_id, _ = _plan(data_dir, engine, _sections(JOBS, STUDIES))
-    script = FILL_JS.read_text(encoding="utf-8").replace("export ", "", 1)
+    script = FILL_JS.read_text(encoding="utf-8").replace("export ", "")
 
     with _client(data_dir) as client:
         [fill] = client.get("/api/browser/fills", headers=EXTENSION).json()

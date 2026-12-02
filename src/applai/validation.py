@@ -1,7 +1,9 @@
 """The form gate and final validation (« Validation finale »): labels and state moves.
 
 After Review checks a filled form, the candidate checks the form in Chrome (recording any
-fields corrected by hand as a correction at the form level, ADR 0004), validates the full
+fields corrected by hand as a correction at the form level, ADR 0004); the gate refuses a
+blocking problem of the review unless the note says why it is wrong, and an empty required
+field always (fill again, then a new review, clears it). The candidate then validates the full
 application, and marks it sent once submitted by hand (ADR 0003) — or marks a non-terminal
 application sent outside ApplAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
@@ -18,6 +20,7 @@ from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.models import Application, Label
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.review import Reason
+from applai.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without ApplAI
@@ -80,13 +83,29 @@ def _record(
     return label
 
 
+def _form_refused(app: Application, note: str | None) -> str | None:
+    """Why the form gate refuses: its review is not in, or found a blocking problem. A note
+    saying why lets a model's blocking problem through, never a code problem (empty required
+    field, untailored CV, gender marker): fill again."""
+    if app.review_problems is None:
+        return "its review has not arrived"  # a form filled again waits for the new one
+    blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
+    if REQUIRED_EMPTY in blocking:
+        return "its review found a required field empty: fill the form again"
+    if blocking & {NOT_TAILORED, GENDER}:
+        return "its review found an untailored CV or a gender marker: fill the form again"
+    if blocking and not (note or "").strip():
+        return "its review found a blocking problem: fill the form again, or say in the note why"
+    return None
+
+
 def check_form(
     session: Session, user_id: int, application_id: int, request: FormCheckedRequest
 ) -> Label:
-    """Record the form check label and move reviewed -> form_checked, once its review is in."""
+    """Record the form check label and move reviewed -> form_checked, once its review is in
+    and holds no blocking problem the note does not answer (_form_refused)."""
     app = session.get(Application, application_id)
-    if app is not None and app.user_id == user_id and app.review_problems is None:
-        why = "its review has not arrived"  # a form filled again waits for the new one
+    if app is not None and app.user_id == user_id and (why := _form_refused(app, request.note)):
         raise TransitionError(app, app.state, ApplicationState.FORM_CHECKED, Actor.CANDIDATE, why)
     fields = request.corrected_fields
     return _record(

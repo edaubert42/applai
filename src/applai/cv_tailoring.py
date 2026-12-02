@@ -135,25 +135,23 @@ def chosen_source(
     return lang, source, offer_contract(title, contract, headlines, profile.targets.contracts)
 
 
-_BOTH_FORMS = re.compile(r"\b[HF]\s*/\s*[HF]\b|\(e\)|\w\s*/\s*\w|·", re.IGNORECASE)
+# An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (applai.review_form).
+GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
+_BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
 _CONTRACT_WORD = re.compile(
     r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
     r"|apprenticeship|freelance)\b",
     re.IGNORECASE,
 )
 _TOKEN = re.compile(r"\w+")
-_GENDER_MARKERS = {"h/f", "f/h", "(e)"}
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
 _DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
 
 
 def without_gender_marker(title: str) -> str:
-    """title without its H/F, F/H or (e) marker; any other slash or middle dot stays."""
-
-    def drop(found: re.Match[str]) -> str:
-        return "" if re.sub(r"\s", "", found.group()).lower() in _GENDER_MARKERS else found.group()
-
-    bare = _EMPTY_PARENS.sub("", _BOTH_FORMS.sub(drop, title))
+    """title without its gender marker (GENDER_MARKER), so in the masculine form: Ingénieur(e)
+    gives Ingénieur; any other slash or middle dot stays."""
+    bare = _EMPTY_PARENS.sub("", GENDER_MARKER.sub("", title))
     return _DANGLING.sub("", " ".join(bare.split())) or title
 
 

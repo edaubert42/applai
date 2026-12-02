@@ -442,6 +442,8 @@
   "message.cv_no_photo": "the photo is unknown for this offer, so the CV has none.",
   "message.cv_no_photo_file": "no photo file {detail}, so the CV has no photo.",
   "message.required_empty": "Required field left empty.",
+  "message.cv_title_not_tailored": "The attached CV's title line is not tailored to the offer.",
+  "message.gender_marker": "The text carries the offer's gender marker (H/F, (e)…).",
   "message.not_judged": "the drafting check did not read this answer.",
   "message.judge_sentence": "sentence {detail}",
   "message.judge_unsupported": "sentence {detail} is not supported by its cited facts.",

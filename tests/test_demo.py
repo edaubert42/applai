@@ -208,7 +208,7 @@ def test_record_fills_each_checked_demo_form_with_playwright_once(recordings: Pa
         assert not [field for field in fields if field.get("unfilled")]
         assert {"Jeanne", "Dupont", "jeanne.dupont@example.org"} <= {f.get("value") for f in fields}
     letters = [f["file"] for fields in states.values() for f in fields if f.get("file")]
-    assert letters and set(letters) == {"cover_letter.pdf"}
+    assert letters and set(letters) == {"Lettre_de_motivation_Jeanne_Dupont.pdf"}
     assert pii.main([str(path) for path in fills.glob("*.json")]) == 0
     written = {path: path.stat().st_mtime_ns for path in fills.iterdir()}
 

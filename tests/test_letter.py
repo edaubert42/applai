@@ -112,6 +112,20 @@ def test_an_english_offers_letter_has_its_date_and_subject_in_english(
     )  # fmt: skip
 
 
+def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_without_h_f(
+    data_dir: Path, engine: Engine
+):
+    application_id = _checked(engine, None, _letter("fr", FIRST))
+    with Session(engine) as session, session.begin():
+        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer.title = "Ingénieur(e) data H/F"
+
+    _plan(data_dir, engine, application_id)
+
+    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    assert "Objet : Ingénieur data" in text and "H/F" not in text and "(e)" not in text
+
+
 @pytest.mark.parametrize(
     ("day", "dated"),
     [(1, "le 1er mars 2027"), (2, "le 2 mars 2027"), (11, "le 11 mars 2027")],
