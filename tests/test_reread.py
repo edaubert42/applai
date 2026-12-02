@@ -84,6 +84,7 @@ class Env:
             "user_id": 1, "url": GOOGLE, "title": "Data engineer", "company": "Givre Énergie",
             "location": "Paris, France", "state": "triaged", "description": PARTIAL,
             "page_failures": 2, "source": "alert_google",
+            "closed_checked_at": datetime(2026, 11, 20, 11, 0),  # read for closing just now
         }  # fmt: skip
         engine = open_database(self.root)
         with Session(engine) as s, s.begin():

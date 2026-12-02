@@ -9,7 +9,8 @@ opens at its job's /apply/applyManually URL, so « Postuler » is never clicked.
 over HTTP are read (applai.details): an offer from Google gets an error asking the candidate
 to paste the URL, as does a page with no link. A LinkedIn or JobTeaser offer waits instead for
 the extension to fetch its page with the browser's session, once (applai.browser):
-linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link.
+linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link (a
+JobTeaser button with no link: from the externUrl of the page's data).
 The URL stored, found, taken from a Postuler link or pasted, is the one its redirects land on
 (landed()): the extension judges the site the form is on. The application stays created: it
 moves when its form's fields are read.
@@ -263,14 +264,37 @@ def jobteaser_apply_url(page: str, html: str) -> str:
     """The form's URL in a JobTeaser offer's HTML (fetched at page); raises FormNotFound.
 
     It is the href of the first link labeled Postuler / Apply that leaves JobTeaser: an ATS, or
-    the employer's careers site, where ApplAI clicks nothing more.
+    the employer's careers site, where ApplAI clicks nothing more. A Postuler button with no href
+    has none: the page's externUrl, in its Next.js data, is taken instead (_extern_url).
     """
     for href, text in _Links.of(html):
         link = urljoin(page, href)
         leaves = urlsplit(link).scheme in ("http", "https") and not on_jobteaser(link)
         if leaves and _APPLY.search(text):
             return _manually(link)
+    if extern := _extern_url(html):
+        return _manually(extern)
     raise FormNotFound(JOBTEASER_NO_LINK)
+
+
+_SCRIPT = re.compile(r"<script[^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+_EXTERN_URL = re.compile(r'\\"externUrl\\":(?:\\"(.*?)\\")?')  # null: no group
+
+
+def _extern_url(html: str) -> str | None:
+    """The externUrl of the first self.__next_f.push script that has one, if it is an http(s) URL
+    that leaves JobTeaser; else None. Its value is an escaped JSON string."""
+    for script in _SCRIPT.findall(html):
+        if "self.__next_f.push" not in script or not (found := _EXTERN_URL.search(script)):
+            continue
+        try:
+            url: str = json.loads(f'"{found.group(1) or ""}"')
+        except ValueError:
+            return None
+        parts = urlsplit(url)
+        leaves = parts.scheme in ("http", "https") and parts.hostname and not on_jobteaser(url)
+        return url if leaves else None
+    return None
 
 
 def landed(url: str, http: httpx2.Client | None) -> str:
