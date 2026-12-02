@@ -239,3 +239,22 @@ test("an option missing, or a list that never loads, is reported unfilled, nothi
   expect(site.clicked).toEqual(["country", "late", "country", "France"]);
   expect(site.submits).toBe(0);
 });
+
+test("a search-select's wait counts real elapsed time: 8 that never draw a list are read in under 60 s in an inactive tab", async () => {
+  vi.useFakeTimers();
+  const timer = globalThis.setTimeout; // an inactive tab: Chrome fires a timer once a second at most
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) =>
+    timer(fn, Math.max(ms ?? 0, 1000))) as typeof setTimeout);
+  const rows = Array.from({ length: 8 }, (_, i) => `<label for="s${i}">Question ${i}</label>
+    <input id="s${i}" type="text" role="combobox" aria-controls="none-${i}">`).join("");
+  tenant(`<form action="/apply" method="post">${rows}</form>`);
+  const started = Date.now();
+
+  const read = readForm(document);
+  await vi.advanceTimersByTimeAsync(60_000);
+  const fields = await Promise.race([read, Promise.resolve("still reading")]);
+
+  expect(fields).not.toBe("still reading");
+  expect((fields as unknown[]).length).toBe(8);
+  expect(Date.now() - started).toBeLessThanOrEqual(60_000);
+});

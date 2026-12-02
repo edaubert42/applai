@@ -1,6 +1,6 @@
 // The extension's loop with fetch mocked, run by Node's test runner (tests/test_extension.py).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { APPLAI, clickApplyPages, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
 import { fillForm, filledInView } from "./fill.js";
@@ -319,6 +319,34 @@ test("it reports a failure when ApplAI refuses the fields, so the form is not op
     [`${APPLAI}/api/browser/forms/5`, { ...SENT, body: JSON.stringify({ fields: FIELDS }) }],
     [`${APPLAI}/api/browser/forms/5/failure`, { ...SENT, body: JSON.stringify({ reason: "not_read" }) }],
   ]);
+});
+
+test("a form whose capture never ends is reported not_read after 90 s, once, and the next form is read", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const calls = [];
+    const chrome = chromeWith(calls);
+    const real = chrome.scripting.executeScript;
+    chrome.scripting.executeScript = (job) =>
+      job.func === readForm && job.target.tabId === 3 ? new Promise(() => {}) : real(job); // the first form's tab
+    const forms = [{ application_id: 5, url: LEVER }, { application_id: 6, url: LEVER }];
+    const posted = () => calls.filter(([url]) => String(url).includes("/forms/")).map(([url]) => url.replace(APPLAI, ""));
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    const reading = readForms(async (url) => {
+      calls.push([url]);
+      return url === `${APPLAI}/api/browser/forms` ? Response.json(forms) : new Response(null, { status: 204 });
+    }, chrome, async () => {});
+    await settle();
+    mock.timers.tick(89_999);
+    await settle();
+    assert.deepEqual(posted(), [], "still reading before 90 s");
+
+    mock.timers.tick(1);
+    await reading;
+    assert.deepEqual(posted(), ["/api/browser/forms/5/failure", "/api/browser/forms/6"]);
+    assert.equal(calls.filter(([url]) => url.includes("/fills")).length, 0, "nothing filled");
+  } finally { mock.timers.reset(); }
 });
 
 test("it opens no form outside its hosts, and reports a form that does not load", async () => {
@@ -1230,6 +1258,31 @@ test("a wake while a round runs starts nothing twice, and the next one runs once
     await worker.settle();
     assert.equal(fillsAsked(worker), 2);
   } finally { worker.done(); }
+});
+
+test("a round still running after 5 min no longer blocks the next one", async () => {
+  let release;
+  const worker = await startWorker(new Promise((resolve) => { release = resolve; }));
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    mock.timers.tick(5 * 60_000 - 1);
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    assert.equal(fillsAsked(worker), 1);
+
+    mock.timers.tick(1);
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    assert.equal(fillsAsked(worker), 2);
+
+    release(); // both rounds end: the lock is free once the newer one has ended
+    await worker.settle();
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    assert.equal(fillsAsked(worker), 3);
+  } finally { mock.timers.reset(); worker.done(); }
 });
 
 test("the alarm still runs the whole round when no wake ever came", async () => {
