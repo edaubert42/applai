@@ -7,11 +7,15 @@ the page count, em or en dashes, and the free space under the last line. No agen
 the language and the contract of an offer (offer_language, offer_contract), this module renders.
 """
 
+import atexit
 import base64
 import copy
 import json
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
+import threading
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -19,7 +23,7 @@ from typing import Annotated, Any, Literal, Self, cast
 
 import yaml
 from jinja2 import Environment, PackageLoader
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Browser, Playwright, sync_playwright
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import ErrorDetails
 
@@ -425,15 +429,69 @@ def _typography(value: Any, lang: Lang) -> Any:
     return value
 
 
+_browser_lock = threading.Lock()
+_browser_pool: ThreadPoolExecutor | None = None
+_shared_playwright: Playwright | None = None
+_shared_browser: Browser | None = None
+
+
+def _close_on_worker() -> None:
+    global _shared_playwright, _shared_browser
+    browser, playwright = _shared_browser, _shared_playwright
+    _shared_browser = _shared_playwright = None
+    if browser is not None:
+        with suppress(Exception):
+            browser.close()
+    if playwright is not None:
+        with suppress(Exception):
+            playwright.stop()
+
+
+def _close_shared_browser() -> None:
+    global _browser_pool
+    with _browser_lock:
+        pool, _browser_pool = _browser_pool, None
+    if pool is not None:
+        with suppress(Exception):
+            pool.submit(_close_on_worker).result(timeout=5)
+        pool.shutdown(wait=False)
+
+
+atexit.register(_close_shared_browser)
+
+
+def run_in_chromium[T](fn: Callable[[Browser], T]) -> T:
+    """Run fn(browser) on a dedicated thread that reuses one Chromium process until exit.
+
+    Keeps Playwright's internal event loop off the caller's thread so asyncio.run() (uvicorn)
+    and background threads can share one browser safely.
+    """
+    global _browser_pool
+    with _browser_lock:
+        if _browser_pool is None:
+            _browser_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="applai-chromium")
+        pool = _browser_pool
+
+    def _task() -> T:
+        global _shared_playwright, _shared_browser
+        if _shared_browser is None or not _shared_browser.is_connected():
+            _close_on_worker()
+            _shared_playwright = sync_playwright().start()
+            _shared_browser = _shared_playwright.chromium.launch()
+        return fn(_shared_browser)
+
+    return pool.submit(_task).result()
+
+
 @lru_cache(maxsize=32)
 def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) -> RenderedCv:
     """The A4 PDF of html, whose @page has these margins (top, right, bottom, left), with checks."""
     width_mm = _PAGE_MM[0] - margins_mm[1] - margins_mm[3]
     height_mm = _PAGE_MM[1] - margins_mm[0] - margins_mm[2]
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+
+    def _render(browser: Browser) -> tuple[str, float, bytes]:
+        page = browser.new_page()
         try:
-            page = browser.new_page()
             page.set_content(html)
             page.emulate_media(media="print")
             # What the PDF's content box is: the width inside the margins.
@@ -444,8 +502,11 @@ def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) ->
                 ".map(element => element.getBoundingClientRect().bottom))"
             )
             pdf = page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
+            return text, bottom_px, pdf
         finally:
-            browser.close()
+            page.close()
+
+    text, bottom_px, pdf = run_in_chromium(_render)
     pages = len(re.findall(rb"/Type\s*/Page\b", pdf))
     # The layout is measured whole, not page by page: where it breaks over several pages is
     # not known, and a CV of several pages fails anyway.

@@ -25,7 +25,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Browser
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -34,6 +34,7 @@ from applai.agents import AgentRunner
 from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
 from applai.browser import FieldFilled
+from applai.cv import run_in_chromium
 from applai.filling import file_path, plan_in_background
 from applai.linkedin import Progress
 from applai.models import LOCAL_USER_ID, Application
@@ -147,29 +148,30 @@ def record_fills(data_dir: Path, plans: list[tuple[int, list[dict[str, Any]], Pl
     if not missing:
         return []
     script = FILL_JS.read_text(encoding="utf-8").replace("\nexport ", "\n")  # every export, global
-    failures: list[str] = []
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        try:
-            for application_id, fields, plan in missing:
-                page = browser.new_page(viewport={"width": 800, "height": 600})
+
+    def _fill_all(browser: Browser) -> list[str]:
+        failures: list[str] = []
+        for application_id, fields, plan in missing:
+            page = browser.new_page(viewport={"width": 800, "height": 600})
+            try:
                 page.set_content(form_html(fields))
                 page.add_script_tag(content=script)
                 states = _STATES.validate_python(page.evaluate(
                     "([plan, files]) => fillForm(plan, files)",
                     [plan, _files(data_dir, application_id, plan)]))  # fmt: skip
                 screenshot = page.screenshot(full_page=True)
+            finally:
                 page.close()
-                planned = {action["field"] for action in plan}
-                if planned != set(range(len(fields))) or any(s.unfilled for s in states):
-                    failures.append(f"application {application_id}: fields not filled")
-                    continue
-                recorded = FILLS / fill_key(plan)
-                FILLS.mkdir(parents=True, exist_ok=True)
-                recorded.with_suffix(".png").write_bytes(screenshot)
-                lines = [json.dumps(state.model_dump(), ensure_ascii=False) for state in states]
-                recorded.with_suffix(".json").write_text("[\n" + ",\n".join(lines) + "\n]\n",
-                                                         encoding="utf-8")  # fmt: skip
-        finally:
-            browser.close()
-    return failures
+            planned = {action["field"] for action in plan}
+            if planned != set(range(len(fields))) or any(s.unfilled for s in states):
+                failures.append(f"application {application_id}: fields not filled")
+                continue
+            recorded = FILLS / fill_key(plan)
+            FILLS.mkdir(parents=True, exist_ok=True)
+            recorded.with_suffix(".png").write_bytes(screenshot)
+            lines = [json.dumps(state.model_dump(), ensure_ascii=False) for state in states]
+            recorded.with_suffix(".json").write_text("[\n" + ",\n".join(lines) + "\n]\n",
+                                                     encoding="utf-8")  # fmt: skip
+        return failures
+
+    return run_in_chromium(_fill_all)

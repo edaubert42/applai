@@ -21,9 +21,11 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from demo_gif import ROOT, running_demo
+from playwright.sync_api import Browser, Page, ViewportSize
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, ViewportSize, sync_playwright
 from questions import BOT, comments
+
+from applai.cv import run_in_chromium
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 SCREENS = (
@@ -100,17 +102,18 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
 
 
 def _render(out: Path, label: str, load: Callable[[Page], object], timeout_ms: int) -> None:
+    def _capture(browser: Browser) -> bytes:
+        page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
+        try:
+            page.set_default_timeout(timeout_ms)
+            load(page)
+            page.evaluate(_SETTLE_JS)
+            return page.screenshot(full_page=True)
+        finally:
+            page.close()
+
     try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            try:
-                page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
-                page.set_default_timeout(timeout_ms)
-                load(page)
-                page.evaluate(_SETTLE_JS)
-                data = page.screenshot(full_page=True)
-            finally:
-                browser.close()
+        data = run_in_chromium(_capture)
     except PlaywrightError as error:
         raise ScreenshotError(f"{label} failed to load: {error}") from error
     _check_png(data)
