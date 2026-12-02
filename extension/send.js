@@ -14,8 +14,8 @@ export function submitForm(root = document) {
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
   const shown = (el) =>
     !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
-  const visible = (el) => !el.disabled && shown(el) &&
-    ![el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => BOOKMARK.test(fold(l)));
+  const labels = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")];
+  const visible = (el) => !el.disabled && shown(el) && !labels(el).some((l) => BOOKMARK.test(fold(l)));
   const formOf = (c) => c.form ?? c.closest("form");
   const fields = [...root.querySelectorAll("input, select, textarea")].filter((c) =>
     !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown)));
