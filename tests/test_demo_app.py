@@ -286,8 +286,11 @@ def _validated(client: TestClient) -> int:
     """Take a reviewed application of the board through the form and final validation gates."""
     waiting = client.get("/api/applications").json()["waiting"]
     application_id = next(row["id"] for row in waiting if row["state"] == "reviewed")
-    for gate in ("form-checked", "validate"):
-        assert client.post(f"/api/applications/{application_id}/{gate}").status_code == 204
+    # The recorded review may hold a blocking problem: the candidate's note says why it passes.
+    note = {"note": "Demo: the attachments are checked in the final validation."}
+    for gate, body in (("form-checked", note), ("validate", None)):
+        posted = client.post(f"/api/applications/{application_id}/{gate}", json=body)
+        assert posted.status_code == 204, posted.text
     return application_id
 
 
