@@ -48,7 +48,7 @@ log = logging.getLogger(__name__)
 
 EVERY_S = 300.0
 MIN_AGE = timedelta(minutes=2)
-MAX_TRIES = 2  # an agent's fixes, refusals and failed calls per application and stage
+MAX_TRIES = 2  # an agent's fixes and refusals per application and stage
 RETRIED, BLOCKED = "retried", "blocked"
 FIXED, REFUSED, FAILED, HANDED_OVER = "fixed", "refused", "failed", "handed_over"
 FORM_CAPTURE, DRAFTING_STAGE, FILLING, REVIEW, SEND, WATCH = (
@@ -84,7 +84,7 @@ GIVEN_UP = "Deux tentatives n'ont pas débloqué la candidature : elle vous revi
 _S = ApplicationState
 _BELOW_VALIDATED = (_S.CREATED, _S.FORM_CAPTURED, _S.DRAFTED, _S.ANSWERS_CHECKED, _S.FILLED,
                     _S.REVIEWED, _S.FORM_CHECKED)  # fmt: skip
-_TRIES = (FIXED, REFUSED, FAILED)
+_TRIES = (FIXED, REFUSED)  # a failed call is recorded but never counts
 _MARKS = (BLOCKED, HANDED_OVER)
 _WITH_CLOSED = select(Application, Offer.closed_at).join(Offer, Offer.id == Application.offer_id)
 _AGENT_ERROR = re.compile(r"agent \S+ failed: ")  # applai.agents.AgentError's message

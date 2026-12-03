@@ -415,14 +415,11 @@ def test_an_application_whose_offer_closed_is_dropped_by_the_supervisor_with_off
 REFUSED = _choice("clear_answer", "La réponse contredit l'offre.")
 
 
-@pytest.mark.parametrize("first", ["refused", "failed"])
 def test_after_two_fixes_that_leave_it_blocked_the_supervisor_hands_over_without_a_third(
-    data_dir: Path, engine: Engine, first: str
+    data_dir: Path, engine: Engine
 ):
     application_id = _closed(engine, "drafted")
-    failed = AgentError("supervisor", FailureKind.UNKNOWN)
-    results = [REFUSED if first == "refused" else failed, REFUSED, _choice("drop_closed")]
-    backend = FakeBackend(results)
+    backend = FakeBackend([REFUSED, REFUSED, _choice("drop_closed")])
     watch = _watch(backend)
 
     for minutes in (3, 8, 13, 18):
@@ -431,7 +428,7 @@ def test_after_two_fixes_that_leave_it_blocked_the_supervisor_hands_over_without
     assert len(backend.specs) == 2  # no third model call, no third fix
     with _client(data_dir, watch) as client:
         assert [action for action, _ in _told(client, application_id)] == [
-            first, "refused", "handed_over"
+            "refused", "refused", "handed_over"
         ]  # fmt: skip
         row = _row(client, application_id)
     assert (row["state"], row["blocked"]) == ("drafted", CLOSED_MARK)
@@ -482,6 +479,24 @@ def test_a_failed_model_call_is_in_agent_runs_changes_nothing_and_no_fix_runs_tw
     assert len(_labels(engine, application_id)) == 1
     with _client(data_dir, watch) as client:
         assert [action for action, _ in _told(client, application_id)] == ["failed", "fixed"]
+
+
+def test_failed_model_calls_never_count_toward_the_two_tries_so_an_outage_hands_nothing_over(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "reviewed")
+    down = AgentError("supervisor", FailureKind.TIMEOUT)
+    backend = FakeBackend([down, down, down, _choice("drop_closed")])
+    watch = _watch(backend)
+
+    for minutes in (3, 8, 13, 18):
+        _tick(engine, data_dir, watch, minutes)
+
+    with _client(data_dir, watch) as client:
+        assert [action for action, _ in _told(client, application_id)] == [
+            "failed", "failed", "failed", "fixed"
+        ]  # fmt: skip
+    assert _moves(engine, application_id) == [("reviewed", "dropped", "supervisor")]
 
 
 def test_after_a_fix_no_answer_gains_a_word_and_nothing_is_authorized_or_queued_to_send(
