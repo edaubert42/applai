@@ -64,29 +64,32 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
             "additionalProperties": False}  # fmt: skip
 
 
-_FACTS = {"type": "array", "items": {"type": "string", "pattern": r"^F[1-9][0-9]*$"}}
 BULLET_OPS = ["reword", "drop"]  # only when the candidate turns cv_reword_bullets on
 INTRO_PATH = "summary"  # an intro change's path
 INTRO_GROWTH = 1.2  # an adapted intro is at most the contract's intro this many times as long
+_CHANGE = _object({
+    "op": {"enum": ["reorder", *BULLET_OPS]},
+    "path": {"type": "string"},
+    "order": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 0}},
+    "text": {"type": ["string", "null"]},
+    "facts": {"type": "array", "items": {"type": "string", "pattern": r"^F[1-9][0-9]*$"}},
+})  # fmt: skip
+SCHEMA = _object({
+    "headline": {"type": "string"},
+    "photo": {"enum": ["with", "without", "unknown"]},
+    "photo_reason": {"type": "string"},
+    "intro": {"type": ["string", "null"]},
+    "intro_facts": _CHANGE["properties"]["facts"],
+    "changes": {"type": "array", "items": _CHANGE},
+})  # fmt: skip
 
 
 def schema(reword_bullets: bool) -> dict[str, Any]:
     """The output's schema: reword and drop only when the candidate allows them."""
-    change = _object({
-        "op": {"enum": ["reorder", *(BULLET_OPS if reword_bullets else [])]},
-        "path": {"type": "string"},
-        "order": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 0}},
-        "text": {"type": ["string", "null"]},
-        "facts": _FACTS,
-    })  # fmt: skip
-    return _object({
-        "headline": {"type": "string"},
-        "photo": {"enum": ["with", "without", "unknown"]},
-        "photo_reason": {"type": "string"},
-        "intro": {"type": ["string", "null"]},
-        "intro_facts": _FACTS,
-        "changes": {"type": "array", "items": change},
-    })  # fmt: skip
+    if reword_bullets:
+        return SCHEMA
+    change = _object({**_CHANGE["properties"], "op": {"enum": ["reorder"]}})
+    return _object({**SCHEMA["properties"], "changes": {"type": "array", "items": change}})
 
 
 _BULLET_PROMPT = """\

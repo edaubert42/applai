@@ -1,4 +1,50 @@
 {
+  "cv_tailoring:f84be34e1e538e130a87e9dce57c85e3c0b72d9c021d1b360acca776e597e363": {
+    "output": {
+      "changes": [
+        {
+          "facts": [],
+          "op": "reorder",
+          "order": [
+            1,
+            0,
+            2
+          ],
+          "path": "skills",
+          "text": null
+        }
+      ],
+      "headline": "Data engineer",
+      "intro": null,
+      "intro_facts": [],
+      "photo": "with",
+      "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
+    },
+    "usage": {
+      "cost_usd": 0.10558,
+      "duration_ms": 9759,
+      "input_tokens": 11081,
+      "model": "claude-opus-5-5",
+      "output_tokens": 847
+    }
+  },
+  "cv_tailoring:89979e2d948ac726256fada1cf2bffca7a61d47537a825c1d2f4aaa855f5ea34": {
+    "output": {
+      "changes": [],
+      "headline": "Data engineer plateforme",
+      "intro": null,
+      "intro_facts": [],
+      "photo": "with",
+      "photo_reason": "Glycine Réseaux est une entreprise française (réseaux de chaleur autour de Lyon, CDI à Villeurbanne), donc la règle demande une photo."
+    },
+    "usage": {
+      "cost_usd": 0.084915,
+      "duration_ms": 9821,
+      "input_tokens": 10055,
+      "model": "claude-opus-5-5",
+      "output_tokens": 705
+    }
+  },
   "cv_tailoring:0f84b09ab8dda8b13db0c897e86b515d60db271e1201848ea398c3876470066f": {
     "output": {
       "changes": [
@@ -45,23 +91,6 @@
       "output_tokens": 697
     }
   },
-  "cv_tailoring:89979e2d948ac726256fada1cf2bffca7a61d47537a825c1d2f4aaa855f5ea34": {
-    "output": {
-      "changes": [],
-      "headline": "Data engineer plateforme",
-      "intro": null,
-      "intro_facts": [],
-      "photo": "with",
-      "photo_reason": "Glycine Réseaux est une entreprise française (réseaux de chaleur autour de Lyon, CDI à Villeurbanne), donc la règle demande une photo."
-    },
-    "usage": {
-      "cost_usd": 0.084915,
-      "duration_ms": 9821,
-      "input_tokens": 10055,
-      "model": "claude-opus-5-5",
-      "output_tokens": 705
-    }
-  },
   "cv_tailoring:9a96b436868ef2ace6ab8efb7745404cfb5cc30fbdea7c4d0767d89281a4d9a7": {
     "output": {
       "changes": [
@@ -100,35 +129,6 @@
       "input_tokens": 10056,
       "model": "claude-opus-5-5",
       "output_tokens": 1158
-    }
-  },
-  "cv_tailoring:f84be34e1e538e130a87e9dce57c85e3c0b72d9c021d1b360acca776e597e363": {
-    "output": {
-      "changes": [
-        {
-          "facts": [],
-          "op": "reorder",
-          "order": [
-            1,
-            0,
-            2
-          ],
-          "path": "skills",
-          "text": null
-        }
-      ],
-      "headline": "Data engineer",
-      "intro": null,
-      "intro_facts": [],
-      "photo": "with",
-      "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
-    },
-    "usage": {
-      "cost_usd": 0.10558,
-      "duration_ms": 9759,
-      "input_tokens": 11081,
-      "model": "claude-opus-5-5",
-      "output_tokens": 847
     }
   },
   "drafting:41b32b84fbe294c492af1a12e68d02a26158c8787fc2273a3635ef289878c65d": {
