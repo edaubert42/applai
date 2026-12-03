@@ -2,16 +2,20 @@
 
 hook_settings writes, in a directory of one agent run, the file ApplAI passes to
 `claude -p --chrome --settings`: it runs the hook applai.chrome_hook before every Claude in
-Chrome call and after each that lists the tab group, with that run's state file, written anew.
-The agent may navigate only to its form's host and, for a LinkedIn or JobTeaser offer, to its
-offer page's host, where its « Postuler » is. The hook tells ApplAI, at the address given by the
-caller, the tab the agent opens for its application, which the extension locks against sending
-(applai.browser).
+Chrome call and after each that lists the tab group or may take a screenshot, with that run's
+state file, written anew. The agent may navigate only to its form's host and, for a LinkedIn or
+JobTeaser offer, to its offer page's host, where its « Postuler » is. The hook tells ApplAI, at
+the address given by the caller, the tab the agent opens for its application, which the
+extension locks against sending (applai.browser). It lets the agent upload only the files the
+run was given, copied into its directory (a filling agent's CV and letter; the form reader gets
+none), and keeps there the screenshots the agent takes in its tab.
 """
 
 import json
 import shlex
+import shutil
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,10 +31,17 @@ def _host(url: str) -> str:
 
 
 def hook_settings(
-    directory: Path, form_url: str | None, offer_url: str, application_id: int, applai: str
+    directory: Path,
+    form_url: str | None,
+    offer_url: str,
+    application_id: int,
+    applai: str,
+    uploads: Sequence[tuple[Path, str]] = (),
 ) -> Path:
     """Write the settings and hook state of a run for the application in directory; return the
-    settings' path."""
+    settings' path. uploads: the files the agent may attach with their served names, as
+    applai.filling.file_path gives them; each is copied to directory / its name, whose absolute
+    path is the one the agent is given for it."""
     _host(applai)
     urls = [form_url] if form_url is not None else []
     if on_linkedin(offer_url) or on_jobteaser(offer_url):
@@ -38,15 +49,22 @@ def hook_settings(
     if not urls:
         raise ValueError("a form without URL is reached only from a LinkedIn or JobTeaser offer")
     directory.mkdir(parents=True, exist_ok=True)
+    paths: list[str] = []
+    for source, name in uploads:
+        if Path(name).name != name or not name.endswith(".pdf"):
+            raise ValueError(f"not a served PDF's file name: {name!r}")
+        target = directory.absolute() / name
+        shutil.copyfile(source, target)
+        paths.append(str(target))
     state = directory / "chrome-hook-state.json"
     hosts = sorted({_host(url) for url in urls})
-    state.write_text(json.dumps(new_state(hosts, application_id, applai.rstrip("/"))))
+    state.write_text(json.dumps(new_state(hosts, application_id, applai.rstrip("/"), paths)))
     command = shlex.join([sys.executable, "-I", "-m", "applai.chrome_hook", str(state)])
     hook = [{"type": "command", "command": command}]
     settings = directory / "chrome-settings.json"
     matchers = {
         "PreToolUse": ".*",
-        "PostToolUse": "tabs_(context|create)_mcp",
+        "PostToolUse": "(tabs_(context|create)_mcp|computer)",
         "PostToolUseFailure": "tabs_create_mcp",
     }
     hooks = {e: [{"matcher": f"^{PREFIX}{m}$", "hooks": hook}] for e, m in matchers.items()}
