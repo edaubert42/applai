@@ -191,6 +191,10 @@ class Application(Base):
     review_error: Mapped[str | None]  # why the last Review failed, until a review succeeds
     send_authorized_at: Mapped[datetime | None]  # per-application permission to send (ADR 0003)
     send_error: Mapped[str | None]  # why the extension could not submit or confirm
+    # Fast apply (ADR 0012): when the candidate turned it on, and the code of the problem that
+    # stopped it at a gate; none while it runs, or when it is off.
+    fast_apply_at: Mapped[datetime | None]
+    fast_apply_stopped: Mapped[str | None]
     # The filling agent's tab, locked against sending until final validation (applai.browser,
     # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
     lock_tab: Mapped[int | None]

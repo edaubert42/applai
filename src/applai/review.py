@@ -15,6 +15,9 @@ A decline as already_applied, a reason that stands alone, says the candidate app
 ApplAI: decide() accepts the offer instead, which creates its application, and the caller
 records the send (applai.validation.mark_sent_outside) in the same transaction. Its label
 keeps the decline and its reason, and is never a correction: it says nothing about the Triage.
+
+fast_apply accepts the offer as interested does, and is a correction when interested would
+be; the caller records fast apply on the new application (ADR 0012).
 """
 
 from collections.abc import Collection
@@ -45,6 +48,7 @@ class View(StrEnum):
 
 class Decision(StrEnum):
     INTERESTED = "interested"
+    FAST_APPLY = "fast_apply"  # accepts, and authorizes the send in advance (ADR 0012)
     NOT_INTERESTED = "not_interested"
     LATER = "later"
 
@@ -63,6 +67,7 @@ class Reason(StrEnum):
 
 _TARGET = {
     Decision.INTERESTED: OfferState.ACCEPTED,
+    Decision.FAST_APPLY: OfferState.ACCEPTED,
     Decision.NOT_INTERESTED: OfferState.DECLINED,
     Decision.LATER: OfferState.LATER,
 }
@@ -95,6 +100,11 @@ class DecisionRequest(BaseModel):
     @property
     def already_applied(self) -> bool:
         return Reason.ALREADY_APPLIED in self.reasons
+
+    @property
+    def accepts(self) -> bool:
+        """Whether the decision accepts the offer: interested, or fast_apply (ADR 0012)."""
+        return self.decision in (Decision.INTERESTED, Decision.FAST_APPLY)
 
 
 class EarlierApplication(BaseModel):
@@ -286,7 +296,7 @@ def decide(
     says_nothing = set(request.reasons) in ({Reason.EXPIRED}, {Reason.ALREADY_APPLIED})
     correction = (
         request.decision == Decision.NOT_INTERESTED and proposed and not says_nothing
-    ) or (request.decision == Decision.INTERESTED and set_aside)
+    ) or (request.accepts and set_aside)
 
     target = OfferState.ACCEPTED if request.already_applied else _TARGET[request.decision]
     move(session, offer, target, Actor.CANDIDATE)

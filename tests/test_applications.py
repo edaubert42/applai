@@ -180,6 +180,8 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "tab_open": None,
         "contract_type": None,
         "logo": None,
+        "fast_apply_at": None,
+        "fast_apply_stopped": None,
     }
 
 
@@ -317,6 +319,8 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "tab_open": None,
         "contract_type": None,
         "logo": None,
+        "fast_apply_at": None,
+        "fast_apply_stopped": None,
     }
     assert board["in_progress"][1]["origin"] == "applai"
     assert board["sent"] == []

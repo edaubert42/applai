@@ -67,10 +67,13 @@ class Row(BaseModel):
     # permanent, fixed_term, internship or apprenticeship, as the review cards have it
     contract_type: str | None = None
     logo: str | None = None  # the company's logo file in logos/, as the review cards have it
+    # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
+    fast_apply_at: datetime | None = None
+    fast_apply_stopped: str | None = None
 
-    @field_serializer("changed_at")
-    def _utc(self, value: datetime) -> str:
-        return value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    @field_serializer("changed_at", "fast_apply_at")
+    def _utc(self, value: datetime | None) -> str | None:
+        return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Board(BaseModel):
@@ -158,6 +161,8 @@ def board(
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract),
                 logo=offer.logo,
+                fast_apply_at=application.fast_apply_at,
+                fast_apply_stopped=application.fast_apply_stopped,
             ),
         )
         for application, offer, changed_at in applications

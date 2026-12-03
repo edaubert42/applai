@@ -9,10 +9,11 @@ never sends (ADR 0003). A form filled again is reviewed again, from reviewed (ap
 
 import json
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -112,6 +113,13 @@ class FormReview(BaseModel):
     cv_warning: str | None = None  # of the CV Filling rendered (applai.cv_tailoring)
     sent_files: list[Slot] = []  # the PDFs kept of an application sent outside (applai.sent)
     answers: SentAnswers | None = None  # likewise, the answers sent
+    # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
+    fast_apply_at: datetime | None = None
+    fast_apply_stopped: str | None = None
+
+    @field_serializer("fast_apply_at")
+    def _utc(self, value: datetime | None) -> str | None:
+        return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def merged_fields(
@@ -315,4 +323,5 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         fill_error=app.fill_error, fill_again=app.fill_again_at is not None,
         cv_warning=app.cv_warning, sent_files=sent_slots(data_dir, app.id),
         answers=sent_answers(data_dir, app.id),
+        fast_apply_at=app.fast_apply_at, fast_apply_stopped=app.fast_apply_stopped,
     )  # fmt: skip
