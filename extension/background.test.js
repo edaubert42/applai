@@ -1512,13 +1512,11 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
     runtime: { getManifest: () => manifest },
     tabs: { get: async (id) => tabs.find((t) => t.id === id) ?? Promise.reject(new Error(`No tab ${id}`)) },
     storage: { local: { get: async (k) => ({ [k]: stored[k] }), set: async (v) => { Object.assign(stored, v); } } },
-    scripting: {
-      executeScript: async ({ target, files, func }) => {
-        ran.push([target, files?.[0] ?? func.name]);
-        if (!scriptable) throw new Error("Cannot access contents of the page.");
-        return [{}];
-      },
-    },
+    scripting: { executeScript: async ({ target, files, func }) => {
+      ran.push([target, files?.[0] ?? func.name]);
+      if (!scriptable) throw new Error("Cannot access contents of the page.");
+      return [{}];
+    } },
   };
   return { sync: () => syncLocks(fetch, browser, known), posted, ran, stored, known, browser, fetch };
 }
@@ -1529,37 +1527,30 @@ test("a filling agent's tab on a web page gets the send lock in every frame, rep
   const listed = [{ application_id: 3, tab_id: 7, set: false }, { application_id: 4, tab_id: 8, set: true }];
   const locks = locksWith(listed, [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }]);
   await locks.sync();
-  assert.deepEqual(locks.ran, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]]);
-  assert.deepEqual(locks.posted, [["/api/browser/locks/3/set", { tab_id: 7 }]]);
-  assert.deepEqual(locks.stored["send-locks"], { 7: 3, 8: 4 });
+  assert.deepEqual([locks.ran, locks.posted, locks.stored["send-locks"]], [
+    [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]], [["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: 3, 8: 4 },
+  ]);
 });
 
 test("a sync that hangs never holds back a later one: the later sync locks the agent's tab", async () => {
   const known = { tabs: null };
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: true }], [{ id: 7, url: LEVER, status: "complete" }], { known });
-  syncLocks(() => new Promise(() => {}), {}, known); // ApplAI never answers this one
+  syncLocks(() => new Promise(() => {}), locks.browser, known);
   await locks.sync();
-  assert.deepEqual(known.tabs, { 7: 3 });
-  assert.deepEqual(locks.ran, [[EVERY_FRAME(7), "lock.js"]]);
+  assert.deepEqual([known.tabs, locks.ran], [{ 7: 3 }, [[EVERY_FRAME(7), "lock.js"]]]);
 });
 
 test("two overlapping syncs: a stale run that ends last never drops the tab the later one locked", async () => {
-  const known = { tabs: null }, stored = {};
+  const known = { tabs: null };
+  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known });
   let lists = 0, reads = 0;
   const fetch = async (url) => (url === `${APPLAI}/api/browser/locks`
     ? Response.json(lists++ === 0 ? [] : [{ application_id: 3, tab_id: 7, set: true }])
     : new Response(null, { status: 204 }));
-  const browser = {
-    runtime: { getManifest: () => manifest },
-    tabs: { get: async (id) => ({ id, url: LEVER, status: "complete" }) },
-    storage: { local: {
-      get: async (k) => (reads++ === 0 ? new Promise((done) => setTimeout(() => done({}), 20)) : { [k]: stored[k] }),
-      set: async (v) => { Object.assign(stored, v); },
-    } },
-    scripting: { executeScript: async () => [{}] },
-  };
-  await Promise.all([syncLocks(fetch, browser, known), syncLocks(fetch, browser, known)]);
-  assert.deepEqual([known.tabs, stored["send-locks"]], [{ 7: 3 }, { 7: 3 }]);
+  const origGet = locks.browser.storage.local.get;
+  locks.browser.storage.local.get = async (k) => (k === "send-locks" && reads++ === 0 ? new Promise((d) => setTimeout(() => d({}), 20)) : origGet(k));
+  await Promise.all([syncLocks(fetch, locks.browser, known), syncLocks(fetch, locks.browser, known)]);
+  assert.deepEqual([known.tabs, locks.stored["send-locks"]], [{ 7: 3 }, { 7: 3 }]);
 });
 
 test("a new tab's blank page is locked once it loads a page: nothing runs nor is reported before", async () => {
@@ -1595,15 +1586,13 @@ test("a tab whose lock failed, or was replaced by a later agent's, stays locked 
 });
 
 test("while ApplAI is stopped, or storage cannot be read, locks stay untouched (fail closed)", async () => {
-  const known = { tabs: { 7: 3 } }, ran = [];
-  await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, { scripting: { executeScript: async (x) => ran.push(x) } }, known);
-  assert.deepEqual([ran, known.tabs], [[], { 7: 3 }]);
-
-  const fresh = { tabs: null };
-  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: fresh });
-  locks.browser.storage.local.get = async () => { throw new Error("storage unavailable"); };
-  await locks.sync();
-  assert.deepEqual([fresh.tabs, locks.stored, locks.ran], [null, {}, []]);
+  const known = { tabs: { 7: 3 } }, stopped = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known });
+  await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, stopped.browser, known);
+  assert.deepEqual([stopped.ran, known.tabs], [[], { 7: 3 }]);
+  const fresh = { tabs: null }, broken = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: fresh });
+  broken.browser.storage.local.get = async () => { throw new Error("storage unavailable"); };
+  await broken.sync();
+  assert.deepEqual([fresh.tabs, broken.stored, broken.ran], [null, {}, []]);
 });
 
 test("lock.js is answered from the locks: a locked tab's page stays locked, another's goes free, another sender gets nothing", async () => {
@@ -1638,16 +1627,26 @@ test("a locked tab closed is reported failed, and a tab that starts loading has 
   } finally { worker.done(); }
 });
 
-test("a Chrome restart reports every stored lock failed and clears send-locks before any sync runs", async () => {
+test("a Chrome restart reports every stored lock failed before any sync, even if ApplAI was down at startup", async () => {
   const worker = await startWorker();
   try {
-    let stored = { "send-locks": { 7: 3, 9: 4 } };
+    let stored = { "send-locks": { 7: 3, 9: 4 } }, down = true;
     globalThis.chrome.storage.local.get = async (k) => ({ [k]: stored[k] });
     globalThis.chrome.storage.local.set = async (v) => { stored = { ...stored, ...v }; };
+    globalThis.fetch = async (url) => {
+      if (down) throw new TypeError("Failed to fetch");
+      worker.asked.push(url.replace(APPLAI, ""));
+      return Response.json([]);
+    };
     worker.listeners.startup();
     worker.listeners.updated(7, { status: "loading" });
     await worker.settle();
-    assert.deepEqual(stored["send-locks"], {});
+    assert.deepEqual([stored["send-locks"], stored["send-locks-lost"], worker.asked], [{}, { 7: 3, 9: 4 }, []]);
+
+    down = false;
+    worker.listeners.updated(7, { status: "complete" });
+    await worker.settle();
+    assert.deepEqual(stored["send-locks-lost"], {});
     assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure", "/api/browser/locks/4/failure", "/api/browser/locks"]);
   } finally { worker.done(); }
 });

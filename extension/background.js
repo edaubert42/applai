@@ -537,6 +537,7 @@ export async function sendForms(
 // answered from the tabs last listed: kept in chrome.storage.local, as Chrome stops an idle service
 // worker, and in memory, which covers a storage write that failed.
 const LOCKS_KEY = "send-locks";
+const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 const LOCK = "applai-lock"; // the type of lock.js's question
 const lastLocks = { tabs: null }; // {tabId: applicationId}, none until listed since the worker started
 
@@ -553,9 +554,10 @@ async function lockedTabs(browser, known) {
 // before a later run wrote them stops there, so it never drops a tab the hook just set.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   if (known.starting) await known.starting;
-  const run = (known.runs = (known.runs ?? 0) + 1);
-  let listed, before;
+  let listed, before, run;
   try {
+    if (!(await flushLostLocks(fetch, browser))) return;
+    run = known.runs = (known.runs ?? 0) + 1;
     const asked = await applaiFetch(fetch, browser, "/api/browser/locks");
     if (!asked.ok) return;
     listed = await asked.json();
@@ -618,16 +620,32 @@ async function lockLost(tabId, fetch, browser, known = lastLocks) {
   if (applicationId !== undefined) await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
 }
 
-// Chrome restarted: tab ids reset per browser session, so stored locks belong to closed tabs.
+// Report locks lost to a Chrome restart before any sync can match a reused tab id; keep unreported ones.
+async function flushLostLocks(fetch, browser) {
+  const lost = (await browser.storage.local.get(LOST_LOCKS_KEY))[LOST_LOCKS_KEY] ?? {};
+  const entries = Object.entries(lost);
+  if (!entries.length) return true;
+  const left = {};
+  for (const [tabId, applicationId] of entries) {
+    const res = await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: Number(tabId) });
+    if (!res || res.status >= 500) left[tabId] = applicationId;
+  }
+  await browser.storage.local.set({ [LOST_LOCKS_KEY]: left }).catch(() => {});
+  return Object.keys(left).length === 0;
+}
+
+// Chrome restarted: tab ids reset per browser session, so move stored locks to send-locks-lost until reported.
 async function clearLocksOnStartup(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   const work = (async () => {
-    const prev = await lockedTabs(browser, known).catch(() => ({}));
-    known.written = known.runs = (known.runs ?? 0) + 1;
-    known.tabs = {};
-    await browser.storage.local.set({ [LOCKS_KEY]: {} }).catch(() => {});
-    for (const [tabId, applicationId] of Object.entries(prev)) {
-      await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: Number(tabId) });
-    }
+    try {
+      const prev = await lockedTabs(browser, known);
+      const lost = (await browser.storage.local.get(LOST_LOCKS_KEY))[LOST_LOCKS_KEY] ?? {};
+      await browser.storage.local.set({ [LOST_LOCKS_KEY]: { ...lost, ...prev } });
+      known.written = known.runs = (known.runs ?? 0) + 1;
+      known.tabs = {};
+      await browser.storage.local.set({ [LOCKS_KEY]: {} });
+      await flushLostLocks(fetch, browser);
+    } catch { /* storage unreadable: fail closed */ }
   })();
   known.starting = work;
   try { await work; } finally { if (known.starting === work) known.starting = null; }
