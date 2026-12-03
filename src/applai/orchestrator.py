@@ -2,9 +2,11 @@
 
 Each allowed transition has its set of actors, one but for a drop. Agents stay in their own
 stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
-answers_checked, form_checked, validated or sent. The supervisor's only move drops an
-application below validated whose offer the site closed (applai.supervisor). sent, declined
-and dropped are terminal.
+answers_checked, form_checked, validated or sent. Fast apply, a send authorization the
+candidate gave in advance for one application, passes its answers and form gates too, never
+the send (ADR 0012, applai.fast_apply). The supervisor's only move drops an application below
+validated whose offer the site closed (applai.supervisor). sent, declined and dropped are
+terminal.
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -31,6 +33,7 @@ class Actor(StrEnum):
     FILLING = "filling"
     REVIEW = "review"
     SUPERVISOR = "supervisor"
+    FAST_APPLY = "fast_apply"  # the candidate's authorization given in advance (ADR 0012)
 
 
 class ApplicationState(StrEnum):
@@ -81,13 +84,18 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
+_FAST_APPLY_GATES = {(_A.DRAFTED, _A.ANSWERS_CHECKED), (_A.REVIEWED, _A.FORM_CHECKED),
+                     (_A.FORM_CHECKED, _A.VALIDATED)}  # fmt: skip
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent. Below
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
-    {pair: frozenset({actor}) for pair, actor in _APPLICATION_STAGES.items()}
+    {
+        pair: frozenset({actor, Actor.FAST_APPLY} if pair in _FAST_APPLY_GATES else {actor})
+        for pair, actor in _APPLICATION_STAGES.items()
+    }
     | {
         (state, end): frozenset(
             {Actor.CANDIDATE, Actor.SUPERVISOR}

@@ -53,8 +53,12 @@ BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "fi
 OFFER_STATES = sorted({state for pair in OFFER_MOVES for state in pair})
 APPLICATION_STATES = sorted({state for pair in APPLICATION_MOVES for state in pair})
 ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review",
-          "supervisor"]  # fmt: skip
-AGENTS = [actor for actor in ACTORS if actor != "candidate"]
+          "supervisor", "fast_apply"]  # fmt: skip
+AGENTS = [actor for actor in ACTORS if actor not in ("candidate", "fast_apply")]
+# Fast apply passes the answers and form gates of an application authorized in advance, never
+# the send (#473, ADR 0012).
+FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked"),
+                    ("form_checked", "validated")]  # fmt: skip
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
 TERMINAL = {"offer": ["declined"], "application": ["sent", "dropped"]}
 # Each pair and the set of actors allowed to make it.
@@ -64,6 +68,8 @@ MOVES = {
 }
 for _origin in BELOW_VALIDATED:
     MOVES["application"][(_origin, "dropped")].add("supervisor")
+for _gate in FAST_APPLY_GATES:
+    MOVES["application"][_gate].add("fast_apply")
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 
 _urls = count()

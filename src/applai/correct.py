@@ -340,9 +340,12 @@ def decide(
     return answer
 
 
-def check_answers(session: Session, user_id: int, application_id: int) -> None:
+def check_answers(
+    session: Session, user_id: int, application_id: int, actor: Actor = Actor.CANDIDATE
+) -> None:
     """Move a drafted application whose every answer is resolved to answers_checked: accepted
-    or edited, or cleared while its field is optional.
+    or edited, or cleared while its field is optional. actor is the candidate, or fast apply
+    (applai.fast_apply).
 
     Raises NotFound, GateRefused, and the orchestrator's TransitionError.
     """
@@ -356,7 +359,7 @@ def check_answers(session: Session, user_id: int, application_id: int) -> None:
     pending = [c for c in _cv_changes(session, application_id) if c.status == AnswerStatus.PENDING]
     if pending:
         raise GateRefused(f"Decide every CV change first: {len(pending)} left.")
-    move(session, application, ApplicationState.ANSWERS_CHECKED, Actor.CANDIDATE)
+    move(session, application, ApplicationState.ANSWERS_CHECKED, actor)
     application.draft_error = application.rewrite_state = None
     if application.form_failed_page is not None:  # a stored page's: it can't be posted again
         application.form_url_error = application.form_failed_page = None

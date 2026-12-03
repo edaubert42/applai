@@ -211,7 +211,11 @@ def review_form(
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (applai.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fields reviewed are still the form's: a fill again
-    meanwhile is reviewed on its own. A CV source it cannot read is an error, like the model's."""
+    meanwhile is reviewed on its own. A CV source it cannot read is an error, like the model's.
+    An application with fast apply then passes the form gate on its own while clean, in the
+    same transaction (applai.fast_apply)."""
+    from applai.fast_apply import pass_form_gate  # imported here: it imports this module
+
     with Session(database) as session:
         app = session.get_one(Application, application_id)
         if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
@@ -274,6 +278,7 @@ def review_form(
         app.review_agent_run_id, app.review_error = res.run_id, None
         if app.state == ApplicationState.FILLED:
             move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+        pass_form_gate(session, app, profile)
     return problems
 
 

@@ -15,7 +15,9 @@ each sentence against its facts (applai.drafting_judge); its warnings are kept, 
 blocking. CV tailoring runs last (applai.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
-its answers only, and CV tailoring, decided at the first gate, does not run again.
+its answers only, and CV tailoring, decided at the first gate, does not run again. An
+application with fast apply passes its answers gate on its own while clean, then its fill is
+planned (applai.fast_apply).
 """
 
 import json
@@ -36,6 +38,7 @@ from applai.drafting_judge import judge_answers
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
+from applai.scan import local_now
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.triage import prompt_facts
@@ -272,7 +275,9 @@ def draft_application(
 
     Any failure, a failed run or a fact it may not cite, is raised and kept as the
     application's draft_error; nothing is stored. Given the data directory, CV tailoring
-    runs after the answers and is stored with them; it never fails Drafting. No session is
+    runs after the answers and is stored with them; it never fails Drafting. When fast apply
+    passes the answers gate in the same transaction, the fill is then planned, given the data
+    directory, as after the candidate's gate. No session is
     held open while the agents run: move() refuses the application if another session moved
     it meanwhile.
 
@@ -295,6 +300,10 @@ def _draft_application(
     profile: Profile,
     data_dir: Path | None,
 ) -> list[DraftAnswer]:
+    # Imported here: both import this module.
+    from applai.fast_apply import pass_answers_gate
+    from applai.filling import plan_in_background
+
     with Session(database) as session:
         application = session.get_one(Application, application_id)
         if application.state != ApplicationState.FORM_CAPTURED:
@@ -325,6 +334,9 @@ def _draft_application(
             store(session, application, tailored)
         application.draft_error = None
         move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
+        passed = pass_answers_gate(session, application, profile)
+    if passed and data_dir is not None:  # as the candidate's answers gate does (applai.app)
+        plan_in_background(database, data_dir, runner, application_id, local_now)
     return rows
 
 

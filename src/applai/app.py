@@ -32,6 +32,7 @@ from applai import (
     browser,
     correct,
     demo_fill,
+    fast_apply,
     notion,
     reread,
     review_form,
@@ -588,7 +589,8 @@ def plan_again(
 @api.post("/applications/{application_id}/fill-again", status_code=204)
 def fill_again(application_id: int, session: _Session, request: Request) -> None:
     """Ask the extension to fill a form filled once again, in a new tab, with the same plan
-    (applai.browser); the state stays, and a send authorization is cleared (ADR 0003)."""
+    (applai.browser); the state stays, and a send authorization is cleared (ADR 0003), and
+    fast apply ends: the candidate may have edited the tab (ADR 0012)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -600,6 +602,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         raise HTTPException(409, f"Application {application_id} has no filled form to fill again.")
     application.fill_again_at = browser.utc(request.app.state.clock())
     application.fill_error, application.send_authorized_at = None, None
+    fast_apply.stop(application, fast_apply.FILL_AGAIN)
     session.commit()
 
 
