@@ -51,7 +51,7 @@ The stage that writes the answers to open questions and the cover letter.
 _Avoid_: Generation, writing
 
 **CV tailoring** (« Adaptation du CV »):
-The part of drafting where an agent adapts a copy of the CV to the offer (title line, photo, bullets reordered, reworded or dropped), each change checked by code.
+The part of drafting where an agent adapts a copy of the CV to the offer (title line, intro, photo, bullets reordered, and reworded or dropped when the candidate turns it on), each change checked by code.
 _Avoid_: CV generation, CV customization, resume tailoring
 
 **Filling** (« Remplissage »):

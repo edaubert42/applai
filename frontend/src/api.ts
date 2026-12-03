@@ -195,10 +195,10 @@ export interface Answer {
   warnings: string[]; // the judge's, shown without blocking
 }
 
-/** One change CV tailoring kept on the CV: a reorder, a reword or a drop. */
+/** One change CV tailoring kept on the CV: a reorder, a reword, a drop or the intro (old_text: the contract's). */
 export interface CvChange {
   id: number;
-  op: "reorder" | "reword" | "drop";
+  op: "reorder" | "reword" | "drop" | "intro";
   path: string;
   old_text: string;
   new_text: string | null; // as drafted; null for a drop
