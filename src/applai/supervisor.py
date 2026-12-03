@@ -2,7 +2,9 @@
 
 An application is blocked when a stage failed: its draft_error, fill_error, review_error or
 send_error is set, or form capture stopped with a form_url_error nothing will ask again (no
-form URL left, a sign-in page, a site outside the extension's list, a form with no field).
+form URL left, a sign-in page, a site outside the extension's list, a form not read, a form
+with no field). The form_reader agent reads some of those once (applai.form_reader); the
+supervisor marks them blocked all the same and never starts it, nor retries a failed read.
 A failure safe to repeat that needs nothing from the candidate is retried once per
 application and stage, ever, once it is MIN_AGE old: an agent's error in Drafting, in
 Filling's plan or in Review, or a fill the extension failed with no_screenshot, not_loaded or
@@ -113,7 +115,7 @@ _MARKS = (BLOCKED, HANDED_OVER)
 _WITH_CLOSED = select(Application, Offer.closed_at).join(Offer, Offer.id == Application.offer_id)
 _AGENT_ERROR = re.compile(r"agent \S+ failed: ")  # applai.agents.AgentError's message
 _FILL_RETRIED = ("fill_no_screenshot", "fill_not_loaded", "fill_not_filled")
-_FORM_STOPPED = ("form_sign_in_needed", "form_not_allowed", "form_no_field")
+_FORM_STOPPED = ("form_sign_in_needed", "form_not_allowed", "form_not_read", "form_no_field")
 _RETRIED_ERRORS = {DRAFTING_STAGE: Application.draft_error, FILLING: Application.fill_error,
                    REVIEW: Application.review_error}  # fmt: skip
 

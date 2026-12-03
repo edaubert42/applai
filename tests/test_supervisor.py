@@ -201,6 +201,8 @@ NEEDS_CANDIDATE = {
                             "form_capture", "sign_in"),
     "form_not_allowed": ("created", {"form_url_error": "form_not_allowed"},
                          "form_capture", "check_extension"),
+    "form_not_read": ("created", {"form_url_error": "form_not_read"},  # its URL kept
+                      "form_capture", "paste_form_url"),
     "linkedin_no_link": ("created", {"form_url": None, "form_url_error": "linkedin_no_link"},
                          "form_capture", "paste_form_url"),
     "jobteaser_no_link": ("created", {"form_url": None, "form_url_error": "jobteaser_no_link"},
