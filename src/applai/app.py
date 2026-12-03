@@ -916,7 +916,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The ApplAI extension's routes (applai.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks)(/.*)?"
 )
 
 
