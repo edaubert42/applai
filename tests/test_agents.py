@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import (
+    CHROME_TIMEOUT_S,
     MAX_PARALLEL_AGENTS,
     AgentError,
     AgentResult,
@@ -21,6 +23,7 @@ from applai.agents import (
     ClaudeCLI,
     FailureKind,
     FakeBackend,
+    ReplayBackend,
     Usage,
 )
 from applai.database import open_database
@@ -326,6 +329,73 @@ def test_a_missing_cli_names_the_agent(tmp_path: Path):
 
     assert caught.value.kind == FailureKind.CLI_MISSING
     assert SECRET not in _everything_said(caught.value)
+
+
+def _offer(engine: Engine) -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url="https://jobs.example.org/brindille/data",
+                      title="Data engineer", company="Brindille Logistique")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        return offer.id
+
+
+def test_an_agent_in_chrome_gets_claude_in_chrome_s_tools_alone_with_the_hook_and_is_traced(
+    cli: FakeCLI, tmp_path: Path
+):
+    settings = tmp_path / "chrome-settings.json"
+    engine = open_database(tmp_path)
+    offer_id = _offer(engine)
+
+    result = _runner(cli).run_in_chrome(SPEC, settings, database=engine, offer_id=offer_id)
+
+    [call] = cli.calls()
+    argv: list[str] = call["argv"]
+    assert argv == [*ClaudeCLI(str(cli.executable)).command(SPEC)[1:], "--chrome", "--settings",
+                    str(settings), "--allowedTools", "mcp__claude-in-chrome__*"]  # fmt: skip
+    assert argv[argv.index("--tools") + 1] == ""  # no built-in tool
+    assert "--strict-mcp-config" in argv and "--mcp-config" not in argv
+    assert call["stdin"] == SPEC.input
+    assert result.output == OUTPUT
+    [run] = trace(engine, offer_id).runs
+    engine.dispose()
+    assert (run.agent, run.model, run.outcome) == ("triage", "claude-haiku-5-5", "ok")
+    assert (run.duration_ms, run.cost_usd) == (2345, 0.0123)
+
+
+def test_an_agent_in_chrome_waits_up_to_900_s_and_a_longer_run_is_a_traced_timeout(
+    cli: FakeCLI, tmp_path: Path
+):
+    cli.will(stdout=_cli_reply(), sleep=30)
+    engine = open_database(tmp_path)
+    offer_id = _offer(engine)
+    runner = AgentRunner(ClaudeCLI(str(cli.executable), chrome_timeout_s=0.5))
+
+    with pytest.raises(AgentError) as caught:
+        runner.run_in_chrome(SPEC, tmp_path / "s.json", database=engine, offer_id=offer_id)
+
+    [run] = trace(engine, offer_id).runs
+    engine.dispose()
+    assert (CHROME_TIMEOUT_S, ClaudeCLI().chrome_timeout_s) == (900, 900)
+    assert caught.value.kind == FailureKind.TIMEOUT
+    assert run.outcome == "timeout"
+
+
+def test_the_fake_backend_runs_in_chrome_and_a_replay_or_another_backend_cannot(tmp_path: Path):
+    settings = tmp_path / "chrome-settings.json"
+    backend = FakeBackend([_result()])
+
+    assert AgentRunner(backend).run_in_chrome(SPEC, settings) == _result()
+    assert (backend.specs, backend.settings) == ([SPEC], [settings])
+    for other, kind in ((ReplayBackend({}), "no_recording"), (_NoChrome(), "no_chrome")):
+        with pytest.raises(AgentError) as caught:
+            AgentRunner(other).run_in_chrome(SPEC, settings)
+        assert caught.value.kind == kind
+
+
+class _NoChrome:
+    def run(self, spec: AgentSpec) -> AgentResult:
+        return _result()
 
 
 def test_a_third_concurrent_run_waits_until_one_of_two_ends(cli: FakeCLI):
