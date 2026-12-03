@@ -40,9 +40,10 @@ FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
 STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK)
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
+CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
 # The code a failed run leaves on the application, by the run's outcome (else form_agent_failed).
 ERRORS = {
-    "chrome_not_connected": "form_agent_chrome",
+    CHROME_NOT_CONNECTED: "form_agent_chrome",
     "timeout": "form_agent_timeout",
     UNREADABLE: "form_agent_unreadable",
     "schema_mismatch": "form_agent_unreadable",
@@ -63,7 +64,7 @@ SCHEMA: dict[str, Any] = {
                 "required": [*_FIELD["required"], "page"],
             },
         },
-        "error": {"enum": [None, "chrome_not_connected", "no_form"]},
+        "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form"]},
     },
     "required": ["fields", "error"],
     "additionalProperties": False,

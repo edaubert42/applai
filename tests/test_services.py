@@ -24,6 +24,7 @@ from applai.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILOR
 from applai.database import open_database
 from applai.details import PageError, describe_offer, page_answered
 from applai.drafting import INVALID_CITATION
+from applai.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.services import Hint
 from applai.triage import TRIAGE_MODEL
@@ -220,6 +221,48 @@ def test_a_running_or_interrupted_run_leaves_its_agent_green(data_dir: Path):
     assert (drafting["state"], drafting["last_error"], drafting["hint"]) == ("green", None, None)
 
 
+def _chrome_runs(data_dir: Path, *runs: tuple[str, float, str]) -> list[dict[str, object]]:
+    """The agents' rows once these runs (agent, hours ago, outcome) ended; each call adds a run."""
+    engine = open_database(data_dir)
+    with Session(engine) as s:
+        offer = _offer(f"chrome-{len(runs)}-{runs[0][1]}", "alert_wttj", OfferState.ACCEPTED)
+        s.add(offer)
+        s.flush()
+        for agent, hours, outcome in runs:
+            at = _utc(NOON - timedelta(hours=hours))
+            d: dict[str, object] = {"user_id": 1, "offer_id": offer.id, "agent": agent}
+            s.add(AgentRun(**d, model="claude-sonnet-5-5", started_at=at, duration_ms=300,
+                           outcome=outcome))  # fmt: skip
+        s.commit()
+    engine.dispose()
+    return _services(data_dir)["agents"]
+
+
+def test_claude_in_chrome_is_broken_with_what_to_do_until_a_chrome_agent_run_succeeds(
+    data_dir: Path,
+):
+    """A triage run that works says nothing of Chrome: only a run in Chrome clears it."""
+    agents = _chrome_runs(data_dir, ("form_reader", 5, "ok"), ("form_reader", 3, NOT_CONNECTED),
+                          ("triage", 1, "ok"))  # fmt: skip
+    chrome = {row["id"]: row for row in agents}["claude_in_chrome"]
+    assert (chrome["state"], chrome["hint"]) == ("red", "reconnect_chrome")
+    assert chrome["last_error_at"] is not None
+    # The agent that failed is not told to check the Claude login: Claude answered.
+    assert {row["id"]: row for row in agents}["form_reader"]["hint"] == "reconnect_chrome"
+
+    agents = _chrome_runs(data_dir, ("form_reader", 0.5, "running"))
+    assert {row["id"]: row for row in agents}["claude_in_chrome"]["state"] == "red"
+
+    agents = _chrome_runs(data_dir, ("form_reader", 0.2, "ok"))
+    chrome = {row["id"]: row for row in agents}["claude_in_chrome"]
+    assert (chrome["state"], chrome["hint"]) == ("green", None)
+
+
+def test_claude_in_chrome_is_listed_only_once_an_agent_ran_in_it(data_dir: Path):
+    agents = _chrome_runs(data_dir, ("triage", 1, NOT_CONNECTED))
+    assert "claude_in_chrome" not in [row["id"] for row in agents]
+
+
 def _messages(language: str) -> dict[str, str]:
     locales = Path(__file__).parents[1] / "frontend" / "src" / "locales"
     return json.loads((locales / f"{language}.json").read_text(encoding="utf-8"))
@@ -245,6 +288,7 @@ def test_every_agent_has_a_name_in_the_page(language: str):
     assert "drafting_judge" in agents
     messages = _messages(language)
     assert sorted(a for a in agents if f"settings.service.{a}" not in messages) == []
+    assert "settings.service.claude_in_chrome" in messages
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])

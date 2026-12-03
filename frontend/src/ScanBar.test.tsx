@@ -64,6 +64,18 @@ describe("the header's services chip", () => {
     expect(items[1]).toContain("Check Claude login, API key, or quota."); // no error recorded: its hint
   });
 
+  it("names Claude in Chrome when it is broken and tells in French to reopen Chrome and reconnect it", async () => {
+    const chrome = aService({ id: "claude_in_chrome", state: "red", hint: "reconnect_chrome" });
+    openReview({ agents: [chrome] });
+
+    const name = fill(fr["services.red"], { names: "Claude in Chrome" });
+    fireEvent.click(await header().findByRole("button", { name }));
+
+    const [item] = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
+    expect(item?.textContent).toContain("Claude in Chrome");
+    expect(item?.textContent).toContain("Ouvrez Chrome et reconnectez Claude in Chrome");
+  });
+
   it("leads to Réglages from the open list, and closes it on a second click", async () => {
     openReview({ mailbox: [red] });
 
