@@ -12,8 +12,10 @@ and leaves its tab open for the filling.
 Its fields are stored as the extension posts them: a form of one page as if read at once, a form
 of several with each field's page, numbered from 1. The application moves to form_captured and
 is drafted. A failed run (Claude in Chrome not connected, a timeout, a result code cannot read)
-changes nothing on the application, which keeps the error that started it; the run's outcome
-in the trace says why. A URL the candidate pasted meanwhile wins: nothing is stored.
+moves nothing: the application keeps its state and the error that started it, and its
+form_agent_error says why (the run's outcome in the trace says it too). Only the candidate's
+« Réessayer » runs the agent again (POST /api/applications/{id}/retry-capture), with a fresh
+hook state, so it opens a new tab. A URL the candidate pasted meanwhile wins: nothing is stored.
 """
 
 import json
@@ -25,12 +27,13 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, AgentSpec, AlreadyRunning, Effort
+from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
 from applai.capture import FIELDS_SCHEMA, LINKEDIN_NO_LINK, MAX_FIELDS, FormField, without_captcha
 from applai.chrome import hook_settings
 from applai.drafting import draft_in_background
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.trace import UNEXPECTED
 
 AGENT = "form_reader"
 FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
@@ -38,6 +41,13 @@ FORM_READER_EFFORT: Effort = "medium"
 STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK)
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
+# The code a failed run leaves on the application, by the run's outcome (else form_agent_failed).
+ERRORS = {
+    CHROME_NOT_CONNECTED: "form_agent_chrome",
+    "timeout": "form_agent_timeout",
+    UNREADABLE: "form_agent_unreadable",
+    "schema_mismatch": "form_agent_unreadable",
+}
 _FIELD = FIELDS_SCHEMA["properties"]["fields"]["items"]
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -106,14 +116,22 @@ def stopped(application: Application) -> bool:
 
 
 def read_in_chrome(
-    engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, address: str
+    engine: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    application_id: int,
+    address: str,
+    lock: RunLock | None = None,
 ) -> None:
     """Read the stopped application's form in Chrome and store it, then draft it; address is
-    ApplAI's, where the hook tells the agent's tab. A failure is in the trace only."""
-    try:
-        lock = runner.lock(AGENT, application_id=application_id)
-    except AlreadyRunning:
-        return
+    ApplAI's, where the hook tells the agent's tab. lock is the caller's lock of the agent on
+    the application, released at the end; without it, this takes one. A failure is in the trace
+    and, as a code, on the application (form_agent_error)."""
+    if lock is None:
+        try:
+            lock = runner.lock(AGENT, application_id=application_id)
+        except AlreadyRunning:
+            return
     with lock:
         if not _read(engine, runner, application_id, address):
             return
@@ -131,25 +149,44 @@ def _read(engine: Engine, runner: AgentRunner, application_id: int, address: str
     spec = AgentSpec(name=AGENT, model=FORM_READER_MODEL, effort=FORM_READER_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=SCHEMA,
                      input=json.dumps({"form_url": form_url, "offer_url": offer_url}))  # fmt: skip
-    with TemporaryDirectory(prefix="applai-chrome-") as directory:
+    with TemporaryDirectory(prefix="applai-chrome-") as directory:  # a fresh hook state each run
         try:
             settings = hook_settings(Path(directory), form_url, offer_url, application_id, address)
             result = runner.run_in_chrome(spec, settings, database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
-        except Exception:  # in the trace; the application keeps its error
+        except Exception as error:  # in the trace, and on the application
+            failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
+            _record_error(engine, application_id, (code, form_url), failed)
             return False
     fields = _fields(result.output)
-    with Session(engine) as session, session.begin():
-        if isinstance(fields, str):  # the run's outcome says why
+    if isinstance(fields, str):  # the run's outcome says why
+        with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = fields
-            return False
+        _record_error(engine, application_id, (code, form_url), fields)
+        return False
+    with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if not stopped(application) or (application.form_url_error, application.form_url) != (
-            code, form_url):  # fmt: skip
+        if not _still(application, (code, form_url)):
             return False  # the candidate pasted a URL meanwhile
         application.form_fields, application.form_url_error = fields, None
+        application.form_agent_error = None
         move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
     return True
+
+
+def _still(application: Application, stopped_at: tuple[str | None, str | None]) -> bool:
+    """Whether the application is still stopped as it was when the run started."""
+    return stopped(application) and (application.form_url_error, application.form_url) == stopped_at
+
+
+def _record_error(
+    engine: Engine, application_id: int, stopped_at: tuple[str | None, str | None], outcome: str
+) -> None:
+    """Keep the code of a failed run on the application, unless the candidate pasted a URL."""
+    with Session(engine) as session, session.begin():
+        application = session.get_one(Application, application_id)
+        if _still(application, stopped_at):
+            application.form_agent_error = ERRORS.get(outcome, "form_agent_failed")
 
 
 def _fields(output: dict[str, Any]) -> list[dict[str, Any]] | str:

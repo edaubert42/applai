@@ -87,6 +87,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     changed_at: "2026-11-20T09:30:00Z",
     form_url: null,
     form_url_error: null,
+    form_agent_error: null,
     fill_error: null,
     draft_error: null,
     review_error: null,

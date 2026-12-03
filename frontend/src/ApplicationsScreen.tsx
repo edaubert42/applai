@@ -256,12 +256,18 @@ function ApplicationRow({
   const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
   // A send that failed: the gate is the candidate's again, with the failure in its place.
   const sendError = row.state === "validated" ? row.send_error : null;
-  const hasError = row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || notAllowed || sendError !== null;
+  // The agent that reads the form in Chrome failed: its code, until a retry or a pasted URL clears it.
+  const agentError = row.state === "created" ? row.form_agent_error : null;
+  // The agent reading the form runs again on a form_not_allowed row: the spinner shows, not the old error.
+  const reading = row.running === "form_reader";
+  const hasError = agentError !== null || row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || (notAllowed && !reading) || sendError !== null;
   // The form and « J’ai postulé » sit on the row, not behind « ⋯ », for a candidate who goes on by hand.
   const byHand = notAllowed || sendError !== null;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
-    row.state === "form_captured" && row.draft_error !== null
+    agentError !== null
+      ? "capture"
+      : row.state === "form_captured" && row.draft_error !== null
       ? "draft"
       : row.state === "answers_checked" && row.fill_error !== null
         ? "fill"
@@ -540,6 +546,11 @@ function ApplicationRow({
       {row.draft_error && (
         <p role="alert" className="basis-full text-sm text-minus">
           {failure("applications.draft.error", row.draft_error)}
+        </p>
+      )}
+      {agentError && (
+        <p role="alert" className="basis-full text-sm text-minus">
+          {serverMessage(agentError, lookup)}
         </p>
       )}
       {(pageError || signIn) && (

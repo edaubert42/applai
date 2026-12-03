@@ -1045,6 +1045,79 @@ describe("retrying a stage that failed", () => {
   });
 });
 
+describe("retrying the form read in Chrome that failed", () => {
+  const codes = ["form_agent_chrome", "form_agent_timeout", "form_agent_unreadable", "form_agent_failed"];
+  const li = (title: string) => screen.getByRole("heading", { name: title }).closest("li") as HTMLElement;
+  const rowOf = (title: string) => within(li(title));
+  const failed = (overrides = {}) =>
+    aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", form_url_error: "form_not_allowed", ...overrides });
+
+  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
+    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: (language === "en" ? en : fr)["nav.applications"] }));
+    await screen.findAllByRole("region");
+    return calls;
+  }
+
+  it.each(codes.flatMap((code) => [["fr", fr, code] as const, ["en", en, code] as const]))(
+    "shows the message of the failure and Retry on the row, in %s: %s",
+    async (language, words, code) => {
+      const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed" });
+      await openBoard(applicationsRoutes({ in_progress: [failed({ form_agent_error: code }), fine] }), language);
+
+      const message = (words as Record<string, string>)[`message.${code}`];
+      expect(message).toBeTruthy();
+      expect(rowOf("Agent de quai").getAllByRole("alert").map((alert) => alert.textContent)).toContain(message);
+      expect(rowOf("Agent de quai").getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
+      expect(rowOf("Poste sain").queryByRole("button", { name: words["applications.retry"] })).toBeNull();
+    },
+  );
+
+  it("says in French that Claude in Chrome is not connected", async () => {
+    await openBoard(applicationsRoutes({ in_progress: [failed({ form_agent_error: "form_agent_chrome" })] }));
+
+    expect(fr["message.form_agent_chrome"]).toContain("Claude in Chrome");
+    expect(rowOf("Agent de quai").getByText(fr["message.form_agent_chrome"])).toBeTruthy();
+  });
+
+  it("calls the retry once on a double click, then shows the agent running", async () => {
+    const row = failed({ form_agent_error: "form_agent_timeout" });
+    let board = applicationsRoutes({ in_progress: [row] })["GET /api/applications"];
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/4/retry-capture": () => {
+        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, running: "form_reader" }] })["GET /api/applications"];
+        return new Response(null, { status: 202 });
+      },
+    });
+    const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect((await rowOf("Agent de quai").findByRole("status")).textContent).toBe(fr["applications.running.form_reader"]);
+    expect(rowOf("Agent de quai").queryByText(fr["message.form_agent_timeout"])).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/4/retry-capture", body: undefined },
+    ]);
+  });
+
+  it("shows the existing error and changes nothing on the row when the call fails", async () => {
+    const calls = await openBoard({
+      ...applicationsRoutes({ in_progress: [failed({ form_agent_error: "form_agent_failed" })] }),
+      "POST /api/applications/4/retry-capture": () => new Response("boom", { status: 500 }),
+    });
+    const row = rowOf("Agent de quai");
+    fireEvent.click(row.getByRole("button", { name: fr["applications.retry"] }));
+
+    expect(await row.findByText(fr["applications.retry_failed"])).toBeTruthy();
+    expect(row.getByText(fr["message.form_agent_failed"])).toBeTruthy();
+    expect((row.getByRole("button", { name: fr["applications.retry"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(1);
+  });
+});
+
 describe("board auto-refresh and menu placement", () => {
   it("refreshes a working application moving from drafted to filled without reload, then stops when terminal", async () => {
     let board = applicationsRoutes({ waiting: [aRow({ id: 1, offer_id: 1, state: "drafted" })] })["GET /api/applications"];
