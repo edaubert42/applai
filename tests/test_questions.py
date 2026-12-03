@@ -671,5 +671,11 @@ def test_the_coder_may_run_the_shell_commands_its_runs_lost_turns_on():
         "cat",
         "ls",
         "echo",
+        "rm",
+        "mkdir",
+        "printf",
+        "printenv",
     ]:
         assert f"Bash({command}:*)" in allowed
+    assert "150 || 120" in coder["with"]["claude_args"]
+    assert "never shell redirections or heredocs" in coder["with"]["prompt"]

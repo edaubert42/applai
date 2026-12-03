@@ -110,8 +110,8 @@ jobs:
           claude_args: |
             --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
             --effort high
-            --max-turns ${{ steps.ready.outputs.hard == 'true' && 100 || 80 }}
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*)"
+            --max-turns ${{ steps.ready.outputs.hard == 'true' && 150 || 120 }}
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*),Bash(rm:*),Bash(mkdir:*),Bash(printf:*),Bash(printenv:*)"
           prompt: |
             You are the coder agent of ${{ github.repository }}. Build issue #${{ steps.ready.outputs.issue }}.
 
@@ -128,8 +128,9 @@ jobs:
             3. Work test first: one failing test per acceptance criterion, then the smallest complete change that makes it pass.
                Reuse existing helpers and patterns; skip speculative abstractions or unrequested options; never cut validation,
                error handling, or security.
+               Use Read/Edit/Write for files, never shell redirections or heredocs (`cat <<EOF`, `>`); run `git` and `gh` commands standalone without chaining.
             4. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md
-               once at the end until all are green (`uv run pytest -q --tb=short`). Commit in small steps.
+               once at the end until all are green (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`). Commit in small steps.
                Then review your own diff as the reviewer will: spec, tests that prove something, CLAUDE.md rules, bugs.
             5. Push the branch and open a PR with `gh pr create`, filling .github/pull_request_template.md (150 words at most),
                with `Closes #${{ steps.ready.outputs.issue }}`${{ steps.ready.outputs.hard == 'true' && ' and `--label hard`' || '' }}.
