@@ -75,6 +75,12 @@ to reviewed: the candidate checks it again first. A fill again that fails is kep
 fill_error, and listed again only at the candidate's next ask, or, at a sign-in page, once the
 candidate signed in.
 
+Send lock (ADR 0011): a filling agent's hook (applai.chrome_hook) posts the tab its agent opened
+for an application; the extension lists the tabs (GET /locks), locks each against sending and
+reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
+state, and the hook stops the agent. The next agent's tab replaces the lock and clears the
+failure. Final validation lifts the lock: the tab is no longer listed, and sends as any other.
+
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed.
