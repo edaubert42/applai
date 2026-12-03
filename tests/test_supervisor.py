@@ -639,6 +639,40 @@ def test_the_answers_gate_counts_a_cleared_answer_resolved_only_while_its_field_
     assert (resolved, response.status_code) == (not required, closes)
 
 
+def test_a_cleared_answer_cannot_be_accepted_but_can_be_edited(data_dir: Path, engine: Engine):
+    application_id, answer_id = _drafted(engine, [*IDENTITY, SOCIAL], _missing(3))
+    watch = _watch(FakeBackend([_fix("clear_answer", answer_id)]))
+    _tick(engine, data_dir, watch)
+    url = f"/api/applications/{application_id}/draft/{answer_id}"
+
+    with _client(data_dir, watch) as client:
+        refused = client.post(url, json={"decision": "accept"})
+        edited = client.post(url, json={"decision": "edit", "text": "Pas de Mastodon."})
+
+    assert refused.status_code == 409
+    assert edited.status_code == 200
+    [answer] = _answers(engine, application_id)
+    assert (answer.status, answer.edited_text) == ("edited", "Pas de Mastodon.")
+
+
+def test_a_cleared_cover_letter_file_field_stays_blank_and_takes_no_cv(
+    data_dir: Path, engine: Engine
+):
+    letter_field = {**_field("Lettre de motivation", "file"), "required": False}
+    fields = [_field("Prénom", "text"), _field("Nom", "text"), letter_field]
+    letter = {**_answer(2, PUBLIC), "kind": "cover_letter"}
+    application_id, answer_id = _drafted(engine, fields, letter)
+    watch = _watch(FakeBackend([_fix("clear_answer", answer_id)]))
+    _tick(engine, data_dir, watch)
+
+    with _client(data_dir, watch) as client:
+        response = client.post(f"/api/applications/{application_id}/answers-checked")
+
+    assert response.status_code == 204
+    plan = _get(engine, application_id).fill_plan or []
+    assert [action["field"] for action in plan] == [0, 1]  # no CV in the letter's field
+
+
 def test_a_flagged_sentence_is_cut_and_the_other_sentences_facts_and_warnings_follow(
     data_dir: Path, engine: Engine
 ):

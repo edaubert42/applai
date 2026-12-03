@@ -317,6 +317,8 @@ def decide(
         raise GateRefused(f"Answer {answer_id} was rejected: edit it or reject it again.")
     if answer.status == AnswerStatus.MISSING and request.decision == AnswerDecision.ACCEPT:
         raise GateRefused(f"Answer {answer_id} has no text: write it.")
+    if answer.status == AnswerStatus.CLEARED and request.decision == AnswerDecision.ACCEPT:
+        raise GateRefused(f"Answer {answer_id} was cleared: write it or leave it cleared.")
     rejects = request.decision == AnswerDecision.REJECT
     if rejects and answer.status == AnswerStatus.REJECTED:
         query = select(Label).where(Label.answer_id == answer.id).order_by(Label.id.desc())
