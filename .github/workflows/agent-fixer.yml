@@ -171,7 +171,7 @@ jobs:
             1. Read the tail of the failure log in `${{ runner.temp }}/ci-failed.log` (run `gh run view ${{ steps.target.outputs.run_id }} --log-failed` only if truncated), then CLAUDE.md.
             2. Make the smallest fix for the cause, not the symptom: never delete or weaken a test or a check to make it pass.
                The privacy job never prints the term it found; look for personal data near the reported line.
-            3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix CI:`, and push.
+            3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix CI:`, and push.
             4. If you cannot fix it, comment on the PR explaining why and stop.
 
   on-review-verdict:
@@ -282,7 +282,7 @@ jobs:
             1. Read the review with `gh pr view ${{ steps.verdicts.outputs.pr }} --comments`, the issue the PR closes, and CLAUDE.md.
             2. Make the smallest fix for every finding of the latest review. If you disagree with one, say why in a PR comment instead of changing the code.
                Never delete or weaken a test or a check.
-            3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix review:`, and push.
+            3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix review:`, and push.
                The push starts a new review.
             4. If a finding is about the PR title or description, rewrite them with
                `python3 tools/edit_pr.py ${{ steps.verdicts.outputs.pr }} --title <title> --body-file <file>`,
