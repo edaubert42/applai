@@ -112,6 +112,8 @@ function ChangeRow({
   const [failed, setFailed] = useState(false);
   const shown = change.edited_text ?? change.new_text ?? "";
   const note = reason.trim();
+  const texted = change.op === "reword" || change.op === "intro"; // the candidate can edit its text
+  const reject = change.op === "intro" ? t("cv.intro_back") : t("cv.reject");
 
   function open(next: Mode) {
     setMode(next);
@@ -152,7 +154,7 @@ function ChangeRow({
         </ol>
       )}
       {change.op === "drop" && <p className="line-through [overflow-wrap:anywhere]">{change.old_text}</p>}
-      {change.op === "reword" && (
+      {texted && (
         <>
           <p className="text-muted line-through [overflow-wrap:anywhere]">{change.old_text}</p>
           <p className="[overflow-wrap:anywhere]">{shown}</p>
@@ -173,13 +175,13 @@ function ChangeRow({
               {t("correct.accept")}
             </button>
           )}
-          {change.op === "reword" && (
+          {texted && (
             <button type="button" disabled={busy} onClick={() => open("edit")} className={button}>
               {t("correct.edit")}
             </button>
           )}
           <button type="button" disabled={busy} onClick={() => open("reject")} className={button}>
-            {t("cv.reject")}
+            {reject}
           </button>
         </div>
       )}
@@ -209,7 +211,7 @@ function ChangeRow({
               disabled={busy || (mode === "reject" ? !note : !text.trim())}
               className={button}
             >
-              {mode === "reject" ? t("cv.reject_confirm") : t("correct.save")}
+              {mode === "reject" ? (change.op === "intro" ? reject : t("cv.reject_confirm")) : t("correct.save")}
             </button>
             <button type="button" disabled={busy} onClick={() => setMode("view")} className={button}>
               {t("correct.cancel")}

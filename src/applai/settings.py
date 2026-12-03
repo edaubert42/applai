@@ -30,6 +30,15 @@ def review_min_score(data_dir: Path | str | None = None) -> int:
     return value
 
 
+def cv_reword_bullets(data_dir: Path | str | None = None) -> bool:
+    """Whether CV tailoring may reword and drop the CV's bullets (« Reformuler et retirer des
+    puces du CV »); off by default."""
+    value = _read(data_dir).get("cv_reword_bullets", False)
+    if type(value) is not bool:
+        raise SettingsError(f"{SETTINGS_FILE}: cv_reword_bullets must be true or false")
+    return value
+
+
 def control_window(data_dir: Path | str | None = None) -> int:
     """How many of a level's latest labels its correction rate counts (ADR 0004)."""
     return _whole(data_dir, "control_window", DEFAULT_CONTROL_WINDOW, 1)

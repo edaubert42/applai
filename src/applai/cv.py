@@ -231,16 +231,23 @@ def source_dump(data_dir: Path | str, source: Path | str) -> dict[str, Any]:
     return _load_source(Path(data_dir) / source).model_dump(mode="json")
 
 
+def contract_intro(data: Mapping[str, Any], contract: str) -> str:
+    """The intro a CV source (as plain data) has for contract: its summaries', else its summary."""
+    return data["summaries"].get(contract, data["summary"])
+
+
 @dataclass(frozen=True)
 class Change:
-    """A change to a copy of a source: reorder a list, reword or drop one of its bullets.
+    """A change to a copy of a source: reorder a list, reword or drop one of its bullets, or
+    replace the contract's intro (path "summary").
 
-    old is the bullet's text, or a reorder's items as a JSON list; new is the new text, or the
-    items in their new order; none for a drop. Applied only where the source still has old.
+    old is the bullet's text or the intro, or a reorder's items as a JSON list; new is the new
+    text, or the items in their new order; none for a drop. Applied only where the source still
+    has old.
     """
 
-    op: Literal["reorder", "reword", "drop"]
-    path: str  # skills, experience[0].bullets, experience[1].roles[0].bullets[2]…
+    op: Literal["reorder", "reword", "drop", "intro"]
+    path: str  # skills, experience[0].bullets, experience[1].roles[0].bullets[2], summary…
     old: str
     new: str | None
 
@@ -325,7 +332,13 @@ def render_cv(
     if contract not in source.headlines:
         raise CvError(f"{path}: headlines.{contract}: no headline")
     if changes:
-        source = CvSource.model_validate(apply_changes(source.model_dump(mode="json"), changes))
+        bullets = [change for change in changes if change.op != "intro"]
+        data = apply_changes(source.model_dump(mode="json"), bullets)
+        for intro in (change for change in changes if change.op == "intro"):
+            if contract_intro(data, contract) != intro.old:
+                raise CvError(f"{intro.path}: the CV source changed since it was tailored")
+            data["summaries"] = {**data["summaries"], contract: intro.new}
+        source = CvSource.model_validate(data)
     if headline:
         source = source.model_copy(update={"headlines": {**source.headlines, contract: headline}})
     photo_uri = None
@@ -376,7 +389,7 @@ def _html(source: CvSource, lang: Lang, contract: str, photo_uri: str | None) ->
         contacts.append({"kind": "link", "href": links.linkedin, "text": _shown(links.linkedin)})
     github = {"href": links.github, "text": _shown(links.github)} if links.github else None
     langcert = [*data["langcert"], *([data["interests"]] if data["interests"] else [])]
-    summary = data["summaries"].get(contract, data["summary"])
+    summary = contract_intro(data, contract)
     environment = Environment(loader=PackageLoader("applai"), autoescape=True)
     return environment.get_template("cv.html.j2").render(
         **_LAYOUT,

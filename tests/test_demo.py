@@ -61,7 +61,7 @@ def _judge(sent: dict[str, Any]) -> dict[str, Any]:
 
 def _tailor(_: dict[str, Any]) -> dict[str, Any]:
     return {"headline": "Data engineer", "photo": "without", "photo_reason": "Aucune photo.",
-            "changes": []}  # fmt: skip
+            "intro": None, "intro_facts": [], "changes": []}  # fmt: skip
 
 
 def _review(_: dict[str, Any]) -> dict[str, Any]:

@@ -523,6 +523,32 @@ describe("the CV block", () => {
     ]);
   });
 
+  it("shows the intro before and after with its facts, and goes back to the original intro", async () => {
+    const intro = aCvChange({
+      id: 13,
+      op: "intro",
+      path: "summary",
+      old_text: "Ingénieure data depuis six ans.",
+      new_text: "Ingénieure data, je fiabilise les délais de livraison.",
+      facts: [{ id: "F3", text: "Prévision des délais pour 120 entrepôts." }],
+    });
+    const { calls } = await openCorrect({ [change(13)]: { ...intro, status: "rejected" } }, "fr", tailored([intro]));
+    const row = rowOf(intro.new_text as string);
+
+    expect(row.getByText(fr["cv.op.intro"])).toBeTruthy();
+    expect(row.getByText(intro.old_text)).toBeTruthy();
+    expect(row.getByText(/120 entrepôts/)).toBeTruthy();
+    expect(row.getByRole("button", { name: fr["correct.edit"] })).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: fr["cv.intro_back"] }));
+    fireEvent.change(row.getByLabelText(fr["correct.reject_reason"]), { target: { value: "La mienne" } });
+    fireEvent.click(row.getByRole("button", { name: fr["cv.intro_back"] }));
+
+    expect(await row.findByText(fr["correct.status.rejected"])).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/cv/changes/13", body: { decision: "reject", reason: "La mienne" } },
+    ]);
+  });
+
   it("offers a reorder and a drop no edit, and keeps Validate off until each change is decided", async () => {
     await openCorrect({}, "fr", tailored());
     const validate = () => screen.getByRole("button", { name: fr["correct.validate"] }) as HTMLButtonElement;

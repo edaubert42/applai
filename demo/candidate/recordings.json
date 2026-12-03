@@ -1,5 +1,5 @@
 {
-  "cv_tailoring:4480ca3d52d8e96811ed7674e9d217b06359e7669f8789d6286e2f0be3ec36b9": {
+  "cv_tailoring:f84be34e1e538e130a87e9dce57c85e3c0b72d9c021d1b360acca776e597e363": {
     "output": {
       "changes": [
         {
@@ -15,6 +15,8 @@
         }
       ],
       "headline": "Data engineer",
+      "intro": null,
+      "intro_facts": [],
       "photo": "with",
       "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
     },
@@ -26,10 +28,12 @@
       "output_tokens": 847
     }
   },
-  "cv_tailoring:b45b69fd8b91f2482d865686dc838f26c2d0fa979d37b13ad5be5c59cb8cb172": {
+  "cv_tailoring:89979e2d948ac726256fada1cf2bffca7a61d47537a825c1d2f4aaa855f5ea34": {
     "output": {
       "changes": [],
       "headline": "Data engineer plateforme",
+      "intro": null,
+      "intro_facts": [],
       "photo": "with",
       "photo_reason": "Glycine Réseaux est une entreprise française (réseaux de chaleur autour de Lyon, CDI à Villeurbanne), donc la règle demande une photo."
     },
@@ -41,7 +45,7 @@
       "output_tokens": 705
     }
   },
-  "cv_tailoring:cdee811cfde4f029c8256a8d1cdbefb7409ed2b98b71c5460078318832bddd7d": {
+  "cv_tailoring:0f84b09ab8dda8b13db0c897e86b515d60db271e1201848ea398c3876470066f": {
     "output": {
       "changes": [
         {
@@ -57,6 +61,8 @@
         }
       ],
       "headline": "Data engineer",
+      "intro": null,
+      "intro_facts": [],
       "photo": "unknown",
       "photo_reason": "The offer only says Lavande Freight works from a Lyon office, which does not show whether the company is French, so the rule cannot be applied."
     },
@@ -68,10 +74,12 @@
       "output_tokens": 1137
     }
   },
-  "cv_tailoring:db81a0687741ad14214f96d7c6057045bf1748d33f10e5e79d96cc38154f5cb4": {
+  "cv_tailoring:4fa7819523fb609e8a15e2ad63d855894d856ed25bacf9aa72508b9c030b2960": {
     "output": {
       "changes": [],
       "headline": "Data engineer",
+      "intro": null,
+      "intro_facts": [],
       "photo": "with",
       "photo_reason": "Coquelicot Logistique est une entreprise française basée à Lyon, et la règle demande une photo pour les entreprises françaises."
     },
@@ -83,7 +91,7 @@
       "output_tokens": 697
     }
   },
-  "cv_tailoring:f4511904759093772537bb9ba04dfbd5df4f4fa446f8cdd584d2558803a90e30": {
+  "cv_tailoring:9a96b436868ef2ace6ab8efb7745404cfb5cc30fbdea7c4d0767d89281a4d9a7": {
     "output": {
       "changes": [
         {
@@ -110,6 +118,8 @@
         }
       ],
       "headline": "Analytics engineer",
+      "intro": null,
+      "intro_facts": [],
       "photo": "with",
       "photo_reason": "Sureau Mobilité operates in ten French cities and hires remote staff in France, so it reads as a French company and the rule calls for a photo."
     },
