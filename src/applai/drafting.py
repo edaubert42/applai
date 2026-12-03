@@ -54,13 +54,16 @@ _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
 
 class AnswerStatus(StrEnum):
     """draft_answers.status: pending until the candidate's label (applai.correct); missing
-    when no fact answers the question, until the candidate writes its text (edited)."""
+    when no fact answers the question, until the candidate writes its text (edited); cleared
+    when the supervisor emptied it, its optional field asking what the profile does not hold
+    (applai.supervisor): Filling leaves the field blank."""
 
     PENDING = "pending"
     ACCEPTED = "accepted"
     EDITED = "edited"
     REJECTED = "rejected"
     MISSING = "missing"
+    CLEARED = "cleared"
 
 
 # Matched on folded labels (applai.text.fold): what Filling enters from the profile.

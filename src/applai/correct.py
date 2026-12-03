@@ -3,7 +3,8 @@
 Each decision on an answer is a label at the answers level (ADR 0004): accepting is not a
 correction; editing and rejecting are. An edit keeps the candidate's text and its word diff
 against the drafted text; a rejected answer is drafted again alone (applai.drafting). Once
-every answer is accepted or edited, and every change of CV tailoring (applai.cv_tailoring) is
+every answer is accepted or edited, or cleared by the supervisor while its field is optional
+(applai.supervisor), and every change of CV tailoring (applai.cv_tailoring) is
 decided the same way, as a label at the "cv" level, the candidate moves the application to
 answers_checked. A later page that asks open questions has its own gate (applai.drafting.
 gate_page): it reads that page's answers only, and refuses decisions on earlier answers and
@@ -197,6 +198,17 @@ def refuse_earlier(session: Session, application: Application, answer: DraftAnsw
         raise GateRefused(f"Answer {answer.id} was checked at an earlier answers gate.")
 
 
+def optional(fields: list[dict[str, Any]], index: int) -> bool:
+    """Whether the form's field at index is there and marked not required."""
+    return 0 <= index < len(fields) and fields[index].get("required") is False
+
+
+def _resolved(answer: DraftAnswer, fields: list[dict[str, Any]]) -> bool:
+    """Accepted or edited, or cleared while its field is still optional."""
+    cleared = answer.status == AnswerStatus.CLEARED and optional(fields, answer.field_index)
+    return answer.status in _RESOLVED or cleared
+
+
 def judge_warnings(judge_issues: list[dict[str, Any]] | None) -> list[str]:
     """One warning per sentence the judge flagged, numbered from 1; one when it did not check.
 
@@ -251,10 +263,11 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
     """
     application = _application(session, user_id, application_id)
     offer = session.get_one(Offer, application.offer_id)
-    answers = [answer_view(answer, profile) for answer in _answers(session, application)]
+    rows, fields = _answers(session, application), application.form_fields or []
+    answers = [answer_view(answer, profile) for answer in rows]
     cv = gate_page(session, application) is None
     changes = [cv_change_view(c, profile) for c in _cv_changes(session, application_id) if cv]
-    resolved = all(answer.status in _RESOLVED for answer in answers)
+    resolved = all(_resolved(answer, fields) for answer in rows)
     return Draft(application_id=application.id, offer_id=offer.id, title=offer.title,
                  company=offer.company, state=ApplicationState(application.state),
                  draft_error=application.draft_error, answers=answers,
@@ -304,6 +317,8 @@ def decide(
         raise GateRefused(f"Answer {answer_id} was rejected: edit it or reject it again.")
     if answer.status == AnswerStatus.MISSING and request.decision == AnswerDecision.ACCEPT:
         raise GateRefused(f"Answer {answer_id} has no text: write it.")
+    if answer.status == AnswerStatus.CLEARED and request.decision == AnswerDecision.ACCEPT:
+        raise GateRefused(f"Answer {answer_id} was cleared: write it or leave it cleared.")
     rejects = request.decision == AnswerDecision.REJECT
     if rejects and answer.status == AnswerStatus.REJECTED:
         query = select(Label).where(Label.answer_id == answer.id).order_by(Label.id.desc())
@@ -326,14 +341,16 @@ def decide(
 
 
 def check_answers(session: Session, user_id: int, application_id: int) -> None:
-    """Move a drafted application whose every answer is accepted or edited to answers_checked.
+    """Move a drafted application whose every answer is resolved to answers_checked: accepted
+    or edited, or cleared while its field is optional.
 
     Raises NotFound, GateRefused, and the orchestrator's TransitionError.
     """
     application = _application(session, user_id, application_id)
     if application.state != ApplicationState.DRAFTED:
         raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
-    left = [a.label for a in _answers(session, application) if a.status not in _RESOLVED]
+    fields = application.form_fields or []
+    left = [a.label for a in _answers(session, application) if not _resolved(a, fields)]
     if left:
         raise GateRefused(f"Accept or edit every answer first: {len(left)} left.")
     pending = [c for c in _cv_changes(session, application_id) if c.status == AnswerStatus.PENDING]

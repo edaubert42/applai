@@ -146,11 +146,13 @@ def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> st
 
 def by_code(
     fields: list[dict[str, Any]], answers: dict[int, tuple[str, str]], profile: Profile, cv: bool,
-    source: str | None = None,
+    source: str | None = None, cleared: frozenset[int] = frozenset(),
 ) -> tuple[list[FillAction], list[int]]:  # fmt: skip
     """The actions code plans, and the choice fields left to the agent. A text field asking
-    where the candidate found the offer, which Drafting leaves, gets the offer's source."""
-    files = [i for i, field in enumerate(fields) if field["type"] == "file" and i not in answers]
+    where the candidate found the offer, which Drafting leaves, gets the offer's source. A
+    cleared field (its answer emptied by the supervisor) stays blank: nothing is planned."""
+    files = [i for i, field in enumerate(fields)
+             if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
     asks_first = any(_FIRST_NAME.search(fold(field["label"])) for field in fields)
     actions: list[FillAction] = []
@@ -162,7 +164,7 @@ def by_code(
 
     for index, field in enumerate(fields):
         kind = field["type"]
-        if _in_section(field):  # planned from the CV source, if any (_block_actions)
+        if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
         if index in answers:
             answer_kind, text = answers[index]
@@ -481,10 +483,13 @@ def plan_fill(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED])))  # fmt: skip
         answers = {a.field_index: (a.kind, a.edited_text or a.text) for a in checked}  # as checked
+        cleared = frozenset(session.scalars(select(DraftAnswer.field_index).where(
+            DraftAnswer.application_id == application_id,
+            DraftAnswer.status == AnswerStatus.CLEARED)))  # fmt: skip
     try:
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
-        actions, left = by_code(fields, answers, profile, has_cv, known.get("source"))
+        actions, left = by_code(fields, answers, profile, has_cv, known.get("source"), cleared)
         found, entries = (_sections(fields) if profile.cv_sources else []), {}
         if found:
             source = chosen_source(data_dir, profile, *offer_text)[1]
