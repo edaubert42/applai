@@ -84,8 +84,9 @@ export interface Quota {
 }
 
 /** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
- * the form read in Chrome, whose path is retry-capture. */
-export type RetryStage = "draft" | "fill" | "review" | "capture";
+ * the form read in Chrome, whose path is retry-capture, and "resume", the same read after a stop at a
+ * sign-in page or a captcha, whose path is resume-capture. */
+export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 
 export const GROUPS = ["in_progress", "waiting", "sent", "dropped"] as const;
 export type Group = (typeof GROUPS)[number];
@@ -514,11 +515,13 @@ export const api = {
   retryStage: (id: number, stage: RetryStage) =>
     stage === "capture"
       ? requestEmpty("POST", `/api/applications/${id}/retry-capture`)
-      : stage === "draft"
-        ? requestEmpty("POST", `/api/applications/${id}/draft`)
-        : stage === "fill"
-          ? requestEmpty("POST", `/api/applications/${id}/fill`)
-          : requestEmpty("POST", `/api/applications/${id}/review`),
+      : stage === "resume"
+        ? requestEmpty("POST", `/api/applications/${id}/resume-capture`)
+        : stage === "draft"
+          ? requestEmpty("POST", `/api/applications/${id}/draft`)
+          : stage === "fill"
+            ? requestEmpty("POST", `/api/applications/${id}/fill`)
+            : requestEmpty("POST", `/api/applications/${id}/review`),
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   writingRules: () => request<WritingRule[]>("GET", "/api/writing-rules"),

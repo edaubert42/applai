@@ -266,7 +266,9 @@ function ApplicationRow({
   const byHand = notAllowed || sendError !== null;
   // The stage the candidate can start again: the one whose error the row shows.
   const retry: RetryStage | null =
-    agentError !== null
+    agentError === "form_agent_sign_in" || agentError === "form_agent_captcha"
+      ? "resume" // the candidate is through: the reader goes on in its tab
+      : agentError !== null
       ? "capture"
       : row.state === "form_captured" && row.draft_error !== null
       ? "draft"
@@ -306,6 +308,8 @@ function ApplicationRow({
   const [dropFailed, setDropFailed] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
+  // The detail of a 409 on « Reprendre »: why the API refused, shown instead of the generic failure.
+  const [refusal, setRefusal] = useState<string | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
   const [sentBusy, setSentBusy] = useState(false);
@@ -355,6 +359,7 @@ function ApplicationRow({
     if (retryBusy) return; // clicked again while the retry is on its way
     setRetryBusy(true);
     setRetryFailed(false);
+    setRefusal(null);
     api.retryStage(id, stage).then(
       () => {
         setRetryBusy(false);
@@ -363,8 +368,10 @@ function ApplicationRow({
       (error: unknown) => {
         setRetryBusy(false);
         // 409: the application moved on meanwhile; the board shows where it stands.
-        if (error instanceof ApiError && error.status === 409) onStale();
-        else setRetryFailed(true);
+        if (error instanceof ApiError && error.status === 409) {
+          if (stage === "resume" && typeof error.detail === "string") setRefusal(error.detail);
+          onStale();
+        } else setRetryFailed(true);
       },
     );
   }
@@ -616,12 +623,12 @@ function ApplicationRow({
       )}
       {id !== null && retry && (
         <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
-          {t("applications.retry")}
+          {t(retry === "resume" ? "applications.resume" : "applications.retry")}
         </button>
       )}
-      {retryFailed && (
+      {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {t("applications.retry_failed")}
+          {refusal ?? t("applications.retry_failed")}
         </p>
       )}
       {canPaste && (
