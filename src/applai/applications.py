@@ -30,7 +30,7 @@ _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 class Blocked(BaseModel):
     """A failed stage the supervisor marked blocked (applai.supervisor): the error, and the
     candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
-    send_by_hand)."""
+    send_by_hand, check_offer)."""
 
     stage: str
     error: str

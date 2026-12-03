@@ -100,14 +100,16 @@ class GateStep(_Step):
 
 
 class SupervisionStep(_Step):
-    """What the supervisor did on a failed stage (applai.supervisor): a retry, or a blocked
-    mark with the candidate's step."""
+    """What the supervisor did on a failed stage (applai.supervisor): a retry, a blocked mark
+    with the candidate's step, or its agent's fix, refusal, failure or hand-over, and why."""
 
     kind: Literal["supervision"] = "supervision"
-    action: str  # "retried" or "blocked"
+    action: str  # "retried", "blocked", "fixed", "refused", "failed" or "handed_over"
     stage: str
     error: str  # the failure it acted on
     step: str | None
+    reason: str | None = None  # the agent's own words, the refusal, or the failure
+    target: str | None = None
 
 
 class ApplicationTrace(BaseModel):
@@ -188,7 +190,7 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
         labels = list(session.scalars(select(Label).where(Label.offer_id == offer_id)))
         gates = [_gate(change, labels, list(changes)) for change in changes]
         supervisions = [
-            SupervisionStep(at=s.at, action=s.action, stage=s.stage, error=s.error, step=s.step)
+            SupervisionStep.model_validate(s, from_attributes=True)
             for s in session.scalars(
                 select(Supervision)
                 .where(Supervision.application_id == application_id)

@@ -47,13 +47,23 @@ APPLICATION_MOVES[("answers_checked", "form_captured")] = "form_capture"
 # A form filled again is checked again: its gates are passed again (#352).
 APPLICATION_MOVES[("form_checked", "reviewed")] = "filling"
 APPLICATION_MOVES[("validated", "reviewed")] = "filling"
+# The supervisor drops an application whose offer the site closed, below validated (#471).
+BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed",
+                   "form_checked"]  # fmt: skip
 OFFER_STATES = sorted({state for pair in OFFER_MOVES for state in pair})
 APPLICATION_STATES = sorted({state for pair in APPLICATION_MOVES for state in pair})
-ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review"]
+ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review",
+          "supervisor"]  # fmt: skip
 AGENTS = [actor for actor in ACTORS if actor != "candidate"]
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
 TERMINAL = {"offer": ["declined"], "application": ["sent", "dropped"]}
-MOVES = {"offer": OFFER_MOVES, "application": APPLICATION_MOVES}
+# Each pair and the set of actors allowed to make it.
+MOVES = {
+    kind: {pair: {actor} for pair, actor in moves.items()}
+    for kind, moves in (("offer", OFFER_MOVES), ("application", APPLICATION_MOVES))
+}
+for _origin in BELOW_VALIDATED:
+    MOVES["application"][(_origin, "dropped")].add("supervisor")
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 
 _urls = count()
@@ -105,7 +115,8 @@ def _all_moves() -> list[tuple[str, str, str, str]]:
     return [
         (kind, origin, to, actor)
         for kind, moves in MOVES.items()
-        for (origin, to), actor in moves.items()
+        for (origin, to), actors in moves.items()
+        for actor in sorted(actors)
     ]
 
 
@@ -147,7 +158,7 @@ def test_every_other_pair_and_every_other_actor_is_refused_and_changes_nothing(
         for origin in STATES[kind]:
             for to in STATES[kind]:
                 for actor in ACTORS:
-                    if MOVES[kind].get((origin, to)) == actor:
+                    if actor in MOVES[kind].get((origin, to), set()):
                         continue
                     item = _item(session, kind, origin)
 
@@ -163,7 +174,8 @@ def test_every_other_pair_and_every_other_actor_is_refused_and_changes_nothing(
                     assert _changes(session, item) == []
                     refused += 1
     states = len(STATES[kind])
-    assert refused == states * states * len(ACTORS) - len(MOVES[kind])
+    allowed = sum(len(actors) for actors in MOVES[kind].values())
+    assert refused == states * states * len(ACTORS) - allowed
 
 
 @pytest.mark.parametrize("kind", ["offer", "application"])

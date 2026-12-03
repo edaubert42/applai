@@ -22,7 +22,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import draft_in_background
-from applai.models import AgentRun, Application, Offer
+from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.orchestrator import ApplicationState
 from applai.scan import Watch
 
@@ -349,3 +349,194 @@ def test_a_tick_that_fails_is_logged_and_the_next_tick_runs(
     schedule.stop()
     assert len(calls) >= 2
     assert any("supervisor tick failed" in r.message and r.exc_info for r in caplog.records)
+
+
+# The supervisor's fixes (#471): an agent picks one action code lists, code carries it out.
+CLOSED_PAGE = "La page de l'offre indique qu'elle ne prend plus de candidatures."
+HANDED = "Je ne peux pas vérifier la page de l'offre : à confirmer par la candidate."
+BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed",
+                   "form_checked"]  # fmt: skip
+CLOSED_MARK = {"stage": "watch", "error": "offer_closed", "step": "check_offer"}
+
+
+def _choice(action: str, reason: str = CLOSED_PAGE) -> AgentResult:
+    return _result("claude-sonnet-5-5", {"action": action, "reason": reason})
+
+
+def _closed(engine: Engine, state: str, fields: list[dict[str, Any]] | None = None) -> int:
+    """An application whose offer the site closed (applai.closed): its id."""
+    fields = [*IDENTITY, QUESTION] if fields is None else fields
+    application_id = _application(engine, state, fields)
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, application_id).offer_id
+        session.get_one(Offer, offer_id).closed_at = datetime(2026, 12, 2, 8)
+    return application_id
+
+
+def _told(client: TestClient, application_id: int) -> list[tuple[str, str | None]]:
+    """Each supervision of the Trace: its action and its reason."""
+    trace = client.get(f"/api/applications/{application_id}/trace").json()
+    return [(s["action"], s["reason"]) for s in trace["supervisions"]]
+
+
+def _moves(engine: Engine, application_id: int) -> list[tuple[str | None, str, str]]:
+    with Session(engine) as session:
+        changes = session.scalars(
+            select(StateChange).where(StateChange.application_id == application_id)
+        )
+        return [(c.from_state, c.to_state, c.actor) for c in changes]
+
+
+def _labels(engine: Engine, application_id: int) -> list[tuple[str, str, list[str], bool]]:
+    with Session(engine) as session:
+        labels = session.scalars(select(Label).where(Label.application_id == application_id))
+        return [(x.level, x.decision, x.reasons, x.correction) for x in labels]
+
+
+@pytest.mark.parametrize("state", BELOW_VALIDATED)
+def test_an_application_whose_offer_closed_is_dropped_by_the_supervisor_with_offer_closed(
+    data_dir: Path, engine: Engine, state: str
+):
+    application_id = _closed(engine, state)
+    backend = FakeBackend([_choice("drop_closed")])
+
+    _tick(engine, data_dir, _watch(backend), minutes=0)
+
+    assert [(s.name, s.model, s.effort) for s in backend.specs] == [
+        ("supervisor", "claude-sonnet-5-5", "medium")
+    ]
+    assert _get(engine, application_id).state == "dropped"
+    assert _moves(engine, application_id) == [(state, "dropped", "supervisor")]
+    # The label drop_application writes for a closed offer: no correction for Insights.
+    assert _labels(engine, application_id) == [("application", "dropped", ["offer_closed"], False)]
+    assert _runs(engine) == [("supervisor", "ok")]
+
+
+REFUSED = _choice("clear_answer", "La réponse contredit l'offre.")
+
+
+def test_after_two_fixes_that_leave_it_blocked_the_supervisor_hands_over_without_a_third(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "drafted")
+    backend = FakeBackend([REFUSED, REFUSED, _choice("drop_closed")])
+    watch = _watch(backend)
+
+    for minutes in (3, 8, 13, 18):
+        _tick(engine, data_dir, watch, minutes)
+
+    assert len(backend.specs) == 2  # no third model call, no third fix
+    with _client(data_dir, watch) as client:
+        assert [action for action, _ in _told(client, application_id)] == [
+            "refused", "refused", "handed_over"
+        ]  # fmt: skip
+        row = _row(client, application_id)
+    assert (row["state"], row["blocked"]) == ("drafted", CLOSED_MARK)
+    assert _moves(engine, application_id) == []
+
+
+@pytest.mark.parametrize("action", ["send", "authorize_send", "clear_answer", "cut_sentence"])
+def test_an_action_outside_the_list_is_refused_in_the_trace_and_changes_nothing(
+    data_dir: Path, engine: Engine, action: str
+):
+    application_id = _closed(engine, "form_checked")
+    watch = _watch(FakeBackend([_choice(action)]))
+
+    with _client(data_dir, watch) as client:
+        _tick(engine, data_dir, watch)
+        told = _told(client, application_id)
+        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+        row = _row(client, application_id)
+
+    assert len(told) == 1
+    assert told[0][0] == "refused"
+    assert action in (told[0][1] or "")
+    assert (row["state"], row["blocked"]) == ("form_checked", None)  # asked again next tick
+    assert _moves(engine, application_id) == []
+    assert _labels(engine, application_id) == []
+    assert _get(engine, application_id).send_authorized_at is None
+    assert sends == []
+
+
+def test_a_failed_model_call_is_in_agent_runs_changes_nothing_and_no_fix_runs_twice(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "reviewed")
+    timeout = AgentError("supervisor", FailureKind.TIMEOUT)
+    backend = FakeBackend([timeout, _choice("drop_closed"), _choice("drop_closed")])
+    watch = _watch(backend)
+
+    _tick(engine, data_dir, watch)
+    assert _runs(engine) == [("supervisor", "timeout")]
+    assert _get(engine, application_id).state == "reviewed"
+    assert _labels(engine, application_id) == []
+
+    for minutes in (8, 13):
+        _tick(engine, data_dir, watch, minutes)
+
+    assert _runs(engine) == [("supervisor", "timeout"), ("supervisor", "ok")]
+    assert _moves(engine, application_id) == [("reviewed", "dropped", "supervisor")]
+    assert len(_labels(engine, application_id)) == 1
+    with _client(data_dir, watch) as client:
+        assert [action for action, _ in _told(client, application_id)] == ["failed", "fixed"]
+
+
+def test_failed_model_calls_never_count_toward_the_two_tries_so_an_outage_hands_nothing_over(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "reviewed")
+    down = AgentError("supervisor", FailureKind.TIMEOUT)
+    backend = FakeBackend([down, down, down, _choice("drop_closed")])
+    watch = _watch(backend)
+
+    for minutes in (3, 8, 13, 18):
+        _tick(engine, data_dir, watch, minutes)
+
+    with _client(data_dir, watch) as client:
+        assert [action for action, _ in _told(client, application_id)] == [
+            "failed", "failed", "failed", "fixed"
+        ]  # fmt: skip
+    assert _moves(engine, application_id) == [("reviewed", "dropped", "supervisor")]
+
+
+def test_after_a_fix_no_answer_gains_a_word_and_nothing_is_authorized_or_queued_to_send(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "drafted")
+    sentences = [{"text": SENTENCE, "facts": ["F3"]}]
+    with Session(engine) as session, session.begin():
+        session.add(DraftAnswer(user_id=1, application_id=application_id, kind="question",
+                                field_index=3, label=QUESTION["label"], sentences=sentences,
+                                text=SENTENCE))  # fmt: skip
+    watch = _watch(FakeBackend([_choice("drop_closed")]))
+
+    with _client(data_dir, watch) as client:
+        _tick(engine, data_dir, watch)
+        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+
+    with Session(engine) as session:
+        answers = session.scalars(select(DraftAnswer)).all()
+        texts = " ".join(f"{a.text} {a.edited_text or ''}" for a in answers)
+        assert set(texts.split()) <= set(SENTENCE.split())
+        assert [(a.sentences, a.status) for a in answers] == [(sentences, "pending")]
+    application = _get(engine, application_id)
+    assert (application.state, application.send_authorized_at) == ("dropped", None)
+    assert sends == []
+
+
+def test_each_fix_and_hand_over_shows_in_the_trace_with_the_agents_reason(
+    data_dir: Path, engine: Engine
+):
+    dropped = _closed(engine, "filled")
+    handed = _closed(engine, "created", fields=[])
+    watch = _watch(FakeBackend([_choice("drop_closed"), _choice("hand_over", HANDED)]))
+
+    _tick(engine, data_dir, watch)
+    _tick(engine, data_dir, watch, minutes=8)  # handed over: not asked again
+
+    with _client(data_dir, watch) as client:
+        assert _told(client, dropped) == [("fixed", CLOSED_PAGE)]
+        assert _told(client, handed) == [("handed_over", HANDED)]
+        assert _acts(client, handed) == [("handed_over", "watch", "offer_closed", "check_offer")]
+        row = _row(client, handed)
+    assert (row["state"], row["blocked"]) == ("created", CLOSED_MARK)

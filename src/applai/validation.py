@@ -87,16 +87,17 @@ def _record(
     session: Session, user_id: int, application_id: int, to_state: ApplicationState,
     level: str, decision: str, reasons: list[str] | None = None,
     note: str | None = None, correction: bool = False, only_from: str | None = None,
+    actor: Actor = Actor.CANDIDATE,
 ) -> Label:  # fmt: skip
     app = session.get(Application, application_id)
     if app is None or app.user_id != user_id:
         raise NotFound(application_id)
     if only_from is not None and app.state != only_from:
         why = f"this gate moves it only from {only_from}"
-        raise TransitionError(app, app.state, to_state, Actor.CANDIDATE, why)
+        raise TransitionError(app, app.state, to_state, actor, why)
     if to_state in (ApplicationState.SENT, ApplicationState.DROPPED):
         app.send_authorized_at, app.send_error = None, None
-    move(session, app, to_state, Actor.CANDIDATE)
+    move(session, app, to_state, actor)
     label = Label(
         user_id=user_id, offer_id=app.offer_id, application_id=app.id, level=level,
         decision=decision, reasons=list(reasons or []), note=note, correction=correction,
@@ -218,4 +219,13 @@ def drop_application(
         session, user_id, application_id, ApplicationState.DROPPED, APPLICATION_LEVEL,
         "dropped", reasons=reasons, note=request.note,
         correction=any(reason != OFFER_CLOSED for reason in reasons),
+    )  # fmt: skip
+
+
+def drop_closed_offer(session: Session, user_id: int, application_id: int) -> Label:
+    """The supervisor drops an application below validated whose offer the site closed, with
+    the label drop_application records for offer_closed alone: no correction."""
+    return _record(
+        session, user_id, application_id, ApplicationState.DROPPED, APPLICATION_LEVEL,
+        "dropped", reasons=[OFFER_CLOSED], actor=Actor.SUPERVISOR,
     )  # fmt: skip

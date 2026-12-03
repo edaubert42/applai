@@ -1,8 +1,10 @@
 """The only way an offer or an application changes state: move().
 
-Each allowed transition has exactly one actor. Agents stay in their own stage and every
-gate is the candidate's (ADR 0003): no agent can move anything to accepted,
-answers_checked, form_checked, validated or sent. sent, declined and dropped are terminal.
+Each allowed transition has its set of actors, one but for a drop. Agents stay in their own
+stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
+answers_checked, form_checked, validated or sent. The supervisor's only move drops an
+application below validated whose offer the site closed (applai.supervisor). sent, declined
+and dropped are terminal.
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -28,6 +30,7 @@ class Actor(StrEnum):
     DRAFTING = "drafting"
     FILLING = "filling"
     REVIEW = "review"
+    SUPERVISOR = "supervisor"
 
 
 class ApplicationState(StrEnum):
@@ -45,21 +48,22 @@ class ApplicationState(StrEnum):
 
 _O, _A = OfferState, ApplicationState
 
-OFFER_TRANSITIONS: Mapping[tuple[str, str], Actor] = MappingProxyType(
-    {
-        (_O.NEW, _O.SCREENED_OUT): Actor.WATCH,
-        (_O.NEW, _O.DESCRIBED): Actor.WATCH,
-        (_O.DESCRIBED, _O.TRIAGED): Actor.TRIAGE,
-        (_O.DESCRIBED, _O.SCREENED_OUT): Actor.WATCH,  # a rule found after Triage: code decides
-        (_O.TRIAGED, _O.SCREENED_OUT): Actor.WATCH,  # a rule found on a re-read text: code decides
-        (_O.TRIAGED, _O.ACCEPTED): Actor.CANDIDATE,
-        (_O.TRIAGED, _O.DECLINED): Actor.CANDIDATE,
-        (_O.TRIAGED, _O.LATER): Actor.CANDIDATE,
-        (_O.LATER, _O.SCREENED_OUT): Actor.WATCH,  # likewise: a closed page, a new profile rule
-        (_O.LATER, _O.ACCEPTED): Actor.CANDIDATE,
-        (_O.LATER, _O.DECLINED): Actor.CANDIDATE,
-        (_O.SCREENED_OUT, _O.ACCEPTED): Actor.CANDIDATE,  # the candidate rescues an offer
-    }
+_OFFER_MOVES: dict[tuple[str, str], Actor] = {
+    (_O.NEW, _O.SCREENED_OUT): Actor.WATCH,
+    (_O.NEW, _O.DESCRIBED): Actor.WATCH,
+    (_O.DESCRIBED, _O.TRIAGED): Actor.TRIAGE,
+    (_O.DESCRIBED, _O.SCREENED_OUT): Actor.WATCH,  # a rule found after Triage: code decides
+    (_O.TRIAGED, _O.SCREENED_OUT): Actor.WATCH,  # a rule found on a re-read text: code decides
+    (_O.TRIAGED, _O.ACCEPTED): Actor.CANDIDATE,
+    (_O.TRIAGED, _O.DECLINED): Actor.CANDIDATE,
+    (_O.TRIAGED, _O.LATER): Actor.CANDIDATE,
+    (_O.LATER, _O.SCREENED_OUT): Actor.WATCH,  # likewise: a closed page, a new profile rule
+    (_O.LATER, _O.ACCEPTED): Actor.CANDIDATE,
+    (_O.LATER, _O.DECLINED): Actor.CANDIDATE,
+    (_O.SCREENED_OUT, _O.ACCEPTED): Actor.CANDIDATE,  # the candidate rescues an offer
+}
+OFFER_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
+    {pair: frozenset({actor}) for pair, actor in _OFFER_MOVES.items()}
 )
 
 _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
@@ -79,11 +83,16 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 # From any stage the candidate drops an application, or records a send they made outside
-# ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent.
-APPLICATION_TRANSITIONS: Mapping[tuple[str, str], Actor] = MappingProxyType(
-    _APPLICATION_STAGES
+# ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent. Below
+# validated the supervisor also drops an application whose offer the site closed.
+APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
+    {pair: frozenset({actor}) for pair, actor in _APPLICATION_STAGES.items()}
     | {
-        (state, end): Actor.CANDIDATE
+        (state, end): frozenset(
+            {Actor.CANDIDATE, Actor.SUPERVISOR}
+            if end == _A.DROPPED and state != _A.VALIDATED
+            else {Actor.CANDIDATE}
+        )
         for state in _A
         if state not in _TERMINAL_APPLICATION
         for end in _TERMINAL_APPLICATION
@@ -122,8 +131,9 @@ def move(session: Session, item: Offer | Application, to_state: str, actor: str)
     allowed = transitions.get((from_state, to_state))
     if allowed is None:
         raise TransitionError(item, from_state, to_state, actor, "no such transition")
-    if allowed != actor:
-        raise TransitionError(item, from_state, to_state, actor, f"only {allowed} can")
+    if actor not in allowed:
+        only = " or ".join(sorted(allowed))
+        raise TransitionError(item, from_state, to_state, actor, f"only {only} can")
 
     result = session.execute(
         update(model)
