@@ -13,7 +13,7 @@ from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from alembic.runtime.migration import MigrationContext
@@ -23,7 +23,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import CursorResult, and_, not_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -244,24 +244,29 @@ def decision(
     watch's HTTP client (applai.capture); without the watch, the candidate pastes it.
     A decline as already_applied also records its application sent outside ApplAI, in the same
     transaction, and writes back to Notion: nothing is looked for or sent (ADR 0003).
+    fast_apply accepts the offer and records fast apply on its new application (ADR 0012).
     """
-    if body.already_applied and request.app.state.demo:  # it records a send, as sent-outside
+    sends = body.already_applied or body.decision == Decision.FAST_APPLY
+    if sends and request.app.state.demo:  # a send recorded, or authorized in advance
         raise HTTPException(403, "Refused: nothing is sent in the demo.")
     s = request.app.state
     try:
         with session.begin():
-            if body.decision == Decision.INTERESTED:
+            if body.accepts:
                 check_accept(
                     session, LOCAL_USER_ID, offer_id, s.data_dir,
                     notion.applied_statuses(s.data_dir), browser.utc(s.clock()),
                 )  # fmt: skip
             label = decide(session, LOCAL_USER_ID, offer_id, body, min_score)
             recorded = LabelRecorded.model_validate(label)
-            application_id = session.scalar(
-                select(Application.id).where(Application.offer_id == offer_id)
+            application = session.scalar(
+                select(Application).where(Application.offer_id == offer_id)
             )
+            application_id = application.id if application else None
             if body.already_applied and application_id is not None:
                 validation.mark_sent_outside(session, LOCAL_USER_ID, application_id)
+            if body.decision == Decision.FAST_APPLY and application is not None:
+                application.fast_apply_at = browser.utc(s.clock())
     except OfferNotFound:
         raise HTTPException(status_code=404, detail="no such offer") from None
     except QuotaFull as full:
@@ -273,7 +278,7 @@ def decision(
     if body.already_applied and application_id is not None:
         later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
     watch: Watch | None = request.app.state.watch
-    if body.decision == Decision.INTERESTED and application_id and watch:
+    if body.accepts and application_id and watch:
         later.add_task(find_form, request.app.state.engine, application_id, watch.http)
     return recorded
 
@@ -596,6 +601,35 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
     application.fill_again_at = browser.utc(request.app.state.clock())
     application.fill_error, application.send_authorized_at = None, None
     session.commit()
+
+
+@api.delete("/applications/{application_id}/fast-apply", status_code=204)
+def fast_apply_off(application_id: int, session: _Session) -> None:
+    """Turn fast apply off for one application, and forget why it stopped (ADR 0012).
+
+    409 once its send is queued (validated, with a send authorization) or done: no route takes
+    a send authorization back. One UPDATE, so a send authorized meanwhile is never cleared past.
+    """
+    queued = and_(
+        Application.state == ApplicationState.VALIDATED, Application.send_authorized_at.is_not(None)
+    )
+    result = session.execute(
+        update(Application)
+        .where(
+            Application.id == application_id,
+            Application.user_id == LOCAL_USER_ID,
+            Application.state != ApplicationState.SENT,
+            not_(queued),
+        )
+        .values(fast_apply_at=None, fast_apply_stopped=None)
+    )
+    session.commit()
+    if cast(CursorResult[Any], result).rowcount == 1:
+        return
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    raise HTTPException(409, f"Application {application_id} has its send queued or done.")
 
 
 @api.get("/applications/{application_id}/review")

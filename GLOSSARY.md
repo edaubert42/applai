@@ -104,6 +104,10 @@ _Avoid_: Approval, sign-off
 The candidate's permission for ApplAI to send one specific application after final validation.
 _Avoid_: Auto-submit, consent
 
+**Fast apply** (« Candidature express »):
+A send authorization the candidate gives in advance, on the offer, for that one application: ApplAI passes its gates on its own while it is clean, and stops at the first problem.
+_Avoid_: Express apply, one-click apply, quick apply
+
 **Autosend**:
 Sending without a send authorization, allowed only once the full-application level has autonomy.
 _Avoid_: Auto-apply
