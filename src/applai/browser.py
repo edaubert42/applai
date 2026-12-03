@@ -72,7 +72,8 @@ Fill again, « Reprendre la candidature »: a form filled once is listed again (
 the same plan, from the candidate's ask (POST /api/applications/{id}/fill-again) until the
 extension reports it. Its tab, if still open in the ApplAI group, is made active and nothing is
 filled (brought-forward), and the state and the problems stay; else the form is filled in a
-new tab, made active once filled. Its send authorization is cleared at the ask. The form filled
+new tab, made active once filled. Its send authorization is cleared at the ask, and fast apply
+ends (fill_again, applai.fast_apply): the candidate authorizes that send. The form filled
 again is reviewed again, its old problems dropped, and a form checked or validated moves back
 to reviewed: the candidate checks it again first. A fill again that fails is kept as its
 fill_error, and listed again only at the candidate's next ask, or, at a sign-in page, once the
@@ -106,7 +107,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai import closed, details, form_reader, reread, validation
+from applai import closed, details, fast_apply, form_reader, notion, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
     CLICKED,
@@ -1141,6 +1142,7 @@ def signed_in(application_id: int, request: Request) -> None:
         ):  # as the candidate's ask does (applai.app.fill_again)
             application.fill_again_at = utc(request.app.state.clock())
             application.fill_error = application.send_authorized_at = None
+            fast_apply.stop(application, fast_apply.FILL_AGAIN)
         session.commit()
 
 
@@ -1184,14 +1186,17 @@ def sends(request: Request) -> list[SendToDo]:
 
 
 @router.post("/sends/{application_id}", status_code=204)
-def send_done(application_id: int, request: Request) -> None:
-    """Record a form submitted and confirmed by the extension, moving validated -> sent."""
-    with Session(request.app.state.engine) as session, session.begin():
+def send_done(application_id: int, request: Request, later: BackgroundTasks) -> None:
+    """Record a form submitted and confirmed by the extension, moving validated -> sent, and
+    write it back to Notion, as after every send (ADR 0006)."""
+    state = request.app.state
+    with Session(state.engine) as session, session.begin():
         _waiting_send(session, application_id)
         try:
             validation.mark_sent(session, LOCAL_USER_ID, application_id)
         except TransitionError as error:
             raise HTTPException(409, str(error)) from None
+    later.add_task(notion.write_sent_in_background, state.engine, state.data_dir, application_id)
 
 
 @router.post("/sends/{application_id}/failure", status_code=204)
