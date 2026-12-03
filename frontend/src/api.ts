@@ -501,7 +501,13 @@ export const api = {
     requestEmpty("POST", `/api/applications/${id}/drop`, note ? { reasons, note } : { reasons }),
   /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
   retryStage: (id: number, stage: RetryStage) =>
-    requestEmpty("POST", `/api/applications/${id}/${stage === "capture" ? "retry-capture" : stage}`),
+    stage === "capture"
+      ? requestEmpty("POST", `/api/applications/${id}/retry-capture`)
+      : stage === "draft"
+        ? requestEmpty("POST", `/api/applications/${id}/draft`)
+        : stage === "fill"
+          ? requestEmpty("POST", `/api/applications/${id}/fill`)
+          : requestEmpty("POST", `/api/applications/${id}/review`),
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   writingRules: () => request<WritingRule[]>("GET", "/api/writing-rules"),
