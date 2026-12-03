@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { Card, Point, Quota } from "./api";
+import { useDemo } from "./demo";
+import FastApplyMark from "./FastApplyMark";
 import { ServiceLogo } from "./ServiceLogo";
 import { serviceName } from "./service-state";
 import { useSettings } from "./settings";
@@ -239,11 +241,15 @@ export function OfferRow({ card, onOpen }: { card: Card; onOpen: () => void }) {
 
 const button = `min-h-13 flex-1 cursor-pointer rounded-pill px-6 font-semibold ${focus}`;
 
-/** An offer's card, with its decisions, and « Déjà postulé » as a decline in one click. */
+/**
+ * An offer's card, with its decisions, and « Déjà postulé » as a decline in one click.
+ * « Candidature express » accepts it and authorizes its send in advance (ADR 0012): not in the demo, which sends nothing.
+ */
 export function ReviewCard({
   card,
   accepted = card.state === "accepted",
   onInterested,
+  onFastApply,
   onNotInterested,
   onLater,
   onAlreadyApplied,
@@ -253,6 +259,7 @@ export function ReviewCard({
   card: Card;
   accepted?: boolean;
   onInterested: () => void;
+  onFastApply: () => void;
   onNotInterested: () => void;
   onLater: () => void;
   onAlreadyApplied: () => void;
@@ -260,6 +267,7 @@ export function ReviewCard({
   onClose?: () => void;
 }) {
   const { t } = useSettings();
+  const demo = useDemo();
   return (
     <>
       <Header card={card} onClose={onClose} />
@@ -324,6 +332,16 @@ export function ReviewCard({
         {card.state !== "later" && (
           <button type="button" onClick={onLater} className={`${button} bg-raised hover:bg-border`}>
             {t("card.later")}
+          </button>
+        )}
+        {!accepted && !demo && (
+          <button
+            type="button"
+            onClick={onFastApply}
+            className={`${button} inline-flex items-center justify-center gap-2 border border-outline text-link hover:bg-raised`}
+          >
+            <FastApplyMark />
+            {t("card.fastApply")}
           </button>
         )}
         {!accepted && (

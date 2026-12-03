@@ -2,11 +2,14 @@
 through Claude in Chrome (ADR 0011), in the real app; the models are mocked, the hook is real."""
 
 import json
+import re
 import shlex
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator
+import unicodedata
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,12 +23,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from applai import supervisor
+from applai import form_reader, supervisor
 from applai.agents import (
     AgentError,
     AgentResult,
     AgentRunner,
     AgentSpec,
+    AlreadyRunning,
     FailureKind,
     FakeBackend,
     Usage,
@@ -207,6 +211,8 @@ FAILURES = {
     "chrome_not_connected": _read(error="chrome_not_connected"),
     "unreadable_output": _read(),
     "unreadable_output: a page skipped": _read({**NAME, "page": 1}, {**CV, "page": 3}),
+    "sign_in": _read(error="sign_in"),
+    "captcha": _read(error="captcha"),
 }
 
 
@@ -283,32 +289,24 @@ def test_a_url_pasted_while_the_agent_reads_is_kept_and_nothing_is_stored(
         "created", pasted, None)  # fmt: skip
 
 
-def _hook(settings: Path, event: str, tool: str, response: object = None) -> None:
-    """Claude Code running the settings' hook on one Claude in Chrome call."""
+def _call(settings: Path, event: str, tool: str, response: object = None, **tool_input: Any) -> int:
+    """Claude Code running the settings' hook on one Claude in Chrome call: its exit code."""
     tool = f"mcp__claude-in-chrome__{tool}"
     groups = json.loads(settings.read_text())["hooks"][event]
     command = shlex.split(groups[0]["hooks"][0]["command"])
     call = {"hook_event_name": event, "tool_name": tool, "tool_response": response}
-    call["tool_input"] = {}
+    call["tool_input"] = tool_input
     done = subprocess.run(command, input=json.dumps(call), text=True, capture_output=True)
-    assert done.returncode == 0, done.stderr
+    return done.returncode
 
 
-def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_form_is_stored(
-    tmp_path: Path, engine: Engine
-):
-    application_id = _application(engine)
-    blank, mine = {"tabId": 101, "url": "chrome://newtab/"}, {"tabId": 102, "url": "about:blank"}
+def _hook(settings: Path, event: str, tool: str, response: object = None) -> None:
+    assert _call(settings, event, tool, response) == 0
 
-    def opens_its_tab(settings: Path) -> None:
-        _hook(settings, "PreToolUse", "tabs_context_mcp")
-        _hook(settings, "PostToolUse", "tabs_context_mcp", {"availableTabs": [blank]})
-        _hook(settings, "PreToolUse", "tabs_create_mcp")
-        _hook(settings, "PostToolUse", "tabs_create_mcp", {"availableTabs": [blank, mine]})
-        locked = httpx2.post(f"{url}/api/browser/locks/{application_id}/set", json={"tab_id": 102})
-        assert locked.status_code == 204  # the extension, once the hook gave ApplAI the tab
 
-    app = _app(tmp_path, Chrome(_read(NAME), during=opens_its_tab))
+@contextmanager
+def _served(app: Any) -> Generator[str]:
+    """The app served on a free local port, as applai serve runs it; its address."""
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -316,15 +314,42 @@ def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_fo
         time.sleep(0.01)
     url = app.state.address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
     try:
-        httpx2.post(f"{url}/api/browser/forms/{application_id}/failure",
-                    json={"reason": "not_allowed"}, headers=EXTENSION)  # fmt: skip
-        deadline = time.monotonic() + 20
-        while _get(engine, application_id).state == "created" and time.monotonic() < deadline:
-            time.sleep(0.05)
-        locks = httpx2.get(f"{url}/api/browser/locks").json()
+        yield url
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def _until(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 20
+    while not done() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+BLANK, MINE = {"tabId": 101, "url": "chrome://newtab/"}, {"tabId": 102, "url": "about:blank"}
+
+
+def _opens_its_tab(settings: Path, url: str, application_id: int) -> None:
+    """The agent opening its tab through its hook, and the extension locking it."""
+    _hook(settings, "PreToolUse", "tabs_context_mcp")
+    _hook(settings, "PostToolUse", "tabs_context_mcp", {"availableTabs": [BLANK]})
+    _hook(settings, "PreToolUse", "tabs_create_mcp")
+    _hook(settings, "PostToolUse", "tabs_create_mcp", {"availableTabs": [BLANK, MINE]})
+    locked = httpx2.post(f"{url}/api/browser/locks/{application_id}/set", json={"tab_id": 102})
+    assert locked.status_code == 204  # the extension, once the hook gave ApplAI the tab
+
+
+def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_form_is_stored(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    backend = Chrome(_read(NAME), during=lambda s: _opens_its_tab(s, url, application_id))
+    app = _app(tmp_path, backend)
+    with _served(app) as url:
+        httpx2.post(f"{url}/api/browser/forms/{application_id}/failure",
+                    json={"reason": "not_allowed"}, headers=EXTENSION)  # fmt: skip
+        _until(lambda: _get(engine, application_id).state != "created")
+        locks = httpx2.get(f"{url}/api/browser/locks").json()
 
     assert _get(engine, application_id).state == "form_captured"
     assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
@@ -338,6 +363,8 @@ CODES = {
     "schema_mismatch": "form_agent_unreadable",
     "no_form": "form_agent_failed",
     "unknown": "form_agent_failed",
+    "sign_in": "form_agent_sign_in",
+    "captcha": "form_agent_captcha",
 }
 OTHER_FAILURES = {
     "schema_mismatch": AgentError("form_reader", FailureKind.SCHEMA_MISMATCH),
@@ -463,3 +490,129 @@ def test_a_pasted_url_forgets_the_failed_read(tmp_path: Path, engine: Engine):
                    json={"url": "https://jobs.lever.co/brightlake/4f2a/apply"})  # fmt: skip
 
     assert _get(engine, application_id).form_agent_error is None
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFD", text).encode("ascii", "ignore").decode().lower()
+
+
+def test_the_reader_says_sign_in_on_the_signs_the_extension_knows_and_captcha_not_no_form():
+    pages = (Path(__file__).parents[1] / "extension" / "pages.js").read_text(encoding="utf-8")
+    found = re.search(r"const SIGN_IN = (\[[^\]]*\]);", pages)
+    assert found is not None
+    signs: list[str] = json.loads(found[1])
+    prompt = _fold(form_reader.SYSTEM_PROMPT)
+    assert signs and [sign for sign in signs if sign not in prompt] == []
+    assert "visible password field" in prompt
+    assert all(f'"{code}"' in prompt for code in ("sign_in", "captcha", "no_form"))
+
+
+def _kept(data_dir: Path, application_id: int) -> Path:
+    return data_dir / "chrome" / str(application_id) / "chrome-hook-state.json"
+
+
+def _idle(app: Any, application_id: int) -> bool:
+    """Whether no form_reader holds the application: the test's own lock, released at once."""
+    try:
+        app.state.watch.runner.lock("form_reader", application_id=application_id).release()
+    except AlreadyRunning:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["tab open", "tab closed"])
+def test_a_sign_in_stop_keeps_its_locked_tab_and_resume_reads_in_it_or_afresh_once_it_is_gone(
+    tmp_path: Path, engine: Engine, gone: bool
+):
+    application_id = _application(engine)
+    seen: list[int] = []
+
+    def acts(settings: Path) -> None:
+        if not backend.hooks[1:]:  # the first run opens its tab, then meets a sign-in page
+            _opens_its_tab(settings, url, application_id)
+        elif not gone:  # the resumed run, in the tab it opened once
+            seen.append(_call(settings, "PreToolUse", "tabs_create_mcp"))
+            seen.append(_call(settings, "PreToolUse", "find", tabId=102))
+
+    backend = Chrome(_read(error="sign_in"), _read(NAME), during=acts)
+    app = _app(tmp_path, backend)
+    with _served(app) as url:
+        httpx2.post(f"{url}/api/browser/forms/{application_id}/failure",
+                    json={"reason": "not_allowed"}, headers=EXTENSION)  # fmt: skip
+        _until(lambda: _get(engine, application_id).form_agent_error is not None
+               and _idle(app, application_id))  # fmt: skip
+        stopped = _get(engine, application_id)
+        kept = json.loads(_kept(tmp_path, application_id).read_text())
+        if gone:  # the candidate closed it: the extension reports its lock lost
+            httpx2.post(f"{url}/api/browser/locks/{application_id}/failure", json={"tab_id": 102})
+        resumed = httpx2.post(f"{url}/api/applications/{application_id}/resume-capture")
+        _until(lambda: _get(engine, application_id).state != "created")
+        locks = httpx2.get(f"{url}/api/browser/locks").json()
+
+    application = _get(engine, application_id)
+    assert (stopped.state, stopped.form_agent_error) == ("created", "form_agent_sign_in")
+    assert (kept["tab"], kept["posted"], stopped.lock_tab) == (102, True, 102)
+    assert (resumed.status_code, application.state) == (202, "form_captured")
+    spec = [spec for spec in backend.specs if spec.name == "form_reader"][1]
+    if gone:
+        assert (json.loads(spec.input)["tab_id"], backend.hooks[1]["state"]["tab"]) == (None, None)
+        assert locks == []
+    else:
+        assert (json.loads(spec.input)["tab_id"], backend.hooks[1]["state"]["tab"]) == (102, 102)
+        assert seen == [2, 0]  # no second tab; a call in its tab passes, still locked
+        assert application.lock_set_at == stopped.lock_set_at is not None
+        assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
+    assert not _kept(tmp_path, application_id).exists()
+
+
+def _resume(client: TestClient, application_id: int) -> int:
+    return client.post(f"/api/applications/{application_id}/resume-capture").status_code
+
+
+def test_a_resume_that_fails_records_its_code_moves_nothing_and_only_a_retry_reads_again(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    timeout = AgentError("form_reader", FailureKind.TIMEOUT)
+    backend = Chrome(_read(error="captcha"), timeout, _read(NAME))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        kept = _kept(tmp_path, application_id).exists()
+        first = _resume(client, application_id)
+        failed = _get(engine, application_id)
+        again = _resume(client, application_id)
+        retried = _retry(client, application_id)
+
+    assert (kept, first, again, retried) == (True, 202, 409, 202)
+    assert (failed.state, failed.form_fields, failed.form_agent_error) == (
+        "created", None, "form_agent_timeout")  # fmt: skip
+    assert _get(engine, application_id).state == "form_captured"
+    assert len(backend.hooks) == 3  # one run per click, none twice
+
+
+def test_a_resume_is_refused_while_the_reader_runs_without_a_sign_in_stop_or_for_another_user(
+    tmp_path: Path, engine: Engine
+):
+    stopped: dict[str, Any] = {"form_url_error": "form_not_allowed"}
+    signed = _application(engine, **stopped, form_agent_error="form_agent_sign_in")
+    running = _application(engine, **stopped, form_agent_error="form_agent_captcha")
+    failed = _application(engine, **stopped, form_agent_error="form_agent_chrome")
+    moved = _application(engine, state="form_captured", form_agent_error="form_agent_sign_in")
+    foreign = _application(engine, user_id=2, **stopped, form_agent_error="form_agent_sign_in")
+    backend = Chrome(_read(NAME))
+    app = _app(tmp_path, backend)
+
+    with TestClient(_app(tmp_path, Chrome(), None), base_url="http://127.0.0.1") as client:
+        no_watch = _resume(client, signed)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with app.state.watch.runner.lock("form_reader", application_id=running):
+            busy = _resume(client, running)
+        codes = [_resume(client, failed), _resume(client, moved), _resume(client, foreign),
+                 _resume(client, 999)]  # fmt: skip
+        ok = _resume(client, signed)
+
+    assert (no_watch, busy, codes, ok) == (503, 409, [409, 409, 404, 404], 202)
+    assert len(backend.hooks) == 1  # the one stopped at a sign-in page
+    assert _get(engine, running).form_agent_error == "form_agent_captcha"

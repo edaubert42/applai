@@ -355,14 +355,38 @@ def retry_capture(
 ) -> None:
     """Run the form_reader agent again, in the background, on an application it failed to read
     (applai.form_reader), with a fresh hook state: it opens a new tab and reads again. Nothing
-    is filled, and only this route runs the agent again.
+    is filled, and only this route and capture_in_kept_tab run the agent again.
 
     Refused while the agent runs on it: its lock is taken here and released by the background
     task, however it ends."""
+    _read_form_again(application_id, session, request, later, in_kept_tab=False)
+
+
+@api.post("/applications/{application_id}/resume-capture", status_code=202)
+def capture_in_kept_tab(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Run the form_reader agent again, in the background, on an application it stopped at a
+    sign-in page or a captcha, once the candidate is through: with the hook state that stop
+    kept, in its tab, or afresh when that tab is gone (applai.form_reader). Refused while the
+    agent runs on it, as retry_capture."""
+    _read_form_again(application_id, session, request, later, in_kept_tab=True)
+
+
+def _read_form_again(
+    application_id: int,
+    session: Session,
+    request: Request,
+    later: BackgroundTasks,
+    in_kept_tab: bool,
+) -> None:
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
-    if application.form_agent_error is None or not form_reader.stopped(application):
+    error = application.form_agent_error
+    if in_kept_tab and error not in form_reader.KEPT_ERRORS:
+        raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")
+    if error is None or not form_reader.stopped(application):
         raise HTTPException(409, f"Application {application_id} has no failed form reading.")
     s = request.app.state
     if s.watch is None or s.address is None:
@@ -380,7 +404,7 @@ def retry_capture(
         lock.release()
         raise
     later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, s.watch.runner,
-                   application_id, s.address, lock)  # fmt: skip
+                   application_id, s.address, lock, in_kept_tab)  # fmt: skip
 
 
 @api.post("/applications/{application_id}/draft", status_code=202)

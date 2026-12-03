@@ -135,7 +135,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     deciding.current = true;
     setProblem(false);
     setFull(null);
-    if (decision.decision === "interested") setAcceptingId(card.id);
+    if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
     try {
       await api.decide(card.id, decision);
       if (asRows && open === card.id) {
@@ -233,6 +233,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
             card={card}
             accepted={card.state === "accepted" || acceptingId === card.id}
             onInterested={() => void decide(card, { decision: "interested" })}
+            onFastApply={() => void decide(card, { decision: "fast_apply" })}
             onNotInterested={() => setDeclining(card.id)}
             onLater={() => void decide(card, { decision: "later" })}
             onAlreadyApplied={() =>
