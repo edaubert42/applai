@@ -532,6 +532,78 @@ export async function sendForms(
   }
 }
 
+// The send lock of the filling agents' tabs (ADR 0011). ApplAI lists each agent's tab until final
+// validation; lock.js, in every page and frame, asks the service worker whether its tab is locked,
+// answered from the tabs last listed: kept in chrome.storage.local, as Chrome stops an idle service
+// worker, and in memory, which covers a storage write that failed.
+const LOCKS_KEY = "send-locks";
+const LOCK = "applai-lock"; // the type of lock.js's question
+const lastLocks = { tabs: null }; // {tabId: applicationId}, none until listed since the worker started
+
+async function lockedTabs(browser, known) {
+  return known.tabs ?? (await browser.storage.local.get(LOCKS_KEY))[LOCKS_KEY] ?? {};
+}
+
+// Ask ApplAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
+// page, and report the lock set, or failed when the tab is gone or its loaded page cannot run it.
+// A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists,
+// past final validation, is unlocked (unlockPage). ApplAI stopped: nothing changes.
+export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  let listed;
+  try {
+    const asked = await applaiFetch(fetch, browser, "/api/browser/locks");
+    if (!asked.ok) return;
+    listed = await asked.json();
+  } catch {
+    return; // ApplAI is not running
+  }
+  const before = await lockedTabs(browser, known).catch(() => ({}));
+  const locked = {}, shown = [];
+  for (const { application_id, tab_id, set } of listed) {
+    const tab = await browser.tabs.get(tab_id).catch(() => null);
+    if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
+    else [locked[tab_id], shown[shown.length]] = [application_id, [tab, application_id, set]];
+  }
+  known.tabs = locked; // before any page runs lock.js again: its question is answered locked
+  await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
+  for (const [tab, applicationId, set] of shown) {
+    if (!/^https?:/.test(tab.url ?? "")) continue;
+    let report = set ? null : "/set";
+    try {
+      await browser.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["lock.js"] });
+    } catch {
+      report = tab.status === "complete" ? "/failure" : null; // loading: asked again once loaded
+    }
+    if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id });
+  }
+  for (const tabId of Object.keys(before).filter((id) => !(id in locked))) {
+    await browser.scripting.executeScript({ target: { tabId: Number(tabId), allFrames: true }, func: unlockPage })
+      .catch(() => {}); // the tab is gone, or shows a page lock.js never ran in
+  }
+}
+
+// Run in every frame of a tab whose lock final validation lifted: lock.js there lets sends through,
+// and drops an answer on its way. Chrome injects this function alone.
+export function unlockPage() {
+  const lock = globalThis.applaiSendLock;
+  if (lock) [lock.asks, lock.state] = [lock.asks + 1, "free"];
+}
+
+// lock.js's question: whether the sender's tab is locked; locked when the locks cannot be read.
+async function lockAnswer(tabId, browser, known = lastLocks) {
+  try {
+    return { locked: String(tabId) in (await lockedTabs(browser, known)) };
+  } catch {
+    return { locked: true };
+  }
+}
+
+// A locked tab closed: ApplAI records the failure, and the agent's next call stops it.
+async function lockLost(tabId, fetch, browser, known = lastLocks) {
+  const applicationId = (await lockedTabs(browser, known).catch(() => ({})))[tabId];
+  if (applicationId !== undefined) await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
+}
+
 const GROUP = { title: "ApplAI", color: "green" };
 
 // Post the URLs of the tabs in the ApplAI tab group, and only those, so ApplAI shows whether a filled
@@ -706,14 +778,22 @@ if (globalThis.chrome?.alarms) {
       if (reading === mine) reading = null; // a stuck round ending does not unlock a newer one
     }
   };
-  const ALL = [readPages, readApplyPages, clickApplyPages, readForms, fillForms, sendForms, reportTabs];
+  // The locks just before the sends: a tab final validation unlocked can send in the same round.
+  const ALL = [readPages, readApplyPages, clickApplyPages, readForms, fillForms, syncLocks, sendForms, reportTabs];
   const FILLS = [readForms, fillForms];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake starts a round of fills, never a send; the reload
   // reloads the extension from its folder (Relancer, on ApplAI's services), which sends nothing.
-  chrome.runtime.onMessage.addListener((message, sender) => {
-    if (Object.keys(message ?? {}).join() !== "type" || ![WAKE, RELOAD].includes(message.type)) return;
+  // lock.js's question, from this extension's own content script in a tab, is answered apart.
+  chrome.runtime.onMessage.addListener((message, sender, answer) => {
+    if (Object.keys(message ?? {}).join() !== "type") return;
+    if (message.type === LOCK) {
+      if (sender?.id !== chrome.runtime.id || sender.tab?.id === undefined) return;
+      lockAnswer(sender.tab.id, chrome).then(answer);
+      return true; // answered once the locks are read
+    }
+    if (![WAKE, RELOAD].includes(message.type)) return;
     if (!sender?.url || new URL(sender.url).origin !== new URL(APPLAI).origin) return;
     if (message.type === RELOAD) chrome.runtime.reload();
     else round(FILLS);
@@ -722,4 +802,7 @@ if (globalThis.chrome?.alarms) {
   // within seconds, not at the next alarm. It reads pages only: it fills and sends nothing.
   chrome.runtime.onInstalled.addListener(() => round([readPages]));
   chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(FILLS)));
+  // A tab that loads may be a filling agent's: its lock is set at once, not at the next round.
+  chrome.tabs.onUpdated.addListener((tabId, info) => info?.status && syncLocks());
+  chrome.tabs.onRemoved.addListener((tabId) => lockLost(tabId, globalThis.fetch, chrome));
 }

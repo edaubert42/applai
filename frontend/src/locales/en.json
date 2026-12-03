@@ -466,6 +466,7 @@
   "message.not_judged": "the drafting check did not read this answer.",
   "message.judge_sentence": "sentence {detail}",
   "message.judge_unsupported": "sentence {detail} is not supported by its cited facts.",
+  "message.fill_lock_failed": "Filling stopped: the send lock could not be set.",
   "message.interrupted_drafting": "Interrupted: ApplAI stopped during drafting.",
   "message.interrupted_filling": "Interrupted: ApplAI stopped during filling.",
   "message.interrupted_review": "Interrupted: ApplAI stopped during review."

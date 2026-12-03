@@ -5,7 +5,7 @@ import { useDemo } from "./demo";
 import Paragraphs from "./Paragraphs";
 import PdfDialog from "./PdfDialog";
 import SentApplication from "./SentApplication";
-import { serverMessage } from "./server-message";
+import { LOCK_FAILED, serverMessage } from "./server-message";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
@@ -149,7 +149,11 @@ export default function FinalValidationScreen({
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
           )}
           {review.fill_error && (
-            <p role="alert" className="text-sm text-minus">{t("validation.fill_error", { error: serverMessage(review.fill_error, lookup) })}</p>
+            <p role="alert" className="text-sm text-minus">
+              {review.fill_error === LOCK_FAILED
+                ? serverMessage(review.fill_error, lookup)
+                : t("validation.fill_error", { error: serverMessage(review.fill_error, lookup) })}
+            </p>
           )}
           {review.cv_warning && (
             <p role="alert" className="text-sm text-minus">{t("validation.cv_warning", { warning: serverMessage(review.cv_warning, lookup) })}</p>

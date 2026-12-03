@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, clickApplyPages, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms } from "./background.js";
+import { APPLAI, clickApplyPages, fillForms, readApplyPages, readForms, readPages, reportTabs, resumeOnLoad, sendForms, syncLocks, unlockPage } from "./background.js";
 import { fillForm, filledInView } from "./fill.js";
 import { readForm, readHtml, readText } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -1209,9 +1209,16 @@ async function startWorker(held) {
   const real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = {
     alarms: { get: async () => ({}), create() {}, onAlarm: { addListener: (f) => { listeners.alarm = f; } } },
-    tabs: { onUpdated: { addListener() {} }, query: async () => [] },
+    tabs: {
+      onUpdated: { addListener: (f) => { listeners.updated = f; } },
+      onRemoved: { addListener: (f) => { listeners.removed = f; } },
+      query: async () => [],
+    },
     tabGroups: { query: async () => [] },
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    scripting: { executeScript: async () => [] },
     runtime: {
+      id: "applai-extension",
       onMessage: { addListener: (f) => { listeners.message = f; } },
       onInstalled: { addListener: (f) => { listeners.installed = f; } },
       reload: () => { reloads.push("reload"); },
@@ -1293,7 +1300,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
 
     assert.deepEqual(worker.asked, [
       "/api/browser/pages", "/api/browser/apply-links", "/api/browser/clicks", "/api/browser/forms",
-      "/api/browser/fills", "/api/browser/sends", "/api/browser/tabs",
+      "/api/browser/fills", "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
   } finally { worker.done(); }
 });
@@ -1454,8 +1461,11 @@ test("an orphaned page script after a reload throws nothing: a reload reloads th
   } finally { page.done(); }
 });
 
-test("the manifest runs the wake relay on ApplAI's page only", () => {
-  assert.deepEqual(manifest.content_scripts, [{ matches: ["http://127.0.0.1/*"], js: ["wake.js"] }]);
+test("the manifest runs the wake relay on ApplAI's page only, and the send lock in every page and frame at once", () => {
+  assert.deepEqual(manifest.content_scripts, [
+    { matches: ["http://127.0.0.1/*"], js: ["wake.js"] },
+    { matches: ["<all_urls>"], js: ["lock.js"], all_frames: true, match_about_blank: true, run_at: "document_start" },
+  ]);
 });
 
 test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's version, never external sites", async () => {
@@ -1484,4 +1494,124 @@ test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's versi
   assert.ok(applaiCalls.some(([u]) => u.includes("/files/cv")) && applaiCalls.some(([u]) => u.includes("/signed-in/")) && externalCalls.length >= 2);
   for (const [url, version] of applaiCalls) assert.equal(version, manifest.version, url);
   for (const [url, version] of externalCalls) assert.equal(version, undefined, url);
+});
+
+// The send lock of the filling agents' tabs (ADR 0011): ApplAI lists them, Chrome has these tabs.
+function locksWith(listed, tabs, { scriptable = true, known = { tabs: null } } = {}) {
+  const posted = [];
+  const ran = [];
+  const stored = {};
+  const fetch = async (url, options) => {
+    if (url === `${APPLAI}/api/browser/locks`) return Response.json(listed);
+    posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]);
+    return new Response(null, { status: 204 });
+  };
+  const browser = {
+    runtime: { getManifest: () => manifest },
+    tabs: {
+      get: async (id) => tabs.find((t) => t.id === id) ?? Promise.reject(new Error(`No tab with id: ${id}.`)),
+    },
+    storage: { local: { get: async (key) => ({ [key]: stored[key] }), set: async (items) => { Object.assign(stored, items); } } },
+    scripting: {
+      executeScript: async ({ target, files, func }) => {
+        ran.push([target, files?.[0] ?? func.name]);
+        if (!scriptable) throw new Error("Cannot access contents of the page.");
+        return [{}];
+      },
+    },
+  };
+  return { sync: () => syncLocks(fetch, browser, known), posted, ran, stored, known };
+}
+
+const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
+
+test("a filling agent's tab on a web page gets the send lock in every frame, reported set once", async () => {
+  const listed = [{ application_id: 3, tab_id: 7, set: false }, { application_id: 4, tab_id: 8, set: true }];
+  const locks = locksWith(listed, [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }]);
+
+  await locks.sync();
+
+  assert.deepEqual(locks.ran, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]]);
+  assert.deepEqual(locks.posted, [["/api/browser/locks/3/set", { tab_id: 7 }]]);
+  assert.deepEqual(locks.stored["send-locks"], { 7: 3, 8: 4 }); // what lock.js's question is answered from
+});
+
+test("a new tab's blank page is locked once it loads a page: nothing runs nor is reported before", async () => {
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: "chrome://newtab/", status: "complete" }]);
+
+  await locks.sync();
+
+  assert.deepEqual([locks.ran, locks.posted], [[], []]);
+  assert.deepEqual(locks.stored["send-locks"], { 7: 3 });
+});
+
+test("a locked tab gone, or whose loaded page cannot run the lock, is reported failed; a page still loading waits", async () => {
+  const listed = [3, 4, 5].map((id) => ({ application_id: id, tab_id: id + 4, set: true }));
+  const tabs = [{ id: 8, url: LEVER, status: "complete" }, { id: 9, url: LEVER, status: "loading" }];
+  const locks = locksWith(listed, tabs, { scriptable: false });
+
+  await locks.sync();
+
+  assert.deepEqual(locks.posted, [["/api/browser/locks/3/failure", { tab_id: 7 }], ["/api/browser/locks/4/failure", { tab_id: 8 }]]);
+});
+
+test("final validation lifts the lock: the tab ApplAI no longer lists is unlocked in every frame, and its send clicks", async () => {
+  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: { tabs: { 7: 3 } } });
+
+  await locks.sync();
+
+  assert.deepEqual(locks.ran, [[EVERY_FRAME(7), "unlockPage"]]);
+  assert.deepEqual(locks.stored["send-locks"], {});
+  const real = globalThis.applaiSendLock;
+  try {
+    globalThis.applaiSendLock = { state: "locked", asks: 2, installed: true }; // lock.js's, in the page
+    unlockPage();
+    assert.deepEqual(globalThis.applaiSendLock, { state: "free", asks: 3, installed: true }); // an answer on its way is dropped
+  } finally { globalThis.applaiSendLock = real; }
+});
+
+test("while ApplAI is stopped the locks stay as they were: nothing is unlocked nor reported", async () => {
+  const known = { tabs: { 7: 3 } };
+  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known });
+  const ran = [];
+
+  await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, { scripting: { executeScript: async (x) => ran.push(x) } }, known);
+
+  assert.deepEqual([ran, locks.posted, known.tabs], [[], [], { 7: 3 }]);
+});
+
+test("lock.js is answered from the locks: a locked tab's page stays locked, another's goes free, another sender gets nothing", async () => {
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: 3 } });
+    const answers = [];
+    const ask = (sender) =>
+      worker.listeners.message({ type: "applai-lock" }, sender, (answer) => answers.push([sender.tab?.id, answer]));
+
+    assert.equal(ask({ id: "applai-extension", tab: { id: 7 } }), true); // answered once read
+    ask({ id: "applai-extension", tab: { id: 8 } });
+    assert.equal(ask({ id: "another-extension", tab: { id: 7 } }), undefined);
+    await worker.settle();
+    globalThis.chrome.storage.local.get = async () => { throw new Error("storage unavailable"); };
+    ask({ id: "applai-extension", tab: { id: 8 } });
+    await worker.settle();
+
+    assert.deepEqual(answers, [[7, { locked: true }], [8, { locked: false }], [8, { locked: true }]]);
+  } finally { worker.done(); }
+});
+
+test("a locked tab closed is reported failed, and a tab that starts loading has the locks asked for at once", async () => {
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: 3 } });
+    worker.listeners.removed(7);
+    worker.listeners.removed(8);
+    await worker.settle();
+    assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure"]);
+
+    worker.listeners.updated(9, { status: "loading" });
+    await worker.settle();
+
+    assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure", "/api/browser/locks"]);
+  } finally { worker.done(); }
 });
