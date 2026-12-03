@@ -360,7 +360,8 @@ CLOSED_MARK = {"stage": "watch", "error": "offer_closed", "step": "check_offer"}
 
 
 def _choice(action: str, reason: str = CLOSED_PAGE) -> AgentResult:
-    return _result("claude-sonnet-5-5", {"action": action, "reason": reason})
+    output = {"action": action, "answer": None, "sentence": None, "reason": reason}
+    return _result("claude-sonnet-5-5", output)
 
 
 def _closed(engine: Engine, state: str, fields: list[dict[str, Any]] | None = None) -> int:
@@ -543,7 +544,7 @@ def test_each_fix_and_hand_over_shows_in_the_trace_with_the_agents_reason(
 
 
 # The answer fixes (#503): clear_answer and cut_sentence, only on pending answers in drafted.
-SOCIAL = {"label": "Profil Mastodon", "type": "text", "required": False, "options": []}
+SOCIAL = {**_field("Profil Mastodon", "text"), "required": False}
 OPTIONAL = {**QUESTION, "required": False}
 NO_SOCIAL = "Le profil ne dit rien d'un compte Mastodon."
 S1 = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
@@ -574,9 +575,10 @@ def _drafted(engine: Engine, fields: list[dict[str, Any]], *answers: dict[str, A
     """A drafted application with these answers: its id, then theirs."""
     application_id = _application(engine, "drafted", fields)
     with Session(engine) as session, session.begin():
-        rows = [DraftAnswer(user_id=1, application_id=application_id,
-                            label=fields[a["field_index"]]["label"], **a) for a in answers]
-        session.add_all(rows)  # fmt: skip
+        labels: list[str] = [fields[a["field_index"]]["label"] for a in answers]
+        rows = [DraftAnswer(user_id=1, application_id=application_id, label=label, **a)
+                for a, label in zip(answers, labels, strict=True)]  # fmt: skip
+        session.add_all(rows)
         session.flush()
         return [application_id, *(row.id for row in rows)]
 
