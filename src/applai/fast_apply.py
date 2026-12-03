@@ -10,8 +10,9 @@ the candidate's. A fill again ends it too. Functions write in the caller's sessi
 """
 
 from datetime import UTC, datetime
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
 from applai.correct import check_answers, judge_warnings
@@ -97,7 +98,18 @@ def pass_form_gate(session: Session, application: Application, profile: Profile)
     if code := _problem(session, application, profile, form=True):
         application.fast_apply_stopped = code
         return
+    now = datetime.now(UTC).replace(tzinfo=None)
+    # One conditional UPDATE: a turn-off (DELETE /fast-apply) committed since the read wins.
+    authorized = session.execute(
+        update(Application)
+        .where(Application.id == application.id, Application.fast_apply_at.is_not(None),
+               Application.fast_apply_stopped.is_(None))
+        .values(send_authorized_at=now, send_error=None),
+        execution_options={"synchronize_session": False},
+    )  # fmt: skip
+    if cast(CursorResult[Any], authorized).rowcount != 1:
+        session.refresh(application)
+        return
+    application.send_authorized_at, application.send_error = now, None
     move(session, application, ApplicationState.FORM_CHECKED, Actor.FAST_APPLY)
     move(session, application, ApplicationState.VALIDATED, Actor.FAST_APPLY)
-    application.send_authorized_at = datetime.now(UTC).replace(tzinfo=None)
-    application.send_error = None
