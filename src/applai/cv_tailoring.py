@@ -356,10 +356,15 @@ def _ask(
     tailored, refusals = checked(result.output, data, profile, company, contract, reword_bullets)
     adapted = [change for change in tailored.changes if change.op == "intro"]
     if adapted:  # with the kept changes pending, the CV must still hold one page
-        rendered, _ = _render(data_dir, chosen, tailored)
+        try:
+            rendered, _ = _render(data_dir, chosen, tailored)
+        except Exception:  # the run is already recorded ok: say the intro could not be checked
+            rendered, problem = None, "its page count could not be checked"
+        else:
+            problem = "the CV would be over one page"
         if rendered is None or rendered.checks.pages > 1:
             tailored.changes.remove(adapted[0])
-            refusals.append("intro: the CV would be over one page")
+            refusals.append(f"intro: {problem}")
     if refusals and result.run_id is not None:
         with Session(database) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = f"{REFUSED}: " + "; ".join(refusals)

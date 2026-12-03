@@ -407,6 +407,29 @@ def test_an_intro_that_puts_the_cv_over_one_page_is_refused_and_the_contracts_ke
     assert len(PdfReader(io.BytesIO(pdf)).pages) == 1 and review["cv_warning"] is None
 
 
+def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
+    engine: Engine, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("renderer down")
+
+    monkeypatch.setattr("applai.cv_tailoring.render_cv", broken)
+
+    application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
+
+    assert _changes(engine) == []
+    outcome = _run(engine).outcome
+    assert outcome.startswith("refused: ") and "page count could not be checked" in outcome
+
+    monkeypatch.undo()
+    runner = AgentRunner(FakeBackend([_tailored(intro=INTRO, intro_facts=("F3",))] * 2))
+    for _ in range(2):  # a retry keeps the intro once
+        tailored = tailor_cv(runner, engine, data_dir, application_id, load_profile(data_dir))
+        with Session(engine) as session, session.begin():
+            store(session, session.get_one(Application, application_id), tailored)
+    assert [c.op for c in _changes(engine)] == ["intro"]
+
+
 def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine, data_dir: Path):
     (data_dir / "settings.yaml").write_text(SETTINGS)
     changes = (
