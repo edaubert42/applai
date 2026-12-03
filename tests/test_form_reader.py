@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,9 +27,9 @@ from applai import form_reader, supervisor
 from applai.agents import (
     AgentError,
     AgentResult,
-    AlreadyRunning,
     AgentRunner,
     AgentSpec,
+    AlreadyRunning,
     FailureKind,
     FakeBackend,
     Usage,
@@ -288,9 +288,7 @@ def test_a_url_pasted_while_the_agent_reads_is_kept_and_nothing_is_stored(
         "created", pasted, None)  # fmt: skip
 
 
-def _call(
-    settings: Path, event: str, tool: str, response: object = None, **tool_input: Any
-) -> int:
+def _call(settings: Path, event: str, tool: str, response: object = None, **tool_input: Any) -> int:
     """Claude Code running the settings' hook on one Claude in Chrome call: its exit code."""
     tool = f"mcp__claude-in-chrome__{tool}"
     groups = json.loads(settings.read_text())["hooks"][event]
@@ -306,7 +304,7 @@ def _hook(settings: Path, event: str, tool: str, response: object = None) -> Non
 
 
 @contextmanager
-def _served(app: Any) -> Iterator[str]:
+def _served(app: Any) -> Generator[str]:
     """The app served on a free local port, as applai serve runs it; its address."""
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -344,7 +342,8 @@ def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_fo
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine)
-    app = _app(tmp_path, Chrome(_read(NAME), during=lambda s: _opens_its_tab(s, url, application_id)))
+    backend = Chrome(_read(NAME), during=lambda s: _opens_its_tab(s, url, application_id))
+    app = _app(tmp_path, backend)
     with _served(app) as url:
         httpx2.post(f"{url}/api/browser/forms/{application_id}/failure",
                     json={"reason": "not_allowed"}, headers=EXTENSION)  # fmt: skip
