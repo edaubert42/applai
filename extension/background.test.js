@@ -1539,6 +1539,30 @@ test("a filling agent's tab on a web page gets the send lock in every frame, rep
   assert.deepEqual(locks.stored["send-locks"], { 7: 3, 8: 4 }); // what lock.js's question is answered from
 });
 
+test("two overlapping syncs run one after the other: a stale run never drops the tab the later one locked", async () => {
+  const known = { tabs: null };
+  const stored = {};
+  let lists = 0, reads = 0;
+  const fetch = async (url) => {
+    if (url === `${APPLAI}/api/browser/locks`) return Response.json(lists++ === 0 ? [] : [{ application_id: 3, tab_id: 7, set: true }]);
+    return new Response(null, { status: 204 });
+  };
+  const browser = {
+    runtime: { getManifest: () => manifest },
+    tabs: { get: async (id) => ({ id, url: LEVER, status: "complete" }) },
+    storage: { local: {
+      get: async (key) => (reads++ === 0 ? new Promise((done) => setTimeout(() => done({}), 20)) : { [key]: stored[key] }), // the first run reads slowly
+      set: async (items) => { Object.assign(stored, items); },
+    } },
+    scripting: { executeScript: async () => [{}] },
+  };
+
+  await Promise.all([syncLocks(fetch, browser, known), syncLocks(fetch, browser, known)]);
+
+  assert.deepEqual(known.tabs, { 7: 3 });
+  assert.deepEqual(stored["send-locks"], { 7: 3 });
+});
+
 test("a new tab's blank page is locked once it loads a page: nothing runs nor is reported before", async () => {
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: "chrome://newtab/", status: "complete" }]);
 

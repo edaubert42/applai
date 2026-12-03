@@ -549,7 +549,16 @@ async function lockedTabs(browser, known) {
 // A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists is
 // unlocked (unlockPage) only once its application passed final validation; one whose lock failed,
 // or that a later agent's replaced, stays locked until it closes. ApplAI stopped: nothing changes.
-export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+export function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  // One run at a time per lock set: an overlapping run that listed the locks earlier must not
+  // write known.tabs after a later one and drop a tab the hook just set.
+  const run = (syncing.get(known) ?? Promise.resolve()).then(() => syncLocksOnce(fetch, browser, known));
+  syncing.set(known, run.catch(() => {}));
+  return run;
+}
+const syncing = new WeakMap();
+
+async function syncLocksOnce(fetch, browser, known) {
   let listed;
   try {
     const asked = await applaiFetch(fetch, browser, "/api/browser/locks");
