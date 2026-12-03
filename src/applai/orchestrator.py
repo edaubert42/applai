@@ -82,16 +82,17 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
-_BELOW_VALIDATED = {_A.CREATED, _A.FORM_CAPTURED, _A.DRAFTED, _A.ANSWERS_CHECKED, _A.FILLED,
-                    _A.REVIEWED, _A.FORM_CHECKED}  # fmt: skip
 # From any stage the candidate drops an application, or records a send they made outside
 # ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent. Below
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {pair: frozenset({actor}) for pair, actor in _APPLICATION_STAGES.items()}
     | {
-        (state, end): frozenset({Actor.CANDIDATE})
-        | ({Actor.SUPERVISOR} if end == _A.DROPPED and state in _BELOW_VALIDATED else set())
+        (state, end): frozenset(
+            {Actor.CANDIDATE, Actor.SUPERVISOR}
+            if end == _A.DROPPED and state != _A.VALIDATED
+            else {Actor.CANDIDATE}
+        )
         for state in _A
         if state not in _TERMINAL_APPLICATION
         for end in _TERMINAL_APPLICATION
