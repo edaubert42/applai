@@ -1,0 +1,264 @@
+"""Filling in Chrome: a form the form_reader read is filled by the form_filler agent through
+Claude in Chrome (ADR 0011), in the real app; the models are mocked, the hook is real."""
+
+import base64
+import json
+import shlex
+import subprocess
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select, update
+from sqlalchemy.orm import Session
+from test_form_reader import (  # type: ignore[import-not-found]
+    CV,
+    EXTENSION,
+    FORM,
+    LINKEDIN,
+    NAME,
+    OFFER,
+    Chrome,
+    _app,  # pyright: ignore[reportPrivateUsage]
+    _application,  # pyright: ignore[reportPrivateUsage]
+    _get,  # pyright: ignore[reportPrivateUsage]
+)
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
+
+from applai import supervisor
+from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.models import Application, StateChange, Supervision
+from applai.orchestrator import Actor, move
+from applai.trace import trace
+
+ADDRESS = "http://127.0.0.1:9"  # nothing answers: the hook's post of its tab fails, and is retried
+CV_NAME, TAB = "CV_Jeanne_Dupont.pdf", 102
+PNG, LAST = b"\x89PNG\r\n\x1a\nfirst", b"\xff\xd8\xfflast"  # Claude in Chrome's may be JPEG
+FILLED = [{"field": 0, "value": "Jeanne Dupont", "file": None, "unfilled": None},
+          {"field": 1, "value": None, "file": CV_NAME, "unfilled": None}]  # fmt: skip
+LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
+
+
+@pytest.fixture(autouse=True)
+def profile(tmp_path: Path) -> None:
+    """The fictional candidate's profile, with a CV to attach."""
+    write_profile_without_cv_sources(tmp_path)
+    with (tmp_path / "profile.yaml").open("a") as written:
+        written.write("cv: cv.pdf\n")
+    (tmp_path / "cv.pdf").write_bytes(b"%PDF-1.4 the fictional candidate's CV")
+
+
+def _checked(engine: Engine, offer_url: str = OFFER, read: bool = True, **values: Any) -> int:
+    """An application whose answers are checked, its form read in Chrome unless read is False."""
+    at = datetime.now(UTC).replace(tzinfo=None) if read else None
+    return _application(engine, offer_url, state="answers_checked", form_fields=[NAME, CV],
+                        read_in_chrome_at=at, **values)  # fmt: skip
+
+
+def _filled(error: str | None = None) -> AgentResult:
+    usage = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
+    return AgentResult(output={"fields": [] if error else FILLED, "error": error}, usage=usage)
+
+
+def _hook(settings: Path, event: str, tool: str, tool_input: Any = None, response: Any = None):
+    """Claude Code running the settings' hook on one Claude in Chrome call, which passes."""
+    hooks = json.loads(settings.read_text())["hooks"][event][0]["hooks"]
+    call: dict[str, Any] = {"hook_event_name": event, "tool_name": f"mcp__claude-in-chrome__{tool}",
+                            "tool_input": tool_input or {}, "tool_response": response}  # fmt: skip
+    done = subprocess.run(shlex.split(hooks[0]["command"]), input=json.dumps(call), text=True,
+                          capture_output=True)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+
+
+def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
+    """The agent opens its tab, the hook records it, the extension locks it (set), not yet
+    (pending) or fails to (failed, as applai.browser.lock_failed records it), and the agent
+    takes two screenshots there."""
+
+    def during(settings: Path) -> None:
+        listed = [{"tabId": 101, "url": "chrome://newtab/"}]
+        _hook(settings, "PreToolUse", "tabs_context_mcp")
+        _hook(settings, "PostToolUse", "tabs_context_mcp", response={"availableTabs": listed})
+        _hook(settings, "PreToolUse", "tabs_create_mcp")
+        listed.append({"tabId": TAB, "url": "about:blank"})
+        _hook(settings, "PostToolUse", "tabs_create_mcp", response={"availableTabs": listed})
+        with Session(engine) as session, session.begin():  # as the hook and the extension post it
+            now = datetime.now(UTC).replace(tzinfo=None) if lock == "set" else None
+            session.execute(update(Application).values(
+                lock_tab=None if lock == "failed" else TAB, lock_set_at=now,
+                fill_error="fill_lock_failed" if lock == "failed" else None))  # fmt: skip
+        for image, mime in ((PNG, "image/png"), (LAST, "image/jpeg")):
+            shot = [{"type": "image", "data": base64.b64encode(image).decode(), "mimeType": mime}]
+            _hook(settings, "PostToolUse", "computer", {"action": "screenshot", "tabId": TAB}, shot)
+
+    return during
+
+
+def _client(tmp_path: Path, backend: Chrome, address: str | None = ADDRESS) -> TestClient:
+    return TestClient(_app(tmp_path, backend, address), base_url="http://127.0.0.1")
+
+
+def _fills(client: TestClient) -> list[dict[str, Any]]:
+    """The extension's ask for fills, each minute."""
+    return client.get("/api/browser/fills", headers=EXTENSION).json()
+
+
+def _plan(client: TestClient, application_id: int) -> int:
+    """« Réessayer »: plan the fill again, as after a failure."""
+    return client.post(f"/api/applications/{application_id}/fill").status_code
+
+
+@pytest.mark.parametrize(("form_url", "offer_url", "host"), [
+    (FORM, OFFER, "careers.brightlake.example"), (None, LINKEDIN, "www.linkedin.com")])  # fmt: skip
+def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_its_files(
+    tmp_path: Path, engine: Engine, form_url: str | None, offer_url: str, host: str
+):
+    application_id = _checked(engine, offer_url, form_url=form_url)
+    by_extension = _checked(engine, read=False)
+    backend = Chrome(_filled())
+
+    with _client(tmp_path, backend) as client:
+        planned = [_plan(client, application_id), _plan(client, by_extension)]
+        served = _fills(client)
+
+    [spec] = [spec for spec in backend.specs if spec.name == "form_filler"]
+    [hook] = backend.hooks
+    sent, uploaded = json.loads(spec.input), hook["state"]["uploads"]
+    assert planned == [202, 202]
+    assert [fill["application_id"] for fill in served] == [by_extension]  # never the agent's
+    assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
+    assert sent["offer_url"].startswith(offer_url)
+    assert sent["actions"] == [
+        {"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
+        {"field": 1, "label": "CV", "kind": "attach", "value": uploaded[0]}]  # fmt: skip
+    assert Path(uploaded[0]).name == CV_NAME  # a copy in the run's directory, the hook allows
+    assert (hook["state"]["hosts"], hook["state"]["tab"]) == ([host], None)  # a new tab
+    assert "never click a send button" in spec.system_prompt.lower()
+
+
+def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_validation(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    backend = Chrome(_filled(), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        shown = client.get(f"/api/applications/{application_id}/screenshot")
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
+        again = client.post(f"/api/applications/{application_id}/fill-again").status_code
+        with Session(engine) as session, session.begin():  # as a review with no problem
+            application = session.get_one(Application, application_id)
+            application.review_problems, application.review_error = [], None
+            move(session, application, "reviewed", Actor.REVIEW)
+        validate = client.post(f"/api/applications/{application_id}/validate-and-authorize",
+                               json={"state": "reviewed"}).status_code  # fmt: skip
+        lifted = client.get("/api/browser/locks", headers=EXTENSION).json()
+        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+
+    application = _get(engine, application_id)
+    assert (application.filled_fields, application.fill_again_at) == (FILLED, None)
+    assert (shown.content, shown.headers["content-type"]) == (LAST, "image/jpeg")
+    with Session(engine) as session:
+        change = session.scalars(select(StateChange).order_by(StateChange.id)).first()
+        assert change is not None
+        moved = (change.from_state, change.to_state, change.actor)
+    assert moved == ("answers_checked", "filled", "filling")
+    run = trace(engine, application.offer_id).runs[0]
+    assert (run.agent, run.model, run.duration_ms, run.cost_usd, run.outcome) == (
+        "form_filler", "claude-sonnet-5-5", 95000, 0.61, "ok")  # fmt: skip
+    assert [spec.name for spec in backend.specs] == ["form_filler", "review"]
+    assert (locks, again) == ([{"application_id": application_id, "tab_id": TAB, "set": True}], 409)
+    assert (validate, lifted, sends) == (204, [], [{"application_id": application_id, "url": FORM}])
+
+
+FAILURES: dict[str, tuple[AgentResult | Exception, str, str | None]] = {
+    "timeout": (AgentError("form_filler", FailureKind.TIMEOUT), "fill_agent_timeout", "timeout"),
+    "chrome_not_connected": (_filled("chrome_not_connected"), "fill_agent_chrome",
+                             "chrome_not_connected"),
+    "no_screenshot": (_filled(), "fill_agent_no_screenshot", "no_screenshot"),
+    "no_form": (_filled("no_form"), "fill_agent_failed", "no_form"),
+    "sign_in_needed": (_filled("sign_in_needed"), "fill_agent_failed", "sign_in_needed"),
+    "unknown": (AgentError("form_filler", FailureKind.UNKNOWN), "fill_agent_failed", "unknown"),
+    "not locked": (_filled(), "fill_agent_failed", "not_locked"),
+    "lock failed": (_filled(), "fill_lock_failed", "not_locked"),  # the extension's code stays
+    "no letter file": (_filled(), "fill_agent_failed", None),  # before any run
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("failure", FAILURES)
+def test_a_failed_run_shows_its_code_keeps_the_state_and_is_blocked_never_run_again(
+    tmp_path: Path, engine: Engine, failure: str
+):
+    result, code, outcome = FAILURES[failure]
+    letter: dict[str, Any] = {"fill_plan": [{"field": 1, "label": "CV", "kind": "attach",
+                                             "value": "cover_letter"}]}  # fmt: skip
+    application_id = _checked(engine, **(letter if outcome is None else {}))
+    lock = {"not locked": "pending", "lock failed": "failed"}.get(failure)
+    backend = Chrome(result, during=None if lock is None else opens_its_tab(engine, lock))
+    app = _app(tmp_path, backend, ADDRESS)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        if outcome is not None:
+            _plan(client, application_id)
+        _fills(client)
+        later: Callable[[], datetime] = lambda: datetime.now(UTC) + timedelta(minutes=10)  # noqa: E731
+        supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
+        supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
+        served = _fills(client)
+        [row] = client.get("/api/applications").json()["in_progress"]
+        agents = client.get("/api/services").json()["agents"]
+
+    application = _get(engine, application_id)
+    assert (application.state, application.filled_fields) == ("answers_checked", None)
+    assert (row["fill_error"], row["blocked"]["error"], served) == (code, code, [])
+    assert not (tmp_path / "applications" / str(application_id) / "filled.png").exists()
+    with Session(engine) as session:
+        assert [act.action for act in session.scalars(select(Supervision))] == ["blocked"]
+    runs = trace(engine, application.offer_id).runs
+    assert [(run.agent, run.outcome) for run in runs] == ([("form_filler", outcome)] if outcome
+                                                          else [])  # fmt: skip
+    assert len(backend.hooks) == (1 if outcome else 0)  # run once at most, never by itself
+    chrome = [agent["state"] for agent in agents if agent["id"] == "claude_in_chrome"]
+    assert chrome == (["red"] if failure == "chrome_not_connected" else ["green"] if runs else [])
+    for language in ("fr", "en"):  # shown on the row in French, and in English
+        assert f"message.{code}" in json.loads((LOCALES / f"{language}.json").read_text())
+
+
+def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    runs = iter([None, opens_its_tab(engine)])  # the first run reaches no browser
+
+    def during(settings: Path) -> None:
+        if (run := next(runs)) is not None:
+            run(settings)
+
+    backend = Chrome(_filled("chrome_not_connected"), _filled(), during=during)
+    with _client(tmp_path, backend, None) as client:  # without ApplAI's address: no run
+        _plan(client, application_id)
+        _fills(client)
+    app = _app(tmp_path, backend, ADDRESS)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with app.state.watch.runner.lock("form_filler", application_id=application_id):
+            _fills(client)  # a run holds it: no other starts
+        waited = len(backend.hooks)
+        _fills(client)
+        failed = _get(engine, application_id).fill_error
+        retried = _plan(client, application_id)
+        _fills(client)
+        _fills(client)  # the next minute's ask: the form is filled, nothing runs again
+
+    application = _get(engine, application_id)
+    assert (waited, failed, retried, application.state) == (0, "fill_agent_chrome", 202, "filled")
+    first, second = backend.hooks
+    assert (first["state"]["tab"], second["state"]["tab"]) == (None, None)  # each a new tab
+    assert first["state"]["uploads"] != second["state"]["uploads"]  # each its own directory
+    assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
+        "chrome_not_connected", "ok"]  # fmt: skip

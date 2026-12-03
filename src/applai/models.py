@@ -174,6 +174,8 @@ class Application(Base):
     # Why the form_reader agent failed to read the form in Chrome (applai.form_reader), until a
     # read succeeds or the candidate pastes the URL.
     form_agent_error: Mapped[str | None]
+    # When that agent read it: the form_filler agent fills it in Chrome (applai.form_filler).
+    read_in_chrome_at: Mapped[datetime | None]
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
     # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
     rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
