@@ -1213,6 +1213,7 @@ async function startWorker(held) {
       onUpdated: { addListener: (f) => { listeners.updated = f; } },
       onRemoved: { addListener: (f) => { listeners.removed = f; } },
       query: async () => [],
+      get: async (id) => { throw new Error(`No tab with id: ${id}.`); },
     },
     tabGroups: { query: async () => [] },
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
@@ -1497,12 +1498,14 @@ test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's versi
 });
 
 // The send lock of the filling agents' tabs (ADR 0011): ApplAI lists them, Chrome has these tabs.
-function locksWith(listed, tabs, { scriptable = true, known = { tabs: null } } = {}) {
+function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, statuses = {} } = {}) {
   const posted = [];
   const ran = [];
   const stored = {};
   const fetch = async (url, options) => {
     if (url === `${APPLAI}/api/browser/locks`) return Response.json(listed);
+    const status = url.match(/\/api\/browser\/locks\/(\d+)$/)?.[1];
+    if (status) return Response.json({ status: statuses[status], tab_id: null });
     posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]);
     return new Response(null, { status: 204 });
   };
@@ -1556,7 +1559,7 @@ test("a locked tab gone, or whose loaded page cannot run the lock, is reported f
 });
 
 test("final validation lifts the lock: the tab ApplAI no longer lists is unlocked in every frame, and its send clicks", async () => {
-  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: { tabs: { 7: 3 } } });
+  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: { tabs: { 7: 3 } }, statuses: { 3: "lifted" } });
 
   await locks.sync();
 
@@ -1568,6 +1571,18 @@ test("final validation lifts the lock: the tab ApplAI no longer lists is unlocke
     unlockPage();
     assert.deepEqual(globalThis.applaiSendLock, { state: "free", asks: 3, installed: true }); // an answer on its way is dropped
   } finally { globalThis.applaiSendLock = real; }
+});
+
+test("a tab whose lock failed, or was replaced by a later agent's, stays locked until it closes: only final validation unlocks", async () => {
+  const tabs = [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
+  const listed = [{ application_id: 4, tab_id: 8, set: true }]; // the retry's tab
+  const locks = locksWith(listed, tabs, { known: { tabs: { 6: 2, 7: 4 } }, statuses: { 2: "failed", 4: "set" } });
+
+  await locks.sync();
+
+  assert.deepEqual(locks.ran, [[EVERY_FRAME(8), "lock.js"]]);
+  assert.deepEqual(locks.stored["send-locks"], { 7: 4, 8: 4 }); // tab 6 is gone
+  assert.deepEqual(locks.posted, []);
 });
 
 test("while ApplAI is stopped the locks stay as they were: nothing is unlocked nor reported", async () => {
@@ -1612,6 +1627,7 @@ test("a locked tab closed is reported failed, and a tab that starts loading has 
     worker.listeners.updated(9, { status: "loading" });
     await worker.settle();
 
-    assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure", "/api/browser/locks"]);
+    // Tab 7, gone, is no longer locked: ApplAI is asked whether its lock was lifted, nothing more.
+    assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure", "/api/browser/locks", "/api/browser/locks/3"]);
   } finally { worker.done(); }
 });

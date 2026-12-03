@@ -546,8 +546,9 @@ async function lockedTabs(browser, known) {
 
 // Ask ApplAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
 // page, and report the lock set, or failed when the tab is gone or its loaded page cannot run it.
-// A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists,
-// past final validation, is unlocked (unlockPage). ApplAI stopped: nothing changes.
+// A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists is
+// unlocked (unlockPage) only once its application passed final validation; one whose lock failed,
+// or that a later agent's replaced, stays locked until it closes. ApplAI stopped: nothing changes.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   let listed;
   try {
@@ -564,6 +565,13 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
     else [locked[tab_id], shown[shown.length]] = [application_id, [tab, application_id, set]];
   }
+  const lifted = [];
+  for (const [tabId, applicationId] of Object.entries(before).filter(([id]) => !(id in locked))) {
+    const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${applicationId}`)
+      .then((asked) => (asked.ok ? asked.json() : null)).catch(() => null);
+    if (lock?.status === "lifted") lifted.push(Number(tabId));
+    else if (await browser.tabs.get(Number(tabId)).catch(() => null)) locked[tabId] = applicationId;
+  }
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
   await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
   for (const [tab, applicationId, set] of shown) {
@@ -576,8 +584,8 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     }
     if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id });
   }
-  for (const tabId of Object.keys(before).filter((id) => !(id in locked))) {
-    await browser.scripting.executeScript({ target: { tabId: Number(tabId), allFrames: true }, func: unlockPage })
+  for (const tabId of lifted) {
+    await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: unlockPage })
       .catch(() => {}); // the tab is gone, or shows a page lock.js never ran in
   }
 }
