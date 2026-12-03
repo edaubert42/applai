@@ -54,6 +54,7 @@ class Row(BaseModel):
     changed_at: datetime
     form_url: str | None = None  # where its form lives, or why not (applai.capture)
     form_url_error: str | None = None
+    form_agent_error: str | None = None  # why the agent reading it in Chrome failed
     fill_error: str | None = None  # why Filling failed: the plan, or the extension (applai.browser)
     draft_error: str | None = None  # why Drafting failed (applai.drafting)
     review_error: str | None = None  # why Review failed (applai.review_form)
@@ -150,6 +151,7 @@ def board(
                 changed_at=changed_at or application.created_at,
                 form_url=application.form_url,
                 form_url_error=application.form_url_error,
+                form_agent_error=application.form_agent_error,
                 fill_error=application.fill_error,
                 draft_error=application.draft_error,
                 review_error=application.review_error,

@@ -33,6 +33,7 @@ from applai import (
     correct,
     demo_fill,
     fast_apply,
+    form_reader,
     notion,
     reread,
     review_form,
@@ -343,8 +344,43 @@ def paste_form_url(
     url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
     application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
+    application.form_agent_error = None
     session.commit()
     return FormUrlRecorded(form_url=url)
+
+
+@api.post("/applications/{application_id}/retry-capture", status_code=202)
+def retry_capture(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Run the form_reader agent again, in the background, on an application it failed to read
+    (applai.form_reader), with a fresh hook state: it opens a new tab and reads again. Nothing
+    is filled, and only this route runs the agent again.
+
+    Refused while the agent runs on it: its lock is taken here and released by the background
+    task, however it ends."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if application.form_agent_error is None or not form_reader.stopped(application):
+        raise HTTPException(409, f"Application {application_id} has no failed form reading.")
+    s = request.app.state
+    if s.watch is None or s.address is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    try:
+        lock = s.watch.runner.lock(form_reader.AGENT, application_id=application_id)
+    except AlreadyRunning:
+        raise HTTPException(
+            409, f"The form of application {application_id} is being read."
+        ) from None
+    try:
+        application.form_agent_error = None
+        session.commit()
+    except BaseException:  # the commit failed: no background task will release the lock
+        lock.release()
+        raise
+    later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, s.watch.runner,
+                   application_id, s.address, lock)  # fmt: skip
 
 
 @api.post("/applications/{application_id}/draft", status_code=202)
