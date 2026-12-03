@@ -38,6 +38,8 @@ export const DROP_REASONS: readonly DropReason[] = [
 
 export type Decision =
   | { decision: "interested" | "later" }
+  /** Accepts the offer and authorizes its send in advance, while the application stays clean (ADR 0012). */
+  | { decision: "fast_apply" }
   | { decision: "not_interested"; reasons: Reason[]; note?: string };
 
 export interface Point {
@@ -121,6 +123,11 @@ export interface Row {
   contract_type: Card["contract_type"];
   /** The company's logo file, as on its review card. */
   logo: string | null;
+  /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
+  fast_apply_at: string | null;
+  fast_apply_stopped: string | null;
+  /** A send authorized: validated with it, the send is queued. */
+  send_authorized: boolean;
 }
 
 export interface BrowserStatus {
@@ -276,6 +283,8 @@ export interface FormReview {
   fill_error: string | null; fill_again: boolean; offer_closed: boolean;
   /** What was kept of an application sent outside ApplAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
+  /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
+  fast_apply_at: string | null; fast_apply_stopped: string | null;
 }
 
 export interface ScanStatus {
@@ -497,6 +506,8 @@ export const api = {
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
   /** Record a send the candidate already made outside ApplAI: ApplAI sends nothing. */
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
+  /** Turn fast apply off, while no send is queued (409 once it is). */
+  cancelFastApply: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/fast-apply`),
   dropApplication: (id: number, reasons: DropReason[], note?: string) =>
     requestEmpty("POST", `/api/applications/${id}/drop`, note ? { reasons, note } : { reasons }),
   /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */

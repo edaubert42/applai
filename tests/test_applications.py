@@ -183,6 +183,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "logo": None,
         "fast_apply_at": None,
         "fast_apply_stopped": None,
+        "send_authorized": False,
     }
 
 
@@ -323,6 +324,7 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "logo": None,
         "fast_apply_at": None,
         "fast_apply_stopped": None,
+        "send_authorized": False,
     }
     assert board["in_progress"][1]["origin"] == "applai"
     assert board["sent"] == []

@@ -940,6 +940,7 @@ describe("accepting an offer and loading counts", () => {
         <ReviewCard
           card={aCard({ state: "accepted" })}
           onInterested={() => {}}
+          onFastApply={() => {}}
           onNotInterested={() => {}}
           onLater={() => {}}
           onAlreadyApplied={() => {}}
