@@ -238,6 +238,30 @@ def test_a_failed_run_keeps_the_state_shows_its_error_and_is_blocked_never_retri
     assert len(backend.hooks) == 1  # run once, never again
 
 
+def test_a_read_that_finds_chrome_not_connected_shows_it_broken_until_the_next_read_works(
+    tmp_path: Path, engine: Engine
+):
+    first, second = _application(engine), _application(engine)
+    backend = Chrome(_read(error="chrome_not_connected"), _read(NAME))
+
+    def chrome(client: TestClient) -> dict[str, Any]:
+        rows = client.get("/api/services").json()["agents"]
+        return next(row for row in rows if row["id"] == "claude_in_chrome")
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{first}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        broken = chrome(client)
+        client.post(f"/api/browser/forms/{second}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        cleared = chrome(client)
+
+    assert (broken["state"], broken["hint"]) == ("red", "reconnect_chrome")
+    assert (cleared["state"], cleared["hint"]) == ("green", None)
+    assert _get(engine, first).state == "created"  # as a failed run keeps it
+    assert _get(engine, second).state == "form_captured"
+
+
 def test_a_url_pasted_while_the_agent_reads_is_kept_and_nothing_is_stored(
     tmp_path: Path, engine: Engine
 ):

@@ -17,6 +17,8 @@ from applai.backup import BackupError, last_backup_at
 from applai.browser import CONNECTED_FOR, extension_outdated
 from applai.details import offer_removed, on_linkedin, read_by_extension
 from applai.drafting import INVALID_CITATION
+from applai.form_reader import AGENT as FORM_READER
+from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
 from applai.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.mail import TOKEN_FILE
@@ -41,6 +43,7 @@ Hint = Literal[
     "check_offer_pages",
     "claude_login",
     "invalid_citation",
+    "reconnect_chrome",
     "mail_login",
     "scan_errors",
     "fix_profile",
@@ -205,8 +208,13 @@ def _site_hint(st: State, is_ext: bool, is_li: bool, conn: bool | None) -> Hint 
 
 
 _AGENT_HINT: Hint = "claude_login"
-_AGENT_HINTS: dict[str, Hint] = {INVALID_CITATION: "invalid_citation"}
+_AGENT_HINTS: dict[str, Hint] = {
+    INVALID_CITATION: "invalid_citation",
+    CHROME_NOT_CONNECTED: "reconnect_chrome",
+}
 _NOT_ENDED = (RUNNING, INTERRUPTED)
+# The agents that run in Chrome (ADR 0011): only their runs say whether it is connected.
+_CHROME_AGENTS = (FORM_READER,)
 
 
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
@@ -229,7 +237,25 @@ def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
         hint = None if st == "green" else _AGENT_HINTS.get(err or "", _AGENT_HINT)
         model = latest.model if latest else TRIAGE_MODEL
         rows.append(_row(name, st, last_ok, err, fail_at, hint, model=model, cost_today_usd=cost))
-    return rows
+    return [*rows, *_claude_in_chrome(by_agent)]
+
+
+def _claude_in_chrome(by_agent: dict[str, list[AgentRun]]) -> list[dict[str, Any]]:
+    """Its row once an agent ran in Chrome: broken from a run that reached no browser until the
+    next run in Chrome that succeeds."""
+    runs = sorted(
+        (r for name in _CHROME_AGENTS for r in by_agent.get(name, [])),
+        key=lambda r: (r.started_at, r.id),
+        reverse=True,
+    )
+    if not runs:
+        return []
+    last_ok = next((r.started_at for r in runs if r.outcome == OK), None)
+    fail_at = next((r.started_at for r in runs if r.outcome == CHROME_NOT_CONNECTED), None)
+    broken = fail_at is not None and (last_ok is None or fail_at > last_ok)
+    hint: Hint | None = "reconnect_chrome" if broken else None
+    state: State = "red" if broken else "green"
+    return [_row("claude_in_chrome", state, last_ok, None, fail_at if broken else None, hint)]
 
 
 def _mailbox(
