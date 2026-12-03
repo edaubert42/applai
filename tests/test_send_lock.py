@@ -1,6 +1,7 @@
 """The send lock on a filling agent's tab (ADR 0011): ApplAI tracks each agent's tab and whether
 the extension locked it, records lock failures, and lifts the lock at final validation."""
 
+import base64
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -101,6 +102,38 @@ def test_final_validation_lifts_the_lock_and_the_send_authorization_is_served_to
     assert client.get(f"/api/browser/locks/{app_id}").json()["status"] == "lifted"
     assert client.get("/api/browser/sends").json() == [{"application_id": app_id, "url": FORM}]
     assert _lock(client, app_id) == 409  # a lifted application's agent takes no lock again
+
+
+def test_fill_again_after_final_validation_does_not_revive_the_lifted_lock(
+    engine: Engine, client: TestClient
+):
+    fields = [{"label": "Prénom", "type": "text", "required": True}]
+    plan = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
+    app_id = _app(engine, "reviewed", form_fields=fields, fill_plan=plan)
+    assert _lock(client, app_id) == 204
+    assert _lock(client, app_id, then="/set") == 204
+    local = {"Origin": "http://127.0.0.1"}
+    validate = client.post(
+        f"/api/applications/{app_id}/validate-and-authorize",
+        json={"state": "reviewed"},
+        headers=local,
+    )
+    assert validate.status_code == 204
+    assert client.post(f"/api/applications/{app_id}/fill-again", headers=local).status_code == 204
+    shot = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
+    refill = client.post(
+        f"/api/browser/fills/{app_id}",
+        json={"fields": [{"field": 0, "value": "Jeanne"}], "screenshot": shot},
+    )
+    assert refill.status_code == 204
+
+    assert client.get("/api/browser/locks").json() == []
+    assert client.get(f"/api/browser/locks/{app_id}").json() == {
+        "status": "pending",
+        "tab_id": None,
+    }
+    assert _lock(client, app_id, TAB, then="/failure") == 409
+    assert _stored(engine, app_id) == ("reviewed", None)
 
 
 def test_a_lock_that_cannot_be_set_is_recorded_on_the_application_and_a_retry_locks_again(
