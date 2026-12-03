@@ -82,6 +82,7 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
+_LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent. Below
 # validated the supervisor also drops an application whose offer the site closed.
@@ -135,15 +136,24 @@ def move(session: Session, item: Offer | Application, to_state: str, actor: str)
         only = " or ".join(sorted(allowed))
         raise TransitionError(item, from_state, to_state, actor, f"only {only} can")
 
+    lifts_lock = isinstance(item, Application) and to_state in _LOCK_LIFTED
+    values: dict[str, Any] = {"state": str(to_state)}
+    if lifts_lock:
+        values["lock_tab"] = values["lock_set_at"] = None
     result = session.execute(
         update(model)
         .where(model.id == item.id, model.state == from_state)
-        .values(state=str(to_state))
+        .values(**values)
         .execution_options(synchronize_session=False, **{MOVE_OPTION: True})
     )
     if cast(CursorResult[Any], result).rowcount != 1:
         raise StaleStateError(item, from_state, to_state, actor, f"it is no longer in {from_state}")
-    session.expire(item, ["state", "updated_at"])
+    expired = (
+        ["state", "updated_at", "lock_tab", "lock_set_at"]
+        if lifts_lock
+        else ["state", "updated_at"]
+    )
+    session.expire(item, expired)
 
     if isinstance(item, Offer):
         change = _record(session, item.user_id, item.id, None, from_state, to_state, actor)
