@@ -651,6 +651,17 @@ describe("who acts next on an application", () => {
       expect(rowOf(title).queryByRole("status")).toBeNull();
     }
   });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("says in a sentence of its own that filling stopped as its tab could not be locked, in %s", async (language, words) => {
+    const stopped = aRow({ id: 9, offer_id: 9, title: "Chef de quai", state: "answers_checked", fill_error: "fill_lock_failed" });
+    await openScreen(applicationsRoutes({ in_progress: [stopped] }), language);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(words["message.fill_lock_failed"]);
+    expect(fr["message.fill_lock_failed"]).toBe("Remplissage arrêté : protection d’envoi impossible.");
+  });
 });
 
 describe("dropping an application", () => {
