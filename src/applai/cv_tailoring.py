@@ -286,6 +286,8 @@ def _intro_checked(
         return problem
     if len(text) > INTRO_GROWTH * len(old.strip()):
         return "longer than the contract's intro plus 20 %"
+    if "\N{EM DASH}" in text or "\N{EN DASH}" in text:  # the CV's checks refuse them
+        return "holds an em or en dash"
     return CvChange(op="intro", path=INTRO_PATH, old_text=old, new_text=text, facts=cited)
 
 

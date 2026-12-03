@@ -364,6 +364,7 @@ def test_the_agent_gets_the_contracts_intro_and_an_intro_citing_facts_reaches_th
     (INTRO.replace("Lyon", "Ortie"), ("F3",), "intro: holds a capitalized word or a number"),
     (INTRO.replace("120", "130"), ("F3",), "intro: holds a capitalized word or a number"),
     (INTRO + " " + INTRO, ("F3",), "intro: longer than the contract's intro plus 20 %"),
+    (INTRO.replace(", dont", " \N{EM DASH} dont"), ("F3",), "intro: holds an em or en dash"),
 ])  # fmt: skip
 def test_an_intro_without_facts_inventing_or_too_long_is_refused_and_tailoring_again_is_safe(
     engine: Engine, data_dir: Path, intro: str, facts: tuple[str, ...], reason: str
