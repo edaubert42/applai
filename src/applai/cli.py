@@ -255,4 +255,5 @@ def server(port: int = DEFAULT_PORT) -> uvicorn.Server:
         ms_client_id=os.environ.get(CLIENT_ID_VARIABLE),
     )
     app = create_app(Path(os.environ[DATA_DIR_VARIABLE]), watch=watch)
+    app.state.address = f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.chrome)
     return uvicorn.Server(uvicorn.Config(app, host=HOST, port=port))

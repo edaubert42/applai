@@ -1078,6 +1078,7 @@ def create_app(
 
     app = FastAPI(title="ApplAI", lifespan=lifespan)
     app.state.demo = demo
+    app.state.address = None  # ApplAI's own URL, set by applai serve, for an agent's hook
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)

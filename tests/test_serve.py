@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 
 from applai.cli import server
 
@@ -40,6 +41,17 @@ def test_the_server_listens_on_127_0_0_1_only(tmp_path: Path, monkeypatch: pytes
     finally:
         running.should_exit = True
         thread.join(timeout=10)
+
+
+def test_applai_serve_gives_the_app_its_own_address_for_an_agent_s_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for name, value in _directories(tmp_path).items():
+        monkeypatch.setenv(name, value)
+
+    app = server(port=8123).config.app
+    assert isinstance(app, FastAPI)
+    assert app.state.address == "http://127.0.0.1:8123"
 
 
 @pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])

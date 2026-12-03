@@ -1,0 +1,329 @@
+"""Form capture in Chrome: a form the extension cannot read is read by the form_reader agent
+through Claude in Chrome (ADR 0011), in the real app; the models are mocked, the hook is real."""
+
+import json
+import shlex
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import httpx2
+import pytest
+import uvicorn
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select, update
+from sqlalchemy.orm import Session
+
+from applai import supervisor
+from applai.agents import (
+    AgentError,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    FailureKind,
+    FakeBackend,
+    Usage,
+)
+from applai.app import create_app
+from applai.database import open_database
+from applai.models import Application, Offer, Scan, StateChange, Supervision
+from applai.scan import Watch
+from applai.trace import trace
+
+EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
+EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
+FORM = "https://careers.brightlake.example/jobs/data-engineer/apply"
+OFFER = "https://jobs.example.org/brightlake/42"
+LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
+ADDRESS = "http://127.0.0.1:8000"
+Field = dict[str, Any]
+NAME: Field = {"label": "Nom complet", "type": "text", "required": True, "options": []}
+CV: Field = {"label": "CV", "type": "file", "required": True, "options": []}
+WHY: Field = {"label": "Pourquoi nous ?", "type": "textarea", "required": False, "options": []}
+
+
+def _read(*fields: dict[str, Any], error: str | None = None) -> AgentResult:
+    usage = Usage(model="claude-sonnet-5-5", duration_ms=61000, cost_usd=0.42)
+    paged = [{"page": 1, **field} for field in fields]
+    return AgentResult(output={"fields": paged, "error": error}, usage=usage)
+
+
+class Chrome(FakeBackend):
+    """The models: each run in Chrome keeps the hook's settings and state it was given."""
+
+    def __init__(
+        self, *results: AgentResult | Exception, during: Callable[[Path], None] | None = None
+    ):
+        super().__init__(results)
+        self.during, self.hooks = during, list[dict[str, Any]]()
+
+    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+        state = json.loads((settings.parent / "chrome-hook-state.json").read_text())
+        self.hooks.append({"settings": json.loads(settings.read_text()), "state": state})
+        if self.during is not None:
+            self.during(settings)
+        return super().run_in_chrome(spec, settings)
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    engine = open_database(tmp_path)
+    with Session(engine) as session, session.begin():  # today's scan is done: none at startup
+        now = datetime.now(UTC).replace(tzinfo=None)
+        session.add(Scan(user_id=1, by_hand=False, started_at=now, finished_at=now, errors=[]))
+    yield engine
+    engine.dispose()
+
+
+def _app(tmp_path: Path, backend: FakeBackend, address: str | None = ADDRESS) -> Any:
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
+    watch = Watch(http=http, runner=AgentRunner(backend), ms_client_id=None)
+    app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch)
+    app.state.address = address  # as applai serve sets it
+    return app
+
+
+def _application(engine: Engine, offer_url: str = OFFER, **values: Any) -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"{offer_url}?{uuid4()}", title="Data engineer",
+                      company="Brightlake", state="accepted")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        values = {"state": "created", "form_url": FORM, **values}
+        application = Application(user_id=1, offer_id=offer.id, **values)
+        session.add(application)
+        session.flush()
+        return application.id
+
+
+def _get(engine: Engine, application_id: int) -> Application:
+    with Session(engine) as session:
+        return session.get_one(Application, application_id)
+
+
+# How each stop is reached: the application, then the extension's post.
+TRIGGERS: dict[str, tuple[dict[str, Any], str, dict[str, Any]]] = {
+    "form_not_allowed": ({}, "forms/{}/failure", {"reason": "not_allowed"}),
+    "form_not_read": ({"form_failures": 1}, "forms/{}/failure", {"reason": "not_read"}),
+    "form_not_read by its text": ({"form_failures": 1}, "forms/{}", {"fields": [], "text": "?"}),
+    "linkedin_no_link": ({"offer_url": LINKEDIN, "form_url": None,
+                          "form_url_error": "linkedin_waiting"}, "apply-links/{}",
+                         {"html": "<a href='/jobs'>Emplois</a>"}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("trigger", TRIGGERS)
+def test_a_stopped_capture_runs_the_form_reader_in_chrome_once_with_its_hook(
+    tmp_path: Path, engine: Engine, trigger: str
+):
+    values, path, body = TRIGGERS[trigger]
+    application_id = _application(engine, **values)
+    failed = AgentError("form_capture", FailureKind.UNKNOWN)  # the text's reader, if asked
+    backend = Chrome(*[failed] * ("text" in body), _read(NAME, CV))
+    url = f"/api/browser/{path.format(application_id)}"
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        stopped = client.post(url, json=body, headers=EXTENSION)
+        again = client.post(url, json=body, headers=EXTENSION)
+
+    [spec] = [spec for spec in backend.specs if spec.name == "form_reader"]
+    [hook] = backend.hooks
+    assert (stopped.status_code, again.status_code) == (204, 409)
+    assert (spec.model, spec.effort) == ("claude-sonnet-5-5", "medium")
+    host = "www.linkedin.com" if values.get("offer_url") else "careers.brightlake.example"
+    assert json.loads(spec.input)["form_url"] == values.get("form_url", FORM)
+    assert (hook["state"]["hosts"], hook["state"]["application_id"]) == ([host], application_id)
+    assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
+    assert "applai.chrome_hook" in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert "never close your tab" in spec.system_prompt
+    assert _get(engine, application_id).state == "form_captured"
+
+
+@pytest.mark.parametrize("reason", ["not_loaded", "sign_in_needed", "not_read", "later_page"])
+def test_another_failure_a_later_page_or_no_address_never_runs_it(
+    tmp_path: Path, engine: Engine, reason: str
+):
+    paged: dict[str, Any] = {"state": "form_captured", "form_fields": [{**NAME, "page": 1}]}
+    application_id = _application(engine, **(paged if reason == "later_page" else {}))
+    no_address = _application(engine, form_failures=1)
+    body = {"reason": "not_read", "page": 2} if reason == "later_page" else {"reason": reason}
+    backend = Chrome()
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        failed = client.post(f"/api/browser/forms/{application_id}/failure", json=body,
+                             headers=EXTENSION)  # fmt: skip
+    with TestClient(_app(tmp_path, backend, None), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{no_address}/failure", json={"reason": "not_read"},
+                    headers=EXTENSION)  # fmt: skip
+        with Session(engine) as session, session.begin():  # a scan after: still not asked again
+            now = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+            session.add(Scan(user_id=1, by_hand=True, started_at=now, finished_at=now, errors=[]))
+        forms = client.get("/api/browser/forms", headers=EXTENSION).json()
+
+    assert failed.status_code == 204
+    assert (_get(engine, no_address).form_url, _get(engine, no_address).form_url_error) == (
+        FORM, "form_not_read")  # fmt: skip
+    assert no_address not in [form["application_id"] for form in forms]
+    assert backend.hooks == []
+
+
+@pytest.mark.parametrize(("pages", "stored"), [((1, 1, 1), [NAME, CV, WHY]),
+    ((1, 2, 2), [{**NAME, "page": 1}, {**CV, "page": 2}, {**WHY, "page": 2}])])  # fmt: skip
+def test_the_form_read_is_stored_with_its_pages_traced_and_drafted(
+    tmp_path: Path, engine: Engine, pages: tuple[int, ...], stored: list[dict[str, Any]]
+):
+    write_profile_without_cv_sources(tmp_path)
+    application_id = _application(engine)
+    read = [{**field, "page": page} for field, page in zip((NAME, CV, WHY), pages, strict=True)]
+    backend = Chrome(_read(*read))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields) == ("form_captured", stored)
+    assert (application.form_url, application.form_url_error) == (FORM, None)
+    with Session(engine) as session:
+        change = session.scalars(select(StateChange)).one()
+    assert (change.from_state, change.to_state, change.actor) == (
+        "created", "form_captured", "form_capture")  # fmt: skip
+    run = trace(engine, application.offer_id).runs[0]
+    assert (run.agent, run.model, run.duration_ms, run.cost_usd, run.outcome) == (
+        "form_reader", "claude-sonnet-5-5", 61000, 0.42, "ok")  # fmt: skip
+    assert [spec.name for spec in backend.specs][:2] == ["form_reader", "drafting"]
+
+
+FAILURES = {
+    "timeout": AgentError("form_reader", FailureKind.TIMEOUT),
+    "chrome_not_connected": _read(error="chrome_not_connected"),
+    "unreadable_output": _read(),
+    "unreadable_output: a page skipped": _read({**NAME, "page": 1}, {**CV, "page": 3}),
+}
+
+
+@pytest.mark.parametrize("failure", FAILURES)
+def test_a_failed_run_keeps_the_state_shows_its_error_and_is_blocked_never_retried(
+    tmp_path: Path, engine: Engine, failure: str
+):
+    application_id = _application(engine)
+    backend = Chrome(FAILURES[failure])
+    app = _app(tmp_path, backend)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        later: Callable[[], datetime] = lambda: datetime.now(UTC) + timedelta(minutes=10)  # noqa: E731
+        supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
+        supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
+        [row] = client.get("/api/applications").json()["in_progress"]
+        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields, application.fill_plan) == (
+        "created", None, None)  # fmt: skip
+    assert (row["form_url_error"], row["blocked"]["error"], fills) == (
+        "form_not_allowed", "form_not_allowed", [])  # fmt: skip
+    with Session(engine) as session:
+        assert [act.action for act in session.scalars(select(Supervision))] == ["blocked"]
+    [run] = trace(engine, application.offer_id).runs
+    assert (run.agent, run.outcome) == ("form_reader", failure.split(":")[0])
+    assert len(backend.hooks) == 1  # run once, never again
+
+
+def test_a_read_that_finds_chrome_not_connected_shows_it_broken_until_the_next_read_works(
+    tmp_path: Path, engine: Engine
+):
+    first, second = _application(engine), _application(engine)
+    backend = Chrome(_read(error="chrome_not_connected"), _read(NAME))
+
+    def chrome(client: TestClient) -> dict[str, Any]:
+        rows = client.get("/api/services").json()["agents"]
+        return next(row for row in rows if row["id"] == "claude_in_chrome")
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{first}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        broken = chrome(client)
+        client.post(f"/api/browser/forms/{second}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        cleared = chrome(client)
+
+    assert (broken["state"], broken["hint"]) == ("red", "reconnect_chrome")
+    assert (cleared["state"], cleared["hint"]) == ("green", None)
+    assert _get(engine, first).state == "created"  # as a failed run keeps it
+    assert _get(engine, second).state == "form_captured"
+
+
+def test_a_url_pasted_while_the_agent_reads_is_kept_and_nothing_is_stored(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    pasted = "https://jobs.lever.co/brightlake/4f2a/apply"
+
+    def paste(_: Path) -> None:  # as PUT /form-url writes it
+        with Session(engine) as session, session.begin():
+            session.execute(update(Application).values(form_url=pasted, form_url_error=None))
+
+    with TestClient(_app(tmp_path, Chrome(_read(NAME), during=paste)),
+                    base_url="http://127.0.0.1") as client:  # fmt: skip
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+
+    application = _get(engine, application_id)
+    assert (application.state, application.form_url, application.form_fields) == (
+        "created", pasted, None)  # fmt: skip
+
+
+def _hook(settings: Path, event: str, tool: str, response: object = None) -> None:
+    """Claude Code running the settings' hook on one Claude in Chrome call."""
+    tool = f"mcp__claude-in-chrome__{tool}"
+    groups = json.loads(settings.read_text())["hooks"][event]
+    command = shlex.split(groups[0]["hooks"][0]["command"])
+    call = {"hook_event_name": event, "tool_name": tool, "tool_response": response}
+    call["tool_input"] = {}
+    done = subprocess.run(command, input=json.dumps(call), text=True, capture_output=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_form_is_stored(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    blank, mine = {"tabId": 101, "url": "chrome://newtab/"}, {"tabId": 102, "url": "about:blank"}
+
+    def opens_its_tab(settings: Path) -> None:
+        _hook(settings, "PreToolUse", "tabs_context_mcp")
+        _hook(settings, "PostToolUse", "tabs_context_mcp", {"availableTabs": [blank]})
+        _hook(settings, "PreToolUse", "tabs_create_mcp")
+        _hook(settings, "PostToolUse", "tabs_create_mcp", {"availableTabs": [blank, mine]})
+        locked = httpx2.post(f"{url}/api/browser/locks/{application_id}/set", json={"tab_id": 102})
+        assert locked.status_code == 204  # the extension, once the hook gave ApplAI the tab
+
+    app = _app(tmp_path, Chrome(_read(NAME), during=opens_its_tab))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    url = app.state.address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    try:
+        httpx2.post(f"{url}/api/browser/forms/{application_id}/failure",
+                    json={"reason": "not_allowed"}, headers=EXTENSION)  # fmt: skip
+        deadline = time.monotonic() + 20
+        while _get(engine, application_id).state == "created" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        locks = httpx2.get(f"{url}/api/browser/locks").json()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+    assert _get(engine, application_id).state == "form_captured"
+    assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]

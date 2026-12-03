@@ -31,7 +31,10 @@ anything and sends them back; the application moves to form_captured, and is dra
 background (applai.drafting). With no control, it sends the page's text, and the form_capture
 agent reads the fields in it (applai.capture.read_fields). A form that fails is asked for again
 only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the candidate pastes
-one, which counts from zero again. A form that shows no field is not counted: its URL stays, the
+one, which counts from zero again; a form not read keeps its URL and is not asked for again. A
+form outside the extension's list, not read, or behind a LinkedIn page with no link is read once
+by the form_reader agent in Chrome, started by the route that stopped it (applai.form_reader).
+A form that shows no field is not counted: its URL stays, the
 error shows at once, and it is not asked for again until the candidate pastes another. A
 sign-in page (extension/pages.js) is not counted: its tab is kept, the URL stays, and the error
 asks the candidate to sign in. Once that tab shows no sign-in page, the extension reports it
@@ -104,7 +107,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai import closed, details, fast_apply, notion, reread, validation
+from applai import closed, details, fast_apply, form_reader, notion, reread, validation
 from applai.agents import AgentRunner
 from applai.capture import (
     CLICKED,
@@ -515,7 +518,9 @@ def _searched(request: Request, application_id: int, html: str | None) -> None:
 
 
 @router.post("/apply-links/{application_id}", status_code=204)
-def apply_page_sent(application_id: int, body: PageSent, request: Request) -> None:
+def apply_page_sent(
+    application_id: int, body: PageSent, request: Request, later: BackgroundTasks
+) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
     if _search_waits(request, application_id):
         return _searched(request, application_id, body.html)
@@ -538,6 +543,7 @@ def apply_page_sent(application_id: int, body: PageSent, request: Request) -> No
         application = _waiting_apply_page(session, application_id)
         application.form_url, application.form_url_error = found, error
         session.commit()
+    _read_in_chrome(request, later, application_id)  # a LinkedIn page with no link
 
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
@@ -638,7 +644,7 @@ def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
         and application.state == ApplicationState.CREATED
         and application.form_url is not None
         and application.form_fields is None
-        and application.form_url_error not in ("form_not_allowed", "form_no_field")
+        and application.form_url_error not in ("form_not_allowed", "form_not_read", "form_no_field")
         and (failed is None or (last_scan is not None and last_scan > failed))
     )
 
@@ -750,15 +756,33 @@ def form_sent(
     if plan and watch is not None:
         later.add_task(state.plan_fill, engine, state.data_dir, watch.runner, application_id,
                        state.clock)  # fmt: skip
+    if not fields:
+        _read_in_chrome(request, later, application_id)
 
 
 @router.post("/forms/{application_id}/failure", status_code=204)
-def form_failed(application_id: int, body: FormFailed, request: Request) -> None:
+def form_failed(
+    application_id: int, body: FormFailed, request: Request, later: BackgroundTasks
+) -> None:
     """Record a form, or a page of it, the extension could not read."""
     with Session(request.app.state.engine) as session:
         application = _waiting_form(session, application_id, body.page)
         _form_failed(application, body.reason, request.app.state.clock(), body.page)
         session.commit()
+    _read_in_chrome(request, later, application_id)
+
+
+def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
+    """Once a route stopped form capture where the form_reader agent reads the form, start it
+    in the background; not in the demo, nor without the watch, nor ApplAI's own address."""
+    state = request.app.state
+    if state.watch is None or state.address is None:
+        return
+    with Session(state.engine) as session:
+        if not form_reader.stopped(session.get_one(Application, application_id)):
+            return
+    later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
+                   application_id, state.address)  # fmt: skip
 
 
 def _waiting_form(session: Session, application_id: int, page: int | None) -> Application:
@@ -834,10 +858,10 @@ def _clear_page_error(application: Application, page: int) -> None:
 
 def _form_failed(application: Application, reason: str, now: datetime, page: int | None) -> None:
     """Record a form not read, asked for again after the next scan; after the last failure
-    allowed, drop its URL so the candidate pastes one. A sign-in page, a site outside the
-    extension's list or a page with no field keeps its URL without counting; the last two stop
-    asking. A later
-    page of a form read page by page keeps its URL, its pages and its state: the error shows
+    allowed, drop its URL so the candidate pastes one, unless not_read: the URL stays, and is
+    asked no more. A sign-in page, a site outside the extension's list or a page with no field
+    keeps its URL without counting; the last two stop asking. A later page of a form read page
+    by page keeps its URL, its pages and its state: the error shows
     until that page is posted."""
     application.form_failed_at = now.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
     if application.state != ApplicationState.CREATED:  # form_captured or answers_checked
@@ -849,7 +873,8 @@ def _form_failed(application: Application, reason: str, now: datetime, page: int
     application.form_url_error = None  # a sign-in page's: this failure is another
     application.form_failures += 1
     if application.form_failures >= MAX_FORM_FAILURES:
-        application.form_url = None
+        if reason != "not_read":  # a form not read keeps its URL, for the agent (form_reader)
+            application.form_url = None
         application.form_url_error = f"form_{reason}"
 
 
