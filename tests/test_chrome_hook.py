@@ -20,7 +20,6 @@ import pytest
 import uvicorn
 from sqlalchemy.orm import Session
 
-from applai import chrome
 from applai.app import create_app
 from applai.chrome import hook_settings
 from applai.database import open_database
@@ -96,10 +95,9 @@ class Applai:
 
 
 @pytest.fixture
-def applai(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Applai]:
+def applai(tmp_path: Path) -> Iterator[Applai]:
     served = Applai(tmp_path / "applai")
     try:
-        monkeypatch.setattr(chrome, "APPLAI", served.url)
         yield served
     finally:
         served.stop()
@@ -116,7 +114,9 @@ class Agent:
         offer_url: str = OFFER,
     ):
         self.applai = applai
-        self.settings_path = hook_settings(directory, form_url, offer_url, applai.application_id)
+        self.settings_path = hook_settings(
+            directory, form_url, offer_url, applai.application_id, applai.url
+        )
         self.settings: dict[str, Any] = json.loads(self.settings_path.read_text())
         self.state_path = directory / "chrome-hook-state.json"
 
@@ -317,7 +317,7 @@ def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
     for url in (offer, EMPLOYER_FORM):
         assert allowed(employer.call("navigate", {"url": url, "tabId": AGENT_TAB})), url
     with pytest.raises(ValueError):  # another site's offer page is never allowed
-        hook_settings(tmp_path / "board", None, OFFER, applai.application_id)
+        hook_settings(tmp_path / "board", None, OFFER, applai.application_id, applai.url)
 
 
 def test_only_the_blank_tab_of_a_new_group_may_be_closed(agent: Agent) -> None:
@@ -369,10 +369,17 @@ def test_the_hook_tells_applai_the_tab_its_agent_opened(agent: Agent, applai: Ap
 def test_until_the_extension_locked_the_tab_only_navigate_passes_then_the_agent_waits(
     agent: Agent, applai: Applai
 ) -> None:
-    agent.open_tab(locked=False)
+    assert allowed(
+        agent.call("tabs_context_mcp", {"createIfEmpty": True}, [(BLANK_TAB, "chrome://newtab/")])
+    )
+    assert allowed(
+        agent.call("tabs_create_mcp", tabs=[(BLANK_TAB, ""), (AGENT_TAB, "chrome://newtab/")])
+    )
     agent.edit_state(lock_within_s=0.3)
 
     assert allowed(agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB}))
+    assert allowed(agent.call("tabs_context_mcp", {}))
+    assert allowed(agent.call("tabs_close_mcp", {"tabId": BLANK_TAB}))
     refused = agent.call("computer", CLICK)
     assert not allowed(refused)
     assert "wait" in refused.stderr

@@ -97,7 +97,8 @@ def check(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> None:
     tab it opens."""
     _check_tab(state, name, tool_input)
     if state["tab"] is not None:
-        _check_lock(state, name)
+        _ensure_posted(state)
+        _wait_lock(state, name)
 
 
 def _applai(state: dict[str, Any], path: str = "", body: object = None) -> Any:
@@ -116,14 +117,17 @@ def _post_tab(state: dict[str, Any]) -> None:
         state["posted"] = True
 
 
-def _check_lock(state: dict[str, Any], name: str) -> None:
-    """Let a call through only once ApplAI has the agent's tab, locked unless the call clicks
-    and types nothing, and below final validation."""
-    tab = state["tab"]
+def _ensure_posted(state: dict[str, Any]) -> None:
     try:
         _post_tab(state)
     except Exception:
         raise Refused("ApplAI could not be told your tab yet: try again in a moment.") from None
+
+
+def _wait_lock(state: dict[str, Any], name: str) -> None:
+    """Let a call through once ApplAI reports the tab locked (or for non-clicking calls) and
+    below final validation; runs outside the state lock so parallel calls do not queue."""
+    tab = state["tab"]
     deadline = time.monotonic() + float(state["lock_within_s"])
     while True:
         try:
@@ -254,15 +258,22 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("a call without a tool name or input")
         if not tool.startswith(PREFIX):
             return 0
+        wait_for: tuple[dict[str, Any], str] | None = None
         with _state(Path(args[0])) as state:
             if event == "PreToolUse":
-                check(state, tool.removeprefix(PREFIX), cast(dict[str, Any], tool_input))
+                name = tool.removeprefix(PREFIX)
+                _check_tab(state, name, cast(dict[str, Any], tool_input))
+                if state["tab"] is not None:
+                    _ensure_posted(state)
+                    wait_for = (dict(state), name)
             elif event == "PostToolUse":
                 record(state, call.get("tool_response"))
             elif event == "PostToolUseFailure":
                 state["created"] = state["tab"] is not None  # a failed create may be retried
             else:
                 raise ValueError(f"an event this hook does not handle: {event!r}")
+        if wait_for is not None:
+            _wait_lock(*wait_for)
     except Refused as refusal:
         print(refusal, file=sys.stderr)
         return REFUSED
