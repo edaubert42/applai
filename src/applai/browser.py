@@ -109,7 +109,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai import closed, details, fast_apply, form_reader, notion, reread, validation
-from applai.agents import AgentRunner
+from applai.agents import AgentRunner, AlreadyRunning
 from applai.capture import (
     CLICKED,
     GOOGLE_WAITING,
@@ -958,7 +958,6 @@ def fills(request: Request, later: BackgroundTasks) -> list[FillToDo]:
     """The applications waiting for the extension to fill their form; a form read in Chrome is
     filled there by the form_filler agent instead, started by this ask."""
     with Session(request.app.state.engine) as session:
-        _fill_in_chrome(request, later, session)
         last_scan = _last_scan(session)
         checked = session.scalars(
             select(Application)
@@ -970,13 +969,15 @@ def fills(request: Request, later: BackgroundTasks) -> list[FillToDo]:
             )
             .order_by(Application.id)
         )
-        return [
+        to_do = [
             _fill_to_do(
                 a.id, a.form_url, a.fields_to_fill, a.fill_plan, a.fill_again_at is not None
             )
             for a in checked
             if a.form_url is not None and a.fill_plan is not None and _fill_waiting(a, last_scan)
         ]
+        _fill_in_chrome(request, later, session)
+        return to_do
 
 
 def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) -> None:
@@ -987,8 +988,6 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
     state = request.app.state
     if state.watch is None or state.address is None:
         return
-    if form_filler.AGENT in state.watch.runner.running().values():
-        return  # one at a time
     read = session.scalars(
         select(Application)
         .where(Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None))
@@ -996,9 +995,14 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
         .order_by(Application.id)
     )
     first = next((a.id for a in read if form_filler.waiting(a)), None)
-    if first is not None:
-        later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir,
-                       state.watch.runner, first, state.address)  # fmt: skip
+    if first is None:
+        return
+    try:
+        lock = state.watch.runner.lock(form_filler.AGENT, application_id=first, only_one=True)
+    except AlreadyRunning:
+        return  # one at a time
+    later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir,
+                   state.watch.runner, first, state.address, lock)  # fmt: skip
 
 
 def _fill_to_do(

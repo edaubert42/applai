@@ -246,8 +246,8 @@ def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
         _fills(client)
     app = _app(tmp_path, backend, ADDRESS)
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        with app.state.watch.runner.lock("form_filler", application_id=application_id):
-            _fills(client)  # a run holds it: no other starts
+        with app.state.watch.runner.lock("form_filler", application_id=application_id + 1):
+            _fills(client)  # another run holds the agent: this one waits
         waited = len(backend.hooks)
         _fills(client)
         failed = _get(engine, application_id).fill_error
@@ -262,3 +262,29 @@ def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
     assert first["state"]["uploads"] != second["state"]["uploads"]  # each its own directory
     assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
         "chrome_not_connected", "ok"]  # fmt: skip
+
+
+def test_a_screenshot_write_failure_rolls_back_records_the_error_and_retries_cleanly(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    blocker = tmp_path / "applications" / str(application_id) / "filled.png"
+    blocker.mkdir(parents=True)  # makes write_bytes raise IsADirectoryError (OSError)
+    backend = Chrome(_filled(), _filled(), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        failed = _get(engine, application_id)
+        _fills(client)  # recorded as failed: not run again until « Réessayer »
+        ran_before_retry = len(backend.hooks)
+        blocker.rmdir()
+        retried = _plan(client, application_id)
+        _fills(client)
+
+    application = _get(engine, application_id)
+    assert (failed.state, failed.filled_fields, failed.fill_error) == (
+        "answers_checked", None, "fill_agent_failed")  # fmt: skip
+    assert (ran_before_retry, retried, application.state) == (1, 202, "filled")
+    assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
+        "unexpected", "ok"]  # fmt: skip

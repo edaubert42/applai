@@ -205,12 +205,21 @@ class AgentRunner:
                     del self._running[key]
 
     def lock(
-        self, agent: str, *, offer_id: int | None = None, application_id: int | None = None
+        self,
+        agent: str,
+        *,
+        offer_id: int | None = None,
+        application_id: int | None = None,
+        only_one: bool = False,
     ) -> RunLock:
-        """Mark the agent running on the offer or the application, or raise AlreadyRunning."""
+        """Mark the agent running on the offer or the application, or raise AlreadyRunning.
+        only_one: refuse too when another run of this agent already holds a lock."""
         on = locked_subject(offer_id=offer_id, application_id=application_id)
         with self._guard:
-            if (agent, on) in self._locked:
+            busy = (agent, on) in self._locked or (
+                only_one and any(name == agent for name, _ in self._locked)
+            )
+            if busy:
                 raise AlreadyRunning(agent, on)
             self._locked.add((agent, on))
         return RunLock(agent, on, self._locked, self._guard)

@@ -22,10 +22,10 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
+from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
 from applai.browser import MAX_TEXT
 from applai.capture import MAX_FIELDS, MAX_LABEL
-from applai.chrome import hook_settings
+from applai.chrome import STATE, hook_settings
 from applai.filling import FillingError, file_path
 from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.models import AgentRun, Application, Offer
@@ -92,15 +92,22 @@ def waiting(application: Application) -> bool:
 
 
 def fill_in_chrome(
-    engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, address: str
+    engine: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    application_id: int,
+    address: str,
+    lock: RunLock | None = None,
 ) -> None:
     """Fill the application's form in Chrome and store it, then review it; address is ApplAI's,
-    where the hook tells the agent's tab. A failure is in the trace and, as a code, on the
-    application (fill_error)."""
-    try:
-        lock = runner.lock(AGENT, application_id=application_id)
-    except AlreadyRunning:
-        return
+    where the hook tells the agent's tab. lock is the caller's lock of the agent on the
+    application, released at the end; without it, this takes one. A failure is in the trace and,
+    as a code, on the application (fill_error)."""
+    if lock is None:
+        try:
+            lock = runner.lock(AGENT, application_id=application_id, only_one=True)
+        except AlreadyRunning:
+            return
     with lock:
         if not _fill(engine, data_dir, runner, application_id, address):
             return
@@ -128,29 +135,37 @@ def _fill(
             spec = _spec(form_url, offer_url, fields, plan, paths)
             result = runner.run_in_chrome(spec, settings, database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
-            tab = json.loads((directory / "chrome-hook-state.json").read_text())["tab"]
+            tab = json.loads((directory / STATE).read_text())["tab"]
             shots = sorted(directory.glob("screenshot-*"))  # numbered: the last is the last taken
             screenshot = shots[-1].read_bytes() if shots else None
         except Exception as error:  # in the trace, and on the application
             failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
             _record_error(engine, application_id, plan, failed)
             return False
-    with Session(engine) as session, session.begin():
-        application = session.get_one(Application, application_id)
-        locked = application.lock_set_at is not None and application.lock_tab == tab
-        reported: str | None = result.output["error"]
-        if reported is None and screenshot is not None and locked:
-            if not _still(application, plan):
-                return False  # planned again meanwhile: the next ask fills it in a new tab
-            application.filled_fields = [f for f in result.output["fields"]
-                                         if f["field"] < len(fields)]  # fmt: skip
-            move(session, application, ApplicationState.FILLED, Actor.FILLING)
-            stored = data_dir / "applications" / str(application_id)
-            stored.mkdir(parents=True, exist_ok=True)
-            (stored / SCREENSHOT).write_bytes(screenshot)  # a PNG, or the JPEG the agent saw
-            return True
-        outcome = reported or (NO_SCREENSHOT if screenshot is None else NOT_LOCKED)
-        if result.run_id is not None:  # the run's outcome says why
+    try:
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            locked = (
+                tab is not None
+                and application.lock_set_at is not None
+                and application.lock_tab == tab
+            )
+            reported: str | None = result.output["error"]
+            if reported is None and screenshot is not None and locked:
+                if not _still(application, plan):
+                    return False  # planned again meanwhile: the next ask fills it in a new tab
+                application.filled_fields = [f for f in result.output["fields"]
+                                             if f["field"] < len(fields)]  # fmt: skip
+                move(session, application, ApplicationState.FILLED, Actor.FILLING)
+                stored = data_dir / "applications" / str(application_id)
+                stored.mkdir(parents=True, exist_ok=True)
+                (stored / SCREENSHOT).write_bytes(screenshot)  # a PNG, or the JPEG the agent saw
+                return True
+            outcome = reported or (NO_SCREENSHOT if screenshot is None else NOT_LOCKED)
+    except OSError:  # rolled back: record the failure instead of retrying on the next ask
+        outcome = UNEXPECTED
+    if result.run_id is not None:  # the run's outcome says why
+        with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = outcome
     _record_error(engine, application_id, plan, outcome)
     return False
