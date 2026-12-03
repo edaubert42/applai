@@ -228,3 +228,17 @@ def test_the_board_and_the_review_expose_fast_apply_and_why_it_stopped(
     [row] = client.get("/api/applications").json()["in_progress"]
     review = client.get(f"/api/applications/{application_id}/review").json()
     assert row["fast_apply_stopped"] == review["fast_apply_stopped"] == "judge_warning"
+
+
+def test_the_board_says_when_a_send_is_queued_so_the_page_hides_the_cancel(
+    engine: Engine, client: TestClient
+):
+    application_id = _fast_applying(engine, "validated")  # filled again: no send authorized
+    [row] = client.get("/api/applications").json()["waiting"]
+    assert row["send_authorized"] is False
+
+    _set(engine, application_id, send_authorized_at=datetime(2026, 12, 3, 9, 45))
+
+    [row] = client.get("/api/applications").json()["waiting"]
+    assert row["send_authorized"] is True
+    assert client.delete(f"/api/applications/{application_id}/fast-apply").status_code == 409
