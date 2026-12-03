@@ -504,6 +504,12 @@ describe("FinalValidationScreen", () => {
     ]);
   }, 10000);
 
+  it.each(["fr", "en"] as const)("says in a sentence of its own that filling stopped as its tab could not be locked, in %s", async (language) => {
+    const { words } = await openValidation({}, language, aFormReview({ state: "reviewed", fill_error: "fill_lock_failed" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(words["message.fill_lock_failed"]);
+  });
+
   it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s",async (language) => {
     const review = aFormReview({ state: "validated", send_authorized: true, fill_error: "fill_again_not_loaded" });
     const { calls, words } = await openValidation({

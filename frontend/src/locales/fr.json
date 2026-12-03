@@ -469,6 +469,7 @@
   "message.not_judged": "le contrôle de la rédaction n’a pas relu cette réponse.",
   "message.judge_sentence": "phrase {detail}",
   "message.judge_unsupported": "la phrase {detail} n’est pas justifiée par les faits cités.",
+  "message.fill_lock_failed": "Remplissage arrêté : protection d’envoi impossible.",
   "message.interrupted_drafting": "Interrompu : ApplAI s’est arrêté pendant la rédaction.",
   "message.interrupted_filling": "Interrompu : ApplAI s’est arrêté pendant le remplissage.",
   "message.interrupted_review": "Interrompu : ApplAI s’est arrêté pendant la relecture."

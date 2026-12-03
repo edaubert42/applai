@@ -7,7 +7,7 @@ import { useDemo } from "./demo";
 import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
 import { Logo } from "./ReviewCard";
-import { serverMessage } from "./server-message";
+import { LOCK_FAILED, serverMessage } from "./server-message";
 import { useSettings, type MessageKey } from "./settings";
 import { button } from "./styles";
 import TraceScreen from "./TraceScreen";
@@ -268,9 +268,12 @@ function ApplicationRow({
         : reviewError !== null
           ? "review"
           : null;
-  // A stage's failure; a stage a stopped ApplAI cut short says so in a sentence of its own.
+  // A stage's failure; a stage a stopped ApplAI cut short, or a filling stopped as its tab could not be
+  // locked against sending, says so in a sentence of its own.
   const failure = (key: MessageKey, error: string) =>
-    error.startsWith("interrupted_") ? serverMessage(error, lookup) : t(key, { error: serverMessage(error, lookup) });
+    error.startsWith("interrupted_") || error === LOCK_FAILED
+      ? serverMessage(error, lookup)
+      : t(key, { error: serverMessage(error, lookup) });
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
   // A created card always offers it: a URL kept may be the offer's page, not its form. A sign-in page keeps its URL.
