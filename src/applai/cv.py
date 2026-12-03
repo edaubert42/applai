@@ -332,8 +332,9 @@ def render_cv(
     if contract not in source.headlines:
         raise CvError(f"{path}: headlines.{contract}: no headline")
     if changes:
-        data = apply_changes(source.model_dump(mode="json"), [c for c in changes if c.op != "intro"])
-        for intro in (c for c in changes if c.op == "intro"):
+        bullets = [change for change in changes if change.op != "intro"]
+        data = apply_changes(source.model_dump(mode="json"), bullets)
+        for intro in (change for change in changes if change.op == "intro"):
             if contract_intro(data, contract) != intro.old:
                 raise CvError(f"{intro.path}: the CV source changed since it was tailored")
             data["summaries"] = {**data["summaries"], contract: intro.new}

@@ -227,7 +227,9 @@ def _invented(text: str, known: set[str]) -> bool:
     return False
 
 
-def _text_problem(text: str, cited: list[str], facts: dict[str, Fact], known: set[str]) -> str | None:
+def _text_problem(
+    text: str, cited: list[str], facts: dict[str, Fact], known: set[str]
+) -> str | None:
     """Why a new text citing facts is refused, or None: a reword's or an intro's."""
     if not text:
         return "the new text is empty"

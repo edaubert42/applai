@@ -51,8 +51,10 @@ NEVER = Fact(id="F6", text="Travaille chez Ortie Conseil.", status=FactStatus.VA
 
 
 CONTRACT_INTRO = yaml.safe_load((DEMO_DIR / "cv" / "cv_fr.yaml").read_text())["summary"]
-INTRO = ("Data engineer depuis six ans, je construis des pipelines fiables pour la logistique, dont"
-         " la prévision des délais de livraison de 120 entrepôts. Je cherche un poste à Lyon.")  # fmt: skip
+INTRO = (
+    "Data engineer depuis six ans, je construis des pipelines fiables pour la logistique, dont"
+    " la prévision des délais de livraison de 120 entrepôts. Je cherche un poste à Lyon."
+)
 SETTINGS = f"extension_id: {EXTENSION_ID}\n"
 
 
@@ -83,7 +85,8 @@ def _tailored(*changes: dict[str, Any], headline: str = "Analytics engineer",
               photo: str = "without", intro: str | None = None,
               intro_facts: tuple[str, ...] = ()) -> AgentResult:  # fmt: skip
     output = {"headline": headline, "photo": photo, "photo_reason": "La règle du profil.",
-              "intro": intro, "intro_facts": list(intro_facts), "changes": list(changes)}  # fmt: skip
+              "intro": intro, "intro_facts": list(intro_facts),
+              "changes": list(changes)}  # fmt: skip
     usage = Usage(model=CV_TAILORING_MODEL, duration_ms=8000, input_tokens=5000, output_tokens=400)
     return AgentResult(output=output, usage=usage)
 
@@ -405,8 +408,11 @@ def test_an_intro_that_puts_the_cv_over_one_page_is_refused_and_the_contracts_ke
 
 def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine, data_dir: Path):
     (data_dir / "settings.yaml").write_text(SETTINGS)
-    changes = (_change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",)),
-               _change("drop", f"{BULLETS}[1]"), _change("reorder", BULLETS, order=[2, 0, 1]))
+    changes = (
+        _change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",)),
+        _change("drop", f"{BULLETS}[1]"),
+        _change("reorder", BULLETS, order=[2, 0, 1]),
+    )
     backend = FakeBackend([_tailored(*changes), _tailored(changes[2])])  # fmt: skip
 
     refused = _drafted(engine, data_dir, backend=backend)  # the schema refuses the run
