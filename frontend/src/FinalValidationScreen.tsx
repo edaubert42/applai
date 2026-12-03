@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, DROP_REASONS, api, type FormReview, type Row } from "./api";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
+import FastApplyMark from "./FastApplyMark";
 import Paragraphs from "./Paragraphs";
 import PdfDialog from "./PdfDialog";
 import SentApplication from "./SentApplication";
@@ -118,6 +119,12 @@ export default function FinalValidationScreen({
               {stateLabel && <span className="rounded-pill bg-raised px-3 py-1 text-sm">{stateLabel}</span>}
             </div>
             <p className="text-muted [overflow-wrap:anywhere]">{review.company}</p>
+            {review.state === "sent" && review.fast_apply_at && (
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-link">
+                <FastApplyMark />
+                {t("validation.sent_by_fast_apply")}
+              </p>
+            )}
             <div className="flex flex-wrap gap-3 pt-1">
               <a href={review.url} target="_blank" rel="noreferrer" className={button}>{t("applications.offer")}</a>
               {review.form_url && (
