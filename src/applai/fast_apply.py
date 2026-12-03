@@ -1,14 +1,12 @@
 """Fast apply (« Candidature express », ADR 0012): ApplAI passes the gates of one application
 whose send the candidate authorized in advance, while it is clean.
 
-Drafting calls pass_answers_gate on reaching drafted, a later page's gate included, and Review
-pass_form_gate on reaching reviewed, each in the transaction that moves the application there.
-A clean application passes with actor fast_apply and no label, so its gates count in no
-correction rate (ADR 0004): its pending answers and CV changes become accepted, then its form
-check, final validation and send authorization are recorded; the extension sends it as any
-other (ADR 0003). At the first problem it stays at its gate, its fast_apply_stopped code saying
-why, and fast apply ends: every later gate is the candidate's. A fill again ends it too
-(fill_again). Functions write in the caller's session and do not commit.
+Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), Review
+pass_form_gate on reaching reviewed, in the transaction that moves the application there. A
+clean application passes with actor fast_apply and no label, counted in no correction rate
+(ADR 0004); the extension then sends it as any other (ADR 0003). At the first problem it waits
+at its gate, its fast_apply_stopped code saying why, and fast apply ends: every later gate is
+the candidate's. A fill again ends it too. Functions write in the caller's session only.
 """
 
 from datetime import UTC, datetime

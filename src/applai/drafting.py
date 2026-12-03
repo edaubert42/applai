@@ -275,9 +275,8 @@ def draft_application(
 
     Any failure, a failed run or a fact it may not cite, is raised and kept as the
     application's draft_error; nothing is stored. Given the data directory, CV tailoring
-    runs after the answers and is stored with them; it never fails Drafting. When fast apply
-    passes the answers gate in the same transaction, the fill is then planned, given the data
-    directory, as after the candidate's gate. No session is
+    runs after the answers and is stored with them; it never fails Drafting. Fast apply may
+    then pass the answers gate, and with the data directory the fill is planned. No session is
     held open while the agents run: move() refuses the application if another session moved
     it meanwhile.
 
