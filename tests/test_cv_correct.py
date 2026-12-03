@@ -9,7 +9,9 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_cv_tailoring import (  # type: ignore[import-not-found]
     BULLETS,
+    CONTRACT_INTRO,
     FORECAST,
+    INTRO,
     _change,  # pyright: ignore[reportPrivateUsage]
     _changes,  # pyright: ignore[reportPrivateUsage]
     _drafted,  # pyright: ignore[reportPrivateUsage]
@@ -181,6 +183,45 @@ def test_each_decision_is_a_label_and_a_reject_needs_its_reason(engine: Engine, 
     ]  # fmt: skip
     assert labels[0].note == "Plus court." and labels[0].diff
     assert [c.status for c in _changes(engine)] == ["edited", "accepted"]
+
+
+def test_the_draft_shows_the_intro_before_and_after_and_rejecting_it_serves_the_contracts(
+    engine: Engine, data_dir: Path
+):
+    application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
+
+    with _client(data_dir) as client:
+        [intro] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
+        assert (intro["op"], intro["old_text"], intro["new_text"]) == (
+            "intro", CONTRACT_INTRO, INTRO,
+        )  # fmt: skip
+        assert [fact["id"] for fact in intro["facts"]] == ["F3"]
+        edited = _decide(client, application_id, intro["id"], decision="edit", text="Data lead.")
+        assert edited.status_code == 200 and edited.json()["edited_text"] == "Data lead."
+        _decide(client, application_id, intro["id"], decision="reject", reason="La mienne.")
+        assert _checked(client, application_id) == 204
+        pdf = _text(_cv(client, application_id))
+
+    assert "réduit de 40" in pdf and "120 entrepôts" not in pdf and "Data lead." not in pdf
+
+
+def test_an_edited_intro_over_one_page_falls_back_to_the_contracts_and_says_so(
+    engine: Engine, data_dir: Path
+):
+    application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
+    long = " ".join(["données"] * 900) + "."
+
+    with _client(data_dir) as client:
+        [intro] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
+        _decide(client, application_id, intro["id"], decision="edit", text=long)
+        assert _checked(client, application_id) == 204
+        pdf = _cv(client, application_id)
+        review = client.get(_url(application_id, "/review")).json()
+
+    assert "réduit de 40" in _text(pdf) and "données données" not in _text(pdf)
+    assert review["cv_warning"] == "cv_intro_over_one_page"
+    with Session(engine) as session:
+        assert session.get_one(Application, application_id).fill_error is None
 
 
 @pytest.mark.parametrize(

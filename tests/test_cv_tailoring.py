@@ -1,6 +1,7 @@
 """CV tailoring: an agent adapts a copy of the chosen CV to the offer, code checks each change."""
 
 import io
+import json
 import re
 import shutil
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import yaml
 from demo_profile import profile_without_cv_sources
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
@@ -27,11 +29,20 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.cv_tailoring import AGENT, CV_TAILORING_MODEL, SYSTEM_PROMPT
+from applai.cv import source_dump
+from applai.cv_tailoring import (
+    AGENT,
+    CV_TAILORING_MODEL,
+    checked,
+    store,
+    system_prompt,
+    tailor_cv,
+)
 from applai.database import open_database
 from applai.drafting import draft_application
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
+from applai.settings import SettingsError
 
 BULLETS = "experience[0].bullets"  # the demo's: Pipelines, Mise en place, Animation
 FORECAST = "Prévision des délais de livraison pour 120 entrepôts."  # F3's, validated
@@ -39,13 +50,19 @@ NEVER = Fact(id="F6", text="Travaille chez Ortie Conseil.", status=FactStatus.VA
              diffusion=Diffusion.NEVER)  # fmt: skip
 
 
+CONTRACT_INTRO = yaml.safe_load((DEMO_DIR / "cv" / "cv_fr.yaml").read_text())["summary"]
+INTRO = ("Data engineer depuis six ans, je construis des pipelines fiables pour la logistique, dont"
+         " la prévision des délais de livraison de 120 entrepôts. Je cherche un poste à Lyon.")  # fmt: skip
+SETTINGS = f"extension_id: {EXTENSION_ID}\n"
+
+
 @pytest.fixture
 def data_dir(tmp_path: Path) -> Path:
-    """The demo profile with its French CV source and a photo rule."""
+    """The demo profile with its French CV source and a photo rule; bullets may be reworded."""
     profile = profile_without_cv_sources()
     rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
     (tmp_path / "profile.yaml").write_text(f"{profile}\n{rule}")
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    (tmp_path / "settings.yaml").write_text(f"{SETTINGS}cv_reword_bullets: true\n")
     _sources(tmp_path, "fr")
     return tmp_path
 
@@ -63,16 +80,18 @@ def _change(op: str, path: str, order: list[int] | None = None, text: str | None
 
 
 def _tailored(*changes: dict[str, Any], headline: str = "Analytics engineer",
-              photo: str = "without") -> AgentResult:  # fmt: skip
+              photo: str = "without", intro: str | None = None,
+              intro_facts: tuple[str, ...] = ()) -> AgentResult:  # fmt: skip
     output = {"headline": headline, "photo": photo, "photo_reason": "La règle du profil.",
-              "changes": list(changes)}  # fmt: skip
+              "intro": intro, "intro_facts": list(intro_facts), "changes": list(changes)}  # fmt: skip
     usage = Usage(model=CV_TAILORING_MODEL, duration_ms=8000, input_tokens=5000, output_tokens=400)
     return AgentResult(output=output, usage=usage)
 
 
 def _drafted(engine: Engine, data_dir: Path, *results: AgentResult,
              profile: Profile | None = None, title: str = "Analytics engineer",
-             company: str = "Pivoine Analytics", contract: str | None = "CDI") -> int:  # fmt: skip
+             company: str = "Pivoine Analytics", contract: str | None = "CDI",
+             backend: FakeBackend | None = None) -> int:  # fmt: skip
     """A form_captured application with nothing to draft, drafted: only CV tailoring runs."""
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
@@ -85,7 +104,7 @@ def _drafted(engine: Engine, data_dir: Path, *results: AgentResult,
         session.add(application)
         session.flush()
         application_id = application.id
-    runner = AgentRunner(FakeBackend(results))
+    runner = AgentRunner(backend or FakeBackend(results))
     draft_application(runner, engine, application_id, profile or load_profile(data_dir), data_dir)
     return application_id
 
@@ -242,6 +261,9 @@ def test_the_offers_english_title_cut_short_is_kept_on_a_french_cv(engine: Engin
     assert headline in _text(pdf) and _headline("fr", "permanent") not in _text(pdf)
 
 
+SYSTEM_PROMPT = system_prompt(reword_bullets=False)
+
+
 def test_the_prompt_states_the_headline_rules_and_their_examples():
     for rule in ("1. Keep the offer title's own words", "2. Drop what is not the job",
                  "3. When it is still over 30 characters", "4. Masculine form"):  # fmt: skip
@@ -312,3 +334,118 @@ def test_an_agent_error_still_drafts_the_application_with_no_change(engine: Engi
     assert (application.cv_headline, application.cv_photo) == (None, None)
     assert _changes(engine) == []
     assert _run(engine).outcome == "schema_mismatch"
+
+
+def test_the_agent_gets_the_contracts_intro_and_an_intro_citing_facts_reaches_the_served_cv(
+    engine: Engine, data_dir: Path
+):
+    backend = FakeBackend([_tailored(intro=INTRO, intro_facts=("F3",))])
+
+    application_id = _drafted(engine, data_dir, title="Data engineer", backend=backend)
+
+    sent = json.loads(backend.specs[0].input)["cv"]
+    assert sent["intro"] == CONTRACT_INTRO
+    assert sent["intro_max_characters"] == int(1.2 * len(CONTRACT_INTRO))
+    [intro] = _changes(engine)
+    assert (intro.op, intro.path, intro.old_text, intro.new_text, intro.facts) == (
+        "intro", "summary", CONTRACT_INTRO, INTRO, ["F3"],
+    )  # fmt: skip
+    text = _text(_filled(data_dir, application_id)[0])
+    assert "Data engineer depuis six ans" in text and "livraison de 120 entrepôts" in text
+    assert "réduit de 40" not in text
+    assert _run(engine).outcome == "ok"
+
+
+@pytest.mark.parametrize(("intro", "facts", "reason"), [
+    (INTRO, (), "intro: cites no fact"),
+    (INTRO.replace("Lyon", "Ortie"), ("F3",), "intro: holds a capitalized word or a number"),
+    (INTRO.replace("120", "130"), ("F3",), "intro: holds a capitalized word or a number"),
+    (INTRO + " " + INTRO, ("F3",), "intro: longer than the contract's intro plus 20 %"),
+])  # fmt: skip
+def test_an_intro_without_facts_inventing_or_too_long_is_refused_and_tailoring_again_is_safe(
+    engine: Engine, data_dir: Path, intro: str, facts: tuple[str, ...], reason: str
+):
+    application_id = _drafted(engine, data_dir, _tailored(intro=intro, intro_facts=facts))
+
+    assert _changes(engine) == []
+    outcome = _run(engine).outcome
+    assert outcome.startswith("refused: ") and reason in outcome and "Ortie" not in outcome
+    runner = AgentRunner(FakeBackend([_tailored(intro=INTRO, intro_facts=("F3",))] * 2))
+    for _ in range(2):
+        tailored = tailor_cv(runner, engine, data_dir, application_id, load_profile(data_dir))
+        with Session(engine) as session, session.begin():
+            store(session, session.get_one(Application, application_id), tailored)
+    assert [(c.op, c.new_text) for c in _changes(engine)] == [("intro", INTRO)]
+
+
+LONG_SOURCE_INTRO_WORDS = 330  # the CV holds one page with it, two with 20 % more (392 words)
+
+
+def _long_intro(data_dir: Path, words: int) -> str:
+    """The CV source's intro made of words, and an intro 20 % longer the agent returns."""
+    path = data_dir / "cv" / "cv_fr.yaml"
+    source = yaml.safe_load(path.read_text(encoding="utf-8"))
+    source["summary"] = " ".join(["données"] * words) + "."
+    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
+    return " ".join(["données"] * int(words * 1.19)) + "."
+
+
+def test_an_intro_that_puts_the_cv_over_one_page_is_refused_and_the_contracts_kept(
+    engine: Engine, data_dir: Path
+):
+    intro = _long_intro(data_dir, LONG_SOURCE_INTRO_WORDS)
+
+    application_id = _drafted(engine, data_dir, _tailored(intro=intro, intro_facts=("F3",)))
+
+    assert _changes(engine) == []
+    assert "intro: the CV would be over one page" in _run(engine).outcome
+    pdf, review = _filled(data_dir, application_id)
+    assert len(PdfReader(io.BytesIO(pdf)).pages) == 1 and review["cv_warning"] is None
+
+
+def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine, data_dir: Path):
+    (data_dir / "settings.yaml").write_text(SETTINGS)
+    changes = (_change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",)),
+               _change("drop", f"{BULLETS}[1]"), _change("reorder", BULLETS, order=[2, 0, 1]))
+    backend = FakeBackend([_tailored(*changes), _tailored(changes[2])])  # fmt: skip
+
+    refused = _drafted(engine, data_dir, backend=backend)  # the schema refuses the run
+    application_id = _drafted(engine, data_dir, backend=backend)
+
+    spec = backend.specs[0]
+    assert spec.json_schema["properties"]["changes"]["items"]["properties"]["op"] == {
+        "enum": ["reorder"]
+    }
+    assert "reword:" not in spec.system_prompt and "drop:" not in spec.system_prompt
+    assert _application(engine, refused).cv_photo is None
+    assert [(c.op, c.application_id) for c in _changes(engine)] == [("reorder", application_id)]
+    assert _application(engine, application_id).cv_headline == "Analytics engineer"
+    data = source_dump(data_dir, "cv/cv_fr.yaml")
+    kept, refusals = checked(_tailored(*changes).output, data, load_profile(data_dir),
+                             "Pivoine Analytics", "permanent", reword_bullets=False)  # fmt: skip
+    assert [c.op for c in kept.changes] == ["reorder"]
+    assert refusals == [f"change {n}: rewording and dropping bullets is off" for n in (1, 2)]
+    on = FakeBackend([_tailored()])
+    (data_dir / "settings.yaml").write_text(f"{SETTINGS}cv_reword_bullets: true\n")
+    _drafted(engine, data_dir, backend=on)
+    assert on.specs[0].json_schema["properties"]["changes"]["items"]["properties"]["op"] == {
+        "enum": ["reorder", "reword", "drop"]
+    }
+    assert "reword:" in on.specs[0].system_prompt
+
+
+def test_an_invalid_setting_fails_drafting_visibly_and_drafting_again_is_safe(
+    engine: Engine, data_dir: Path
+):
+    (data_dir / "settings.yaml").write_text(f"{SETTINGS}cv_reword_bullets: oui\n")
+    backend = FakeBackend([_tailored()])
+
+    with pytest.raises(SettingsError):
+        _drafted(engine, data_dir, backend=backend)
+
+    application = _application(engine, 1)
+    assert application.state == "form_captured" and backend.specs == []
+    assert application.draft_error == "settings.yaml: cv_reword_bullets must be true or false"
+    (data_dir / "settings.yaml").write_text(SETTINGS)
+    draft_application(AgentRunner(backend), engine, 1, load_profile(data_dir), data_dir)
+    assert _application(engine, 1).state == "drafted" and len(backend.specs) == 1

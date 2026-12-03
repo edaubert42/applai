@@ -101,14 +101,14 @@ class Answer(BaseModel):
 
 class CvChangeView(BaseModel):
     id: int
-    op: str  # reorder, reword or drop
+    op: str  # reorder, reword, drop or intro
     path: str
-    old_text: str
+    old_text: str  # an intro's: the contract's
     new_text: str | None  # as drafted; none for a drop
     edited_text: str | None
     old_items: list[str] | None  # a reorder's list, before and after
     new_items: list[str] | None
-    facts: list[CitedFact]  # a reword's
+    facts: list[CitedFact]  # a reword's or an intro's
     status: AnswerStatus
 
 
@@ -590,16 +590,18 @@ def decide_cv_change(
 ) -> CvChange:
     """Record the candidate's decision on a CV change as a label, and set its status.
 
-    Only a reword has a text to edit. A decision can be changed until the answers gate closes.
-    Raises NotFound, and GateRefused when the application is not drafted or the edit is not
-    of a reword.
+    Only a reword and an intro have a text to edit; a rejected intro gives back the contract's.
+    A decision can be changed until the answers gate closes. Raises NotFound, and GateRefused
+    when the application is not drafted or the edit is not of a reword nor an intro.
     """
     application = _tailored_draft(session, user_id, application_id)
     change = session.get(CvChange, change_id)
     if change is None or change.application_id != application.id:
         raise NotFound(change_id)
-    if request.decision == AnswerDecision.EDIT and change.op != "reword":
-        raise GateRefused(f"Change {change_id} is a {change.op}: only a reword has a text.")
+    if request.decision == AnswerDecision.EDIT and change.op not in ("reword", "intro"):
+        raise GateRefused(
+            f"Change {change_id} is a {change.op}: only a reword and an intro have a text."
+        )
     edited = request.text.strip() if request.text else None
     change.status, change.edited_text = _STATUS[request.decision], edited
     diff = word_diff(change.new_text or "", edited) if edited else None

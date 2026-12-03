@@ -36,6 +36,7 @@ from applai.drafting_judge import judge_answers
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
+from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.triage import prompt_facts
 
@@ -300,16 +301,18 @@ def _draft_application(
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
         rules = prompt_writing_rules(session, application.user_id)
+    cv_dir = data_dir if page is None else None  # a later gate's: the CV was decided at the first
     try:
+        reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page, rules)
     except Exception as error:  # these messages hold no candidate data
-        known = isinstance(error, AgentError | DraftingError)
+        known = isinstance(error, AgentError | DraftingError | SettingsError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
         raise
     judge_answers(runner, database, offer_id, application_id, rows, profile)
-    tailored = None  # a later gate's: the CV was decided at the first
-    if data_dir and page is None:
-        tailored = tailor_cv(runner, database, data_dir, application_id, profile)
+    tailored = None
+    if cv_dir:
+        tailored = tailor_cv(runner, database, cv_dir, application_id, profile, reword_bullets)
     with Session(database, expire_on_commit=False) as session, session.begin():
         application = session.get_one(Application, application_id)
         for row in rows:
