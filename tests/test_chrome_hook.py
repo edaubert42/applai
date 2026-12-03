@@ -1,18 +1,31 @@
 """The hook that holds a filling agent to its one tab and its form's site (ADR 0011): the
 settings file ApplAI passes to `claude -p --chrome` is written, then its hook command runs on
-recorded Claude in Chrome tool calls, allowed and refused, no browser needed."""
+recorded Claude in Chrome tool calls, allowed and refused, no browser needed. It tells the real
+ApplAI, served on a free port, its agent's tab, and lets the agent act there only once the
+extension reported the tab locked against sending."""
 
 import json
 import re
 import shlex
+import socket
 import subprocess
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
+import uvicorn
+from sqlalchemy.orm import Session
 
+from applai import chrome
+from applai.app import create_app
 from applai.chrome import hook_settings
+from applai.database import open_database
+from applai.models import Application, Offer
+from applai.orchestrator import Actor, move
 
 FORM = "https://jobs.lever.co/brindille-logistique/4f2a-chef-de-quai/apply"
 OFFER = "https://brindille-logistique.example.org/offres/chef-de-quai"
@@ -21,16 +34,94 @@ JOBTEASER = "https://www.jobteaser.com/fr/job-offers/5c1e-chef-de-quai"
 EMPLOYER_FORM = "https://carrieres.brindille-logistique.example.org/postuler/chef-de-quai"
 CHROME = "mcp__claude-in-chrome__"
 BLANK_TAB, AGENT_TAB, OTHER_TAB = 101, 102, 103
+EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 Tabs = Sequence[tuple[int, str]]
 Done = subprocess.CompletedProcess[str]
+
+
+class Applai:
+    """The real ApplAI, served on a free port, with one application being filled."""
+
+    def __init__(self, directory: Path):
+        directory.mkdir()
+        (directory / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+        engine = open_database(directory)
+        with Session(engine) as session, session.begin():
+            offer = Offer(user_id=1, url=OFFER, title="Chef de quai",
+                          company="Brindille Logistique", state="accepted")  # fmt: skip
+            session.add(offer)
+            session.flush()
+            application = Application(user_id=1, offer_id=offer.id, state="answers_checked")
+            session.add(application)
+            session.flush()
+            self.application_id = application.id
+        self.engine = engine
+        app = create_app(directory, frontend_dir=directory / "none")
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        deadline = time.monotonic() + 10
+        while not self.server.started:
+            assert self.thread.is_alive() and time.monotonic() < deadline, "ApplAI did not start"
+            time.sleep(0.01)
+        port = self.server.servers[0].sockets[0].getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+
+    def lock(self, then: str, tab: int = AGENT_TAB) -> None:
+        """The extension's report on the agent's tab: /set or /failure."""
+        path = f"/api/browser/locks/{self.application_id}{then}"
+        assert httpx2.post(self.url + path, json={"tab_id": tab}).status_code == 204
+
+    def locks(self) -> list[dict[str, Any]]:
+        return httpx2.get(f"{self.url}/api/browser/locks").json()
+
+    def stored(self) -> tuple[str, str | None]:
+        with Session(self.engine) as session:
+            application = session.get_one(Application, self.application_id)
+            return application.state, application.fill_error
+
+    def validate(self) -> None:
+        """Filled, reviewed, checked and validated, as the pipeline and the candidate move it."""
+        moves = [("filled", Actor.FILLING), ("reviewed", Actor.REVIEW),
+                 ("form_checked", Actor.CANDIDATE), ("validated", Actor.CANDIDATE)]  # fmt: skip
+        with Session(self.engine) as session, session.begin():
+            application = session.get_one(Application, self.application_id)
+            for state, actor in moves:
+                move(session, application, state, actor)
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=10)
+        self.engine.dispose()
+
+
+@pytest.fixture
+def applai(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Applai]:
+    served = Applai(tmp_path / "applai")
+    try:
+        monkeypatch.setattr(chrome, "APPLAI", served.url)
+        yield served
+    finally:
+        served.stop()
 
 
 class Agent:
     """One filling agent's session: runs each recorded call through the settings' hooks."""
 
-    def __init__(self, directory: Path, form_url: str | None = FORM, offer_url: str = OFFER):
-        self.settings_path = hook_settings(directory, form_url, offer_url)
+    def __init__(
+        self,
+        directory: Path,
+        applai: Applai,
+        form_url: str | None = FORM,
+        offer_url: str = OFFER,
+    ):
+        self.applai = applai
+        self.settings_path = hook_settings(directory, form_url, offer_url, applai.application_id)
         self.settings: dict[str, Any] = json.loads(self.settings_path.read_text())
+        self.state_path = directory / "chrome-hook-state.json"
+
+    def edit_state(self, **values: Any) -> None:
+        self.state_path.write_text(json.dumps(json.loads(self.state_path.read_text()) | values))
 
     def hook(self, event: str, tool: str) -> list[str] | None:
         for group in self.settings["hooks"].get(event, []):
@@ -59,11 +150,14 @@ class Agent:
             assert after.returncode == 0, after.stderr
         return before
 
-    def open_tab(self) -> None:
+    def open_tab(self, locked: bool = True) -> None:
+        """Open the agent's tab; locked: the extension then reports the lock set."""
         assert allowed(self.call("tabs_context_mcp", {"createIfEmpty": True}, [(BLANK_TAB, "")]))
         assert allowed(
             self.call("tabs_create_mcp", tabs=[(BLANK_TAB, ""), (AGENT_TAB, "chrome://newtab/")])
         )
+        if locked:
+            self.applai.lock("/set")
 
 
 def tab_context(tabs: Tabs) -> list[dict[str, str]]:
@@ -83,8 +177,8 @@ def allowed(result: Done) -> bool:
 
 
 @pytest.fixture
-def agent(tmp_path: Path) -> Agent:
-    return Agent(tmp_path)
+def agent(tmp_path: Path, applai: Applai) -> Agent:
+    return Agent(tmp_path / "run", applai)
 
 
 def test_the_settings_hook_every_claude_in_chrome_call_and_only_those(agent: Agent) -> None:
@@ -211,11 +305,11 @@ def test_a_navigation_off_the_forms_host_is_refused(agent: Agent) -> None:
 
 @pytest.mark.parametrize("offer", [LINKEDIN, JOBTEASER])
 def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
-    tmp_path: Path, offer: str
+    tmp_path: Path, applai: Applai, offer: str
 ) -> None:
-    no_form = Agent(tmp_path / "no-form", form_url=None, offer_url=offer)
+    no_form = Agent(tmp_path / "no-form", applai, form_url=None, offer_url=offer)
     no_form.open_tab()
-    employer = Agent(tmp_path / "employer", form_url=EMPLOYER_FORM, offer_url=offer)
+    employer = Agent(tmp_path / "employer", applai, form_url=EMPLOYER_FORM, offer_url=offer)
     employer.open_tab()
 
     assert allowed(no_form.call("navigate", {"url": offer, "tabId": AGENT_TAB}))
@@ -223,7 +317,7 @@ def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
     for url in (offer, EMPLOYER_FORM):
         assert allowed(employer.call("navigate", {"url": url, "tabId": AGENT_TAB})), url
     with pytest.raises(ValueError):  # another site's offer page is never allowed
-        hook_settings(tmp_path / "board", None, OFFER)
+        hook_settings(tmp_path / "board", None, OFFER, applai.application_id)
 
 
 def test_only_the_blank_tab_of_a_new_group_may_be_closed(agent: Agent) -> None:
@@ -257,3 +351,104 @@ def test_an_unreadable_call_or_state_is_refused_and_moves_nothing(agent: Agent) 
     refused = agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB})
     assert not allowed(refused)
     assert "tab guard" in refused.stderr
+
+
+CLICK = {"action": "left_click", "coordinate": [640, 410], "tabId": AGENT_TAB}
+
+
+def test_the_hook_tells_applai_the_tab_its_agent_opened(agent: Agent, applai: Applai) -> None:
+    assert applai.locks() == []
+
+    agent.open_tab(locked=False)
+
+    assert applai.locks() == [
+        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": False}
+    ]
+
+
+def test_until_the_extension_locked_the_tab_only_navigate_passes_then_the_agent_waits(
+    agent: Agent, applai: Applai
+) -> None:
+    agent.open_tab(locked=False)
+    agent.edit_state(lock_within_s=0.3)
+
+    assert allowed(agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB}))
+    refused = agent.call("computer", CLICK)
+    assert not allowed(refused)
+    assert "wait" in refused.stderr
+    applai.lock("/set")
+
+    assert allowed(agent.call("computer", CLICK))
+    assert allowed(agent.call("find", {"query": "Envoyer", "tabId": AGENT_TAB}))
+
+
+def test_a_call_waits_for_the_lock_the_extension_sets_meanwhile(
+    agent: Agent, applai: Applai
+) -> None:
+    agent.open_tab(locked=False)
+    command = agent.hook("PreToolUse", CHROME + "computer")
+    assert command is not None
+    payload = {"hook_event_name": "PreToolUse", "tool_name": CHROME + "computer"}
+    waiting = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    applai.lock("/set")
+
+    _, stderr = waiting.communicate(json.dumps(payload | {"tool_input": CLICK}), timeout=30)
+
+    assert waiting.returncode == 0, stderr
+
+
+def test_once_applai_holds_the_lock_failure_the_agent_is_stopped_and_stays_stopped(
+    agent: Agent, applai: Applai
+) -> None:
+    agent.open_tab()
+    applai.lock("/failure")
+
+    for call in ("computer", "navigate", "tabs_context_mcp"):
+        stopped = agent.call(call, CLICK | {"url": FORM})
+        assert stopped.returncode == 0, stopped.stderr
+        answer = json.loads(stopped.stdout)
+        assert answer["continue"] is False
+        assert "lock" in answer["stopReason"]
+        assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert applai.stored() == ("answers_checked", "fill_lock_failed")  # never cleared by the hook
+    assert applai.locks() == []
+
+
+def test_once_final_validation_lifted_the_lock_every_call_of_the_agent_is_refused(
+    agent: Agent, applai: Applai
+) -> None:
+    agent.open_tab()
+    applai.validate()
+
+    for name, tool_input in (
+        ("computer", CLICK),
+        ("navigate", {"url": FORM, "tabId": AGENT_TAB}),
+        ("tabs_context_mcp", {}),
+    ):
+        refused = agent.call(name, tool_input)
+        assert not allowed(refused), name
+        assert "final validation" in refused.stderr
+
+
+def test_an_applai_that_cannot_be_reached_refuses_the_call_and_a_retry_tells_it_once(
+    agent: Agent, applai: Applai
+) -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        closed = f"http://127.0.0.1:{free.getsockname()[1]}"
+    agent.edit_state(applai=closed)
+    agent.open_tab(locked=False)  # its post failed: the tab is known, ApplAI does not know it
+
+    refused = agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB})
+
+    assert not allowed(refused)
+    assert "ApplAI" in refused.stderr
+    assert applai.locks() == []
+    agent.edit_state(applai=applai.url, lock_within_s=0.3)
+    assert not allowed(agent.call("computer", CLICK))  # ApplAI told now; not locked yet: wait
+    applai.lock("/set")
+    assert allowed(agent.call("computer", CLICK))
+    assert applai.locks() == [  # told once: a second post would have unset the lock
+        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": True}
+    ]
