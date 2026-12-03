@@ -552,21 +552,22 @@ async function lockedTabs(browser, known) {
 // Runs may overlap, and one may hang: none waits for another, but a run that listed the locks
 // before a later run wrote them stops there, so it never drops a tab the hook just set.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  if (known.starting) await known.starting;
   const run = (known.runs = (known.runs ?? 0) + 1);
-  let listed;
+  let listed, before;
   try {
     const asked = await applaiFetch(fetch, browser, "/api/browser/locks");
     if (!asked.ok) return;
     listed = await asked.json();
+    before = await lockedTabs(browser, known);
   } catch {
-    return; // ApplAI is not running
+    return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
   }
-  const before = await lockedTabs(browser, known).catch(() => ({}));
   const locked = {}, shown = [];
   for (const { application_id, tab_id, set } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
-    else [locked[tab_id], shown[shown.length]] = [application_id, [tab, application_id, set]];
+    else { locked[tab_id] = application_id; shown.push([tab, application_id, set]); }
   }
   const lifted = [];
   for (const [tabId, applicationId] of Object.entries(before).filter(([id]) => !(id in locked))) {
@@ -615,6 +616,21 @@ async function lockAnswer(tabId, browser, known = lastLocks) {
 async function lockLost(tabId, fetch, browser, known = lastLocks) {
   const applicationId = (await lockedTabs(browser, known).catch(() => ({})))[tabId];
   if (applicationId !== undefined) await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
+}
+
+// Chrome restarted: tab ids reset per browser session, so stored locks belong to closed tabs.
+async function clearLocksOnStartup(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  const work = (async () => {
+    const prev = await lockedTabs(browser, known).catch(() => ({}));
+    known.written = known.runs = (known.runs ?? 0) + 1;
+    known.tabs = {};
+    await browser.storage.local.set({ [LOCKS_KEY]: {} }).catch(() => {});
+    for (const [tabId, applicationId] of Object.entries(prev)) {
+      await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: Number(tabId) });
+    }
+  })();
+  known.starting = work;
+  try { await work; } finally { if (known.starting === work) known.starting = null; }
 }
 
 const GROUP = { title: "ApplAI", color: "green" };
@@ -814,6 +830,7 @@ if (globalThis.chrome?.alarms) {
   // Installed, reloaded or updated: ask ApplAI for its pages at once, so ApplAI sees it connected
   // within seconds, not at the next alarm. It reads pages only: it fills and sends nothing.
   chrome.runtime.onInstalled.addListener(() => round([readPages]));
+  chrome.runtime.onStartup?.addListener(() => clearLocksOnStartup());
   chrome.tabs.onUpdated.addListener((tabId, info) => resumeOnLoad(tabId, info, chrome, () => round(FILLS)));
   // A tab that loads may be a filling agent's: its lock is set at once, not at the next round.
   chrome.tabs.onUpdated.addListener((tabId, info) => info?.status && syncLocks());
