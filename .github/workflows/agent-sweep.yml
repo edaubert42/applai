@@ -7,7 +7,7 @@ name: Agent sweep
 
 on:
   schedule:
-    - cron: "23 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions: {}
