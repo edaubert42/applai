@@ -4,6 +4,7 @@ recorded Claude in Chrome tool calls, allowed and refused, no browser needed. It
 ApplAI, served on a free port, its agent's tab, and lets the agent act there only once the
 extension reported the tab locked against sending."""
 
+import base64
 import json
 import re
 import shlex
@@ -18,11 +19,13 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
+from demo_profile import profile_without_cv_sources
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.chrome import hook_settings
 from applai.database import open_database
+from applai.filling import CV, LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
 
@@ -112,10 +115,11 @@ class Agent:
         applai: Applai,
         form_url: str | None = FORM,
         offer_url: str = OFFER,
+        uploads: Sequence[tuple[Path, str]] = (),
     ):
         self.applai = applai
         self.settings_path = hook_settings(
-            directory, form_url, offer_url, applai.application_id, applai.url
+            directory, form_url, offer_url, applai.application_id, applai.url, uploads
         )
         self.settings: dict[str, Any] = json.loads(self.settings_path.read_text())
         self.state_path = directory / "chrome-hook-state.json"
@@ -140,12 +144,19 @@ class Agent:
             timeout=30,
         )
 
-    def call(self, name: str, tool_input: dict[str, Any] | None = None, tabs: Tabs = ()) -> Done:
-        """Run a tool call's PreToolUse hook, then, when allowed, its PostToolUse hook."""
+    def call(
+        self,
+        name: str,
+        tool_input: dict[str, Any] | None = None,
+        tabs: Tabs = (),
+        response: object = None,
+    ) -> Done:
+        """Run a tool call's PreToolUse hook, then, when allowed, its PostToolUse hook, which
+        gets response, or by default the tab context of tabs."""
         tool, data = CHROME + name, tool_input or {}
         before = self.run("PreToolUse", tool, {"tool_input": data})
         if before.returncode == 0 and self.hook("PostToolUse", tool) is not None:
-            answer = {"tool_input": data, "tool_response": tab_context(tabs)}
+            answer = {"tool_input": data, "tool_response": response or tab_context(tabs)}
             after = self.run("PostToolUse", tool, answer)
             assert after.returncode == 0, after.stderr
         return before
@@ -459,3 +470,111 @@ def test_an_applai_that_cannot_be_reached_refuses_the_call_and_a_retry_tells_it_
     assert applai.locks() == [  # told once: a second post would have unset the lock
         {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": True}
     ]
+
+
+CV_NAME, LETTER_NAME = "CV_Jeanne_Dupont.pdf", "Lettre_de_motivation_Jeanne_Dupont.pdf"
+
+
+def upload(*paths: object) -> dict[str, Any]:
+    """A recorded Claude in Chrome file upload on the agent's tab."""
+    return {"paths": list(paths), "ref": "ref_42", "tabId": AGENT_TAB}
+
+
+def test_a_run_attaches_only_the_cv_and_letter_it_copied_under_their_served_names(
+    tmp_path: Path, applai: Applai
+) -> None:
+    data = tmp_path / "data"
+    (data / "cv").mkdir(parents=True)
+    (data / "profile.yaml").write_text(
+        f"{profile_without_cv_sources()}\ncv: cv/jeanne-dupont.pdf\n"
+    )
+    (data / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.7 CV de Jeanne Dupont")
+    letter = data / "applications" / str(applai.application_id) / LETTER_PDF
+    letter.parent.mkdir(parents=True)
+    letter.write_bytes(b"%PDF-1.7 Lettre de Jeanne Dupont")
+    files = [file_path(data, applai.application_id, slot) for slot in (CV, "cover_letter")]
+    run = tmp_path / "run"
+    agent = Agent(run, applai, uploads=[f for f in files if f is not None])
+    agent.open_tab()
+    cv, served_letter = run / CV_NAME, run / LETTER_NAME
+
+    assert cv.read_bytes() == b"%PDF-1.7 CV de Jeanne Dupont"
+    assert served_letter.read_bytes() == letter.read_bytes()
+    assert allowed(agent.call("file_upload", upload(str(cv), str(served_letter))))
+    assert allowed(agent.call("file_upload", upload(str(cv))))
+    for tool_input in (
+        upload(str(data / "cv" / "jeanne-dupont.pdf")),  # the original, outside the run
+        upload(str(cv), str(data / "profile.yaml")),
+        upload(str(run / ".." / "run" / CV_NAME)),
+        upload(str(run / "chrome-hook-state.json")),
+        upload(),
+        {"paths": str(cv), "tabId": AGENT_TAB},
+        {"ref": "ref_42", "tabId": AGENT_TAB},
+    ):
+        refused = agent.call("file_upload", tool_input)
+        assert not allowed(refused), tool_input
+        assert CV_NAME in refused.stderr
+    image = {"imageId": "ss_4821tq", "ref": "ref_42", "filename": CV_NAME, "tabId": AGENT_TAB}
+    assert not allowed(agent.call("upload_image", image))  # no paths: unreadable, refused
+    assert not allowed(agent.call("file_upload", upload(str(cv)) | {"tabId": OTHER_TAB}))
+
+
+def test_a_run_given_no_upload_paths_refuses_every_upload(agent: Agent) -> None:
+    agent.open_tab()
+
+    refused = agent.call("file_upload", upload(str(agent.state_path)))
+
+    assert not allowed(refused)
+    assert "no file" in refused.stderr
+
+
+JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00 page du formulaire rempli \xff\xd9"
+PNG = b"\x89PNG\r\n\x1a\n page du formulaire rempli"
+SCREENSHOT = {"action": "screenshot", "tabId": AGENT_TAB}
+
+
+def screenshot(image: bytes, media_type: str = "image/jpeg") -> list[dict[str, str]]:
+    """A recorded Claude in Chrome screenshot, as an MCP tool answers: a text, then the image."""
+    return [
+        {
+            "type": "text",
+            "text": "Successfully captured screenshot (1280x800, jpeg) - ID: ss_4821tq",
+        },
+        {"type": "image", "data": base64.b64encode(image).decode(), "mimeType": media_type},
+    ]
+
+
+def test_the_screenshots_taken_in_the_agents_tab_are_kept_in_the_runs_directory(
+    agent: Agent,
+) -> None:
+    assert agent.hook("PostToolUse", CHROME + "computer") is not None
+    agent.open_tab()
+    run = agent.state_path.parent
+
+    assert allowed(agent.call("computer", SCREENSHOT, response=screenshot(JPEG)))
+    shown = {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                          "data": base64.b64encode(PNG).decode()}}  # fmt: skip
+    assert allowed(agent.call("computer", SCREENSHOT, response={"content": [shown]}))
+
+    kept = sorted(run.glob("screenshot-*"))
+    assert [p.name for p in kept] == ["screenshot-0001.jpeg", "screenshot-0002.png"]
+    assert [p.read_bytes() for p in kept] == [JPEG, PNG]
+
+
+def test_a_screenshot_in_another_tab_or_not_a_screenshot_writes_nothing(agent: Agent) -> None:
+    agent.open_tab()
+    run = agent.state_path.parent
+
+    for tool_input, response in (
+        ({"action": "screenshot", "tabId": OTHER_TAB}, screenshot(JPEG)),
+        ({"action": "zoom", "region": [0, 0, 400, 300], "tabId": AGENT_TAB}, screenshot(JPEG)),
+        (SCREENSHOT, screenshot(b"<html>pas une image</html>")),
+        (SCREENSHOT, screenshot(PNG, "image/jpeg")),
+        (SCREENSHOT, [{"type": "image", "data": "%%% pas du base64", "mimeType": "image/png"}]),
+        (SCREENSHOT, [{"type": "text", "text": "Screenshot failed"}]),
+    ):
+        payload = {"tool_input": tool_input, "tool_response": response}
+        after = agent.run("PostToolUse", CHROME + "computer", payload)
+        assert after.returncode == 0, after.stderr
+
+    assert list(run.glob("screenshot-*")) == []

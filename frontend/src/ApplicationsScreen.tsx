@@ -4,6 +4,7 @@ import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import CorrectScreen from "./CorrectScreen";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
+import FastApplyMark from "./FastApplyMark";
 import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
 import { Logo } from "./ReviewCard";
@@ -309,6 +310,28 @@ function ApplicationRow({
   const [confirmSent, setConfirmSent] = useState(false);
   const [sentBusy, setSentBusy] = useState(false);
   const [sentFailed, setSentFailed] = useState(false);
+  // Fast apply is turned off while no send is queued (ADR 0012): the API answers 409 once one is.
+  const canCancelFastApply = canDrop && row.fast_apply_at !== null && !(row.state === "validated" && row.send_authorized);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelFailed, setCancelFailed] = useState(false);
+
+  function cancelFastApply(id: number) {
+    if (cancelBusy) return; // clicked again while the call is on its way
+    setCancelBusy(true);
+    setCancelFailed(false);
+    api.cancelFastApply(id).then(
+      () => {
+        setCancelBusy(false);
+        onStale(); // the board shows the row without fast apply
+      },
+      (error: unknown) => {
+        setCancelBusy(false);
+        setCancelFailed(true);
+        // 409: the send was queued meanwhile; the board shows it.
+        if (error instanceof ApiError && error.status === 409) onStale();
+      },
+    );
+  }
 
   function markSentOutside(id: number) {
     if (sentBusy) return; // clicked again while the call is on its way
@@ -395,6 +418,12 @@ function ApplicationRow({
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
       {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}
       {state && <span className={pill}>{state}</span>}
+      {row.fast_apply_at !== null && (
+        <span className={`${pill} flex items-center gap-1.5 text-link`}>
+          <FastApplyMark />
+          {t("applications.fast_apply.mark")}
+        </span>
+      )}
       {!hasError && row.running && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
@@ -430,6 +459,11 @@ function ApplicationRow({
       {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
         <button type="button" onClick={() => onValidate(row)} className={button}>
           {t("validation.open")}
+        </button>
+      )}
+      {id !== null && canCancelFastApply && (
+        <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
+          {t("applications.fast_apply.cancel")}
         </button>
       )}
       {/* The current step's action stays on the row; the others wait behind « ⋯ ». */}
@@ -492,6 +526,18 @@ function ApplicationRow({
       {canDrop && row.offer_closed && (
         <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
           {t("applications.offer_closed")}
+        </p>
+      )}
+      {row.fast_apply_stopped && (
+        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
+          {t("applications.fast_apply.stopped", {
+            reason: lookup(`fast_apply.stopped.${row.fast_apply_stopped}`) ?? row.fast_apply_stopped,
+          })}
+        </p>
+      )}
+      {cancelFailed && (
+        <p role="alert" className="basis-full text-sm text-minus">
+          {t("decision.error")}
         </p>
       )}
       {dropFailed && (

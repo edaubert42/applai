@@ -71,6 +71,8 @@ class Row(BaseModel):
     # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
     fast_apply_at: datetime | None = None
     fast_apply_stopped: str | None = None
+    # A send authorized and not yet done or failed: validated with it, the send is queued.
+    send_authorized: bool = False
 
     @field_serializer("changed_at", "fast_apply_at")
     def _utc(self, value: datetime | None) -> str | None:
@@ -165,6 +167,7 @@ def board(
                 logo=offer.logo,
                 fast_apply_at=application.fast_apply_at,
                 fast_apply_stopped=application.fast_apply_stopped,
+                send_authorized=application.send_authorized_at is not None,
             ),
         )
         for application, offer, changed_at in applications

@@ -98,6 +98,9 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     tab_open: null,
     contract_type: null,
     logo: null,
+    fast_apply_at: null,
+    fast_apply_stopped: null,
+    send_authorized: false,
     ...overrides,
   };
 }
@@ -304,6 +307,6 @@ export function aFormReview(overrides: Partial<FormReview> = {}): FormReview {
     ],
     problems: [], review_error: null, has_screenshot: true,
     send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, offer_closed: false,
-    sent_files: [], answers: null, ...overrides,
+    sent_files: [], answers: null, fast_apply_at: null, fast_apply_stopped: null, ...overrides,
   };
 }
