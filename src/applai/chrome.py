@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 from applai.chrome_hook import PREFIX, new_state
 from applai.details import on_jobteaser, on_linkedin
 
+STATE = "chrome-hook-state.json"  # the hook state's name in a run's directory
+
 
 def _host(url: str) -> str:
     parts = urlsplit(url)
@@ -56,7 +58,7 @@ def hook_settings(
         target = directory.absolute() / name
         shutil.copyfile(source, target)
         paths.append(str(target))
-    state = directory / "chrome-hook-state.json"
+    state = directory / STATE
     hosts = sorted({_host(url) for url in urls})
     state.write_text(json.dumps(new_state(hosts, application_id, applai.rstrip("/"), paths)))
     command = shlex.join([sys.executable, "-I", "-m", "applai.chrome_hook", str(state)])
