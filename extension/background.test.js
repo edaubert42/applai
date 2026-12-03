@@ -1539,7 +1539,19 @@ test("a filling agent's tab on a web page gets the send lock in every frame, rep
   assert.deepEqual(locks.stored["send-locks"], { 7: 3, 8: 4 }); // what lock.js's question is answered from
 });
 
-test("two overlapping syncs run one after the other: a stale run never drops the tab the later one locked", async () => {
+test("a sync that hangs never holds back a later one: the later sync locks the agent's tab", async () => {
+  const known = { tabs: null };
+  const listed = [{ application_id: 3, tab_id: 7, set: true }];
+  const locks = locksWith(listed, [{ id: 7, url: LEVER, status: "complete" }], { known });
+  syncLocks(() => new Promise(() => {}), {}, known); // ApplAI never answers this one
+
+  await locks.sync();
+
+  assert.deepEqual(known.tabs, { 7: 3 });
+  assert.deepEqual(locks.ran, [[EVERY_FRAME(7), "lock.js"]]);
+});
+
+test("two overlapping syncs: a stale run that ends last never drops the tab the later one locked", async () => {
   const known = { tabs: null };
   const stored = {};
   let lists = 0, reads = 0;

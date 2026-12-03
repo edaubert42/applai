@@ -549,16 +549,10 @@ async function lockedTabs(browser, known) {
 // A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists is
 // unlocked (unlockPage) only once its application passed final validation; one whose lock failed,
 // or that a later agent's replaced, stays locked until it closes. ApplAI stopped: nothing changes.
-export function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
-  // One run at a time per lock set: an overlapping run that listed the locks earlier must not
-  // write known.tabs after a later one and drop a tab the hook just set.
-  const run = (syncing.get(known) ?? Promise.resolve()).then(() => syncLocksOnce(fetch, browser, known));
-  syncing.set(known, run.catch(() => {}));
-  return run;
-}
-const syncing = new WeakMap();
-
-async function syncLocksOnce(fetch, browser, known) {
+// Runs may overlap, and one may hang: none waits for another, but a run that listed the locks
+// before a later run wrote them stops there, so it never drops a tab the hook just set.
+export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  const run = (known.runs = (known.runs ?? 0) + 1);
   let listed;
   try {
     const asked = await applaiFetch(fetch, browser, "/api/browser/locks");
@@ -581,6 +575,8 @@ async function syncLocksOnce(fetch, browser, known) {
     if (lock?.status === "lifted") lifted.push(Number(tabId));
     else if (await browser.tabs.get(Number(tabId)).catch(() => null)) locked[tabId] = applicationId;
   }
+  if (run < (known.written ?? 0)) return; // a later run listed and wrote the locks
+  known.written = run;
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
   await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
   for (const [tab, applicationId, set] of shown) {
