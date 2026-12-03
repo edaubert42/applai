@@ -37,6 +37,7 @@ FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
 STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK)
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
+CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
 _FIELD = FIELDS_SCHEMA["properties"]["fields"]["items"]
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -53,7 +54,7 @@ SCHEMA: dict[str, Any] = {
                 "required": [*_FIELD["required"], "page"],
             },
         },
-        "error": {"enum": [None, "chrome_not_connected", "no_form"]},
+        "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form"]},
     },
     "required": ["fields", "error"],
     "additionalProperties": False,
