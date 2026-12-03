@@ -15,9 +15,8 @@ each sentence against its facts (applai.drafting_judge); its warnings are kept, 
 blocking. CV tailoring runs last (applai.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
-its answers only, and CV tailoring, decided at the first gate, does not run again. An
-application with fast apply passes its answers gate on its own while clean, then its fill is
-planned (applai.fast_apply).
+its answers only, and CV tailoring, decided at the first gate, does not run again. Fast apply
+may pass an answers gate, then the fill is planned (applai.fast_apply).
 """
 
 import json

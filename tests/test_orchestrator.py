@@ -55,8 +55,7 @@ APPLICATION_STATES = sorted({state for pair in APPLICATION_MOVES for state in pa
 ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review",
           "supervisor", "fast_apply"]  # fmt: skip
 AGENTS = [actor for actor in ACTORS if actor not in ("candidate", "fast_apply")]
-# Fast apply passes the answers and form gates of an application authorized in advance, never
-# the send (#473, ADR 0012).
+# Fast apply passes the answers and form gates, never the send (#473, ADR 0012).
 FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked"),
                     ("form_checked", "validated")]  # fmt: skip
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]

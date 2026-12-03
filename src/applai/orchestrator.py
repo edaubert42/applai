@@ -2,11 +2,10 @@
 
 Each allowed transition has its set of actors, one but for a drop. Agents stay in their own
 stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
-answers_checked, form_checked, validated or sent. Fast apply, a send authorization the
-candidate gave in advance for one application, passes its answers and form gates too, never
-the send (ADR 0012, applai.fast_apply). The supervisor's only move drops an application below
-validated whose offer the site closed (applai.supervisor). sent, declined and dropped are
-terminal.
+answers_checked, form_checked, validated or sent; fast apply, authorized in advance, passes the
+answers and form gates, never the send (ADR 0012). The supervisor's only move drops an
+application below validated whose offer the site closed (applai.supervisor). sent, declined
+and dropped are terminal.
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
