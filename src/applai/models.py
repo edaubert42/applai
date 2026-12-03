@@ -191,6 +191,10 @@ class Application(Base):
     review_error: Mapped[str | None]  # why the last Review failed, until a review succeeds
     send_authorized_at: Mapped[datetime | None]  # per-application permission to send (ADR 0003)
     send_error: Mapped[str | None]  # why the extension could not submit or confirm
+    # The filling agent's tab, locked against sending until final validation (applai.browser,
+    # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
+    lock_tab: Mapped[int | None]
+    lock_set_at: Mapped[datetime | None]
     # CV tailoring (applai.cv_tailoring): the title line kept, none for the source's; the photo
     # (with, without, unknown) and why; what Filling warns of the CV it rendered.
     cv_headline: Mapped[str | None]

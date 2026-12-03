@@ -1172,6 +1172,105 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
         app.send_error = f"send_{body.reason}"
 
 
+# Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
+_LIFTED = (ApplicationState.VALIDATED, ApplicationState.SENT, ApplicationState.DROPPED)
+LOCK_FAILED = "fill_lock_failed"
+
+
+class LockedTab(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tab_id: int = Field(ge=0)  # Chrome's tab id
+
+
+class Lock(BaseModel):
+    application_id: int
+    tab_id: int
+    set: bool  # the extension reported it set
+
+
+class LockStatus(BaseModel):
+    status: Literal["pending", "set", "failed", "lifted"]
+    tab_id: int | None
+
+
+def _locked(session: Session, application_id: int, tab_id: int | None = None) -> Application:
+    """The application, below final validation, and locking tab_id when it is given."""
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if app.state in _LIFTED:
+        raise HTTPException(409, f"Application {application_id} is past final validation.")
+    if tab_id is not None and app.lock_tab != tab_id:
+        raise HTTPException(409, f"Tab {tab_id} is not application {application_id}'s lock.")
+    return app
+
+
+@router.get("/locks")
+def locks(request: Request) -> list[Lock]:
+    """The filling agents' tabs the extension locks against sending, below final validation."""
+    with Session(request.app.state.engine) as session:
+        rows = session.scalars(
+            select(Application)
+            .where(
+                Application.user_id == LOCAL_USER_ID,
+                Application.lock_tab.is_not(None),
+                Application.state.not_in(_LIFTED),
+            )
+            .order_by(Application.id)
+        )
+        return [
+            Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None)
+            for a in rows
+            if a.lock_tab is not None
+        ]
+
+
+@router.get("/locks/{application_id}")
+def lock_status(application_id: int, request: Request) -> LockStatus:
+    """For the filling agent's hook (applai.chrome_hook): whether its tab is locked yet, its lock
+    failed (the agent stops), or final validation lifted it (the agent may act no more)."""
+    with Session(request.app.state.engine) as session:
+        app = session.get(Application, application_id)
+        if app is None or app.user_id != LOCAL_USER_ID:
+            raise HTTPException(404, "no such application")
+        if app.state in _LIFTED:
+            return LockStatus(status="lifted", tab_id=None)
+        if app.fill_error == LOCK_FAILED:
+            return LockStatus(status="failed", tab_id=None)
+        status = "set" if app.lock_set_at is not None else "pending"
+        return LockStatus(status=status, tab_id=app.lock_tab)
+
+
+@router.post("/locks/{application_id}", status_code=204)
+def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
+    """The hook's report of the tab its agent opened: it replaces any earlier run's, not set yet,
+    and clears an earlier lock's failure."""
+    with Session(request.app.state.engine) as session, session.begin():
+        app = _locked(session, application_id)
+        app.lock_tab, app.lock_set_at = body.tab_id, None
+        if app.fill_error == LOCK_FAILED:
+            app.fill_error = None
+
+
+@router.post("/locks/{application_id}/set", status_code=204)
+def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
+    """The extension guards the tab, in its page and after each navigation."""
+    with Session(request.app.state.engine) as session, session.begin():
+        app = _locked(session, application_id, body.tab_id)
+        app.lock_set_at = app.lock_set_at or utc(request.app.state.clock())
+
+
+@router.post("/locks/{application_id}/failure", status_code=204)
+def lock_failed(application_id: int, body: LockedTab, request: Request) -> None:
+    """The extension could not lock the tab (gone, or its page not scriptable): the lock ends,
+    the failure shows on the application and its agent is stopped (applai.chrome_hook); the
+    state stays. Only the next agent's tab clears it (lock_tab)."""
+    with Session(request.app.state.engine) as session, session.begin():
+        app = _locked(session, application_id, body.tab_id)
+        app.lock_tab = app.lock_set_at = None
+        app.fill_error = LOCK_FAILED
+
+
 class TabsOpen(BaseModel):
     urls: list[Annotated[str, Field(max_length=MAX_URL)]] = Field(max_length=MAX_TABS)
 
