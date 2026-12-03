@@ -5,6 +5,11 @@ field it does not know, and the ClaudeCLI backend always passes --tools "" and
 --strict-mcp-config with no --mcp-config. Giving agents tools from ApplAI's own MCP
 server will be a change to this module, never something a spec can ask for.
 
+The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) runs an agent
+with Claude in Chrome's tools alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`,
+--tools "" kept), held to its one tab by the hook its settings file runs (applai.chrome). It is
+traced as run_agent is, and may wait CHROME_TIMEOUT_S: each call can wait for the send lock.
+
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
 live in this process, the only one ApplAI runs.
@@ -27,11 +32,11 @@ import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager, suppress
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
@@ -41,6 +46,8 @@ from applai.trace import OK, RUNNING, UNEXPECTED, Run, finish_run, record_run, u
 
 MAX_PARALLEL_AGENTS = 3
 CLI_TIMEOUT_S = 600.0
+CHROME_TIMEOUT_S = 900.0  # applai.chrome_hook: each call in the tab may wait 30 s for its lock
+CHROME_TOOLS = "mcp__claude-in-chrome__*"
 REPLAY_MAX_WAIT_S = 3.0  # a replay waits the recorded duration, at most this
 
 
@@ -55,6 +62,7 @@ class FailureKind(StrEnum):
     UNREADABLE_OUTPUT = "unreadable_output"
     SCHEMA_MISMATCH = "schema_mismatch"
     NO_RECORDING = "no_recording"
+    NO_CHROME = "no_chrome"  # the backend runs no agent in Chrome
 
 
 class AgentError(Exception):
@@ -150,6 +158,11 @@ class Backend(Protocol):
     def run(self, spec: AgentSpec) -> AgentResult: ...
 
 
+@runtime_checkable
+class ChromeBackend(Protocol):
+    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult: ...
+
+
 class AgentRunner:
     """Runs agents on one backend, at most max_parallel_agents at once across threads."""
 
@@ -216,10 +229,40 @@ class AgentRunner:
         succeeds or fails (see applai.trace), and the result holds the id of its row.
         Without them nothing is recorded.
         """
+        return self._traced(spec, lambda: self.backend.run(spec), database, offer_id,
+                            application_id)  # fmt: skip
+
+    def run_in_chrome(
+        self,
+        spec: AgentSpec,
+        settings: Path,
+        *,
+        database: Engine | None = None,
+        offer_id: int | None = None,
+        application_id: int | None = None,
+    ) -> AgentResult:
+        """Run the agent with Claude in Chrome and the hook settings names (ADR 0011), recorded
+        as run_agent records it. A backend that cannot raises an AgentError."""
+
+        def call() -> AgentResult:
+            if not isinstance(self.backend, ChromeBackend):
+                raise AgentError(spec.name, FailureKind.NO_CHROME)
+            return self.backend.run_in_chrome(spec, settings)
+
+        return self._traced(spec, call, database, offer_id, application_id)
+
+    def _traced(
+        self,
+        spec: AgentSpec,
+        call: Callable[[], AgentResult],
+        database: Engine | None,
+        offer_id: int | None,
+        application_id: int | None,
+    ) -> AgentResult:
         if (database is None) != (offer_id is None):
             raise ValueError("run_agent takes the database and offer_id together, or neither")
         if database is None or offer_id is None:
-            return self._run(spec, application_id)
+            return self._run(spec, application_id, call)
         started_at, clock = utc_now(), time.monotonic()
         run_id = record_run(
             database,
@@ -238,7 +281,7 @@ class AgentRunner:
             ),
         )
         try:
-            result = self._run(spec, application_id)
+            result = self._run(spec, application_id, call)
         except Exception as error:
             outcome = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
             finish_run(
@@ -275,9 +318,11 @@ class AgentRunner:
         )
         return result.model_copy(update={"run_id": run_id})
 
-    def _run(self, spec: AgentSpec, application_id: int | None) -> AgentResult:
+    def _run(
+        self, spec: AgentSpec, application_id: int | None, call: Callable[[], AgentResult]
+    ) -> AgentResult:
         with self._observed(spec.name, application_id), self._slots:
-            result = self.backend.run(spec)
+            result = call()
         # Checked here, not in each backend, so no backend can return what the schema refuses.
         validator = Draft202012Validator(spec.json_schema)
         # The stubs keep an untyped, deprecated overload of is_valid.
@@ -318,9 +363,14 @@ class _CLIReply(BaseModel):
 class ClaudeCLI:
     """Runs an agent with `claude -p` on the candidate's Claude subscription (ADR 0002)."""
 
-    def __init__(self, executable: str = "claude", timeout_s: float = CLI_TIMEOUT_S) -> None:
+    def __init__(
+        self,
+        executable: str = "claude",
+        timeout_s: float = CLI_TIMEOUT_S,
+        chrome_timeout_s: float = CHROME_TIMEOUT_S,
+    ) -> None:
         self.executable = executable
-        self.timeout_s = timeout_s
+        self.timeout_s, self.chrome_timeout_s = timeout_s, chrome_timeout_s
 
     def command(self, spec: AgentSpec) -> list[str]:
         return [
@@ -342,14 +392,22 @@ class ClaudeCLI:
         ]
 
     def run(self, spec: AgentSpec) -> AgentResult:
+        return self._call(spec, self.command(spec), self.timeout_s)
+
+    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+        """Claude in Chrome's tools alone, built-in ones still off, and the hook of settings."""
+        chrome = ["--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
+        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s)
+
+    def _call(self, spec: AgentSpec, command: list[str], timeout_s: float) -> AgentResult:
         try:
             done = subprocess.run(
-                self.command(spec),
+                command,
                 input=spec.input,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                timeout=self.timeout_s,
+                timeout=timeout_s,
                 check=False,
             )
         except FileNotFoundError:
@@ -359,7 +417,7 @@ class ClaudeCLI:
         # Raised outside the except blocks, so the error chains to nothing that holds what
         # the CLI printed.
         if isinstance(done, FailureKind):
-            detail = f"after {self.timeout_s:g} s" if done is FailureKind.TIMEOUT else ""
+            detail = f"after {timeout_s:g} s" if done is FailureKind.TIMEOUT else ""
             raise AgentError(spec.name, done, detail)
         if done.returncode != 0:
             raise AgentError(spec.name, _error_kind(done.stdout), f"code {done.returncode}")
@@ -422,6 +480,11 @@ class FakeBackend:
         self._hold = hold
         self.started = threading.Event()
         self.specs: list[AgentSpec] = []
+        self.settings: list[Path] = []  # those of the runs in Chrome
+
+    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+        self.settings.append(settings)
+        return self.run(spec)
 
     def run(self, spec: AgentSpec) -> AgentResult:
         with self._lock:
@@ -496,3 +559,7 @@ class ReplayBackend:
             raise AgentError(spec.name, FailureKind.NO_RECORDING)
         time.sleep(min(recorded.usage.duration_ms / 1000, self.max_wait_s))
         return recorded
+
+    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+        """The demo replays no run in Chrome."""
+        raise AgentError(spec.name, FailureKind.NO_RECORDING)
