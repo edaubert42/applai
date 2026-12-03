@@ -31,6 +31,7 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 
 from applai import supervisor
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.chrome import STATE
 from applai.models import Application, StateChange, Supervision
 from applai.orchestrator import Actor, move
 from applai.trace import trace
@@ -285,6 +286,47 @@ def test_a_screenshot_write_failure_rolls_back_records_the_error_and_retries_cle
     application = _get(engine, application_id)
     assert (failed.state, failed.filled_fields, failed.fill_error) == (
         "answers_checked", None, "fill_agent_failed")  # fmt: skip
+    assert (ran_before_retry, retried, application.state) == (1, 202, "filled")
+    assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
+        "unexpected", "ok"]  # fmt: skip
+
+
+def test_a_form_filled_in_chrome_says_so_on_its_review_while_one_read_by_the_extension_does_not(
+    tmp_path: Path, engine: Engine
+):
+    in_chrome, by_extension = _checked(engine), _checked(engine, read=False)
+
+    with _client(tmp_path, Chrome()) as client:
+        flags = [client.get(f"/api/applications/{i}/review").json()["filled_in_chrome"]
+                 for i in (in_chrome, by_extension)]  # fmt: skip
+
+    assert flags == [True, False]
+
+
+def test_a_failure_after_the_run_returned_is_the_run_outcome_too_and_a_retry_is_safe(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    opens = opens_its_tab(engine)
+    broken = iter([True, False])
+
+    def during(settings: Path) -> None:
+        opens(settings)
+        if next(broken):  # the hook state is unreadable once the agent is done
+            (settings.parent / STATE).write_text("not json")
+
+    backend = Chrome(_filled(), _filled(), during=during)
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        failed = _get(engine, application_id)
+        _fills(client)  # recorded as failed: not run again until « Réessayer »
+        ran_before_retry = len(backend.hooks)
+        retried = _plan(client, application_id)
+        _fills(client)
+
+    application = _get(engine, application_id)
+    assert (failed.state, failed.fill_error) == ("answers_checked", "fill_agent_failed")
     assert (ran_before_retry, retried, application.state) == (1, 202, "filled")
     assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
         "unexpected", "ok"]  # fmt: skip

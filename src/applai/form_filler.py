@@ -125,6 +125,7 @@ def _fill(
             return False
         plan, fields = application.fill_plan or [], application.fields_to_fill
         form_url, offer_url = application.form_url, offer.url
+    result = None
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
         try:
@@ -140,6 +141,9 @@ def _fill(
             screenshot = shots[-1].read_bytes() if shots else None
         except Exception as error:  # in the trace, and on the application
             failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
+            if result is not None and result.run_id is not None:  # the run returned: say why
+                with Session(engine) as session, session.begin():
+                    session.get_one(AgentRun, result.run_id).outcome = failed
             _record_error(engine, application_id, plan, failed)
             return False
     try:

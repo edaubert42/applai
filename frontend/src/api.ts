@@ -280,7 +280,7 @@ export interface FormReview {
   url: string; form_url: string | null; state: string; fields: ReviewedField[];
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
-  fill_error: string | null; fill_again: boolean; offer_closed: boolean;
+  fill_error: string | null; fill_again: boolean; filled_in_chrome: boolean; offer_closed: boolean;
   /** What was kept of an application sent outside ApplAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
