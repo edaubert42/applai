@@ -2,18 +2,23 @@
 
 ApplAI passes it to every `claude -p --chrome` through a settings file (applai.chrome). It runs
 as `python -I -m applai.chrome_hook <state file>` before each Claude in Chrome call (PreToolUse)
-and after each that lists the tab group (PostToolUse). It imports only the standard library,
-so it starts fast.
+and after each that lists the tab group or may take a screenshot (PostToolUse). It imports only
+the standard library, so it starts fast.
 
 Before a call: tabs_context_mcp passes; tabs_create_mcp passes once, after a tab context;
 tabs_close_mcp passes only for a blank tab listed before the agent opened its own (the one Claude
 in Chrome opens with a new tab group). Any other call passes only with the agent's tab as its
 tabId (browser_batch has none); a navigate's url must be on an allowed host, or back or forward.
-After a tabs_create_mcp that failed (PostToolUseFailure), the agent may call it again.
+An upload (a tool named so, or a call with paths) passes only when its paths are all among those
+the run was given (applai.chrome); one without paths, as upload_image, is refused, and a run
+given none refuses every upload. After a tabs_create_mcp that failed (PostToolUseFailure), the
+agent may call it again.
 
 After a call, the tabs it lists ({"availableTabs": [...]} in a text of its answer) are recorded.
 The agent's tab is the one tab listed after its tabs_create_mcp and not before; two new tabs are
-not told apart, so the agent's tab stays unknown and every call on a tab is refused.
+not told apart, so the agent's tab stays unknown and every call on a tab is refused. After a
+computer screenshot in the agent's tab, the PNG or JPEG of its answer is written next to the
+state file as screenshot-0001.jpeg, then 0002, and so on: the last one has the highest number.
 
 The send lock (ADR 0011): once its agent's tab is known, the hook posts it to ApplAI for the
 application, where the extension finds it and locks it against sending. Until ApplAI has it,
@@ -28,6 +33,7 @@ and a refused call changes nothing but the record that ApplAI has the tab. The s
 locked while a hook runs, as hooks may run at once.
 """
 
+import base64
 import fcntl
 import json
 import sys
@@ -56,10 +62,14 @@ class Stopped(Exception):
     """The agent's tab could not be locked against sending: the agent stops."""
 
 
-def new_state(hosts: list[str], application_id: int, applai: str) -> dict[str, Any]:
+def new_state(
+    hosts: list[str], application_id: int, applai: str, uploads: list[str]
+) -> dict[str, Any]:
     """The state of an agent run that has not listed its tab group yet."""
     return {
         "hosts": hosts,
+        "uploads": uploads,  # the paths of the files the agent may upload, none for the reader
+        "screenshots": 0,  # kept so far in the run's directory
         "context_seen": False,
         "created": False,
         "before": [],  # the tabs listed before the agent opened its own
@@ -171,6 +181,61 @@ def _check_tab(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> 
         raise Refused(f"Act only in your tab {tab}: give each call tabId {tab}, one at a time.")
     if name == "navigate":
         _check_url(tool_input.get("url"), state["hosts"])
+    if "upload" in name or "paths" in tool_input:
+        _check_upload(tool_input.get("paths"), state["uploads"])
+
+
+def _check_upload(paths: object, uploads: list[str]) -> None:
+    """Refuse an upload of any file but those the run was given, or one without paths."""
+    if not uploads:
+        raise Refused("You attach no file in this run: upload nothing.")
+    allowed = ", ".join(Path(path).name for path in uploads)
+    listed = cast(list[object], paths) if isinstance(paths, list) else []
+    if not listed or any(path not in uploads for path in listed):
+        raise Refused(f"Attach only {allowed}, with the paths you were given: refused.")
+
+
+_IMAGES: dict[object, tuple[str, bytes]] = {  # the screenshots kept, with how their bytes start
+    "image/png": ("png", b"\x89PNG\r\n\x1a\n"),
+    "image/jpeg": ("jpeg", b"\xff\xd8\xff"),
+}
+
+
+def _image(response: object) -> tuple[str, bytes] | None:
+    """The extension and bytes of the last image a Claude in Chrome answer holds, in the MCP
+    shape ({"data", "mimeType"}) or the API's ({"source": {"data", "media_type"}}), or None."""
+    if isinstance(response, list):
+        found = [_image(block) for block in cast(list[object], response)]
+        return next((image for image in reversed(found) if image is not None), None)
+    if not isinstance(response, dict):
+        return None
+    block = cast(dict[str, Any], response)
+    if block.get("type") != "image":
+        return _image(block.get("content"))
+    source = block.get("source", block)
+    if not isinstance(source, dict):
+        return None
+    source = cast(dict[str, Any], source)
+    try:
+        extension, start = _IMAGES[source.get("media_type", source.get("mimeType"))]
+        data = base64.b64decode(source["data"], validate=True)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (extension, data) if data.startswith(start) else None
+
+
+def keep_screenshot(
+    state: dict[str, Any], directory: Path, tool_input: dict[str, Any], response: object
+) -> None:
+    """Write the image of a screenshot taken in the agent's tab to directory, numbered."""
+    tab_id = tool_input.get("tabId")
+    if tool_input.get("action") != "screenshot" or not _is_tab(tab_id) or tab_id != state["tab"]:
+        return
+    image = _image(response)
+    if image is None:
+        return
+    state["screenshots"] += 1
+    (directory / f"screenshot-{state['screenshots']:04d}.{image[0]}").write_bytes(image[1])
 
 
 def _listed_tabs(response: object) -> list[tuple[int, str]] | None:
@@ -266,6 +331,10 @@ def main(argv: list[str] | None = None) -> int:
                 if state["tab"] is not None:
                     _ensure_posted(state)
                     wait_for = (dict(state), name)
+            elif event == "PostToolUse" and tool == f"{PREFIX}computer":
+                directory = Path(args[0]).parent
+                screenshot = cast(dict[str, Any], tool_input)
+                keep_screenshot(state, directory, screenshot, call.get("tool_response"))
             elif event == "PostToolUse":
                 record(state, call.get("tool_response"))
             elif event == "PostToolUseFailure":
