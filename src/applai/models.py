@@ -171,6 +171,9 @@ class Application(Base):
     form_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
     form_failed_at: Mapped[datetime | None]  # the last of them
     form_failed_page: Mapped[int | None]  # read page by page: the page form_url_error is about
+    # Why the form_reader agent failed to read the form in Chrome (applai.form_reader), until a
+    # read succeeds or the candidate pastes the URL.
+    form_agent_error: Mapped[str | None]
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
     # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
     rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)

@@ -90,14 +90,14 @@ def _app(tmp_path: Path, backend: FakeBackend, address: str | None = ADDRESS) ->
     return app
 
 
-def _application(engine: Engine, offer_url: str = OFFER, **values: Any) -> int:
+def _application(engine: Engine, offer_url: str = OFFER, user_id: int = 1, **values: Any) -> int:
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"{offer_url}?{uuid4()}", title="Data engineer",
+        offer = Offer(user_id=user_id, url=f"{offer_url}?{uuid4()}", title="Data engineer",
                       company="Brightlake", state="accepted")  # fmt: skip
         session.add(offer)
         session.flush()
         values = {"state": "created", "form_url": FORM, **values}
-        application = Application(user_id=1, offer_id=offer.id, **values)
+        application = Application(user_id=user_id, offer_id=offer.id, **values)
         session.add(application)
         session.flush()
         return application.id
@@ -303,3 +303,138 @@ def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_fo
 
     assert _get(engine, application_id).state == "form_captured"
     assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
+
+
+CODES = {
+    "timeout": "form_agent_timeout",
+    "chrome_not_connected": "form_agent_chrome",
+    "unreadable_output": "form_agent_unreadable",
+    "unreadable_output: a page skipped": "form_agent_unreadable",
+    "schema_mismatch": "form_agent_unreadable",
+    "no_form": "form_agent_failed",
+    "unknown": "form_agent_failed",
+}
+OTHER_FAILURES = {
+    "schema_mismatch": AgentError("form_reader", FailureKind.SCHEMA_MISMATCH),
+    "no_form": _read(error="no_form"),
+    "unknown": AgentError("form_reader", FailureKind.UNKNOWN),
+}
+
+
+@pytest.mark.parametrize("failure", CODES)
+def test_a_failed_run_records_its_code_on_the_row_and_fills_nothing(
+    tmp_path: Path, engine: Engine, failure: str
+):
+    application_id = _application(engine)
+    backend = Chrome({**FAILURES, **OTHER_FAILURES}[failure])
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        [row] = client.get("/api/applications").json()["in_progress"]
+
+    application = _get(engine, application_id)
+    assert row["form_agent_error"] == CODES[failure]
+    assert (application.state, application.form_fields, application.form_url_error) == (
+        "created", None, "form_not_allowed")  # fmt: skip
+
+
+def _retry(client: TestClient, application_id: int) -> int:
+    return client.post(f"/api/applications/{application_id}/retry-capture").status_code
+
+
+def test_a_retry_reads_the_form_again_with_a_fresh_hook_state_and_clears_the_error(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    backend = Chrome(_read(error="chrome_not_connected"), _read(NAME, CV))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        before = _get(engine, application_id).form_agent_error
+        retried = _retry(client, application_id)
+        again = _retry(client, application_id)
+
+    application = _get(engine, application_id)
+    assert (before, retried, again) == ("form_agent_chrome", 202, 409)
+    assert (application.state, application.form_fields) == ("form_captured", [NAME, CV])
+    assert (application.form_agent_error, application.form_url_error) == (None, None)
+    assert [hook["state"]["tab"] for hook in backend.hooks] == [None, None]
+    assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
+        "chrome_not_connected", "ok"]  # fmt: skip
+
+
+def test_a_retry_that_fails_again_records_the_new_code_keeps_the_state_and_is_safe_to_repeat(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    timeout = AgentError("form_reader", FailureKind.TIMEOUT)
+    backend = Chrome(_read(error="chrome_not_connected"), timeout, _read(error="no_form"))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        codes: list[str | None] = []
+        for _ in range(2):
+            assert _retry(client, application_id) == 202
+            codes.append(_get(engine, application_id).form_agent_error)
+        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    application = _get(engine, application_id)
+    assert codes == ["form_agent_timeout", "form_agent_failed"]
+    assert (application.state, application.form_fields, application.fill_plan) == (
+        "created", None, None)  # fmt: skip
+    assert (application.form_url, application.form_url_error, fills) == (
+        FORM, "form_not_allowed", [])  # fmt: skip
+    assert len(backend.hooks) == 3  # one run per click, none by itself
+
+
+def test_a_retry_is_refused_while_the_reader_runs_without_a_failed_read_or_for_another_user(
+    tmp_path: Path, engine: Engine
+):
+    stopped: dict[str, Any] = {"form_url_error": "form_not_allowed"}
+    failed = _application(engine, **stopped, form_agent_error="form_agent_chrome")
+    running = _application(engine, **stopped, form_agent_error="form_agent_failed")
+    unread = _application(engine, **stopped)
+    moved = _application(engine, state="form_captured", form_agent_error="form_agent_failed")
+    foreign = _application(engine, user_id=2, form_url_error="form_not_allowed",
+                           form_agent_error="form_agent_failed")  # fmt: skip
+    backend = Chrome(_read(NAME))
+    app = _app(tmp_path, backend)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with app.state.watch.runner.lock("form_reader", application_id=running):
+            busy = _retry(client, running)
+        codes = [_retry(client, unread), _retry(client, moved), _retry(client, foreign),
+                 _retry(client, 999)]  # fmt: skip
+        assert _get(engine, running).form_agent_error == "form_agent_failed"
+        ok = _retry(client, failed)
+
+    assert (busy, codes, ok) == (409, [409, 409, 404, 404], 202)
+    assert len(backend.hooks) == 1  # the one that waited for a retry
+    assert _get(engine, foreign).form_agent_error == "form_agent_failed"
+
+
+def test_a_retry_needs_the_watch_and_the_address_and_keeps_the_error_without_them(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine, form_url_error="form_not_allowed",
+                                  form_agent_error="form_agent_chrome")  # fmt: skip
+
+    with TestClient(_app(tmp_path, Chrome(), None), base_url="http://127.0.0.1") as client:
+        status = _retry(client, application_id)
+
+    assert status == 503
+    assert _get(engine, application_id).form_agent_error == "form_agent_chrome"
+
+
+def test_a_pasted_url_forgets_the_failed_read(tmp_path: Path, engine: Engine):
+    application_id = _application(engine, form_url_error="form_not_allowed",
+                                  form_agent_error="form_agent_chrome")  # fmt: skip
+
+    with TestClient(_app(tmp_path, Chrome()), base_url="http://127.0.0.1") as client:
+        client.put(f"/api/applications/{application_id}/form-url",
+                   json={"url": "https://jobs.lever.co/brightlake/4f2a/apply"})  # fmt: skip
+
+    assert _get(engine, application_id).form_agent_error is None

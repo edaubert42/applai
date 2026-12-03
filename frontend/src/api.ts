@@ -81,8 +81,9 @@ export interface Quota {
   next_free: string | null;
 }
 
-/** The stages whose failure the board retries: the end of their endpoint's path. */
-export type RetryStage = "draft" | "fill" | "review";
+/** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
+ * the form read in Chrome, whose path is retry-capture. */
+export type RetryStage = "draft" | "fill" | "review" | "capture";
 
 export const GROUPS = ["in_progress", "waiting", "sent", "dropped"] as const;
 export type Group = (typeof GROUPS)[number];
@@ -101,6 +102,8 @@ export interface Row {
   /** Where the offer's form lives, or why it was not found: the candidate pastes it. */
   form_url: string | null;
   form_url_error: string | null;
+  /** Why the agent reading the form in Chrome failed: a code the candidate can retry. */
+  form_agent_error: string | null;
   fill_error: string | null;
   draft_error: string | null;
   review_error: string | null;
@@ -496,13 +499,9 @@ export const api = {
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
   dropApplication: (id: number, reasons: DropReason[], note?: string) =>
     requestEmpty("POST", `/api/applications/${id}/drop`, note ? { reasons, note } : { reasons }),
-  /** Start a failed stage again: Drafting, Filling or Review runs in the background (202). */
+  /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
   retryStage: (id: number, stage: RetryStage) =>
-    stage === "draft"
-      ? requestEmpty("POST", `/api/applications/${id}/draft`)
-      : stage === "fill"
-        ? requestEmpty("POST", `/api/applications/${id}/fill`)
-        : requestEmpty("POST", `/api/applications/${id}/review`),
+    requestEmpty("POST", `/api/applications/${id}/${stage === "capture" ? "retry-capture" : stage}`),
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   services: () => request<Services>("GET", "/api/services"),
   writingRules: () => request<WritingRule[]>("GET", "/api/writing-rules"),
