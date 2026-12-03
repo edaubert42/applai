@@ -27,6 +27,7 @@ from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import draft_application
+from applai.fast_apply import pass_form_gate
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, StateChange, Supervision
 from applai.profile import load_profile
 from applai.review_form import review_form
@@ -210,6 +211,25 @@ def test_a_form_not_clean_stops_fast_apply_at_the_form_gate(
     application_id = _reviewed(engine, data_dir, *problems, **values)
 
     assert _stopped_at(data_dir, engine, application_id, "reviewed") == code
+
+
+def test_fast_apply_turned_off_while_the_form_gate_runs_authorizes_no_send(
+    data_dir: Path, engine: Engine
+):
+    stored = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN}
+    application_id = _fast_applying(engine, "reviewed", review_problems=[], **stored)
+
+    with Session(engine) as session, session.begin():
+        application = session.get_one(Application, application_id)  # read before the turn-off
+        with _client(data_dir) as client:
+            turned_off = client.delete(f"/api/applications/{application_id}/fast-apply")
+        assert turned_off.status_code == 204
+        pass_form_gate(session, application, load_profile(data_dir))
+
+    application = _get(engine, application_id)
+    assert (application.state, application.send_authorized_at) == ("reviewed", None)
+    assert application.fast_apply_at is None
+    assert _moves(engine, application_id) == []
 
 
 def test_gates_passed_by_fast_apply_are_its_state_changes_and_record_no_label(
