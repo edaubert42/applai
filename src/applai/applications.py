@@ -131,6 +131,8 @@ def same_form_url(a: str, b: str) -> bool:
 def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | None:
     if open_tabs is None or application.form_url is None or application.state not in _FILLED_FORM:
         return None
+    if application.lock_tab is not None:  # the agent's tab is in no group the extension reports,
+        return True  # but the extension locks it and reports it failed once it is gone
     return any(same_form_url(url, application.form_url) for url in open_tabs)
 
 

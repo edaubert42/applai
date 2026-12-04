@@ -184,3 +184,43 @@ def test_the_latest_post_replaces_the_previous_one(data_dir: Path, app: FastAPI)
         shown = _tab_open(client)
 
     assert shown == {filled: False}
+
+
+AGENT_TAB = 41
+
+
+def _lock(client: TestClient, application_id: int, then: str = "") -> None:
+    """The agent's hook posts its tab, the extension reports it: then is "/set" or "/failure"."""
+    body = {"tab_id": AGENT_TAB}
+    posted = client.post(f"/api/browser/locks/{application_id}{then}", json=body, headers=EXTENSION)
+    assert posted.status_code == 204
+
+
+def test_an_agent_filled_form_is_open_while_the_extension_reports_its_tab_locked(
+    data_dir: Path, app: FastAPI
+):
+    agent = _application(data_dir, "chef-de-quai", "filled", LEVER)
+    extension = _application(data_dir, "magasinier", "filled", "https://jobs.lever.co/other/apply")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.post(TABS, json={"urls": []}, headers=EXTENSION)  # the agent's tab is not in it
+        _lock(client, agent)
+        _lock(client, agent, "/set")
+        shown = _tab_open(client)
+
+    assert shown == {agent: True, extension: False}
+
+
+def test_an_agent_filled_form_is_closed_once_its_tab_is_no_longer_reported(
+    data_dir: Path, app: FastAPI
+):
+    agent = _application(data_dir, "chef-de-quai", "filled", LEVER)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.post(TABS, json={"urls": []}, headers=EXTENSION)
+        _lock(client, agent)
+        _lock(client, agent, "/set")
+        _lock(client, agent, "/failure")  # the extension found the tab gone
+        shown = _tab_open(client)
+
+    assert shown == {agent: False}

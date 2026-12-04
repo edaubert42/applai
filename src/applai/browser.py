@@ -88,7 +88,8 @@ failure. Final validation lifts the lock: the tab is no longer listed, and sends
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
-post within CONNECTED_FOR the answer is unknown, not closed.
+post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:
+it shows open while its lock stands, closed once the extension reports the lock failed.
 """
 
 import base64
