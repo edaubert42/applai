@@ -510,17 +510,20 @@ def test_a_run_attaches_only_the_cv_and_letter_it_copied_under_their_served_name
     run = tmp_path / "run"
     agent = Agent(run, applai, uploads=[f for f in files if f is not None])
     agent.open_tab()
-    cv, served_letter = run / CV_NAME, run / LETTER_NAME
+    cv, served_letter = run / "uploads" / CV_NAME, run / "uploads" / LETTER_NAME
 
     assert cv.read_bytes() == b"%PDF-1.7 CV de Jeanne Dupont"
     assert served_letter.read_bytes() == letter.read_bytes()
+    assert sorted(f.name for f in (run / "uploads").iterdir()) == [CV_NAME, LETTER_NAME]
     assert allowed(agent.call("file_upload", upload(str(cv), str(served_letter))))
     assert allowed(agent.call("file_upload", upload(str(cv))))
     for tool_input in (
         upload(str(data / "cv" / "jeanne-dupont.pdf")),  # the original, outside the run
         upload(str(cv), str(data / "profile.yaml")),
-        upload(str(run / ".." / "run" / CV_NAME)),
+        upload(str(run / "uploads" / ".." / "uploads" / CV_NAME)),
+        upload(str(run / CV_NAME)),
         upload(str(run / "chrome-hook-state.json")),
+        upload(str(run / "chrome-settings.json")),
         upload(),
         {"paths": str(cv), "tabId": AGENT_TAB},
         {"ref": "ref_42", "tabId": AGENT_TAB},

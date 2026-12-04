@@ -365,6 +365,24 @@ def test_an_agent_in_chrome_gets_claude_in_chrome_s_tools_alone_with_the_hook_an
     assert (run.duration_ms, run.cost_usd) == (2345, 0.0123)
 
 
+def test_an_agent_in_chrome_may_read_the_directories_it_is_given_and_no_other(
+    cli: FakeCLI, tmp_path: Path
+):
+    settings, uploads = tmp_path / "run" / "chrome-settings.json", tmp_path / "run" / "uploads"
+
+    _runner(cli).run_in_chrome(SPEC, settings, readable=[uploads])
+    with pytest.raises(ValueError, match="absolute"):  # never read as another option
+        _runner(cli).run_in_chrome(SPEC, settings, readable=[Path("uploads")])
+
+    [call] = cli.calls()
+    argv: list[str] = call["argv"]
+    assert argv == [*ClaudeCLI(str(cli.executable)).command(SPEC)[1:], "--add-dir", str(uploads),
+                    "--chrome", "--settings", str(settings), "--allowedTools",
+                    "mcp__claude-in-chrome__*"]  # fmt: skip
+    assert argv.count("--add-dir") == 1
+    assert argv[argv.index("--tools") + 1] == ""  # still no built-in tool
+
+
 def test_an_agent_in_chrome_waits_up_to_900_s_and_a_longer_run_is_a_traced_timeout(
     cli: FakeCLI, tmp_path: Path
 ):
@@ -434,7 +452,7 @@ def test_the_fake_backend_runs_in_chrome_and_a_replay_or_another_backend_cannot(
     backend = FakeBackend([_result()])
 
     assert AgentRunner(backend).run_in_chrome(SPEC, settings) == _result()
-    assert (backend.specs, backend.settings) == ([SPEC], [settings])
+    assert (backend.specs, backend.settings, backend.readable) == ([SPEC], [settings], [()])
     for other, kind in ((ReplayBackend({}), "no_recording"), (_NoChrome(), "no_chrome")):
         with pytest.raises(AgentError) as caught:
             AgentRunner(other).run_in_chrome(SPEC, settings)

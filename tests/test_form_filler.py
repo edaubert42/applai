@@ -139,6 +139,9 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
         {"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
         {"field": 1, "label": "CV", "kind": "attach", "value": uploaded[0]}]  # fmt: skip
     assert Path(uploaded[0]).name == CV_NAME  # a copy in the run's directory, the hook allows
+    # The CLI may read the directory of that copy, which holds it alone: no hook state,
+    # settings or screenshot, and no other directory.
+    assert hook["readable"] == {str(Path(uploaded[0]).parent): [CV_NAME]}
     assert (hook["state"]["hosts"], hook["state"]["tab"]) == ([host], None)  # a new tab
     assert "never click a send button" in spec.system_prompt.lower()
 
@@ -150,6 +153,43 @@ def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without
             "once and fill what opens.") in prompt  # fmt: skip
     assert "When it is null, navigate to offer_url" in prompt  # any site's offer, not LinkedIn's
     assert "(LinkedIn)" not in prompt
+
+
+def test_a_run_that_attaches_no_file_may_read_no_directory(tmp_path: Path, engine: Engine):
+    at = datetime.now(UTC).replace(tzinfo=None)
+    application_id = _application(engine, state="answers_checked", form_fields=[NAME],
+                                  read_in_chrome_at=at)  # fmt: skip
+    backend = Chrome(_filled())
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    [hook] = backend.hooks
+    assert (hook["state"]["uploads"], hook["readable"]) == ([], {})
+
+
+def test_a_refused_upload_is_kept_on_its_field_and_the_review_flags_it(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    refused = [FILLED[0], {"field": 1, "value": None, "file": None, "unfilled": "refused"}]
+    usage = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
+    backend = Chrome(AgentResult(output={"fields": refused, "error": None}, usage=usage),
+                     AgentResult(output={"problems": []}, usage=usage),
+                     during=opens_its_tab(engine))  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+
+    application = _get(engine, application_id)
+    assert (application.state, application.filled_fields) == ("reviewed", refused)
+    [cv] = [field for field in review["fields"] if field["label"] == "CV"]
+    assert (cv["unfilled"], cv["file"]) == ("refused", None)
+    assert review["problems"] == [
+        {"severity": "blocking", "field": "CV", "message": "required_empty"}]  # fmt: skip
 
 
 def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_validation(

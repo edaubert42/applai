@@ -4,7 +4,8 @@ Such a form (read_in_chrome_at) is never served to the extension's fill: once it
 (applai.filling), each ask of the extension for fills starts fill_in_chrome on the next one, in
 order, while fewer than filling_agents_max runs go on and fewer than final_validation_max
 applications wait for final validation, runs included (applai.settings, applai.browser). With
-the hook of applai.chrome and copies of the files the plan attaches, the agent opens a new tab
+the hook of applai.chrome and copies of the files the plan attaches, in the one directory the
+CLI lets Claude in Chrome's file upload read (--add-dir), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
 the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
 final validation; the send path is unchanged.
@@ -28,7 +29,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.browser import MAX_TEXT
 from applai.capture import MAX_FIELDS, MAX_LABEL
-from applai.chrome import STATE, hook_settings
+from applai.chrome import STATE, UPLOADS, hook_settings
 from applai.filling import FillingError, file_path
 from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.models import AgentRun, Application, Offer
@@ -121,9 +122,11 @@ def _fill(
             uploads = _uploads(data_dir, application_id, plan)
             settings = hook_settings(directory, form_url, offer_url, application_id, address,
                                      list(uploads.values()))  # fmt: skip
-            paths = {slot: str(directory.absolute() / n) for slot, (_, n) in uploads.items()}
+            copies = directory.absolute() / UPLOADS  # the CLI may read them, and nothing else
+            paths = {slot: str(copies / n) for slot, (_, n) in uploads.items()}
             spec = _spec(form_url, offer_url, fields, plan, paths)
-            result = runner.run_in_chrome(spec, settings, database=engine, offer_id=offer.id,
+            result = runner.run_in_chrome(spec, settings, readable=[copies] if uploads else [],
+                                          database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
             tab = json.loads((directory / STATE).read_text())["tab"]
             shots = sorted(directory.glob("screenshot-*"))  # numbered: the last is the last taken

@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -70,12 +70,16 @@ class Chrome(FakeBackend):
         super().__init__(results)
         self.during, self.hooks = during, list[dict[str, Any]]()
 
-    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+    def run_in_chrome(
+        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+    ) -> AgentResult:
         state = json.loads((settings.parent / "chrome-hook-state.json").read_text())
-        self.hooks.append({"settings": json.loads(settings.read_text()), "state": state})
+        files = {str(d): sorted(f.name for f in d.iterdir()) for d in readable}  # what it may read
+        self.hooks.append({"settings": json.loads(settings.read_text()), "state": state,
+                           "readable": files})  # fmt: skip
         if self.during is not None:
             self.during(settings)
-        return super().run_in_chrome(spec, settings)
+        return super().run_in_chrome(spec, settings, readable)
 
 
 @pytest.fixture
@@ -152,6 +156,7 @@ def test_a_stopped_capture_runs_the_form_reader_in_chrome_once_with_its_hook(
     assert json.loads(spec.input)["form_url"] == values.get("form_url", FORM)
     assert (hook["state"]["hosts"], hook["state"]["application_id"]) == ([host], application_id)
     assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
+    assert (hook["state"]["uploads"], hook["readable"]) == ([], {})  # no file to read
     assert "applai.chrome_hook" in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "never close your tab" in spec.system_prompt
     assert _get(engine, application_id).state == "form_captured"
