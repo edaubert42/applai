@@ -4,11 +4,12 @@ Each decision on an answer is a label at the answers level (ADR 0004): accepting
 correction; editing and rejecting are. An edit keeps the candidate's text and its word diff
 against the drafted text; a rejected answer is drafted again alone (applai.drafting). Once
 every answer is accepted or edited, or cleared while its field is optional (by Drafting when
-no fact answers it, by the supervisor, or by the candidate: « Laisser vide »), and every change of CV tailoring (applai.cv_tailoring) is
-decided the same way, as a label at the "cv" level, the candidate moves the application to
-answers_checked. A later page that asks open questions has its own gate (applai.drafting.
-gate_page): it reads that page's answers only, and refuses decisions on earlier answers and
-on the CV, whose labels stay. Functions write in the caller's session and do not commit.
+no fact answers it, by the supervisor, or by the candidate: « Laisser vide »), and every
+change of CV tailoring (applai.cv_tailoring) is decided the same way, as a label at the "cv"
+level, the candidate moves the application to answers_checked. A later page that asks open
+questions has its own gate (applai.drafting.gate_page): it reads that page's answers only,
+and refuses decisions on earlier answers and on the CV, whose labels stay. Functions write
+in the caller's session and do not commit.
 """
 
 import hashlib
