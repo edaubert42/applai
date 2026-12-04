@@ -210,13 +210,15 @@ def _resolved(answer: DraftAnswer, fields: list[dict[str, Any]]) -> bool:
 
 
 def judge_warnings(judge_issues: list[dict[str, Any]] | None) -> list[str]:
-    """One warning per sentence the judge flagged, numbered from 1; one when it did not check.
+    """One warning per sentence the judge flagged, numbered from 1, and per issue on the whole
+    answer (sentence None, judge_answer:<code>); one when it did not check.
 
     An answer the judge did not check (its run failed or has not run) must not read as clean.
     """
     if judge_issues is None:
         return [NOT_JUDGED]
-    return [f"judge_sentence:{issue['sentence'] + 1} — {issue['reason']}" if issue["reason"]
+    return [f"judge_answer:{issue['reason']}" if issue["sentence"] is None
+            else f"judge_sentence:{issue['sentence'] + 1} — {issue['reason']}" if issue["reason"]
             else f"judge_unsupported:{issue['sentence'] + 1}"
             for issue in judge_issues]  # fmt: skip
 

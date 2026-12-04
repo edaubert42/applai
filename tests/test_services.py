@@ -24,6 +24,7 @@ from applai.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILOR
 from applai.database import open_database
 from applai.details import PageError, describe_offer, page_answered
 from applai.drafting import INVALID_CITATION
+from applai.drafting_judge import ANSWER_ISSUES
 from applai.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.services import Hint
@@ -304,6 +305,7 @@ def test_every_code_the_server_records_has_a_sentence_in_the_page(language: str)
     codes += ["click_no_form", "click_sign_in_needed", "google_waiting"]
     codes += [UNTAILORED, OVER_ONE_PAGE, NO_PHOTO, NO_PHOTO_FILE.split(":")[0]]
     codes += [NOT_JUDGED, "judge_sentence", "judge_unsupported"]
+    codes += [f"judge_answer.{reason}" for reason in ANSWER_ISSUES]
     codes += [f"interrupted_{stage}" for stage in ("drafting", "filling", "review")]
     messages = _messages(language)
     assert [c for c in codes if f"message.{c}" not in messages] == []

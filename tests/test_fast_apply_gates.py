@@ -170,6 +170,24 @@ def test_an_answer_not_clean_stops_fast_apply_at_the_answers_gate(
     assert statuses == ["pending" if code == "judge_warning" else "missing"]
 
 
+def test_a_warning_on_the_whole_answer_stops_fast_apply_at_the_answers_gate(
+    data_dir: Path, engine: Engine
+):
+    job: dict[str, Any] = {"label": "Poste actuel", "type": "text", "required": True}
+    application_id = _fast_applying(engine, "form_captured", form_fields=[*IDENTITY, job])
+    sentence = _result({"answers": {"6": [{"text": ANSWER, "facts": ["F3"]}]}})
+    runner = AgentRunner(FakeBackend([sentence, SUPPORTED]))  # the model flags nothing
+
+    draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
+
+    assert _stopped_at(data_dir, engine, application_id, "drafted") == "judge_warning"
+    with Session(engine) as session:
+        answer = session.scalars(select(DraftAnswer)).one()
+    assert (answer.status, answer.judge_issues) == (
+        "pending", [{"sentence": None, "reason": "short_value"}],
+    )  # fmt: skip
+
+
 def test_a_cv_photo_not_decided_stops_fast_apply_at_the_answers_gate(
     cv_dir: tuple[Path, Engine],
 ):

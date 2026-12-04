@@ -521,6 +521,8 @@
   "message.not_judged": "the drafting check did not read this answer.",
   "message.judge_sentence": "sentence {detail}",
   "message.judge_unsupported": "sentence {detail} is not supported by its cited facts.",
+  "message.judge_answer.short_value": "a short field expects a value, not a sentence.",
+  "message.judge_answer.company_not_named": "the letter or message does not name the company.",
   "message.fill_lock_failed": "Filling stopped: the send lock could not be set.",
   "message.interrupted_drafting": "Interrupted: ApplAI stopped during drafting.",
   "message.interrupted_filling": "Interrupted: ApplAI stopped during filling.",

@@ -403,7 +403,8 @@ def _draft_application(
         known = isinstance(error, AgentError | DraftingError | SettingsError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
         raise
-    judge_answers(runner, database, offer_id, application_id, rows, profile)
+    judge_answers(runner, database, offer_id, application_id, rows, profile, fields,
+                  sent["company"] or "")  # fmt: skip
     tailored = None
     if cv_dir:
         tailored = tailor_cv(runner, database, cv_dir, application_id, profile, reword_bullets)
@@ -603,8 +604,11 @@ def redraft_answer(
     _check_citations(database, run_id, [sentences], profile)
     if is_letter:
         _check_length(database, run_id, sentences)
-    judged = DraftAnswer(sentences=sentences)  # judged anew: the old text's warnings go
-    judge_answers(runner, database, offer_id, application_id, [judged], profile)
+    # judged anew: the old text's warnings go
+    kind = COVER_LETTER if is_letter else QUESTION
+    judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
+    judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
+                  sent["company"] or "")  # fmt: skip
     with Session(database, expire_on_commit=False) as session, session.begin():
         answer = session.get_one(DraftAnswer, answer_id)
         application = session.get_one(Application, answer.application_id)
@@ -660,8 +664,9 @@ def redraft_short_letter(
     sentences = paragraphed(result.output["cover_letter"])
     _check_citations(database, run_id, [sentences], profile)
     _check_length(database, run_id, sentences, SHORT_LETTER_WORDS)
-    judged = DraftAnswer(sentences=sentences)
-    judge_answers(runner, database, offer_id, application_id, [judged], profile)
+    judged = DraftAnswer(sentences=sentences, kind=COVER_LETTER, field_index=index)
+    judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
+                  sent["company"] or "")  # fmt: skip
     with Session(database, expire_on_commit=False) as session, session.begin():
         answer = session.get_one(DraftAnswer, answer_id)
         application = session.get_one(Application, answer.application_id)
