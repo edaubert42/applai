@@ -104,16 +104,21 @@ describe("the Correct screen", () => {
     const flagged = anAnswer({
       warnings: ["judge_sentence:1 — F1 says a team of 40, not a warehouse of 40.", "judge_unsupported:2"],
     });
-    const unchecked = { ...second, warnings: ["not_judged"] };
+    const unchecked = { ...second, warnings: ["not_judged", "judge_answer:company_not_named"] };
     const clean = anAnswer({ id: 3, field_index: 2, label: "Disponibilité ?", warnings: [] });
-    await openCorrect({}, "fr", aDraft([flagged, unchecked, clean]));
+    const short = anAnswer({ id: 4, field_index: 3, label: "Poste actuel", warnings: ["judge_answer:short_value"] });
+    await openCorrect({}, "fr", aDraft([flagged, unchecked, clean, short]));
 
     const notes = (name: string) => answerNamed(name).queryAllByRole("note").map((note) => note.textContent);
     expect(notes("Pourquoi ce poste ?")).toEqual([
       "À vérifier : phrase 1 — F1 says a team of 40, not a warehouse of 40.",
       `À vérifier : ${fr["message.judge_unsupported"].replace("{detail}", "2")}`,
     ]);
-    expect(notes("Lettre de motivation")).toEqual([`À vérifier : ${fr["message.not_judged"]}`]);
+    expect(notes("Lettre de motivation")).toEqual([
+      `À vérifier : ${fr["message.not_judged"]}`,
+      "À vérifier : la lettre ou le message ne nomme pas l’entreprise.",
+    ]);
+    expect(notes("Poste actuel")).toEqual(["À vérifier : un champ court attend une valeur, pas une phrase."]);
     expect(notes("Disponibilité ?")).toEqual([]);
   });
 
