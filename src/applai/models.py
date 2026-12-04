@@ -174,6 +174,9 @@ class Application(Base):
     # Why the form_reader agent failed to read the form in Chrome (applai.form_reader), until a
     # read succeeds or the candidate pastes the URL.
     form_agent_error: Mapped[str | None]
+    # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
+    # with form_agent_error. The row shows it instead of the error's message.
+    form_agent_reason: Mapped[str | None]
     # When that agent read it: the form_filler agent fills it in Chrome (applai.form_filler).
     read_in_chrome_at: Mapped[datetime | None]
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
