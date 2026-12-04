@@ -107,6 +107,8 @@ export interface Row {
   form_url_error: string | null;
   /** Why the agent reading the form in Chrome failed: a code the candidate can retry. */
   form_agent_error: string | null;
+  /** What that agent saw on the page, in its own French sentence: shown instead of the error. */
+  form_agent_reason: string | null;
   fill_error: string | null;
   draft_error: string | null;
   review_error: string | null;

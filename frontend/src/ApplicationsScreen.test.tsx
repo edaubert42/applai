@@ -1091,6 +1091,27 @@ describe("retrying the form read in Chrome that failed", () => {
     },
   );
 
+  it.each([
+    ["form_not_allowed", "form_agent_failed", "applications.retry"],
+    ["form_not_read", "form_agent_failed", "applications.retry"],
+    ["click_no_form", "form_agent_sign_in", "applications.resume"],
+  ] as const)(
+    "shows the agent's reason as the row's only error, its button kept: %s, %s",
+    async (stop, code, button) => {
+      const reason = "Le site demande de créer un compte candidat";
+      await openBoard(
+        applicationsRoutes({ in_progress: [failed({ form_url_error: stop, form_agent_error: code, form_agent_reason: reason })] }),
+      );
+
+      const row = rowOf("Agent de quai");
+      expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([reason]);
+      expect(row.queryByText(fr[`message.${code}`])).toBeNull();
+      expect(row.queryByText(fr[`message.${stop}`])).toBeNull();
+      expect(row.queryByText(/Ce site n’est pas dans la liste/)).toBeNull();
+      expect(row.getByRole("button", { name: fr[button] })).toBeTruthy();
+    },
+  );
+
   it("says in French that Claude in Chrome is not connected", async () => {
     await openBoard(applicationsRoutes({ in_progress: [failed({ form_agent_error: "form_agent_chrome" })] }));
 
