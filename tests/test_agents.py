@@ -1,5 +1,6 @@
 import itertools
 import json
+import os
 import sys
 import threading
 import time
@@ -48,14 +49,15 @@ SPEC = AgentSpec(
 )
 OUTPUT = {"score": 4, "reasons": ["Lyon", "data engineering"]}
 
-# Stands for `claude`: records its arguments and stdin, then does what scenario.json says.
+# Stands for `claude`: records its arguments, stdin and environment, then does what
+# scenario.json says.
 FAKE_CLI = """\
 import json, os, sys, time
 from pathlib import Path
 
 here = Path(__file__).parent
 scenario = json.loads((here / "scenario.json").read_text())
-call = {"argv": sys.argv[1:], "stdin": sys.stdin.read()}
+call = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "env": dict(os.environ)}
 (here / "calls").mkdir(exist_ok=True)
 (here / "calls" / f"{os.getpid()}.json").write_text(json.dumps(call))
 if scenario.get("hold"):
@@ -379,6 +381,52 @@ def test_an_agent_in_chrome_waits_up_to_900_s_and_a_longer_run_is_a_traced_timeo
     assert (CHROME_TIMEOUT_S, ClaudeCLI().chrome_timeout_s) == (900, 900)
     assert caught.value.kind == FailureKind.TIMEOUT
     assert run.outcome == "timeout"
+
+
+# Fictional values: with either in its environment, `claude -p --chrome` gets no Chrome tool.
+CREDENTIALS = {
+    "CLAUDE_CODE_OAUTH_TOKEN": "fictional-oauth-token",
+    "ANTHROPIC_BASE_URL": "https://llm.example.org",
+}
+
+
+def _plain_and_chrome_calls(
+    cli: FakeCLI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict[str, str], dict[str, str]]:
+    """The environment of a plain run, then of a run in Chrome, both started with CREDENTIALS."""
+    for name, value in CREDENTIALS.items():
+        monkeypatch.setenv(name, value)
+    _runner(cli).run_agent(SPEC)
+    _runner(cli).run_in_chrome(SPEC, tmp_path / "chrome-settings.json")
+    [plain] = [call["env"] for call in cli.calls() if "--chrome" not in call["argv"]]
+    [chrome] = [call["env"] for call in cli.calls() if "--chrome" in call["argv"]]
+    return plain, chrome
+
+
+def _differing(env: dict[str, str], expected: dict[str, str]) -> list[str]:
+    """The names whose values differ, never the values: the real environment holds secrets."""
+    names = env.keys() | expected.keys()
+    return sorted(name for name in names if env.get(name) != expected.get(name))
+
+
+def test_an_agent_in_chrome_gets_no_oauth_token_or_base_url_and_a_plain_run_still_does(
+    cli: FakeCLI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    plain, chrome = _plain_and_chrome_calls(cli, tmp_path, monkeypatch)
+
+    assert [name for name in CREDENTIALS if plain.get(name) != CREDENTIALS[name]] == []
+    assert [name for name in CREDENTIALS if name in chrome] == []
+
+
+def test_nothing_else_in_the_environment_changes_for_either_run(
+    cli: FakeCLI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("APPLAI_FICTIONAL_SETTING", "Jeanne Dupont")
+    plain, chrome = _plain_and_chrome_calls(cli, tmp_path, monkeypatch)
+
+    assert _differing(plain, dict(os.environ)) == []
+    assert _differing(chrome, dict(os.environ)) == sorted(CREDENTIALS)
+    assert chrome["APPLAI_FICTIONAL_SETTING"] == "Jeanne Dupont"
 
 
 def test_the_fake_backend_runs_in_chrome_and_a_replay_or_another_backend_cannot(tmp_path: Path):
