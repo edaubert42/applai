@@ -3,7 +3,9 @@
 // types nothing and submits nothing. A dropdown button (button[aria-haspopup="listbox"]) or a
 // search-select (role="combobox") is a select whose options the page draws once opened: when open
 // is true, the button is clicked, the search-select's input focused and given ArrowDown, its
-// list (aria-controls) read as it loads, then closed with Escape; never a button whose own label
+// list (aria-controls) read as it loads (a search-select ArrowDown did not open within a second is
+// pressed and clicked, as Greenhouse's open on the mouse), then closed with Escape; a file input
+// alone in its fieldset or group is named by it, not by its button; never a button whose own label
 // holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
@@ -17,6 +19,7 @@ export async function readForm(root, open = true) {
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
+  const KEY_WITHIN_MS = 1000; // a search-select's wait for ArrowDown before it is clicked
   // A captcha's response field is the captcha's, never a question: named or with the id of one
   // of its responses, or inside an element send.js's CAPTCHA selector matches (fill.js: the same).
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
@@ -40,6 +43,15 @@ export async function readForm(root, open = true) {
   const groupLabelOf = (control) =>
     words(control.closest("fieldset")?.querySelector("legend")) ||
     named(control.closest('[role="radiogroup"], [role="group"]')) || control.name;
+
+  // A file input alone in its fieldset or group is named by that group (its legend, name or first
+  // heading): its own label is often the attach button's text (Greenhouse's « Joindre »).
+  const fileLabelOf = (control) => {
+    const group = control.closest('fieldset, [role="group"]');
+    const alone = group && group.querySelectorAll('input[type="file"]').length === 1;
+    return (alone && (words(group.querySelector("legend")) || named(group) ||
+      words(group.querySelector("h1, h2, h3, h4, h5, h6")))) || labelOf(control);
+  };
 
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
   const yearOf = (control) =>
@@ -71,7 +83,7 @@ export async function readForm(root, open = true) {
   const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
   // A click as turnPage's: never on an element whose own label holds a send word, and any submit
   // it starts cancelled (ADR 0003).
-  const click = (el) => {
+  const click = (el, pressed = false) => {
     if (!shown(el) || [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
       return false;
     }
@@ -81,6 +93,8 @@ export async function readForm(root, open = true) {
     win.addEventListener("submit", cancel, true);
     FormProto.submit = () => {};
     try {
+      // Some selects (react-select, Greenhouse's) open on the mouse press, not on the click.
+      if (pressed) el.dispatchEvent(new (win.MouseEvent ?? MouseEvent)("mousedown", { bubbles: true, cancelable: true, button: 0 }));
       el.click();
     } finally {
       win.removeEventListener("submit", cancel, true);
@@ -96,10 +110,17 @@ export async function readForm(root, open = true) {
     let options = [];
     // Real time, not steps: an inactive tab's timers fire once a second at most.
     const until = Date.now() + LOADED_WITHIN_MS;
+    // A search-select the key did not open within a second is pressed and clicked, once, in the
+    // same time (a keyboard-deaf combobox loads its options on a click).
+    let pressAt = widget.input ? Date.now() + KEY_WITHIN_MS : Infinity;
     while (true) {
       const list = listOf(widget);
       options = list && shown(list) ? [...list.querySelectorAll('[role="option"]')].filter(shown) : [];
       if (options.length || Date.now() >= until) break;
+      if (Date.now() >= pressAt) {
+        pressAt = Infinity;
+        click(widget.input, true);
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const read = options.map(words).filter(Boolean);
@@ -167,7 +188,8 @@ export async function readForm(root, open = true) {
     const grouped = ["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1;
     const widget = widgets.get(control);
     const label = widget ? widgetLabelOf(widget)
-      : grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control) : labelOf(control);
+      : grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control)
+      : type === "file" ? fileLabelOf(control) : labelOf(control);
     const required = [control, widget?.input].some((c) => c?.required || c?.getAttribute("aria-required") === "true") ||
       MARK.test(label);
     if (!grouped) {
