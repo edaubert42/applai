@@ -1259,7 +1259,6 @@ class FieldShown(BaseModel):
     """One field as the tab showed it just before the send (extension/forms.js readForm)."""
 
     model_config = ConfigDict(extra="forbid")
-
     label: str = Field(max_length=MAX_LABEL)
     value: _Text | list[_Text] | None = None
     file: str | None = Field(None, max_length=MAX_LABEL)

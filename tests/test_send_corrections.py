@@ -113,12 +113,10 @@ def test_a_field_as_filled_records_nothing_a_file_only_its_name_and_a_field_not_
     assert _sent(client, same, _read("Nom et prénom", CV=same_file)) == 204
     assert _sent(client, other, _read(CV=renamed)) == 204
 
-    assert _review(client, same)["send_corrections"] == [
-        {"label": "Nom et prénom", "filled": "Camille Martin", "sent": None},  # not read
-    ]
-    assert _review(client, other)["send_corrections"] == [
-        {"label": "CV", "filled": "CV_Camille_Martin.pdf", "sent": "CV_Camille_Martin_EN.pdf"},
-    ]
+    not_read = {"label": "Nom et prénom", "filled": "Camille Martin", "sent": None}
+    assert _review(client, same)["send_corrections"] == [not_read]
+    new_cv = {"label": "CV", "filled": "CV_Camille_Martin.pdf", "sent": "CV_Camille_Martin_EN.pdf"}
+    assert _review(client, other)["send_corrections"] == [new_cv]
 
 
 def test_a_send_whose_read_failed_or_cannot_be_kept_is_sent_and_shows_it_was_not_read(
@@ -126,9 +124,7 @@ def test_a_send_whose_read_failed_or_cannot_be_kept_is_sent_and_shows_it_was_not
 ):
     for report in ({}, _read(Ville={"label": "Ville", "value": "x" * 20_001})):
         application_id = _authorized(engine, client)
-
         assert _sent(client, application_id, report) == 204
-
         review = _review(client, application_id)
         assert (review["state"], review["send_corrections"]) == ("sent", [])
         assert review["send_read_error"] == "send_not_read"
@@ -145,9 +141,8 @@ def test_a_failed_send_records_no_correction_and_a_report_posted_again_records_e
     assert _sent(client, sent, _read(Ville=CITY)) == 204
     assert _sent(client, sent, _read(Ville=CITY)) == 409  # the extension posts it again
 
-    assert (_review(client, failed)["state"], _review(client, failed)["send_corrections"]) == (
-        "validated", [],
-    )  # fmt: skip
+    unsent = _review(client, failed)
+    assert (unsent["state"], unsent["send_corrections"]) == ("validated", [])
     assert len(_review(client, sent)["send_corrections"]) == 1
 
 

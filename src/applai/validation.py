@@ -207,11 +207,10 @@ def _text(value: str | list[str] | None) -> str:
 def record_send_corrections(
     session: Session, app: Application, shown: list[dict[str, Any]] | None
 ) -> None:
-    """Record what the candidate changed in the tab before the extension sent it (#556): each
-    field filled (filled_fields, those left unfilled aside) is matched by label, in order, to
-    the fields the tab showed, a file input by its file name; a difference is a SendCorrection,
-    a field not found one with no value sent. A tab not read (shown is None) records nothing
-    but send_read_error. The form gate's labels stay as they are."""
+    """Record what the candidate changed in the tab before the extension sent it: each field
+    filled (filled_fields, not those unfilled) matched by label, in order, to those the tab
+    showed, a file input by its file name; a difference is a SendCorrection, a field not found
+    one with no value sent. A tab not read (shown None) records only send_read_error."""
     if shown is None:
         app.send_read_error = SEND_NOT_READ
         return

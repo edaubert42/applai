@@ -538,9 +538,8 @@ export async function sendForms(
   }
 }
 
-// The fields the tab shows just before the send, each with its label and value or file name, so
-// ApplAI records what the candidate changed there (#556). It only reads: readForm without opening
-// anything (ADR 0003, 0011). Null when the read fails or takes over READ_MS: the send goes on.
+// The tab's fields just before the send, so ApplAI records what the candidate changed there. It
+// only reads: readForm, opening nothing (ADR 0003, 0011). Null when it fails or takes over READ_MS.
 const READ_MS = 2000;
 async function shownFields(tab, browser, wait) {
   const read = browser.scripting.executeScript({ target: { tabId: tab.id }, func: readForm, args: [null, false, true] })

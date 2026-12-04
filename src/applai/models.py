@@ -277,9 +277,8 @@ class DraftAnswer(Base):
 
 
 class SendCorrection(Base):
-    """A filled field the candidate changed in the tab before the extension sent the form
-    (applai.browser.send_done): its label, the value filled and the value sent, a file input's
-    by its file name. sent is none when the read before the send did not find the field."""
+    """A filled field changed in the tab before the extension sent the form (applai.validation):
+    its label, the value filled and sent (a file's name), none sent when the read missed it."""
 
     __tablename__ = "send_corrections"
 

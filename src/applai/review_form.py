@@ -334,11 +334,9 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
-        send_corrections=[
-            SentCorrection(label=c.label, filled=c.filled, sent=c.sent)
-            for c in session.scalars(select(SendCorrection).where(
-                SendCorrection.application_id == app.id).order_by(SendCorrection.id))
-        ],
+        send_corrections=[SentCorrection(label=c.label, filled=c.filled, sent=c.sent) for c in
+                          session.scalars(select(SendCorrection).order_by(SendCorrection.id)
+                                          .where(SendCorrection.application_id == app.id))],
         send_read_error=app.send_read_error,
         offer_closed=offer.closed_at is not None,
         fill_error=app.fill_error, fill_again=app.fill_again_at is not None,

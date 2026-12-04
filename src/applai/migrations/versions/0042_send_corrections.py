@@ -1,5 +1,4 @@
-"""The fields the candidate changed in the tab before the extension sent the form, and whether
-the tab could be read at the send.
+"""The fields changed in the tab before the extension sent the form, or that it was not read.
 
 Revision ID: 0042
 Revises: 0041

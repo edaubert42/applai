@@ -237,18 +237,13 @@ def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
     with nothing drafted (missing, or cleared), nor a field the read before the send did not
     find; an application dropped keeps its edits.
     """
-    edited = (  # the answer's last edit label; none from before migration 0027
-        select(func.max(Label.id))
-        .where(Label.answer_id == DraftAnswer.id, Label.decision == AnswerStatus.EDITED)
-        .scalar_subquery()
-    )
-    edited_at = (
+    edited = (  # when the answer's last edit label was; none from before migration 0027
         select(func.max(Label.created_at))
         .where(Label.answer_id == DraftAnswer.id, Label.decision == AnswerStatus.EDITED)
         .scalar_subquery()
     )
     query = (
-        select(DraftAnswer, edited_at)
+        select(DraftAnswer, edited)
         .where(DraftAnswer.user_id == user_id, DraftAnswer.status == AnswerStatus.EDITED,
                DraftAnswer.text != "", DraftAnswer.edited_text.is_not(None))
         .order_by(edited.desc().nulls_last(), DraftAnswer.id.desc())
@@ -257,11 +252,9 @@ def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
     answers = [(at, {"label": a.label, "before": a.text, "after": a.edited_text or ""})
                for a, at in session.execute(query)]  # fmt: skip
     changed = (  # in the tab before the send (applai.validation.record_send_corrections)
-        select(SendCorrection)
-        .where(SendCorrection.user_id == user_id, SendCorrection.sent.is_not(None))
-        .order_by(SendCorrection.id.desc())
-        .limit(EDITS)
-    )
+        select(SendCorrection).where(SendCorrection.user_id == user_id,
+        SendCorrection.sent.is_not(None)).order_by(SendCorrection.id.desc()).limit(EDITS)
+    )  # fmt: skip
     sent = [(c.created_at, {"label": c.label, "before": c.filled, "after": c.sent or ""})
             for c in session.scalars(changed)]  # fmt: skip
     edits = sorted([*answers, *sent], key=lambda pair: pair[0] or datetime.min, reverse=True)
