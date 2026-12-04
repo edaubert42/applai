@@ -2,7 +2,9 @@
 
 bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (an offer, its
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
-refuses its citation (applai.drafting.citation_problem), and the bench fails when any is. A
+refuses its citation (applai.drafting.citation_problem), and the bench fails when any is. An
+offer case may give the candidate's past edits, as Drafting receives them, and questions
+whose answer must then be a short title (is_short_title): the bench fails when one is not. A
 judge case lists sentences citing facts, each labeled supported or unsupported by a human;
 the judge reads each case RUNS times, as it reads one application, and the bench fails when
 Cohen's kappa between its verdicts and the labels is under KAPPA_THRESHOLD. A failed
@@ -25,12 +27,14 @@ from applai.drafting import (
     drafted_fields,
     drafting_spec,
     paragraphed,
+    rendered,
 )
 from applai.drafting_judge import JUDGE_MODEL, judge_spec
 from applai.profile import Profile, load_profile
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6
+TITLE_WORDS = 5  # at most, in a short title
 PUBLIC_CASES = Path(__file__).resolve().parents[3] / "bench" / "drafting"
 _LETTER_LABEL = "Lettre de motivation"
 
@@ -41,18 +45,30 @@ class _Case(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class Edit(_Case):
+    """One of the candidate's past edits, as applai.drafting.prompt_edits gives it."""
+
+    label: _Text
+    before: _Text
+    after: _Text
+
+
 class OfferCase(_Case):
     title: _Text
     company: _Text
     description: _Text
     questions: list[_Text] = []
     cover_letter: bool = False
+    edits: list[Edit] = []
+    short_titles: list[_Text] = []  # questions whose answer must be a short title
     trap: _Text | None = None
 
     @model_validator(mode="after")
     def _drafts_something(self) -> "OfferCase":
         if not self.questions and not self.cover_letter:
             raise ValueError("an offer case needs questions or a cover letter")
+        if not set(self.short_titles) <= set(self.questions):
+            raise ValueError("a short title is expected only for a question of the case")
         return self
 
 
@@ -112,6 +128,8 @@ class _Totals:
     drafting_failed: int = 0
     drafting_cost: float = 0.0
     judge_cost: float = 0.0
+    titles: int = 0  # answers expected as a short title
+    short: int = 0  # of those, the ones that are
 
     @property
     def invalid_rate(self) -> float | None:
@@ -146,6 +164,11 @@ def run_drafting_bench(backend: Backend) -> bool:
     return _failures(totals) == []
 
 
+def is_short_title(text: str) -> bool:
+    """A title, not a sentence: TITLE_WORDS words at most, with no final punctuation."""
+    return len(text.split()) <= TITLE_WORDS and not text.rstrip().endswith((".", "!", "?"))
+
+
 def case_fields(case: OfferCase) -> list[dict[str, Any]]:
     """An offer case's form: each question as a textarea, then the cover letter's if asked."""
     labels = [*case.questions, *([_LETTER_LABEL] if case.cover_letter else [])]
@@ -159,14 +182,22 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
     offer: dict[str, str | None] = {
         "title": case.title, "company": case.company, "description": case.description,
     }  # fmt: skip
+    edits = [edit.model_dump() for edit in case.edits]
     totals.drafting_runs += 1
+    totals.titles += len(case.short_titles)
     try:
-        result = runner.run_agent(drafting_spec(offer, fields, questions, letter, profile))
+        result = runner.run_agent(
+            drafting_spec(offer, fields, questions, letter, profile, edits=edits)
+        )
     except AgentError:
         totals.failed += 1
         totals.drafting_failed += 1
         return
     totals.drafting_cost += result.usage.cost_usd
+    for label in case.short_titles:  # a missing answer is no title
+        answer: list[dict[str, Any]] | dict[str, str]
+        answer = result.output["answers"][str(case.questions.index(label))]
+        totals.short += isinstance(answer, list) and is_short_title(rendered(answer))
     answers: list[list[dict[str, Any]]] = [  # a missing answer has no sentence to measure
         answer for answer in result.output["answers"].values() if isinstance(answer, list)
     ]
@@ -198,6 +229,8 @@ def _failures(totals: _Totals) -> list[str]:
         failures.append(f"{totals.drafting_failed} Drafting runs failed (uncited sentence, say)")
     if totals.kappa is None or totals.kappa < KAPPA_THRESHOLD:
         failures.append(f"the judge's kappa is under {KAPPA_THRESHOLD}")
+    if totals.short < totals.titles:
+        failures.append("an answer expected as a short title is a sentence")
     return failures
 
 
@@ -212,6 +245,8 @@ def _summary(totals: _Totals) -> list[str]:
         " threshold 0 %",
         f"- Judge kappa: {kappa} ({matching} of {len(totals.pairs)} verdicts match the labels),"
         f" threshold {KAPPA_THRESHOLD}",
+        f"- Short titles: {totals.short} of {totals.titles} answers expected as a short title,"
+        " threshold all",
         f"- Cost: ${cost:.4f} in all, Drafting ${totals.drafting_cost:.4f}, judge"
         f" ${totals.judge_cost:.4f}",
         f"- Runs: {totals.drafting_runs} Drafting ({DRAFTING_MODEL}), {totals.judge_runs} judge"
