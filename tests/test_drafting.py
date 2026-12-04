@@ -468,16 +468,21 @@ def test_a_letter_or_a_message_that_never_names_the_company_gets_company_not_nam
 
 @pytest.mark.parametrize(
     ("company", "issues"),
-    [("SA", [NOT_NAMED]), ("", [NOT_NAMED]), ("Brightlake SA", []), ("Groupe Brightlake", [])],
-    ids=["legal-form-alone", "empty", "legal-form-dropped", "leading-groupe-kept"],
+    [
+        ("SA", [NOT_NAMED]),
+        ("", [NOT_NAMED]),
+        ("Brightlake SA", []),
+        ("Brightlake Groupe", []),
+        ("Groupe Brightlake", [NOT_NAMED]),
+    ],
+    ids=["legal-form-alone", "empty", "sa-dropped", "groupe-dropped", "leading-groupe-kept"],
 )
 def test_a_company_whose_whole_name_is_a_legal_form_or_empty_is_never_named_by_any_letter(
     engine: Engine, profile: Profile, company: str, issues: list[dict[str, Any]]
 ):
     application_id = _application(engine, [*IDENTITY, LETTER_FIELD])
     _company(engine, application_id, company)
-    named = [{"text": "Le suivi des prêts chez Groupe Brightlake m'intéresse.", "facts": ["F1"]}]
-    body = [named, *PARAGRAPHS[1:]]
+    body = [NAMED, *PARAGRAPHS[1:]]  # names BRÎGHTLAKE only
     backend = FakeBackend([_result({"answers": {}, "cover_letter": body}), LETTER_JUDGED])
 
     draft_application(AgentRunner(backend), engine, application_id, profile)
