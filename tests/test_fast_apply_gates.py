@@ -200,7 +200,8 @@ def test_a_letter_naming_the_company_without_its_legal_form_passes_the_answers_g
     with Session(engine) as session, session.begin():
         session.execute(update(Offer).values(company="Brightlake SAS"))
     body = [[{"text": f"Le suivi des prêts chez {named} m'intéresse.", "facts": ["F1"]}],
-            [{"text": ANSWER, "facts": ["F3"]}], [{"text": "Parlons-en.", "facts": ["F1"]}]]  # fmt: skip
+            [{"text": ANSWER, "facts": ["F3"]}],
+            [{"text": "Parlons-en.", "facts": ["F1"]}]]  # fmt: skip
     verdicts = _result({"verdicts": [{"supported": True, "reason": None}] * 3})
     runner = AgentRunner(FakeBackend([_result({"answers": {}, "cover_letter": body}), verdicts]))
 

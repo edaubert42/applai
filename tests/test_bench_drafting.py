@@ -185,8 +185,8 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
 def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_it(
     named: str, mismatch: bool, kind: str
 ):
-    field = {"label": "Lettre de motivation" if kind == "cover_letter" else "Message",
-             "type": "textarea", "required": False, "options": []}  # fmt: skip
+    label = "Lettre de motivation" if kind == "cover_letter" else "Message"
+    field: dict[str, Any] = {"label": label, "type": "textarea", "required": False, "options": []}
     sentences = [{"text": f"Je veux rejoindre {named}.", "facts": ["F1"]}]
     offer: dict[str, str | None] = {
         "title": "Data engineer", "company": "Brightlake SAS", "description": "Prêts.",
