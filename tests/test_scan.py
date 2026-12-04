@@ -18,6 +18,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from test_notion import NOTION_YAML, FakeNotion
+from test_notion import _row as notion_row  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
@@ -707,3 +709,160 @@ def test_stop_scan_when_no_scan_runs_returns_409(data_dir: Path, app: FastAPI):
 
     assert refused.status_code == 409
     assert status["running"] is False and status["stopping"] is False
+
+
+# The old workflow's Notion database, read at the start of each scan.
+NORTHWIND_ROW = notion_row(
+    "https://jobs.example.org/northwind/analyste", "Analyste", "NORTHWIND", "Candidature envoyée"
+)
+
+
+@pytest.fixture
+def notion() -> Iterator[FakeNotion]:
+    server = FakeNotion()
+    server.rows = [NORTHWIND_ROW]
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield server
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+@pytest.fixture
+def notion_setup(data_dir: Path, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch) -> FakeNotion:
+    (data_dir / "notion.yaml").write_text(NOTION_YAML)
+    monkeypatch.setenv("APPLAI_NOTION_TOKEN", "fictional-token")
+    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    return notion
+
+
+def _seed_northwind(data_dir: Path, network: Network) -> int:
+    page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
+    network.pages[f"{SITE}/northwind"] = (200, page)
+    offer = _offer("northwind")
+    offer.company = "Northwind"
+    return _seed(data_dir, offer)[0]
+
+
+def _queries(notion: FakeNotion) -> list[str]:
+    """The first request of each read of the database; Notion answers one row per page."""
+    return [path for path, _, body in notion.requests if "start_cursor" not in body]
+
+
+def _old_workflow(data_dir: Path) -> list[Offer]:
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        offers = list(session.scalars(select(Offer).where(Offer.origin == "old_workflow")))
+    engine.dispose()
+    return offers
+
+
+def _notion_row(client: TestClient) -> dict[str, object]:
+    services = client.get("/api/services").json()
+    return next(row for row in services["applai"] if row["id"] == "notion")
+
+
+def test_each_scan_reads_notion_once_before_triage(
+    data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, notion_setup: FakeNotion
+):
+    _seed_northwind(data_dir, network)
+    triaged_at_query: list[int] = []
+    notion_setup.on_query = lambda: triaged_at_query.append(len(backend.specs))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+
+    assert len(_queries(notion_setup)) == 1
+    assert triaged_at_query == [0]  # the only query came before the only triage
+    assert len(backend.specs) == 1
+    assert len(_old_workflow(data_dir)) == 1
+
+
+@pytest.mark.parametrize("missing", ["token", "notion.yaml"])
+def test_without_the_token_or_notion_yaml_the_scan_goes_on_and_records_nothing(
+    data_dir: Path,
+    network: Network,
+    app: FastAPI,
+    notion_setup: FakeNotion,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+):
+    offer_id = _seed_northwind(data_dir, network)
+    if missing == "token":
+        monkeypatch.delenv("APPLAI_NOTION_TOKEN")
+    else:
+        (data_dir / "notion.yaml").unlink()
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        row = _notion_row(client)
+
+    assert notion_setup.requests == []
+    assert _old_workflow(data_dir) == []
+    assert _states(data_dir) == {offer_id: "triaged"}
+    assert row["last_error"] is None
+
+
+def test_an_offer_of_northwind_shows_the_old_workflows_row_of_northwind_on_review(
+    data_dir: Path, network: Network, app: FastAPI, notion_setup: FakeNotion
+):
+    offer_id = _seed_northwind(data_dir, network)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        [card] = client.get("/api/review", params={"view": "to_review"}).json()
+
+    assert card["id"] == offer_id
+    assert card["earlier_application"] == {
+        "company": "NORTHWIND",
+        "title": "Analyste",
+        "status": "Candidature envoyée",
+        "count": 1,
+    }
+
+
+def test_the_offers_the_sync_creates_are_never_triaged_nor_listed_on_review(
+    data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, notion_setup: FakeNotion
+):
+    offer_id = _seed_northwind(data_dir, network)
+    notion_setup.rows.append(notion_row(f"{SITE}/other", "Ingénieur", "Autre", "Refusée"))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        cards = {
+            view: [card["id"] for card in client.get("/api/review", params={"view": view}).json()]
+            for view in ("to_review", "later", "screened_out")
+        }
+
+    synced = _old_workflow(data_dir)
+    assert len(synced) == 2
+    assert {offer.state for offer in synced} == {"new"}
+    assert len(backend.specs) == 1  # the seeded offer's triage only
+    assert cards == {"to_review": [offer_id], "later": [], "screened_out": []}
+
+
+def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries_again(
+    data_dir: Path, network: Network, app: FastAPI, notion_setup: FakeNotion
+):
+    offer_id = _seed_northwind(data_dir, network)
+    notion_setup.answer = (503, {"object": "error", "message": "upstream-secret"})
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        failed = _notion_row(client)
+        assert _old_workflow(data_dir) == []
+        assert _states(data_dir) == {offer_id: "triaged"}  # the scan went on
+
+        notion_setup.answer = None
+        assert client.post("/api/scan").status_code == 202  # the scan had errors: no cooldown
+        _scanner(client).wait()
+        retried = _notion_row(client)
+
+    assert failed["state"] == "red"
+    assert failed["last_error"] == "Notion n'a pas pu être lu. Nouvel essai au prochain scan."
+    assert "upstream-secret" not in str(failed)
+    assert len(_queries(notion_setup)) == 2  # one per scan
+    assert len(_old_workflow(data_dir)) == 1
+    assert retried["state"] == "orange"  # read again, after a failure of the last 24 hours
+    assert retried["last_error"] is None

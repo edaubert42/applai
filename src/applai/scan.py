@@ -1,6 +1,7 @@
 """The scan: the watch finding new offers without the candidate asking.
 
-run_scan() reads the job alerts (applai.mail), then screens each new offer and reads its
+run_scan() reads the job alerts (applai.mail) and the old workflow's Notion database
+(applai.notion), so « Déjà postulé » knows its offers; then it screens each new offer and reads its
 page (applai.screening, applai.details), reads the screened LinkedIn offers through the
 candidate's LinkedIn MCP server within its pacing (applai.linkedin), and triages each offer
 as soon as it is read (applai.triage), so a stopped scan keeps every triage it made; at the
@@ -99,11 +100,14 @@ def run_scan(
     service id the scan uses as it reaches it; cancel, when set, stops cleanly after the
     current item.
     """
+    from applai.notion import sync_for_scan  # here: notion -> drafting -> scan would be a cycle
+
     report: ServiceReport = on_service or _ignore_service
     stopped = cancel.is_set if cancel is not None else _never_stop
     found = Found()
     report("mailbox")
     found.new_offers = _read_mail(engine, data_dir, watch, user_id, found.errors)
+    sync_for_scan(engine, data_dir)  # before any triage: « Déjà postulé » needs the old rows
     if stopped():
         return found
     try:
