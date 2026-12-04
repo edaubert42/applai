@@ -30,7 +30,7 @@ from test_form_reader import (  # type: ignore[import-not-found]
 )
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
-from applai import supervisor
+from applai import form_filler, supervisor
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.chrome import STATE
 from applai.models import AgentRun, Application, StateChange, Supervision
@@ -115,7 +115,8 @@ def _plan(client: TestClient, application_id: int) -> int:
 
 
 @pytest.mark.parametrize(("form_url", "offer_url", "host"), [
-    (FORM, OFFER, "careers.brightlake.example"), (None, LINKEDIN, "www.linkedin.com")])  # fmt: skip
+    (FORM, OFFER, "careers.brightlake.example"), (None, LINKEDIN, "www.linkedin.com"),
+    (None, OFFER, "jobs.example.org")])  # a form « Postuler » opened in the page  # fmt: skip
 def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_its_files(
     tmp_path: Path, engine: Engine, form_url: str | None, offer_url: str, host: str
 ):
@@ -140,6 +141,15 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     assert Path(uploaded[0]).name == CV_NAME  # a copy in the run's directory, the hook allows
     assert (hook["state"]["hosts"], hook["state"]["tab"]) == ([host], None)  # a new tab
     assert "never click a send button" in spec.system_prompt.lower()
+
+
+def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without_one():
+    prompt = " ".join(form_filler.SYSTEM_PROMPT.split())
+
+    assert ("When the page at form_url shows an offer with « Postuler » and no field, click it "
+            "once and fill what opens.") in prompt  # fmt: skip
+    assert "When it is null, navigate to offer_url" in prompt  # any site's offer, not LinkedIn's
+    assert "(LinkedIn)" not in prompt
 
 
 def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_validation(
