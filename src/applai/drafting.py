@@ -8,15 +8,18 @@ checks every cited fact is in the profile, validated, and not of diffusion never
 else nothing is stored, the run's outcome says why, and the application stays form_captured
 with its draft_error. Only those facts reach the agent. A question no fact answers gets what
 the facts do not say in place of sentences: it is stored with no text, missing, for the
-candidate to write (applai.correct). The cover letter's body comes in 3 or
-4 paragraphs of cited sentences, 300 words at most or refused the same way; code adds its
-greeting and sign-off, in the offer's language, which cite no fact. Then the judge checks
+candidate to write (applai.correct). A short field (type text) is asked for its value
+alone; a message (a textarea labeled message) for a note to the company. The cover letter's
+body comes in 3 or 4 paragraphs of cited sentences, 300 words at most or refused the same
+way; code adds its greeting and sign-off, and a message's, in the offer's language, which
+cite no fact. Then the judge checks
 each sentence against its facts (applai.drafting_judge); its warnings are kept, never
 blocking. CV tailoring runs last (applai.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
 its answers only, and CV tailoring, decided at the first gate, does not run again. Fast apply
-may pass an answers gate, then the fill is planned (applai.fast_apply).
+may pass an answers gate, then the fill is planned (applai.fast_apply). Every run receives the
+candidate's writing rules and, as examples, their last edits (prompt_edits).
 """
 
 import json
@@ -27,7 +30,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, NoReturn
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock, locked_subject
@@ -50,9 +53,12 @@ INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations co
 LETTER_TOO_LONG = "letter_too_long"  # the outcome of a run whose letter code refused
 LETTER_WORDS = 300  # at most, in the letter's body
 SHORT_LETTER_WORDS = 200  # at most, in a short cover letter's body
+EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
+# The greeting and the closing line code adds to a message (is_message), likewise.
+_MESSAGE_ENDS = {"fr": ("Bonjour,", "Cordialement,"), "en": ("Hello,", "Kind regards,")}
 
 
 class AnswerStatus(StrEnum):
@@ -76,6 +82,7 @@ _IDENTITY = re.compile(
 )
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
+_MESSAGE = re.compile(r"\bmessage\b")
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -101,16 +108,23 @@ _ANSWER: dict[str, Any] = {  # its sentences, or what the facts do not say
 
 SYSTEM_PROMPT = """\
 You draft parts of one job application for one candidate. You receive a JSON document: the
-offer, the form's open questions (each with its field number), maybe a cover_letter to write,
-the candidate's targets, base answers, and the facts about the candidate you may rely on.
+offer, the form's open questions (each with its field number, maybe a type or a message
+mark), maybe a cover_letter to write, the candidate's targets, base answers, and the facts
+about the candidate you may rely on.
 
 - answers: for each question, under its field number, the answer as a list of sentences;
   or {"missing": ...}, saying in a short sentence what the facts do not say, when no fact
   states what the question asks (a salary, a start date, a notice period, say): the
   candidate will write that answer.
+- A question of type "text" is a short field: its answer is one item holding the value alone
+  (a job title, say), at most 5 words, not a sentence and with no final punctuation, still
+  citing its facts.
+- A question with "message": true is a note to the company: name the company, say in one or
+  two sentences why this offer, cite at most 3 facts, 110 words at most in all, with no
+  greeting and no closing line: they are added for you.
 - cover_letter, when asked: the letter's body as 3 to 4 paragraphs, each a list of
-  sentences, 300 words at most in all, with no address, no greeting and no sign-off: they
-  are added for you.
+  sentences, 300 words at most in all, that name the company at least once, with no
+  address, no greeting and no sign-off: they are added for you.
 - rejected, when given: the candidate rejected your earlier text for that field, for the
   reason they give, or left remarks on passages and/or an instruction. Write it again,
   following every remark and instruction.
@@ -120,6 +134,12 @@ the candidate's targets, base answers, and the facts about the candidate you may
   A rule from a past remark names the passage it was about; a rule with no passage holds for
   every text. Follow every rule, but a rule never allows a sentence without a valid fact
   from the fact list.
+- edits, when given: the candidate's most recent edits of earlier drafts, newest first, each
+  with its field's label, the text drafted (before) and the text the candidate kept (after).
+  They show how the candidate wants a field answered: answer a field like theirs as they
+  did, in length, form and tone. An edit is an example, not a fact: it never allows a
+  sentence without a valid fact from the fact list. When an edit and a writing rule
+  disagree, follow the writing rule.
 
 Each sentence is {"text": ..., "facts": [...]}: facts lists the ids ("F3") of the facts the
 sentence relies on, at least one. A sentence no fact backs is not written. Never write a
@@ -159,6 +179,11 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
         return questions, None
     others = [i for i in files if not _CV.search(fold(fields[i]["label"]))] or files[1:]
     return questions, others[0] if others else None
+
+
+def is_message(field: dict[str, Any]) -> bool:
+    """Whether a field asks for a message to the company: a textarea labeled message."""
+    return field["type"] == "textarea" and bool(_MESSAGE.search(fold(field["label"])))
 
 
 type Fields = list[dict[str, Any]]  # a form's, as applications.form_fields keeps them
@@ -210,6 +235,40 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
 
 
+def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
+    """A question as Drafting receives it, marked when its field is short or a message. An
+    other textarea's is unmarked, so its input, the demo's recordings' key, stays the same."""
+    question: dict[str, Any] = {"field": index, "label": field["label"]}
+    if field["type"] == "text":
+        question["type"] = "text"
+    elif is_message(field):
+        question["message"] = True
+    return question
+
+
+def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
+    """The candidate's last EDITS edits, newest first, as Drafting's input receives them: each
+    answer whose edit stands, with its field's label, the text drafted and the candidate's.
+
+    An answer rejected or drafted again since its edit is not one, nor one the candidate wrote
+    with nothing drafted (missing, or cleared); an application dropped keeps its edits.
+    """
+    edited = (  # the answer's last edit label; none from before migration 0027
+        select(func.max(Label.id))
+        .where(Label.answer_id == DraftAnswer.id, Label.decision == AnswerStatus.EDITED)
+        .scalar_subquery()
+    )
+    query = (
+        select(DraftAnswer)
+        .where(DraftAnswer.user_id == user_id, DraftAnswer.status == AnswerStatus.EDITED,
+               DraftAnswer.text != "", DraftAnswer.edited_text.is_not(None))
+        .order_by(edited.desc().nulls_last(), DraftAnswer.id.desc())
+        .limit(EDITS)
+    )  # fmt: skip
+    return [{"label": answer.label, "before": answer.text, "after": answer.edited_text or ""}
+            for answer in session.scalars(query)]  # fmt: skip
+
+
 def drafting_spec(
     offer: dict[str, str | None],
     fields: list[dict[str, Any]],
@@ -219,13 +278,14 @@ def drafting_spec(
     rejected: dict[str, Any] | None = None,
     short: dict[str, Any] | None = None,
     writing_rules: list[dict[str, str]] | None = None,
+    edits: list[dict[str, str]] | None = None,
 ) -> AgentSpec:
     """What the Drafting agent is sent: the offer, the fields to draft, the profile's parts,
-    any writing rules, and the text the candidate rejected, with their reason, when one field
-    is drafted again."""
+    any writing rules and recent edits, and the text the candidate rejected, with their
+    reason, when one field is drafted again."""
     sent: dict[str, Any] = {
         "offer": {name: value for name, value in offer.items() if value},
-        "questions": [{"field": i, "label": fields[i]["label"]} for i in questions],
+        "questions": [_question(i, fields[i]) for i in questions],
         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
         "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
@@ -240,6 +300,8 @@ def drafting_spec(
         sent["short"] = short
     if writing_rules:
         sent["writing_rules"] = writing_rules
+    if edits:
+        sent["edits"] = edits
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -311,10 +373,12 @@ def _draft_application(
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
         rules = prompt_writing_rules(session, application.user_id)
+        edits = prompt_edits(session, application.user_id)
     cv_dir = data_dir if page is None else None  # a later gate's: the CV was decided at the first
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
-        rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page, rules)
+        rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page,
+                    rules, edits)  # fmt: skip
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | DraftingError | SettingsError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
@@ -348,13 +412,15 @@ def _run(
     profile: Profile,
     page: range | None,
     writing_rules: list[dict[str, str]] | None = None,
+    edits: list[dict[str, str]] | None = None,
 ) -> list[DraftAnswer]:
     """The answers drafted, not stored yet, of the whole form or of page alone; none, with no
     run, for a form with none to draft."""
     questions, letter = _drafted_on(fields, page)
     if not questions and letter is None:
         return []
-    spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules)
+    spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
+                         edits=edits)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -376,7 +442,7 @@ def _run(
             rows.append(_missing(row, missing[i]))
             continue
         row.kind, row.sentences = texts[i]
-        row.text = _text(row.kind, row.sentences, offer, profile)
+        row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile)
         rows.append(row)
     return rows
 
@@ -447,15 +513,20 @@ def rendered(sentences: list[dict[str, Any]]) -> str:
     return "\n\n".join(" ".join(paragraph) for paragraph in paragraphs.values())
 
 
-def _text(
-    kind: str, sentences: list[dict[str, Any]], offer: dict[str, str | None], profile: Profile
+def answer_text(
+    kind: str,
+    field: dict[str, Any],
+    sentences: list[dict[str, Any]],
+    offer: dict[str, str | None],
+    profile: Profile,
 ) -> str:
-    """An answer's text; a letter's body between its greeting and its sign-off, in the offer's
-    language, signed with the candidate's name. Neither states a fact: neither cites one."""
-    if kind != COVER_LETTER:
+    """An answer's text; a letter's or a message's body between its greeting and its sign-off,
+    in the offer's language, signed with the candidate's name. Neither states a fact: neither
+    cites one (ADR 0008)."""
+    if kind != COVER_LETTER and not is_message(field):
         return rendered(sentences)
     language = offer_language(offer["title"] or "", offer["description"], ("fr", "en"))
-    greeting, sign_off = _LETTER_ENDS[language]
+    greeting, sign_off = (_LETTER_ENDS if kind == COVER_LETTER else _MESSAGE_ENDS)[language]
     name = f"{profile.identity.first_name} {profile.identity.last_name}"
     return f"{greeting}\n\n{rendered(sentences)}\n\n{sign_off}\n{name}"
 
@@ -497,8 +568,10 @@ def redraft_answer(
             rejected["instruction"] = instruction
         is_letter, offer_id, application_id = answer.kind == COVER_LETTER, offer.id, application.id
         rules = prompt_writing_rules(session, application.user_id)
+        edits = prompt_edits(session, application.user_id)
     questions, letter = ([], index) if is_letter else ([index], None)
-    spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules)
+    spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules,
+                         edits=edits)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -523,7 +596,7 @@ def redraft_answer(
         if changed or application.state != ApplicationState.DRAFTED:
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
-        answer.text = _text(answer.kind, sentences, sent, profile)
+        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile)
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
         if missing is not None:  # no fact answers it still: the candidate writes it
@@ -557,7 +630,9 @@ def redraft_short_letter(
         short = {"field": index, "text": answer.text}
         offer_id, application_id = offer.id, application.id
         rules = prompt_writing_rules(session, application.user_id)
-    spec = drafting_spec(sent, fields, [], index, profile, short=short, writing_rules=rules)
+        edits = prompt_edits(session, application.user_id)
+    spec = drafting_spec(sent, fields, [], index, profile, short=short, writing_rules=rules,
+                         edits=edits)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -579,7 +654,7 @@ def redraft_short_letter(
                   rejected_text=answer.text)  # the long letter, replaced below
         )  # fmt: skip
         answer.agent_run_id, answer.sentences = run_id, sentences
-        answer.text = _text(answer.kind, sentences, sent, profile)
+        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile)
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
     return answer

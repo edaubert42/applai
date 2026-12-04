@@ -161,6 +161,26 @@ def test_record_writes_every_run_of_the_demo_and_a_second_record_runs_none(recor
     assert read_recordings(recordings) == recorded
 
 
+def test_a_recorded_demo_replays_whole_as_served_its_drafts_given_the_historys_edits(
+    recordings: Path, tmp_path: Path
+):
+    models = Models()
+    main(["demo", "record"], runner=AgentRunner(models))
+
+    drafts = [json.loads(spec.input) for spec in models.specs if spec.name == "drafting"]
+    assert drafts and all(draft.get("edits") for draft in drafts)
+    engine = open_database(tmp_path)
+    data_dir = shutil.copytree(DEMO_DIR, tmp_path / "candidate")
+    try:
+        replay = ReplayBackend(read_recordings(recordings), max_wait_s=0)
+        assert demo.run_demo(AgentRunner(replay), engine, data_dir) == []
+        with Session(engine) as session:
+            outcomes = set(session.scalars(select(AgentRun.outcome)))
+    finally:
+        engine.dispose()
+    assert outcomes == {OK}
+
+
 def test_a_failed_run_is_printed_and_the_next_record_runs_only_what_is_missing(
     recordings: Path, capsys: pytest.CaptureFixture[str]
 ):

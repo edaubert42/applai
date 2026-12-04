@@ -77,9 +77,10 @@ _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
 ]  # fmt: skip
 # The candidate's own name, as Drafting leaves it to identity: the last name when the form
 # also asks for the first one, else the full name. "Nom de l'école" is not one.
-_NAME = re.compile(
-    r"^((votre|your) )?(nom|name|nom complet|full name)$|^(nom et prenom|prenom et nom)$"
+_FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _IDENTITY
+    r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
+_NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 _NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # as extension/fill.js fills a month
@@ -137,6 +138,8 @@ def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> st
     label = fold(field["label"])
     if field["type"] in ("email", "phone"):
         return identity.email if field["type"] == "email" else identity.phone
+    if _FULL_NAME.search(label):
+        return f"{identity.first_name} {identity.last_name}"
     if value := next((get(identity) for pattern, get in _IDENTITY if pattern.search(label)), None):
         return value
     if _NAME.search(label):
@@ -154,7 +157,10 @@ def by_code(
     files = [i for i, field in enumerate(fields)
              if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
-    asks_first = any(_FIRST_NAME.search(fold(field["label"])) for field in fields)
+    asks_first = any(
+        _FIRST_NAME.search(label) and not _FULL_NAME.search(label)
+        for label in (fold(field["label"]) for field in fields)
+    )
     actions: list[FillAction] = []
     left: list[int] = []
 

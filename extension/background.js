@@ -419,15 +419,20 @@ async function fillIn(applicationId, url, actions, captured, fetch, browser, wai
       await stopAtSignIn(tab, browser);
       return filledIn(tab, actions, files, captured, browser, wait);
     });
+    if (!fields.length) throw new Error("not_filled"); // nothing entered: nothing to photograph, nor to keep
+    // Fields entered: the tab is the filled form and stays for the candidate to check, photographed
+    // or not. It is no longer a tab to reuse, so a retry fills a new tab, never this one twice.
+    kept = true;
+    if (stored) await browser.storage.local.remove(key).catch(() => {});
     const screenshot = await captureTab(tab, browser);
     if (!screenshot) throw new Error("no_screenshot"); // a form nobody saw filled is not reported filled
-    kept = true;
     if (again) await showTab(tab, browser).catch(() => {}); // filled: a tab not shown is still reported
-    if (stored) await browser.storage.local.remove(key).catch(() => {}); // the tab is the filled form
     return { fields, screenshot };
   } catch (error) {
-    kept = error?.message === "sign_in_needed"; // the candidate signs in there
-    if (kept) await keepTab(applicationId, tab, 1, browser); // the next fill, or the resume, reuses it
+    if (error?.message === "sign_in_needed") { // the candidate signs in there
+      kept = true;
+      await keepTab(applicationId, tab, 1, browser); // the next fill, or the resume, reuses it
+    }
     throw error;
   } finally {
     // A filled form keeps its tab: Send uses it (ADR 0003). A failed fill leaves nothing open,

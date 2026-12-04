@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Category, type ScanStatus } from "./api";
 import AddOffer from "./AddOffer";
 import { ServiceLogo } from "./ServiceLogo";
+import { serverMessage } from "./server-message";
 import { serviceName } from "./service-state";
 import { useSettings } from "./settings";
 
@@ -137,7 +138,7 @@ export default function ScanBar({ onScanned, onAdded }: { onScanned: () => void;
       {last && last.errors.length > 0 && (
         <ul className="list-disc pl-5 text-sm text-minus [overflow-wrap:anywhere]">
           {last.errors.map((error) => (
-            <li key={error}>{error}</li>
+            <li key={error}>{serverMessage(error, lookup)}</li>
           ))}
         </ul>
       )}

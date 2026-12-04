@@ -19,7 +19,7 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.applications import board
 from applai.database import open_database
-from applai.details import describe_offer
+from applai.details import describe_offer, read_page
 from applai.models import Application, Offer, StateChange
 from applai.review_form import read_review
 from applai.scan import Watch, run_scan
@@ -136,7 +136,8 @@ def test_a_page_saying_it_no_longer_accepts_applications_sets_the_offer_aside(
     "sentence",
     ["Cette offre a expiré.", "Offre expirée", "Poste pourvu : offre pourvue.",
      "Cette offre n\N{RIGHT SINGLE QUOTATION MARK}accepte plus de candidatures.",
-     "Les candidatures ne sont pas acceptées pour le moment"],
+     "Les candidatures ne sont pas acceptées pour le moment",
+     "Les candidatures ne sont plus acceptées"],
 )  # fmt: skip
 def test_each_closed_marker_of_the_list_sets_the_offer_aside(
     engine: Engine, tmp_path: Path, network: Network, sentence: str
@@ -147,6 +148,13 @@ def test_each_closed_marker_of_the_list_sets_the_offer_aside(
     _scan(engine, tmp_path, network)
 
     assert _state(engine, closed) == ("screened_out", "closed")
+
+
+def test_read_page_of_a_linkedin_page_saying_applications_are_no_longer_accepted_is_closed():
+    page = "<main>Data engineer. Les candidatures ne sont plus acceptées</main>"
+
+    assert read_page(page).closed is True
+    assert read_page(OPEN).closed is False
 
 
 def test_a_page_gone_with_404_sets_the_offer_aside_without_a_page_error(

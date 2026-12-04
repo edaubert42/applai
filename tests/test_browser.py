@@ -370,6 +370,21 @@ def test_a_waiting_jobteaser_offer_whose_page_says_it_expired_is_set_aside_as_cl
     assert (listed, again.status_code) == ([], 409)  # never read again, never moved twice
 
 
+def test_a_waiting_linkedin_offer_whose_page_says_applications_are_no_longer_accepted_leaves_review(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, LINKEDIN, state="triaged")
+    page = "<main>Data engineer. Les candidatures ne sont plus acceptées</main>"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": page}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule) == ("screened_out", "closed")
+    assert offer.closed_at == NOON.astimezone(UTC).replace(tzinfo=None)
+
+
 def test_a_waiting_linkedin_offer_whose_page_is_open_stays_and_waits_24_hours(
     data_dir: Path, app: FastAPI, now: list[datetime]
 ):

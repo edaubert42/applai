@@ -327,8 +327,22 @@ def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
     assert not allowed(no_form.call("navigate", {"url": EMPLOYER_FORM, "tabId": AGENT_TAB}))
     for url in (offer, EMPLOYER_FORM):
         assert allowed(employer.call("navigate", {"url": url, "tabId": AGENT_TAB})), url
-    with pytest.raises(ValueError):  # another site's offer page is never allowed
-        hook_settings(tmp_path / "board", None, OFFER, applai.application_id, applai.url)
+
+
+def test_another_sites_offer_page_is_allowed_only_without_a_form_url_and_nothing_else(
+    tmp_path: Path, applai: Applai
+) -> None:
+    no_form = Agent(tmp_path / "no-form", applai, form_url=None, offer_url=OFFER)
+    no_form.open_tab()
+    with_form = Agent(tmp_path / "with-form", applai, form_url=FORM, offer_url=OFFER)
+    with_form.open_tab()
+
+    assert allowed(no_form.call("navigate", {"url": OFFER, "tabId": AGENT_TAB}))
+    for url in (FORM, EMPLOYER_FORM, LINKEDIN, "https://example.org/"):
+        refused = no_form.call("navigate", {"url": url, "tabId": AGENT_TAB})
+        assert not allowed(refused), url
+        assert "brindille-logistique.example.org" in refused.stderr
+    assert not allowed(with_form.call("navigate", {"url": OFFER, "tabId": AGENT_TAB}))
 
 
 def test_only_the_blank_tab_of_a_new_group_may_be_closed(agent: Agent) -> None:
@@ -496,17 +510,20 @@ def test_a_run_attaches_only_the_cv_and_letter_it_copied_under_their_served_name
     run = tmp_path / "run"
     agent = Agent(run, applai, uploads=[f for f in files if f is not None])
     agent.open_tab()
-    cv, served_letter = run / CV_NAME, run / LETTER_NAME
+    cv, served_letter = run / "uploads" / CV_NAME, run / "uploads" / LETTER_NAME
 
     assert cv.read_bytes() == b"%PDF-1.7 CV de Jeanne Dupont"
     assert served_letter.read_bytes() == letter.read_bytes()
+    assert sorted(f.name for f in (run / "uploads").iterdir()) == [CV_NAME, LETTER_NAME]
     assert allowed(agent.call("file_upload", upload(str(cv), str(served_letter))))
     assert allowed(agent.call("file_upload", upload(str(cv))))
     for tool_input in (
         upload(str(data / "cv" / "jeanne-dupont.pdf")),  # the original, outside the run
         upload(str(cv), str(data / "profile.yaml")),
-        upload(str(run / ".." / "run" / CV_NAME)),
+        upload(str(run / "uploads" / ".." / "uploads" / CV_NAME)),
+        upload(str(run / CV_NAME)),
         upload(str(run / "chrome-hook-state.json")),
+        upload(str(run / "chrome-settings.json")),
         upload(),
         {"paths": str(cv), "tabId": AGENT_TAB},
         {"ref": "ref_42", "tabId": AGENT_TAB},

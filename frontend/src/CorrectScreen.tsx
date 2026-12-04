@@ -309,7 +309,7 @@ function AnswerCard({
 
       {mode === "view" && answer.status !== "missing" && (
         <div className="flex flex-wrap gap-3">
-          {answer.status !== "accepted" && (
+          {answer.status !== "accepted" && answer.status !== "edited" && (
             <button
               type="button"
               disabled={busy || rewriting || answer.status === "rejected"}

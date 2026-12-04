@@ -64,6 +64,7 @@ _LEGAL_SUFFIXES = frozenset({"sas", "sa", "sarl", "inc", "ltd", "gmbh"})
 _PAREN = re.compile(r"\(([^)]*)\)")
 _DOT_ABBREV = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
 _GENDER_MARKER = re.compile(r"\b(?:h|f|m)(?:\s*[/\-]\s*(?:h|f|m|x)){1,2}\b")
+_SYNC_FAILED = "Notion n'a pas pu être lu. Nouvel essai au prochain scan."
 _AMBIGUOUS_MATCH = "several Notion rows match this offer"
 
 
@@ -229,6 +230,31 @@ def _set_write_status(data_dir: Path, *, ok: bool, error: str | None = None) -> 
         _write_status[key] = (
             WriteStatus(now, None, p.last_error_at) if ok else WriteStatus(p.last_ok_at, error, now)
         )
+
+
+def sync_for_scan(engine: Engine, data_dir: Path) -> None:
+    """Read the Notion database into the offers, committed at once; never raises.
+
+    A quiet no-op without APPLAI_NOTION_TOKEN or notion.yaml. A failure writes nothing and is
+    recorded, in French, in the Notion row of the services list; the next scan tries again.
+    """
+    if (
+        not os.environ.get(TOKEN_VARIABLE, "").strip()
+        or not (Path(data_dir) / CONFIG_FILE).is_file()
+    ):
+        return
+    try:
+        with Session(engine) as session:
+            sync_notion(session, data_dir, base_url=NOTION_API)
+            session.commit()
+    except Exception:  # NotionError or a database error: either way nothing was committed
+        ok = False
+    else:
+        ok = True
+    # A read never hides or replaces the error of a failed write: only its own error is its to set
+    if last_write_status(data_dir).last_error not in (None, _SYNC_FAILED):
+        return
+    _set_write_status(data_dir, ok=ok, error=None if ok else _SYNC_FAILED)
 
 
 def record_sent(

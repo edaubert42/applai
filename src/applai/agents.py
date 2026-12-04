@@ -9,6 +9,8 @@ The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) run
 with Claude in Chrome's tools alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`,
 --tools "" kept), held to its one tab by the hook its settings file runs (applai.chrome). It is
 traced as run_agent is, and may wait CHROME_TIMEOUT_S: each call can wait for the send lock.
+Its readable directories, each an `--add-dir`, are the only ones outside its working directory
+whose files Claude in Chrome's file upload may read: those of the files it attaches.
 
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
@@ -28,11 +30,12 @@ or schema still replays it and the demo calls no model for it (recording_key).
 
 import hashlib
 import json
+import os
 import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from enum import StrEnum
 from pathlib import Path
@@ -48,6 +51,9 @@ MAX_PARALLEL_AGENTS = 3
 CLI_TIMEOUT_S = 600.0
 CHROME_TIMEOUT_S = 900.0  # applai.chrome_hook: each call in the tab may wait 30 s for its lock
 CHROME_TOOLS = "mcp__claude-in-chrome__*"
+# Started with either, `claude -p --chrome` gets no Claude in Chrome tool: a run in Chrome
+# drops them, so the CLI uses the sign-in it keeps (`claude /login`); nothing else changes.
+CHROME_DROPPED_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 REPLAY_MAX_WAIT_S = 3.0  # a replay waits the recorded duration, at most this
 
 
@@ -160,7 +166,9 @@ class Backend(Protocol):
 
 @runtime_checkable
 class ChromeBackend(Protocol):
-    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult: ...
+    def run_in_chrome(
+        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+    ) -> AgentResult: ...
 
 
 class AgentRunner:
@@ -242,17 +250,21 @@ class AgentRunner:
         spec: AgentSpec,
         settings: Path,
         *,
+        readable: Sequence[Path] = (),
         database: Engine | None = None,
         offer_id: int | None = None,
         application_id: int | None = None,
     ) -> AgentResult:
         """Run the agent with Claude in Chrome and the hook settings names (ADR 0011), recorded
-        as run_agent records it. A backend that cannot raises an AgentError."""
+        as run_agent records it; it may read the files in the readable directories, absolute,
+        and none outside them. A backend that cannot raises an AgentError."""
+        if any(not directory.is_absolute() for directory in readable):
+            raise ValueError("a readable directory is given by its absolute path")
 
         def call() -> AgentResult:
             if not isinstance(self.backend, ChromeBackend):
                 raise AgentError(spec.name, FailureKind.NO_CHROME)
-            return self.backend.run_in_chrome(spec, settings)
+            return self.backend.run_in_chrome(spec, settings, tuple(readable))
 
         return self._traced(spec, call, database, offer_id, application_id)
 
@@ -399,15 +411,27 @@ class ClaudeCLI:
     def run(self, spec: AgentSpec) -> AgentResult:
         return self._call(spec, self.command(spec), self.timeout_s)
 
-    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
-        """Claude in Chrome's tools alone, built-in ones still off, and the hook of settings."""
-        chrome = ["--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
-        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s)
+    def run_in_chrome(
+        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+    ) -> AgentResult:
+        """Claude in Chrome's tools alone, built-in ones still off, and the hook of settings; its
+        file upload may read the readable directories."""
+        added = [arg for directory in readable for arg in ("--add-dir", str(directory))]
+        chrome = [*added, "--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
+        env = {name: v for name, v in os.environ.items() if name not in CHROME_DROPPED_ENV}
+        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s, env)
 
-    def _call(self, spec: AgentSpec, command: list[str], timeout_s: float) -> AgentResult:
+    def _call(
+        self,
+        spec: AgentSpec,
+        command: list[str],
+        timeout_s: float,
+        env: dict[str, str] | None = None,  # None: the whole environment
+    ) -> AgentResult:
         try:
             done = subprocess.run(
                 command,
+                env=env,
                 input=spec.input,
                 capture_output=True,
                 text=True,
@@ -486,9 +510,13 @@ class FakeBackend:
         self.started = threading.Event()
         self.specs: list[AgentSpec] = []
         self.settings: list[Path] = []  # those of the runs in Chrome
+        self.readable: list[tuple[Path, ...]] = []  # likewise, the directories each may read
 
-    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+    def run_in_chrome(
+        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+    ) -> AgentResult:
         self.settings.append(settings)
+        self.readable.append(tuple(readable))
         return self.run(spec)
 
     def run(self, spec: AgentSpec) -> AgentResult:
@@ -565,6 +593,8 @@ class ReplayBackend:
         time.sleep(min(recorded.usage.duration_ms / 1000, self.max_wait_s))
         return recorded
 
-    def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
+    def run_in_chrome(
+        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+    ) -> AgentResult:
         """The demo replays no run in Chrome."""
         raise AgentError(spec.name, FailureKind.NO_RECORDING)

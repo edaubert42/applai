@@ -23,7 +23,7 @@ from applai.app import create_app
 from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
 from applai.drafting import draft_application, drafted_fields
-from applai.filling import FILLING_MODEL, plan_fill
+from applai.filling import FILLING_MODEL, by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Profile, ProfileError, load_profile
 from applai.scan import Watch
@@ -302,6 +302,28 @@ def test_a_name_field_drafting_leaves_to_identity_is_filled_with_the_name(
     assert _planned(engine, with_first) == {0: ("fill", "Jeanne"), 1: ("fill", "Dupont")}
 
 
+def _by_code(data_dir: Path, *labels: str) -> dict[int, str | list[str]]:
+    fields = [_field(label, "text") for label in labels]
+    actions, _ = by_code(fields, {}, load_profile(data_dir), cv=False)
+    return {action.field: action.value for action in actions}
+
+
+def test_a_field_asking_both_names_gets_the_full_name(data_dir: Path):
+    # "Nom et prénom" holds "prénom", yet is no first-name field.
+    labels = ("Nom et prénom", "Prénom et nom", "Nom complet")
+
+    for label in labels:
+        assert _by_code(data_dir, label) == {0: "Jeanne Dupont"}
+    assert _by_code(data_dir, *labels) == dict.fromkeys(range(3), "Jeanne Dupont")
+
+
+def test_a_first_name_field_still_gets_the_first_name_and_a_name_beside_it_the_last(
+    data_dir: Path,
+):
+    assert _by_code(data_dir, "Prénom") == {0: "Jeanne"}
+    assert _by_code(data_dir, "Prénom", "Nom") == {0: "Jeanne", 1: "Dupont"}
+
+
 def test_a_label_that_is_not_the_candidates_own_name_or_phone_is_left_empty(
     data_dir: Path, engine: Engine
 ):
@@ -444,6 +466,30 @@ def test_a_fill_posted_without_a_screenshot_is_refused_shown_and_a_retry_fills_o
         changes = session.scalars(select(StateChange).where(
             StateChange.application_id == application_id)).all()  # fmt: skip
     assert [(c.from_state, c.to_state) for c in changes] == [("answers_checked", "filled")]
+
+
+@pytest.mark.parametrize(
+    ("reason", "says"),
+    [("not_filled", "aucun champ"), ("no_screenshot", "son onglet reste ouvert")],
+)  # fmt: skip
+def test_a_fill_that_entered_nothing_and_one_not_photographed_each_show_their_own_message(
+    data_dir: Path, engine: Engine, reason: str, says: str
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    fr = json.loads((Path(__file__).parents[1] / "frontend/src/locales/fr.json").read_text("utf8"))
+
+    with _client(data_dir) as client:
+        failed = client.post(f"/api/browser/fills/{application_id}/failure",
+                             json={"reason": reason}, headers=EXTENSION)  # fmt: skip
+        waiting = client.get("/api/browser/fills", headers=EXTENSION).json()
+        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
+                 if r["id"] == application_id]  # fmt: skip
+
+    assert (failed.status_code, waiting) == (204, [])  # not filled again before the next scan
+    assert (row["state"], row["fill_error"]) == ("answers_checked", f"fill_{reason}")
+    assert says in fr[f"message.{row['fill_error']}"]
+    other = "no_screenshot" if reason == "not_filled" else "not_filled"
+    assert fr[f"message.fill_{reason}"] != fr[f"message.fill_{other}"]
 
 
 @pytest.mark.parametrize(

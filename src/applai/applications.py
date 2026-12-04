@@ -34,9 +34,12 @@ AgentState = Literal["waiting", "running", "to_validate"]
 
 def fill_agent_waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application: read in Chrome, planned, and
-    no failure since."""
+    no failure since; answers_checked, or filled once and asked to fill again (_FILLED_FORM)."""
     return (
-        application.state == _S.ANSWERS_CHECKED
+        (
+            application.state == _S.ANSWERS_CHECKED
+            or (application.state in _FILLED_FORM and application.fill_again_at is not None)
+        )
         and application.read_in_chrome_at is not None
         and application.fill_plan is not None
         and application.fill_error is None
@@ -131,6 +134,8 @@ def same_form_url(a: str, b: str) -> bool:
 def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | None:
     if open_tabs is None or application.form_url is None or application.state not in _FILLED_FORM:
         return None
+    if application.lock_tab is not None:  # the agent's tab is in no group the extension reports,
+        return True  # but the extension locks it and reports it failed once it is gone
     return any(same_form_url(url, application.form_url) for url in open_tabs)
 
 

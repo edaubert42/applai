@@ -4,11 +4,12 @@ hook_settings writes, in a directory of one agent run, the file ApplAI passes to
 `claude -p --chrome --settings`: it runs the hook applai.chrome_hook before every Claude in
 Chrome call and after each that lists the tab group or may take a screenshot, with that run's
 state file, written anew. The agent may navigate only to its form's host and, for a LinkedIn or
-JobTeaser offer, to its offer page's host, where its « Postuler » is. The hook tells ApplAI, at
+JobTeaser offer or a form without URL (its « Postuler » opens it in the page), to its offer
+page's host, where its « Postuler » is. The hook tells ApplAI, at
 the address given by the caller, the tab the agent opens for its application, which the
 extension locks against sending (applai.browser). It lets the agent upload only the files the
-run was given, copied into its directory (a filling agent's CV and letter; the form reader gets
-none), and keeps there the screenshots the agent takes in its tab.
+run was given, copied into its directory's UPLOADS (a filling agent's CV and letter; the form
+reader gets none), and keeps in its directory the screenshots the agent takes in its tab.
 """
 
 import json
@@ -23,6 +24,7 @@ from applai.chrome_hook import PREFIX, new_state
 from applai.details import on_jobteaser, on_linkedin
 
 STATE = "chrome-hook-state.json"  # the hook state's name in a run's directory
+UPLOADS = "uploads"  # the directory, in a run's, of the copies of the files it may attach
 
 
 def _host(url: str) -> str:
@@ -42,20 +44,20 @@ def hook_settings(
 ) -> Path:
     """Write the settings and hook state of a run for the application in directory; return the
     settings' path. uploads: the files the agent may attach with their served names, as
-    applai.filling.file_path gives them; each is copied to directory / its name, whose absolute
-    path is the one the agent is given for it."""
+    applai.filling.file_path gives them; each is copied to directory / UPLOADS / its name, whose
+    absolute path is the one the agent is given for it. That directory holds nothing else: the
+    run may let the CLI read it (applai.agents.AgentRunner.run_in_chrome)."""
     _host(applai)
     urls = [form_url] if form_url is not None else []
-    if on_linkedin(offer_url) or on_jobteaser(offer_url):
+    if form_url is None or on_linkedin(offer_url) or on_jobteaser(offer_url):
         urls.append(offer_url)
-    if not urls:
-        raise ValueError("a form without URL is reached only from a LinkedIn or JobTeaser offer")
     directory.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
     for source, name in uploads:
         if Path(name).name != name or not name.endswith(".pdf"):
             raise ValueError(f"not a served PDF's file name: {name!r}")
-        target = directory.absolute() / name
+        (directory / UPLOADS).mkdir(exist_ok=True)
+        target = directory.absolute() / UPLOADS / name
         shutil.copyfile(source, target)
         paths.append(str(target))
     state = directory / STATE
