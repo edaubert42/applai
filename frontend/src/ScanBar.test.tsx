@@ -235,8 +235,7 @@ describe("LinkedIn errors, in French", () => {
     "linkedin_offer:564:linkedin_no_text:description_missing",
     "linkedin_scan_stopped:3",
     "linkedin_not_set",
-    "linkedin_reads_stopped:OperationalError",
-  ];
+    "linkedin_reads_stopped:TimeoutError",  ];
 
   it("words each LinkedIn error of the last scan in the scan bar", async () => {
     const scan = aScan({ last_scan: { ...aScan().last_scan!, errors } });
@@ -250,7 +249,7 @@ describe("LinkedIn errors, in French", () => {
       "LinkedIn, offre 564 : LinkedIn n’a donné aucun texte pour l’offre.",
       fill(fr["message.linkedin_scan_stopped"], { detail: "3" }),
       fr["message.linkedin_not_set"],
-      "LinkedIn : les lectures se sont arrêtées (OperationalError).",
+      "LinkedIn : les lectures se sont arrêtées (TimeoutError).",
     ]);
     expect(items.some((item) => ENGLISH.test(item ?? ""))).toBe(false);
   });
