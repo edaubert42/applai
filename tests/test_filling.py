@@ -23,7 +23,7 @@ from applai.app import create_app
 from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
 from applai.drafting import draft_application, drafted_fields
-from applai.filling import FILLING_MODEL, plan_fill
+from applai.filling import FILLING_MODEL, by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Profile, ProfileError, load_profile
 from applai.scan import Watch
@@ -300,6 +300,28 @@ def test_a_name_field_drafting_leaves_to_identity_is_filled_with_the_name(
 
     assert _planned(engine, alone) == {0: ("fill", "Jeanne Dupont")}
     assert _planned(engine, with_first) == {0: ("fill", "Jeanne"), 1: ("fill", "Dupont")}
+
+
+def _by_code(data_dir: Path, *labels: str) -> dict[int, str | list[str]]:
+    fields = [_field(label, "text") for label in labels]
+    actions, _ = by_code(fields, {}, load_profile(data_dir), cv=False)
+    return {action.field: action.value for action in actions}
+
+
+def test_a_field_asking_both_names_gets_the_full_name(data_dir: Path):
+    # "Nom et prénom" holds "prénom", yet is no first-name field.
+    labels = ("Nom et prénom", "Prénom et nom", "Nom complet")
+
+    for label in labels:
+        assert _by_code(data_dir, label) == {0: "Jeanne Dupont"}
+    assert _by_code(data_dir, *labels) == dict.fromkeys(range(3), "Jeanne Dupont")
+
+
+def test_a_first_name_field_still_gets_the_first_name_and_a_name_beside_it_the_last(
+    data_dir: Path,
+):
+    assert _by_code(data_dir, "Prénom") == {0: "Jeanne"}
+    assert _by_code(data_dir, "Prénom", "Nom") == {0: "Jeanne", 1: "Dupont"}
 
 
 def test_a_label_that_is_not_the_candidates_own_name_or_phone_is_left_empty(
