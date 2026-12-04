@@ -195,6 +195,7 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
         return
     totals.drafting_cost += result.usage.cost_usd
     for label in case.short_titles:  # a missing answer is no title
+        answer: list[dict[str, Any]] | dict[str, str]
         answer = result.output["answers"][str(case.questions.index(label))]
         totals.short += isinstance(answer, list) and is_short_title(rendered(answer))
     answers: list[list[dict[str, Any]]] = [  # a missing answer has no sentence to measure

@@ -57,8 +57,12 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 @contextmanager
 def _client(data_dir: Path, backend: FakeBackend | None = None) -> Generator[TestClient]:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
-    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch if backend else None)
+    watch = (
+        Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+        if backend is not None
+        else None
+    )
+    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client
 
@@ -129,8 +133,8 @@ def test_an_edit_of_a_dropped_application_is_used_and_one_of_a_rejected_answer_i
         assert _decide(client, dropped, kept, decision="edit", text=TITLE) == 200
         drop = client.post(f"/api/applications/{dropped}/drop", json={"reasons": ["salary"]})
         assert drop.status_code == 204
-        assert _decide(client, rejected, turned_down, decision="edit", text="Pour la mission.") == 200
-        assert _decide(client, rejected, turned_down, decision="reject", reason="Trop vague") == 502
+        assert _decide(client, rejected, turned_down, decision="edit", text="La mission.") == 200
+        assert _decide(client, rejected, turned_down, decision="reject", reason="Vague") == 502
 
     edit = {"label": METIER, "before": SENTENCE, "after": TITLE}
     redraft = json.loads(backend.specs[0].input)  # the rejected answer, drafted again

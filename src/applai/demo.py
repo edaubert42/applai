@@ -287,6 +287,7 @@ def record(backend: Backend, path: Path) -> tuple[Recorder, list[str]]:
             database = open_database(directory, backup_dir)
             try:
                 runner = AgentRunner(recorder)
+                demo_history.seed_history(database)  # as run_demo: its edits reach Drafting
                 failures, checked = _build(runner, database)
                 failures += _record_fills(runner, database, data_dir, checked)
                 failures += _send_first(database, data_dir, checked)
