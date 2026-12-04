@@ -1118,6 +1118,99 @@ describe("retrying the form read in Chrome that failed", () => {
   });
 });
 
+describe("resuming the form read in Chrome that stopped at a sign-in page or a captcha", () => {
+  const li = (title: string) => screen.getByRole("heading", { name: title }).closest("li") as HTMLElement;
+  const rowOf = (title: string) => within(li(title));
+  const stopped = (code: string) =>
+    aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", form_url_error: "form_not_allowed", form_agent_error: code });
+
+  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
+    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: (language === "en" ? en : fr)["nav.applications"] }));
+    await screen.findAllByRole("region");
+    return calls;
+  }
+
+  it.each([
+    ["fr", fr, "form_agent_sign_in", "Connectez-vous au site dans un autre onglet, puis Reprendre"],
+    ["en", en, "form_agent_sign_in", "Sign in to the site in another tab, then Resume"],
+    ["fr", fr, "form_agent_captcha", "Résolvez le captcha dans l’onglet, puis Reprendre"],
+    ["en", en, "form_agent_captcha", "Solve the captcha in the tab, then Resume"],
+  ] as const)("shows the message and Resume, not Retry, in %s: %s", async (language, words, code, message) => {
+    const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed" });
+    await openBoard(applicationsRoutes({ in_progress: [stopped(code), fine] }), language);
+
+    expect(rowOf("Agent de quai").getAllByRole("alert").map((alert) => alert.textContent)).toContain(message);
+    expect(rowOf("Agent de quai").getByRole("button", { name: words["applications.resume"] })).toBeTruthy();
+    expect(rowOf("Agent de quai").queryByRole("button", { name: words["applications.retry"] })).toBeNull();
+    expect(rowOf("Poste sain").queryByRole("button", { name: words["applications.resume"] })).toBeNull();
+  });
+
+  it("calls resume-capture once on a double click, then shows the agent running", async () => {
+    const row = stopped("form_agent_sign_in");
+    let board = applicationsRoutes({ in_progress: [row] })["GET /api/applications"];
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/4/resume-capture": () => {
+        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, running: "form_reader" }] })["GET /api/applications"];
+        return new Response(null, { status: 202 });
+      },
+    });
+    const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect((await rowOf("Agent de quai").findByRole("status")).textContent).toBe(fr["applications.running.form_reader"]);
+    expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/4/resume-capture", body: undefined },
+    ]);
+  });
+
+  it("disables the button while the call is pending", async () => {
+    let answer: (response: Response) => void = () => {};
+    await openBoard({
+      ...applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }),
+      "POST /api/applications/4/resume-capture": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement;
+    fireEvent.click(button);
+
+    await waitFor(() => expect(button.disabled).toBe(true));
+    await act(async () => answer(new Response(null, { status: 202 })));
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("shows the message of a 409 on the row and keeps the stop", async () => {
+    await openBoard({
+      ...applicationsRoutes({ in_progress: [stopped("form_agent_sign_in")] }),
+      "POST /api/applications/4/resume-capture": () =>
+        Response.json({ detail: "The form of application 4 is being read." }, { status: 409 }),
+    });
+    const row = rowOf("Agent de quai");
+    fireEvent.click(row.getByRole("button", { name: fr["applications.resume"] }));
+
+    expect(await row.findByText("The form of application 4 is being read.")).toBeTruthy();
+    expect(row.getByText(fr["message.form_agent_sign_in"])).toBeTruthy();
+    expect((row.getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows that the resume did not start when the call fails, and lets the candidate try again", async () => {
+    const calls = await openBoard({
+      ...applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }),
+      "POST /api/applications/4/resume-capture": () => new Response("boom", { status: 500 }),
+    });
+    const row = rowOf("Agent de quai");
+    fireEvent.click(row.getByRole("button", { name: fr["applications.resume"] }));
+
+    expect(await row.findByText(fr["applications.retry_failed"])).toBeTruthy();
+    expect(row.getByText(fr["message.form_agent_captcha"])).toBeTruthy();
+    expect((row.getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(1);
+  });
+});
+
 describe("board auto-refresh and menu placement", () => {
   it("refreshes a working application moving from drafted to filled without reload, then stops when terminal", async () => {
     let board = applicationsRoutes({ waiting: [aRow({ id: 1, offer_id: 1, state: "drafted" })] })["GET /api/applications"];
