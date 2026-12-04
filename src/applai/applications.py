@@ -34,9 +34,12 @@ AgentState = Literal["waiting", "running", "to_validate"]
 
 def fill_agent_waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application: read in Chrome, planned, and
-    no failure since."""
+    no failure since; answers_checked, or filled once and asked to fill again (_FILLED_FORM)."""
     return (
-        application.state == _S.ANSWERS_CHECKED
+        (
+            application.state == _S.ANSWERS_CHECKED
+            or (application.state in _FILLED_FORM and application.fill_again_at is not None)
+        )
         and application.read_in_chrome_at is not None
         and application.fill_plan is not None
         and application.fill_error is None

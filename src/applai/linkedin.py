@@ -43,10 +43,7 @@ TOOL = "get_job_details"  # the only tool ApplAI calls on the server
 MAX_READS_PER_DAY = 50  # module constants until a settings issue
 MIN_INTERVAL = timedelta(seconds=10)
 FAILURES_IN_A_ROW = 3  # failed calls after which a run stops: LinkedIn may be limiting reads
-STOPPED = (
-    f"{FAILURES_IN_A_ROW} calls failed in a row, so the scan stopped reading LinkedIn:"
-    " LinkedIn may be limiting the account"
-)
+STOPPED = f"linkedin_scan_stopped:{FAILURES_IN_A_ROW}"  # a code, with the calls that failed
 TIMEOUT = 120.0  # seconds for the server's start, and again for each call: it may open a browser
 _JOB_ID = re.compile(r"/jobs/view/(?:[^/]*-)?(\d+)/?$")
 
@@ -54,7 +51,11 @@ type Progress = Callable[[int, int], None]  # offers a run went through, and off
 
 
 class LinkedInError(Exception):
-    """A LinkedIn offer that cannot be read through the MCP server."""
+    """A LinkedIn offer that cannot be read through the MCP server.
+
+    Its message is a code, maybe with a detail after ":", that the page words in the
+    candidate's language (message.<code> in the locales); never a sentence.
+    """
 
 
 class ToolRefused(Exception):
@@ -89,7 +90,7 @@ class LinkedInServer:
         except ValueError:
             argv = []
         if not argv:
-            raise LinkedInError(f"{COMMAND_VARIABLE} is not a command line")
+            raise LinkedInError("linkedin_bad_command")
         try:
             if self._portal is None or self._client is None:
                 self._portal = self._open.enter_context(start_blocking_portal())
@@ -101,7 +102,7 @@ class LinkedInServer:
             self.close()
             raise _failure(error) from None
         if result.is_error:  # the server answered: it stays open for the next call
-            raise LinkedInError("the LinkedIn MCP server could not read the offer")
+            raise LinkedInError("linkedin_not_read")
         return _payload([block.text for block in result.content if isinstance(block, TextContent)])
 
     def close(self) -> None:
@@ -128,12 +129,12 @@ def _failure(error: Exception) -> LinkedInError:
     if isinstance(cause, LinkedInError):
         return cause
     if isinstance(cause, TimeoutError):
-        return LinkedInError("the LinkedIn MCP server did not answer in time")
+        return LinkedInError("linkedin_timeout")
     if isinstance(cause, OSError):
-        return LinkedInError("the LinkedIn MCP server could not be started")
+        return LinkedInError("linkedin_not_started")
     if isinstance(cause, MCPError) and cause.error.code == CONNECTION_CLOSED:
-        return LinkedInError("the LinkedIn MCP server stopped")
-    return LinkedInError(f"the LinkedIn MCP server failed: {type(cause).__name__}")
+        return LinkedInError("linkedin_stopped")
+    return LinkedInError(f"linkedin_failed:{type(cause).__name__}")
 
 
 def _utc_now() -> datetime:
@@ -160,7 +161,7 @@ def describe_linkedin_offers(
     offers = [offer for offer in _new_offers(session, user_id) if _is_linkedin(offer.url)]
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if offers and not command:
-        message = f"{COMMAND_VARIABLE} is not set: it starts the LinkedIn MCP server"
+        message = "linkedin_not_set"
         for offer in offers:
             offer.detail_error = message
             offer.detail_failed_at = clock()
@@ -176,7 +177,7 @@ def describe_linkedin_offers(
                 break
             match = _JOB_ID.search(urlsplit(offer.url).path)
             if match is None:
-                _fail(describing, offer, "the LinkedIn URL has no job id", clock())
+                _fail(describing, offer, "linkedin_no_job_id", clock())
             else:
                 now = _wait_turn(session, user_id, clock, sleep, stop)
                 if now is None:
@@ -200,12 +201,12 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
     """Read one LinkedIn offer URL through the MCP server within pacing; return its text."""
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if not command:
-        raise LinkedInError(f"{COMMAND_VARIABLE} is not set: it starts the LinkedIn MCP server")
+        raise LinkedInError("linkedin_not_set")
     match = _JOB_ID.search(urlsplit(url).path)
     if match is None:
-        raise LinkedInError("the LinkedIn URL has no job id")
+        raise LinkedInError("linkedin_no_job_id")
     if not _may_read(session, offer.user_id, now):
-        raise LinkedInError("LinkedIn's daily limit or read interval is reached")
+        raise LinkedInError("linkedin_limit")
     session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
     session.commit()
     return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}))
@@ -304,13 +305,13 @@ def _posting(text: str) -> str:
     try:
         details = json.loads(text)
     except json.JSONDecodeError:
-        raise LinkedInError("the LinkedIn MCP server did not answer in JSON") from None
+        raise LinkedInError("linkedin_not_json") from None
     posting = _at(details, "sections", "job_posting")
     if isinstance(posting, str) and posting.strip():
         return posting.strip()  # kept even with a section error: maybe incomplete, still text
     kind = _at(details, "section_errors", "job_posting", "error_type")
-    reason = f" ({kind})" if isinstance(kind, str) and kind else ""
-    raise LinkedInError(f"LinkedIn gave no text for the offer{reason}")
+    reason = f":{kind}" if isinstance(kind, str) and kind else ""
+    raise LinkedInError(f"linkedin_no_text{reason}")
 
 
 @asynccontextmanager
@@ -345,7 +346,7 @@ def _fail(describing: Describing, offer: Offer, error: str, failed_at: datetime)
     """Record on the offer why it could not be read; it stays new."""
     offer.detail_error = error
     offer.detail_failed_at = failed_at
-    describing.errors.append(f"offer {offer.id}: {error}")
+    describing.errors.append(f"linkedin_offer:{offer.id}:{error}")
 
 
 def _is_linkedin(url: str) -> bool:

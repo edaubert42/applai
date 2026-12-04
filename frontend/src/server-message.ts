@@ -2,11 +2,27 @@
  * message is a sentence of its own, never inside « Remplissage impossible : … ». */
 export const LOCK_FAILED = "fill_lock_failed";
 
-/** What the server recorded, in the candidate's language: a code, maybe with a detail after ":",
- * which has a sentence of its own when one is keyed `code.detail` (judge_answer:short_value).
+/** What the server recorded, in the candidate's language: a code, maybe with a detail after ":".
+ * A detail with a sentence of its own keyed `code.detail` shows that sentence (judge_answer:short_value).
+ * A message with {reason} takes the detail up to its next ":" as {detail}, and words what follows
+ * as a code of its own (linkedin_offer:562:linkedin_stopped).
  * Free text (an agent's words or error, a message stored before codes) shows as it is. */
 export function serverMessage(text: string, lookup: (key: string) => string | undefined): string {
-  const [code, ...detail] = text.split(":");
-  const own = detail.length ? lookup(`message.${code}.${detail.join(":")}`) : undefined;
-  return own ?? lookup(`message.${code}`)?.replace("{detail}", detail.join(":")) ?? text;
+  const [code, ...rest] = text.split(":");
+  const detail = rest.join(":");
+  const own = rest.length ? lookup(`message.${code}.${detail}`) : undefined;
+  if (own !== undefined) return own;
+  const message = lookup(`message.${code}`);
+  if (message === undefined) return text;
+  if (!message.includes("{reason}")) return message.replace("{detail}", detail);
+  const [first = "", ...reason] = rest;
+  return message.replace("{detail}", first).replace("{reason}", serverMessage(reason.join(":"), lookup));
+}
+
+/** The errors the server joined with "; " (the scan's), each worded and joined with a space;
+ * free text without a code is returned as it is. */
+export function serverMessages(text: string, lookup: (key: string) => string | undefined): string {
+  const parts = text.split("; ");
+  const worded = parts.map((part) => serverMessage(part, lookup));
+  return worded.every((part, i) => part === parts[i]) ? text : worded.join(" ");
 }

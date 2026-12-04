@@ -78,6 +78,96 @@ const lists = () => document.querySelectorAll("[role=listbox][id]").length;
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
+// A fictional Greenhouse board's step: dropdowns drawn as comboboxes that ignore the keyboard and
+// load their options 30 ms after a mouse press on the input (aria-controls is set once open), and
+// file fields named by their group, whose own label is the button's « Joindre ».
+const BOARD = `
+  <form action="/apply" method="post">
+    <label id="country-label" for="country">Pays *</label>
+    <div class="select__control"><input id="country" type="text" role="combobox" aria-haspopup="true"
+      aria-expanded="false" aria-labelledby="country-label"></div>
+    <label id="level-label" for="level">Niveau de français</label>
+    <div class="select__control"><input id="level" type="text" role="combobox" aria-haspopup="true"
+      aria-expanded="false" aria-labelledby="level-label"></div>
+    <div role="group" aria-labelledby="cv-label"><h3 id="cv-label">CV *</h3>
+      <label for="cv">Joindre</label><input id="cv" type="file" class="visually-hidden"></div>
+    <fieldset><legend>Lettre de motivation</legend>
+      <button type="button" id="attach">Joindre</button><input id="letter" type="file" class="visually-hidden"></fieldset>
+    <button id="send" type="submit">Envoyer ma candidature</button>
+  </form>`;
+const CHOICES: Record<string, string[]> = { country: ["France", "Belgique"], level: ["B2", "C1"] };
+
+function board() {
+  document.body.innerHTML = BOARD;
+  const site = { pressed: [] as string[], clicked: [] as string[], submits: 0 };
+  const form = document.querySelector("form")!;
+  form.addEventListener("submit", (e) => { if (!e.defaultPrevented) site.submits += 1; e.preventDefault(); });
+  document.addEventListener("click", (e) => site.clicked.push((e.target as HTMLElement).id), true);
+  const close = (input: Element) => {
+    document.getElementById(`${input.id}-listbox`)?.remove();
+    input.removeAttribute("aria-controls");
+    input.setAttribute("aria-expanded", "false");
+  };
+  for (const input of document.querySelectorAll<HTMLInputElement>("input[role=combobox]")) {
+    input.addEventListener("mousedown", () => {
+      site.pressed.push(input.id);
+      setTimeout(() => {
+        if (input.getAttribute("aria-expanded") === "true") return;
+        const list = document.createElement("div");
+        list.id = `${input.id}-listbox`;
+        list.setAttribute("role", "listbox");
+        for (const label of CHOICES[input.id]!) {
+          const option = document.createElement("div");
+          option.setAttribute("role", "option");
+          option.textContent = label;
+          option.addEventListener("click", () => { input.value = label; close(input); form.requestSubmit(); });
+          list.append(option);
+        }
+        document.body.append(list);
+        input.setAttribute("aria-controls", list.id);
+        input.setAttribute("aria-expanded", "true");
+      }, 30);
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") close(input); });
+  }
+  return site;
+}
+
+test("a combobox whose options load on a mouse press is read as a select with its options, and closed", async () => {
+  board();
+
+  const fields = await readForm(document);
+
+  expect(fields.slice(0, 2)).toEqual([
+    { label: "Pays", type: "select", required: true, options: ["France", "Belgique"], section: null },
+    { label: "Niveau de français", type: "select", required: false, options: ["B2", "C1"], section: null },
+  ]);
+  expect(document.querySelectorAll("[role=listbox]").length).toBe(0);
+});
+
+test("a file field is named by its group's heading or legend, not by its button's text", async () => {
+  board();
+
+  const fields = await readForm(document);
+
+  expect(fields.slice(2).map(({ label, type, required }) => ({ label, type, required }))).toEqual([
+    { label: "CV", type: "file", required: true },
+    { label: "Lettre de motivation", type: "file", required: false },
+  ]);
+});
+
+test("reading a Greenhouse-like board clicks no send button, picks no option and leaves every field empty", async () => {
+  const site = board();
+
+  await readForm(document);
+
+  expect(site.pressed).toEqual(["country", "level"]);
+  expect(site.clicked).not.toContain("send");
+  expect(site.clicked).not.toContain("attach");
+  expect(site.submits).toBe(0);
+  expect([...document.querySelectorAll<HTMLInputElement>("input")].map((input) => input.value)).toEqual(["", "", "", ""]);
+});
+
 test("capture opens each visible dropdown button, waits for its options, reads them and closes it with Escape", async () => {
   const site = tenant();
   expect(lists()).toBe(0); // drawn only once opened

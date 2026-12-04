@@ -65,7 +65,8 @@ export default function FinalValidationScreen({
     return () => { current = false; };
   }, [id]);
 
-  const waiting = review?.fill_again === true;
+  // A fill again in Chrome that failed keeps its ask until the next one (applai.form_filler): not waited for.
+  const waiting = review?.fill_again === true && review.fill_error === null;
   // A form filled again is reviewed again in reviewed: no problems nor error until it is done.
   const reviewing = !waiting && review?.state === "reviewed" && review.problems === null && review.review_error === null;
   useEffect(() => {
@@ -103,7 +104,7 @@ export default function FinalValidationScreen({
   // A form filled once, whose tab the candidate may have closed (applai.browser).
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
-  const canFillAgain = review !== null && !review.filled_in_chrome && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
   // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
   const canAuthorize = review !== null && ["reviewed", "form_checked", "validated"].includes(review.state);
 
@@ -281,14 +282,14 @@ export default function FinalValidationScreen({
             )}
             {canFillAgain && (
               <button
-                type="button" disabled={busy || review.fill_again} className={button}
+                type="button" disabled={busy || waiting} className={button}
                 onClick={() => run(() => api.fillAgain(id), () => {
                   // The extension (extension/wake.js) starts the fill now, not at its next alarm.
                   window.postMessage({ type: "applai-wake" }, window.location.origin);
                   setReview((old) => old && { ...old, fill_again: true, fill_error: null, send_authorized: false });
                 })}
               >
-                {t(review.fill_again ? "validation.resume_asked" : "validation.resume")}
+                {t(waiting ? "validation.resume_asked" : "validation.resume")}
               </button>
             )}
             {canDrop && !confirmDrop && (

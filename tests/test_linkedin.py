@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shlex
 import signal
 import sys
@@ -29,6 +30,7 @@ from applai.models import LinkedInRead, Offer, OfferState, StateChange
 from applai.orchestrator import Actor, move
 
 SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
+LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
 NOON = datetime(2026, 11, 20, 12, 0)
 POSTING = "Pivoine Analytics recrute un data engineer.\nPython, SQL."
 
@@ -158,12 +160,12 @@ def test_the_server_gives_the_offer_its_description(engine: Engine, server: Fict
 @pytest.mark.parametrize(
     ("job", "error"),
     [
-        (_job("  "), "LinkedIn gave no text for the offer"),
+        (_job("  "), "linkedin_no_text"),
         (
             _job("", {"error_type": "description_missing", "error_message": "Pas de texte"}),
-            "LinkedIn gave no text for the offer (description_missing)",
+            "linkedin_no_text:description_missing",
         ),
-        (None, "the LinkedIn MCP server could not read the offer"),
+        (None, "linkedin_not_read"),
     ],
 )
 def test_empty_text_or_a_failed_call_records_an_error_and_leaves_the_offer_new(
@@ -172,7 +174,7 @@ def test_empty_text_or_a_failed_call_records_an_error_and_leaves_the_offer_new(
     server.serve({"4000000001": job} if job else {})
     offer_id = _offer(engine, "4000000001")
 
-    assert _run(engine) == [f"offer {offer_id}: {error}"]
+    assert _run(engine) == [f"linkedin_offer:{offer_id}:{error}"]
 
     offer = _get(engine, offer_id)
     assert (offer.state, offer.description, offer.detail_error) == ("new", None, error)
@@ -185,7 +187,7 @@ def test_a_server_that_cannot_start_records_an_error(
     monkeypatch.setenv(COMMAND_VARIABLE, str(tmp_path / "absent-server"))
     offer_id = _offer(engine, "4000000001")
 
-    assert _run(engine) == [f"offer {offer_id}: the LinkedIn MCP server could not be started"]
+    assert _run(engine) == [f"linkedin_offer:{offer_id}:linkedin_not_started"]
     assert _get(engine, offer_id).state == "new"
 
 
@@ -323,7 +325,7 @@ def test_non_json_answer_records_an_error(engine: Engine, server: FictionalServe
     server.serve({"4000000001": "Update available: 4.31.0 is out."})
     offer_id = _offer(engine, "4000000001")
 
-    assert _run(engine) == [f"offer {offer_id}: the LinkedIn MCP server did not answer in JSON"]
+    assert _run(engine) == [f"linkedin_offer:{offer_id}:linkedin_not_json"]
 
     offer = _get(engine, offer_id)
     assert (offer.state, offer.description) == ("new", None)
@@ -338,11 +340,11 @@ def test_without_the_variable_linkedin_offers_stay_new_with_an_error_naming_it(
     errors = _run(engine)
 
     assert len(errors) == 1  # the variable is missing once, whatever the offers
-    assert COMMAND_VARIABLE in errors[0]
+    assert errors == ["linkedin_not_set"]
     for offer_id in (first, second):
         offer = _get(engine, offer_id)
         assert offer.state == "new"
-        assert COMMAND_VARIABLE in str(offer.detail_error)
+        assert offer.detail_error == "linkedin_not_set"
     with Session(engine) as session:
         assert session.scalars(select(LinkedInRead)).all() == []
 
@@ -414,9 +416,9 @@ def test_a_server_that_exits_after_the_first_read_is_started_again_on_the_third(
                 time.sleep(0.01)
 
     clock.on_sleep = exit_after_the_first_read
-    error = "the LinkedIn MCP server stopped"
+    error = "linkedin_stopped"
 
-    assert _run(engine, clock) == [f"offer {second}: {error}"]
+    assert _run(engine, clock) == [f"linkedin_offer:{second}:{error}"]
 
     states = [_get(engine, offer_id).state for offer_id in (first, second, third)]
     assert states == ["described", "new", "described"]
@@ -451,3 +453,14 @@ def test_a_run_with_no_linkedin_offer_to_read_starts_no_server(
     _run(engine)
 
     assert server.starts() == []
+
+
+def test_the_page_words_every_code_a_linkedin_error_can_carry_in_french_and_in_english():
+    source = Path(__file__).parents[1] / "src" / "applai"
+    codes = set(re.findall(r'"(linkedin_[a-z_]+)', (source / "linkedin.py").read_text()))
+    codes |= set(re.findall(r'"(linkedin_[a-z_]+)', (source / "scan.py").read_text()))
+
+    assert codes >= {"linkedin_not_set", "linkedin_not_read", "linkedin_offer", "linkedin_stopped"}
+    for language in ("fr", "en"):
+        words = json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))
+        assert [code for code in sorted(codes) if f"message.{code}" not in words] == []

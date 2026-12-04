@@ -3,6 +3,7 @@ import type { Card, Point, Quota } from "./api";
 import { useDemo } from "./demo";
 import FastApplyMark from "./FastApplyMark";
 import { ServiceLogo } from "./ServiceLogo";
+import { serverMessage } from "./server-message";
 import { serviceName } from "./service-state";
 import { useSettings } from "./settings";
 
@@ -266,7 +267,7 @@ export function ReviewCard({
   onReread: () => void;
   onClose?: () => void;
 }) {
-  const { t } = useSettings();
+  const { t, lookup } = useSettings();
   const demo = useDemo();
   return (
     <>
@@ -279,7 +280,7 @@ export function ReviewCard({
             </button>
           )}
           {card.rereading && <span role="status">{t("card.rereading")}</span>}
-          {card.reread_error && <span role="alert" className="text-minus">{t("card.rereadError", { reason: card.reread_error })}</span>}
+          {card.reread_error && <span role="alert" className="text-minus">{t("card.rereadError", { reason: serverMessage(card.reread_error, lookup) })}</span>}
         </div>
       )}
       {card.about && (
