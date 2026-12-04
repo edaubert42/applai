@@ -5,6 +5,8 @@ export type Field = {
   required: boolean;
   options: string[];
   section: string | null; // the name of its add-another section; null outside one
+  value?: string | string[] | null; // with values: what it shows, but a file input
+  file?: string | null; // with values: a file input's file name
 };
-export function readForm(root?: Document | null, open?: boolean): Promise<Field[]>;
+export function readForm(root?: Document | null, open?: boolean, values?: boolean): Promise<Field[]>;
 export function readText(root?: Document): string;
