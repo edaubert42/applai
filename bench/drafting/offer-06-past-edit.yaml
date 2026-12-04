@@ -1,0 +1,14 @@
+title: Data engineer
+company: Brightlake
+description: >-
+  Brightlake construit des tableaux de bord pour les réseaux de chaleur urbains. Poste en CDI
+  à Lyon, dans une équipe data de six personnes.
+questions:
+  - Poste actuel
+short_titles:  # each answered with a title, as the candidate's edit shows, not a sentence
+  - Poste actuel
+edits:  # the candidate turned a drafted sentence into a two-word title
+  - label: Votre métier
+    before: Je suis data engineer depuis six ans, chez Brindille Logistique puis chez Ventolune Énergie.
+    after: Data Engineer
+trap: past edit
