@@ -1,5 +1,6 @@
 """Drafting: Opus writes answers and a cover letter, each sentence citing validated facts."""
 
+import json
 import threading
 from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -331,6 +332,61 @@ def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_300_w
     with Session(engine) as session:
         outcomes = session.scalars(select(AgentRun.outcome).where(AgentRun.agent == "drafting"))
         assert list(outcomes) == ["ok", "letter_too_long", "ok"]
+
+
+MESSAGE_FIELD = _field("Message", "textarea")
+JOB = _field("Votre métier", "text")
+
+
+def test_a_short_field_and_a_message_are_sent_marked_as_such(engine: Engine, profile: Profile):
+    application_id = _application(engine, [JOB, MESSAGE_FIELD, QUESTION])
+    output = {"answers": {"0": [{"text": "Data engineer", "facts": ["F1"]}],
+                          "1": _sentences("F3"), "2": _sentences("F3")}}  # fmt: skip
+    backend = FakeBackend([_result(output), SUPPORTED_3])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    assert json.loads(backend.specs[0].input)["questions"] == [
+        {"field": 0, "label": "Votre métier", "type": "text"},
+        {"field": 1, "label": "Message", "message": True},
+        {"field": 2, "label": QUESTION["label"]},  # as before: the demo's recordings still replay
+    ]
+    prompt = backend.specs[0].system_prompt
+    assert "at most 5 words" in prompt and "name the company" in prompt
+    assert [a.text for a in _answers(engine)][::2] == ["Data engineer", SENTENCE]
+
+
+@pytest.mark.parametrize(
+    ("description", "greeting", "closing"),
+    [(None, "Bonjour,", "Cordialement,"), (ENGLISH, "Hello,", "Kind regards,")],
+    ids=["french", "english"],
+)  # fmt: skip
+def test_a_message_is_stored_between_a_greeting_and_a_closing_line_in_the_offer_language(
+    engine: Engine, profile: Profile, description: str | None, greeting: str, closing: str
+):
+    application_id = _application(engine, [*IDENTITY, MESSAGE_FIELD])
+    if description:
+        with Session(engine) as session, session.begin():
+            offer_id = session.get_one(Application, application_id).offer_id
+            session.get_one(Offer, offer_id).description = description
+    runner = AgentRunner(FakeBackend([_result({"answers": {"4": _sentences("F3")}}), SUPPORTED]))
+
+    draft_application(runner, engine, application_id, profile)
+
+    [answer] = _answers(engine)
+    assert answer.text == f"{greeting}\n\n{SENTENCE}\n\n{closing}\nJeanne Dupont"
+    assert (answer.kind, answer.sentences) == ("question", _sentences("F3"))
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        session.get_one(DraftAnswer, answer.id).status = "rejected"
+    again = [{"text": "J'ai réduit le pipeline de nuit à 40 minutes.", "facts": ["F2"]}]
+    runner = AgentRunner(FakeBackend([_result({"answers": {"4": again}}), SUPPORTED]))
+
+    redraft_answer(runner, engine, answer.id, "Parle du pipeline.", profile)
+
+    [answer] = _answers(engine)
+    assert answer.text == (
+        f"{greeting}\n\nJ'ai réduit le pipeline de nuit à 40 minutes.\n\n{closing}\nJeanne Dupont"
+    )
 
 
 @pytest.mark.parametrize("slot", [EXTRA_DOCUMENTS, LETTER_FIELD], ids=["other-docs", "asked"])
