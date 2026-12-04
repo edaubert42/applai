@@ -22,6 +22,7 @@ from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
+from test_agents import FakeCLI, _cli_reply  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai import form_reader, supervisor
 from applai.agents import (
@@ -30,6 +31,8 @@ from applai.agents import (
     AgentRunner,
     AgentSpec,
     AlreadyRunning,
+    Backend,
+    ClaudeCLI,
     FailureKind,
     FakeBackend,
     Usage,
@@ -86,7 +89,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _app(tmp_path: Path, backend: FakeBackend, address: str | None = ADDRESS) -> Any:
+def _app(tmp_path: Path, backend: Backend, address: str | None = ADDRESS) -> Any:
     http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
     watch = Watch(http=http, runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch)
@@ -415,6 +418,33 @@ def test_a_retry_reads_the_form_again_with_a_fresh_hook_state_and_clears_the_err
     assert [hook["state"]["tab"] for hook in backend.hooks] == [None, None]
     assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
         "chrome_not_connected", "ok"]  # fmt: skip
+
+
+def test_a_cli_run_without_the_token_that_still_finds_no_chrome_shows_it_and_retries_once(
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fictional-oauth-token")
+    (tmp_path / "cli").mkdir()
+    cli = FakeCLI(tmp_path / "cli")
+    cli.will(stdout=_cli_reply({"fields": [], "error": "chrome_not_connected"}))
+    application_id = _application(engine)
+    app = _app(tmp_path, ClaudeCLI(str(cli.executable)))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        [row] = client.get("/api/applications").json()["in_progress"]
+        retried = _retry(client, application_id)
+
+    application = _get(engine, application_id)
+    assert (row["form_agent_error"], retried) == ("form_agent_chrome", 202)
+    assert (application.state, application.form_fields) == ("created", None)
+    assert application.form_agent_error == "form_agent_chrome"
+    assert [run.outcome for run in trace(engine, application.offer_id).runs] == [
+        "chrome_not_connected", "chrome_not_connected"]  # fmt: skip
+    calls = cli.calls()
+    assert len(calls) == 2  # one run, then one for the click
+    assert ["CLAUDE_CODE_OAUTH_TOKEN" in call["env"] for call in calls] == [False, False]
 
 
 def test_a_retry_that_fails_again_records_the_new_code_keeps_the_state_and_is_safe_to_repeat(

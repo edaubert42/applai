@@ -28,6 +28,7 @@ or schema still replays it and the demo calls no model for it (recording_key).
 
 import hashlib
 import json
+import os
 import subprocess
 import threading
 import time
@@ -48,6 +49,9 @@ MAX_PARALLEL_AGENTS = 3
 CLI_TIMEOUT_S = 600.0
 CHROME_TIMEOUT_S = 900.0  # applai.chrome_hook: each call in the tab may wait 30 s for its lock
 CHROME_TOOLS = "mcp__claude-in-chrome__*"
+# Started with either, `claude -p --chrome` gets no Claude in Chrome tool: a run in Chrome
+# drops them, so the CLI uses the sign-in it keeps (`claude /login`); nothing else changes.
+CHROME_DROPPED_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 REPLAY_MAX_WAIT_S = 3.0  # a replay waits the recorded duration, at most this
 
 
@@ -402,12 +406,20 @@ class ClaudeCLI:
     def run_in_chrome(self, spec: AgentSpec, settings: Path) -> AgentResult:
         """Claude in Chrome's tools alone, built-in ones still off, and the hook of settings."""
         chrome = ["--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
-        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s)
+        env = {name: v for name, v in os.environ.items() if name not in CHROME_DROPPED_ENV}
+        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s, env)
 
-    def _call(self, spec: AgentSpec, command: list[str], timeout_s: float) -> AgentResult:
+    def _call(
+        self,
+        spec: AgentSpec,
+        command: list[str],
+        timeout_s: float,
+        env: dict[str, str] | None = None,  # None: the whole environment
+    ) -> AgentResult:
         try:
             done = subprocess.run(
                 command,
+                env=env,
                 input=spec.input,
                 capture_output=True,
                 text=True,
