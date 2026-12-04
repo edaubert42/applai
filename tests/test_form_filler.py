@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from test_form_reader import (  # type: ignore[import-not-found]
     CV,
     EXTENSION,
+    EXTENSION_ID,
     FORM,
     LINKEDIN,
     NAME,
@@ -32,7 +33,7 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 from applai import supervisor
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.chrome import STATE
-from applai.models import Application, StateChange, Supervision
+from applai.models import AgentRun, Application, StateChange, Supervision
 from applai.orchestrator import Actor, move
 from applai.trace import trace
 
@@ -247,8 +248,10 @@ def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
         _fills(client)
     app = _app(tmp_path, backend, ADDRESS)
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        with app.state.watch.runner.lock("form_filler", application_id=application_id + 1):
-            _fills(client)  # another run holds the agent: this one waits
+        runner = app.state.watch.runner
+        with (runner.lock("form_filler", application_id=application_id + 1),
+              runner.lock("form_filler", application_id=application_id + 2)):  # fmt: skip
+            _fills(client)  # two other runs hold the agent: this one waits
         waited = len(backend.hooks)
         _fills(client)
         failed = _get(engine, application_id).fill_error
@@ -330,3 +333,188 @@ def test_a_failure_after_the_run_returned_is_the_run_outcome_too_and_a_retry_is_
     assert (ran_before_retry, retried, application.state) == (1, 202, "filled")
     assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
         "unexpected", "ok"]  # fmt: skip
+
+
+_NOW = datetime.now(UTC).replace(tzinfo=None)
+
+
+def _setting(tmp_path: Path, line: str) -> None:
+    with (tmp_path / "settings.yaml").open("a") as settings:
+        settings.write(line)
+
+
+class Asking:
+    """While each agent works, the extension asks for fills again, the next minute's ask."""
+
+    def __init__(self) -> None:
+        self.client: TestClient | None = None
+        self.now = self.most = 0
+
+    def __call__(self, settings: Path) -> None:
+        assert self.client is not None
+        self.now += 1
+        self.most = max(self.most, self.now)
+        _fills(self.client)
+        self.now -= 1
+
+
+def _runs(engine: Engine, application_id: int) -> list[str]:
+    return [run.agent for run in trace(engine, _get(engine, application_id).offer_id).runs]
+
+
+@pytest.mark.parametrize(("line", "at_once"), [("", 2), ("filling_agents_max: 3\n", 3)])
+def test_at_most_n_agents_fill_at_once_and_the_next_application_waits_its_turn(
+    tmp_path: Path, engine: Engine, line: str, at_once: int
+):
+    _setting(tmp_path, line)
+    ids = [_checked(engine) for _ in range(at_once + 1)]
+    asking = Asking()
+    backend = Chrome(*[_filled()] * (at_once + 1), during=asking)
+
+    with _client(tmp_path, backend) as client:
+        asking.client = client
+        for application_id in ids:
+            _plan(client, application_id)
+        _fills(client)
+        last_waited = (_runs(engine, ids[-1]), _get(engine, ids[-1]).fill_error)
+        _fills(client)  # the agents are done: its turn
+
+    assert asking.most == at_once
+    assert [_runs(engine, i) for i in ids[:-1]] == [["form_filler"]] * at_once  # in their order
+    assert (last_waited, _runs(engine, ids[-1])) == (([], None), ["form_filler"])
+
+
+@pytest.mark.parametrize("decision", ["validate", "drop"])
+def test_no_agent_starts_while_m_applications_wait_for_final_validation_until_one_leaves(
+    tmp_path: Path, engine: Engine, decision: str
+):
+    waiting = [_application(engine, state=s) for s in
+               ("filled", "reviewed", "reviewed", "form_checked", "form_checked")]  # fmt: skip
+    application_id = _checked(engine)
+    backend = Chrome(_filled())
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        _fills(client)
+        held = (len(backend.hooks), _get(engine, application_id).fill_error)
+        body = {"reasons": ["salary"]} if decision == "drop" else None
+        decided = client.post(f"/api/applications/{waiting[-1]}/{decision}", json=body)
+        _fills(client)
+
+    assert held == (0, None)
+    assert (decided.status_code, len(backend.hooks)) == (204, 1)
+
+
+def test_an_agent_at_work_counts_against_the_cap_set_in_the_settings(
+    tmp_path: Path, engine: Engine
+):
+    _setting(tmp_path, "final_validation_max: 2\n")
+    _application(engine, state="reviewed")
+    first, second = _checked(engine), _checked(engine)
+    asking = Asking()
+    backend = Chrome(_filled(), during=asking)
+
+    with _client(tmp_path, backend) as client:
+        asking.client = client
+        _plan(client, first)
+        _plan(client, second)
+        _fills(client)  # one reviewed, one at work: the cap of 2 is reached
+
+    assert (asking.most, _runs(engine, first), _runs(engine, second)) == (1, ["form_filler"], [])
+
+
+def test_an_invalid_cap_setting_shows_on_the_application_and_a_retry_once_fixed_fills_it(
+    tmp_path: Path, engine: Engine
+):
+    _setting(tmp_path, "filling_agents_max: 0\n")
+    application_id = _checked(engine)
+    backend = Chrome(_filled())
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        _fills(client)
+        [row] = client.get("/api/applications").json()["in_progress"]
+        ran = len(backend.hooks)
+        (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+        retried = _plan(client, application_id)
+        _fills(client)
+
+    assert (row["state"], row["fill_error"], ran) == ("answers_checked", "fill_agent_settings", 0)
+    assert (retried, len(backend.hooks)) == (202, 1)
+    for language in ("fr", "en"):
+        words = json.loads((LOCALES / f"{language}.json").read_text())
+        assert "message.fill_agent_settings" in words
+
+
+def test_a_failed_write_of_the_settings_error_leaves_no_lock_and_a_retry_fills(
+    tmp_path: Path, engine: Engine
+):
+    _setting(tmp_path, "filling_agents_max: 0\n")
+    application_id = _checked(engine)
+    backend = Chrome(_filled())
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER no_error BEFORE UPDATE OF fill_error ON applications "
+            "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+        )
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        with pytest.raises(Exception, match="disk full"):
+            _fills(client)
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TRIGGER no_error")
+        (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+        _fills(client)
+
+    assert (
+        _get(engine, application_id).fill_error != "fill_agent_settings",
+        len(backend.hooks),
+    ) == (True, 1)
+
+
+def test_the_board_says_each_application_s_agent_state(tmp_path: Path, engine: Engine):
+    running, waiting = _checked(engine), _checked(engine)
+    to_validate = _application(engine, state="reviewed", read_in_chrome_at=_NOW)
+    by_extension = _checked(engine, read=False)
+    seen: list[dict[int, str | None]] = []
+    client = _client(tmp_path, Chrome(_filled(), during=lambda _: seen.append(states())))
+
+    def states() -> dict[int, str | None]:
+        board = client.get("/api/applications").json()
+        return {row["id"]: row["agent_state"] for group in board.values() for row in group}
+
+    with client:
+        for application_id in (running, waiting, by_extension):
+            _plan(client, application_id)
+        _fills(client)
+
+    assert seen == [{running: "running", waiting: "waiting", to_validate: "to_validate",
+                     by_extension: None}]  # fmt: skip
+
+
+def test_one_application_never_has_two_agents_and_a_retry_after_a_crash_starts_one(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine, fill_plan=[])
+    with Session(engine) as session, session.begin():  # ApplAI stopped during its run
+        session.add(AgentRun(user_id=1, offer_id=_get(engine, application_id).offer_id,
+                             application_id=application_id, agent="form_filler", model="m",
+                             started_at=_NOW, duration_ms=0,
+                             outcome="running"))  # fmt: skip
+    asking = Asking()
+    backend = Chrome(_filled(), _filled(), during=asking)
+
+    with _client(tmp_path, backend) as client:
+        asking.client = client
+        crashed = _get(engine, application_id).fill_error
+        _fills(client)
+        retried = [_plan(client, application_id), _plan(client, application_id)]
+        _fills(client)
+        _fills(client)
+
+    assert (crashed, retried) == ("interrupted_filling", [202, 202])
+    assert (asking.most, len(backend.hooks)) == (1, 1)
+    assert _runs(engine, application_id) == ["form_filler", "form_filler"]  # the crashed one

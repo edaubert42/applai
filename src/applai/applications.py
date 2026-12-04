@@ -8,6 +8,7 @@ progress, with its Notion status as written; no status is guessed to mean sent o
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, field_serializer
@@ -25,6 +26,30 @@ _WAITING = (_S.DRAFTED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 _IN_PROGRESS = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED, _S.FILLED)
 # The states with a filled form in a tab, waiting for the candidate's last click.
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
+# The states of a filled form waiting for final validation: it caps the filling agents.
+TO_VALIDATE = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED)
+FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form_filler)
+AgentState = Literal["waiting", "running", "to_validate"]
+
+
+def fill_agent_waiting(application: Application) -> bool:
+    """Whether the form_filler agent is to fill the application: read in Chrome, planned, and
+    no failure since."""
+    return (
+        application.state == _S.ANSWERS_CHECKED
+        and application.read_in_chrome_at is not None
+        and application.fill_plan is not None
+        and application.fill_error is None
+    )
+
+
+def _agent_state(application: Application, running: str | None) -> AgentState | None:
+    """Where the form_filler agent stands on an application whose form was read in Chrome."""
+    if fill_agent_waiting(application):
+        return "running" if running == FORM_FILLER else "waiting"
+    if application.read_in_chrome_at is not None and application.state in TO_VALIDATE:
+        return "to_validate"
+    return None
 
 
 class Blocked(BaseModel):
@@ -61,6 +86,7 @@ class Row(BaseModel):
     send_error: str | None = None  # why the extension could not send it (applai.browser)
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     running: str | None = None  # the agent running on it now (AgentRunner.running)
+    agent_state: AgentState | None = None  # the form_filler agent's, read in Chrome only
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
@@ -160,6 +186,7 @@ def board(
                 send_error=application.send_error,
                 offer_closed=offer.closed_at is not None,
                 running=(running or {}).get(application.id),
+                agent_state=_agent_state(application, (running or {}).get(application.id)),
                 blocked=(blocked or {}).get(application.id),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),

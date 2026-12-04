@@ -394,6 +394,22 @@ describe("the Applications dashboard", () => {
     expect(within(rows[1] as HTMLElement).queryByText(/^(Tab|Onglet) /)).toBeNull();
   });
 
+  it("shows where the agent filling in Chrome stands on each application, in French", async () => {
+    const waiting = aRow({ id: 1, offer_id: 1, title: "Chef de quai", state: "answers_checked", agent_state: "waiting" });
+    const running = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "answers_checked", running: "form_filler", agent_state: "running" });
+    const toValidate = aRow({ id: 3, offer_id: 3, title: "Cariste", state: "reviewed", agent_state: "to_validate" });
+    const byExtension = aRow({ id: 4, offer_id: 4, title: "Préparateur", state: "answers_checked" });
+    await openScreen(applicationsRoutes({ in_progress: [waiting, running, byExtension], waiting: [toValidate] }), "fr");
+
+    const card = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
+    expect(card("Chef de quai").getByText(/en attente$/)).toBeTruthy();
+    expect(card("Magasinier").getByRole("status").textContent).toMatch(/en cours$/);
+    expect(card("Magasinier").queryByText(fr["applications.running.form_filler"])).toBeNull();
+    expect(card("Cariste").getByText(/à valider$/)).toBeTruthy();
+    expect(card("Préparateur").queryByText(/^Remplissage dans Chrome/)).toBeNull();
+    expect([fr["applications.agent.waiting"], fr["applications.agent.running"], fr["applications.agent.to_validate"]].map((words) => words.split(" : ")[1])).toEqual(["en attente", "en cours", "à valider"]);
+  });
+
   it("says the tabs in French as the issue words them", () => {
     expect([fr["applications.tab.open"], fr["applications.tab.closed"]]).toEqual(["Onglet ouvert", "Onglet fermé"]);
     expect([en["applications.tab.open"], en["applications.tab.closed"]]).toEqual(["Tab open", "Tab closed"]);

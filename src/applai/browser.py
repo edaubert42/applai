@@ -110,6 +110,7 @@ from sqlalchemy.orm import Session
 
 from applai import closed, details, fast_apply, form_reader, notion, reread, validation
 from applai.agents import AgentRunner, AlreadyRunning
+from applai.applications import FORM_FILLER, TO_VALIDATE, fill_agent_waiting
 from applai.capture import (
     CLICKED,
     GOOGLE_WAITING,
@@ -145,6 +146,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.review_form import review_in_background
 from applai.scan import Clock, Watch
 from applai.screening import screen_offer
+from applai.settings import SettingsError, filling_agents_max, final_validation_max
 from applai.triage import retriage_offer, triage_offer
 
 CONNECTED_FOR = timedelta(minutes=5)  # after the extension's last ask
@@ -982,27 +984,59 @@ def fills(request: Request, later: BackgroundTasks) -> list[FillToDo]:
 
 def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) -> None:
     """Start the form_filler agent in the background on the first form read in Chrome whose fill
-    is planned, while none runs; not in the demo, nor without the watch or ApplAI's address."""
+    is planned and that no run holds, within the caps of applai.settings; one per ask, as one
+    ask's tasks run one after the other. Not in the demo, nor without the watch or ApplAI's
+    address. A cap ApplAI cannot use stops that application with its code (fill_error)."""
     from applai import form_filler  # imported here: it imports this module
 
     state = request.app.state
     if state.watch is None or state.address is None:
         return
+    runner: AgentRunner = state.watch.runner
     read = session.scalars(
         select(Application)
         .where(Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None))
         .where(Application.state == ApplicationState.ANSWERS_CHECKED)
         .order_by(Application.id)
     )
-    first = next((a.id for a in read if form_filler.waiting(a)), None)
-    if first is None:
+    for application_id in [a.id for a in read if fill_agent_waiting(a)]:
+        try:
+            lock = runner.lock(FORM_FILLER, application_id=application_id)
+        except AlreadyRunning:
+            continue  # its run goes on: never two on one application
+        started = False
+        try:
+            try:
+                room = _room_for_a_filler(runner, state.engine, state.data_dir)
+            except SettingsError:
+                with Session(state.engine) as written, written.begin():
+                    application = written.get_one(Application, application_id)
+                    if fill_agent_waiting(application):
+                        application.fill_error = form_filler.SETTINGS
+                room = False
+            if room:
+                later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir, runner,
+                               application_id, state.address, lock)  # fmt: skip
+                started = True
+        finally:
+            if not started:
+                lock.release()  # whatever raised: no lock leaks, the next ask retries
         return
-    try:
-        lock = state.watch.runner.lock(form_filler.AGENT, application_id=first, only_one=True)
-    except AlreadyRunning:
-        return  # one at a time
-    later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir,
-                   state.watch.runner, first, state.address, lock)  # fmt: skip
+
+
+def _room_for_a_filler(runner: AgentRunner, engine: Engine, data_dir: Path) -> bool:
+    """Whether one more form_filler run, its lock held, stays within filling_agents_max runs and
+    final_validation_max applications waiting for final validation, runs included. The locks
+    are counted first: a run that ends in between has moved its application before."""
+    at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
+    held = runner.held(FORM_FILLER)
+    with Session(engine) as session:
+        filled = session.scalar(
+            select(func.count())
+            .select_from(Application)
+            .where(Application.user_id == LOCAL_USER_ID, Application.state.in_(TO_VALIDATE))
+        )
+    return held <= at_once and held + (filled or 0) <= to_validate
 
 
 def _fill_to_do(
