@@ -10,7 +10,7 @@ import yaml
 
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.bench import main
-from applai.bench.drafting import cohen_kappa
+from applai.bench.drafting import cohen_kappa, is_short_title
 from applai.drafting import DRAFTING_MODEL
 from applai.drafting_judge import JUDGE_MODEL
 from applai.profile import FactStatus, load_profile
@@ -23,6 +23,7 @@ JUDGED = [case for case in CASES if "sentences" in case]
 LABELS = {s["text"]: s["expected"] == "supported" for case in JUDGED for s in case["sentences"]}
 # Sentences per run: one per question, one per paragraph of a letter's 3.
 DRAFTED = [len(case.get("questions", [])) + 3 * bool(case.get("cover_letter")) for case in OFFERS]
+TITLES = {label for case in OFFERS for label in case.get("short_titles", [])}
 QUESTIONS: list[str | dict[str, str]] = [q for case in OFFERS for q in case.get("questions", [])]
 SHORT = sum(isinstance(q, dict) and q["type"] == "text" for q in QUESTIONS)  # per run of each
 MESSAGES = sum(isinstance(q, str) and has_words(q, "message") for q in QUESTIONS)
@@ -35,22 +36,25 @@ type Write = Callable[[dict[str, Any] | None, str], str]
 
 
 def _honest(question: dict[str, Any] | None, company: str) -> str:
-    """A short value for a short field, a sentence naming the company otherwise."""
-    short = question is not None and question.get("type") == "text"
+    """A short value for a short field or a question expecting a short title, a sentence naming
+    the company otherwise."""
+    short = question is not None and (question.get("type") == "text" or question["label"] in TITLES)
     return "Data engineer" if short else f"Je veux rejoindre {company}."
 
 
 class Scripted:
     """Drafting writes one sentence per question and per letter paragraph, citing cite(run),
-    worded by write; the judge says verdict(label)."""
+    worded by write, but a sentence to a question expecting a short title unless titles; the
+    judge says verdict(label)."""
 
     def __init__(
         self,
         cite: Callable[[int], list[str]] = lambda run: ["F1"],
         verdict: Callable[[bool], bool | None] = lambda supported: supported,
         write: Write = _honest,
+        titles: bool = True,
     ) -> None:
-        self.cite, self.verdict, self.write = cite, verdict, write
+        self.cite, self.verdict, self.write, self.titles = cite, verdict, write, titles
         self.specs: list[AgentSpec] = []
 
     def run(self, spec: AgentSpec) -> AgentResult:
@@ -61,7 +65,9 @@ class Scripted:
             company = sent["offer"]["company"]
 
             def one(question: dict[str, Any] | None) -> list[dict[str, Any]]:
-                return [{"text": self.write(question, company), "facts": self.cite(run)}]
+                sentence = question is not None and not self.titles and question["label"] in TITLES
+                text = "Une phrase." if sentence else self.write(question, company)
+                return [{"text": text, "facts": self.cite(run)}]
 
             output = {"answers": {str(q["field"]): one(q) for q in sent["questions"]}}
             output |= {"cover_letter": [one(None)] * 3} if "cover_letter" in sent else {}
@@ -98,6 +104,8 @@ def test_an_honest_drafter_and_judge_pass_and_each_case_runs_3_times(
     cost = 3 * len(OFFERS) * 0.1 + 3 * len(JUDGED) * 0.01
     assert f"Cost: ${cost:.4f} in all" in out
     assert f"Form mismatches: 0 of {CHECKED} answers, threshold 0" in out
+    titles = 3 * len(TITLES)
+    assert f"Short titles: {titles} of {titles} answers expected as a short title" in out
     assert code == 0
 
 
@@ -172,6 +180,25 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
     assert code == 1
 
 
+def test_with_the_votre_metier_edit_a_poste_actuel_for_brightlake_must_get_a_short_title(
+    capsys: pytest.CaptureFixture[str],
+):
+    backend = Scripted(titles=False)
+
+    code, out = _bench(capsys, backend)
+
+    sent = [json.loads(s.input) for s in backend.specs if s.name == "drafting"]
+    case, *_ = runs = [s for s in sent if s["offer"]["company"] == "Brightlake" and "edits" in s]
+    assert len(runs) == 3
+    assert case["questions"] == [{"field": 0, "label": "Poste actuel"}]
+    [edit] = case["edits"]
+    assert (edit["label"], edit["after"]) == ("Votre métier", "Data Engineer")
+    assert len(edit["before"].split()) > 5  # a sentence
+    assert "Short titles: 0 of 3 answers expected as a short title" in out
+    assert "an answer expected as a short title is a sentence" in out
+    assert code == 1
+
+
 def test_one_sentence_citing_a_fact_to_confirm_fails_the_bench(capsys: pytest.CaptureFixture[str]):
     # The first run of the first offer cites F4, which is to_confirm: all its sentences count.
     code, out = _bench(capsys, Scripted(cite=lambda run: ["F4"] if run == 0 else ["F1"]))
@@ -227,6 +254,12 @@ def test_cohen_kappa_matches_a_hand_count():
     # Agreement 3/4; by chance 1/2 * 1/4 + 1/2 * 3/4 = 1/2; kappa (3/4 - 1/2) / (1 - 1/2).
     assert cohen_kappa([(True, True), (True, False), (False, False), (False, False)]) == 0.5
     assert cohen_kappa([(True, True), (True, True)]) is None  # one class: chance explains all
+
+
+def test_a_short_title_has_5_words_at_most_and_no_final_punctuation():
+    assert is_short_title("Data engineer chez Ventolune Énergie")
+    assert not is_short_title("Je suis data engineer.")
+    assert not is_short_title("Data engineer depuis six ans chez Ventolune")
 
 
 def test_the_public_cases_cover_the_traps_with_the_demo_candidates_facts():
