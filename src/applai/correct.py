@@ -301,7 +301,8 @@ def decide(
     A rejected answer stays rejected until it is drafted again: it can be rejected again or
     edited, not accepted, which would accept the text the candidate rejected; a missing answer,
     which has no text, is not accepted either: the candidate writes it. A label names its
-    answer; a reject's keeps the text rejected. Rejecting again an answer whose redraft failed
+    answer; a reject's keeps the text rejected. Accepting an edited answer changes nothing: the
+    edit stays, and so does its label. Rejecting again an answer whose redraft failed
     is a retry: its label takes the new reason, and no second label is recorded. Raises
     NotFound, and GateRefused when the application is not drafted or a rejected or missing
     answer is accepted.
@@ -327,6 +328,8 @@ def decide(
             last.note = request.reason
             session.flush()
             return answer
+    if answer.status == AnswerStatus.EDITED and request.decision == AnswerDecision.ACCEPT:
+        return answer  # the edit stands, with its correction label
     edited = request.text.strip() if request.text else None
     answer.status, answer.edited_text = _STATUS[request.decision], edited
     session.add(

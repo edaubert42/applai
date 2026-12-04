@@ -203,6 +203,16 @@ describe("deciding on an answer", () => {
     ]);
   });
 
+  it("does not offer Accept on an answer shown Modifiée: the edit stands", async () => {
+    const edited = anAnswer({ status: "edited", edited_text: "Ingénieur IA" });
+    const { words } = await openCorrect({}, "fr", aDraft([edited]));
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    expect(question.getByText(words["correct.status.edited"])).toBeTruthy();
+    expect(question.queryByRole("button", { name: words["correct.accept"] })).toBeNull();
+    expect(question.getByRole("button", { name: words["correct.edit"] })).toBeTruthy();
+  });
+
   it("shows a missing answer's reason and a text box, and sends the text the candidate writes", async () => {
     const reason = "Les faits ne donnent pas de date de début.";
     const missing = anAnswer({ sentences: [], text: "", status: "missing", missing: reason });
