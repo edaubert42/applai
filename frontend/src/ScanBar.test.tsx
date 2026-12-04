@@ -227,6 +227,49 @@ describe("the offers of the last 24 hours", () => {
   });
 });
 
+describe("LinkedIn errors, in French", () => {
+  const ENGLISH = /MCP server stopped|calls failed|could not read|no text|daily limit|did not answer|not started|failed \(/i;
+  const errors = [
+    "linkedin_offer:562:linkedin_stopped",
+    "linkedin_offer:563:linkedin_failed:ValueError",
+    "linkedin_offer:564:linkedin_no_text:description_missing",
+    "linkedin_scan_stopped:3",
+    "linkedin_not_set",
+    "linkedin_reads_stopped:OperationalError",
+  ];
+
+  it("words each LinkedIn error of the last scan in the scan bar", async () => {
+    const scan = aScan({ last_scan: { ...aScan().last_scan!, errors } });
+    fakeApi({ ...reviewRoutes({}, scan), ...servicesRoutes() });
+    render(<App />);
+
+    const items = (await scanBar().findAllByRole("listitem")).map((item) => item.textContent);
+    expect(items).toEqual([
+      "LinkedIn, offre 562 : Le service LinkedIn MCP s’est arrêté.",
+      "LinkedIn, offre 563 : Le service LinkedIn MCP a échoué (ValueError).",
+      "LinkedIn, offre 564 : LinkedIn n’a donné aucun texte pour l’offre.",
+      fill(fr["message.linkedin_scan_stopped"], { detail: "3" }),
+      fr["message.linkedin_not_set"],
+      "LinkedIn : les lectures se sont arrêtées (OperationalError).",
+    ]);
+    expect(items.some((item) => ENGLISH.test(item ?? ""))).toBe(false);
+  });
+
+  it("words the LinkedIn errors the scan service joins in the recent errors", async () => {
+    const scan = aService({ id: "scan", state: "red", last_error: errors.slice(0, 4).join("; "), last_error_at: "2026-11-22T09:30:00Z" });
+    openReview({ applai: [scan] });
+
+    fireEvent.click(await header().findByRole("button", { name: CHIP }));
+
+    const [item] = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
+    expect(item?.textContent).toContain(
+      "LinkedIn, offre 562 : Le service LinkedIn MCP s’est arrêté. LinkedIn, offre 563 : Le service LinkedIn MCP a échoué (ValueError).",
+    );
+    expect(item?.textContent).toContain(fill(fr["message.linkedin_scan_stopped"], { detail: "3" }));
+    expect(ENGLISH.test(item?.textContent ?? "")).toBe(false);
+  });
+});
+
 describe("the scan bar while a scan runs", () => {
   it("outlines the active service thickly, the others used thinly, and an Outlook that has no count", async () => {
     let running = true;

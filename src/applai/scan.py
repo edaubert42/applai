@@ -242,9 +242,9 @@ def _read_linkedin(
                 session, lambda: _utc(clock()), sleep, user_id, on_progress, stop, described
             )
     except Exception as error:
-        errors.append(f"LinkedIn: the reads stopped: {_plain(error)}.")  # the read ones stay
+        errors.append(f"linkedin_reads_stopped:{_plain(error)}")  # the read ones stay
         return
-    errors.extend(f"LinkedIn: {error}." for error in describing.errors)
+    errors.extend(describing.errors)  # codes, worded by the page
 
 
 def _offers(engine: Engine, state: OfferState, user_id: int) -> list[int]:

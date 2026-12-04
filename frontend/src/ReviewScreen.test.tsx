@@ -141,6 +141,14 @@ describe("a card", () => {
     expect(screen.queryByRole("button", { name: fr["card.reread"] })).toBeNull();
   });
 
+  it("words a LinkedIn code of the last failed read in French", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ can_reread: true, reread_error: "linkedin_stopped" })] }));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      fill(fr["card.rereadError"], { reason: fr["message.linkedin_stopped"] }),
+    );
+  });
+
   it("says why the last read failed, and that the extension is not connected when refused", async () => {
     const failed = aCard({ can_reread: true, reread_error: "the page answered HTTP 404" });
     await openScreen(reviewRoutes({ to_review: [failed] }));
