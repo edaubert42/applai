@@ -539,16 +539,83 @@ test("the screenshot is taken once the first filled control is in view, and of t
   assert.deepEqual(calls.find(([k]) => k === "view"), ["view", 9]);
 });
 
-test("a fill whose view shows no filled control, or whose capture fails, is reported as no_screenshot and posts no form", async () => {
+const NOT_FILLED = { ...SENT, body: JSON.stringify({ reason: "not_filled" }) };
+
+test("a fill that enters no field is reported as not_filled, never no_screenshot, and its tab is closed", async () => {
+  for (const fills of [[{ application_id: 12, url: LEVER, actions: PLAN }], RESUME]) {
+    const calls = await fillFormsWith(fills, { filled: [] });
+
+    assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NOT_FILLED]);
+    assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
+    assert.equal(calls.some(([k]) => k === "capture"), false); // nothing to photograph
+    assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]); // nothing filled: nothing to check
+  }
+});
+
+test("a fill that entered fields but is not photographed is reported as no_screenshot and posts no form", async () => {
   for (const options of [{ inView: false }, { captureError: true }]) {
     const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], options);
 
     assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
     assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
-    assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]); // a failed fill leaves no tab open
   }
   const again = await fillFormsWith(RESUME, { inView: false });
   assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
+});
+
+test("a form filled but not photographed keeps its tab, in the ApplAI group, for the candidate to check", async () => {
+  for (const options of [{ inView: false }, { captureError: true }]) {
+    const calls = []; // raw: fillFormsWith drops the group marks
+    const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
+      ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
+      : new Response(null, { status: 204 }));
+    await fillForms(fetch, fillChromeWith(calls, options), async () => {});
+
+    assert.equal(calls.some(([k]) => k === "close"), false);
+    assert.deepEqual(calls.filter(([k]) => k === "group").map(([, , tabIds]) => tabIds), [[9]]);
+  }
+});
+
+test("a retry after a form filled but not photographed fills a new tab, never the same tab twice", async () => {
+  const calls = [];
+  const stored = new Map(); // what the extension keeps between two asks
+  const chrome = fillChromeWith(calls, { captureError: true });
+  chrome.storage.local = {
+    get: async (key) => (stored.has(key) ? { [key]: stored.get(key) } : {}),
+    set: async (items) => Object.entries(items).forEach(([key, value]) => stored.set(key, value)),
+    remove: async (key) => stored.delete(key),
+  };
+  const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
+    ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
+    : new Response(null, { status: 204 }));
+
+  await fillForms(fetch, chrome, async () => {});
+  await fillForms(fetch, chrome, async () => {});
+
+  assert.deepEqual(calls.filter(([k]) => k === "open").length, 2);
+  const filledIn = calls.filter(([k, target, func]) => k === "run" && func === fillForm).map(([, target]) => target.tabId);
+  assert.deepEqual(filledIn, [9, 10]);
+});
+
+test("a tab kept at a sign-in page, filled but not photographed, is not reused by the retry", async () => {
+  const calls = [];
+  const stored = new Map([["page-tab:12", { tabId: 7, page: 1 }]]); // the candidate signed in there
+  const chrome = fillChromeWith(calls, { captureError: true });
+  chrome.storage.local = {
+    get: async (key) => (stored.has(key) ? { [key]: stored.get(key) } : {}),
+    set: async (items) => Object.entries(items).forEach(([key, value]) => stored.set(key, value)),
+    remove: async (key) => stored.delete(key),
+  };
+  const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
+    ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
+    : new Response(null, { status: 204 }));
+
+  await fillForms(fetch, chrome, async () => {});
+  await fillForms(fetch, chrome, async () => {});
+
+  const filledIn = calls.filter(([k, , func]) => k === "run" && func === fillForm).map(([, target]) => target.tabId);
+  assert.deepEqual(filledIn, [7, 9]);
+  assert.equal(calls.some(([k]) => k === "close"), false);
 });
 
 test("fillForms reports load or host errors", async () => {

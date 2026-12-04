@@ -447,6 +447,30 @@ def test_a_fill_posted_without_a_screenshot_is_refused_shown_and_a_retry_fills_o
 
 
 @pytest.mark.parametrize(
+    ("reason", "says"),
+    [("not_filled", "aucun champ"), ("no_screenshot", "son onglet reste ouvert")],
+)  # fmt: skip
+def test_a_fill_that_entered_nothing_and_one_not_photographed_each_show_their_own_message(
+    data_dir: Path, engine: Engine, reason: str, says: str
+):
+    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
+    fr = json.loads((Path(__file__).parents[1] / "frontend/src/locales/fr.json").read_text("utf8"))
+
+    with _client(data_dir) as client:
+        failed = client.post(f"/api/browser/fills/{application_id}/failure",
+                             json={"reason": reason}, headers=EXTENSION)  # fmt: skip
+        waiting = client.get("/api/browser/fills", headers=EXTENSION).json()
+        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
+                 if r["id"] == application_id]  # fmt: skip
+
+    assert (failed.status_code, waiting) == (204, [])  # not filled again before the next scan
+    assert (row["state"], row["fill_error"]) == ("answers_checked", f"fill_{reason}")
+    assert says in fr[f"message.{row['fill_error']}"]
+    other = "no_screenshot" if reason == "not_filled" else "not_filled"
+    assert fr[f"message.fill_{reason}"] != fr[f"message.fill_{other}"]
+
+
+@pytest.mark.parametrize(
     "origin", ["https://evil.example", "chrome-extension://" + "a" * 32, "http://127.0.0.1"],
     ids=["another-site", "another-extension", "the-app-itself"],
 )  # fmt: skip

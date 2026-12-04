@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplAI",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "description": "Reads offer pages and forms, and fills waiting forms with this Chrome's session. Never sends.",
   "permissions": ["alarms", "scripting", "storage", "tabGroups"],
   "host_permissions": [
