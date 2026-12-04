@@ -23,7 +23,7 @@ from applai.cv_tailoring import GENDER_MARKER, chosen_source
 from applai.drafting import COVER_LETTER, AnswerStatus
 from applai.filling import CV, Slot
 from applai.letter import letter_subject
-from applai.models import Application, DraftAnswer, Offer
+from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.sent import SentAnswers, sent_answers, sent_slots
@@ -93,6 +93,14 @@ class ReviewedField(BaseModel):
     slot: Literal["cv", "cover_letter"] | None = None
 
 
+class SentCorrection(BaseModel):
+    """A field changed in the tab before the extension sent it; sent none: not read (#556)."""
+
+    label: str
+    filled: str
+    sent: str | None
+
+
 class FormReview(BaseModel):
     application_id: int
     offer_id: int
@@ -107,6 +115,8 @@ class FormReview(BaseModel):
     has_screenshot: bool
     send_authorized: bool = False
     send_error: str | None = None
+    send_corrections: list[SentCorrection] = []
+    send_read_error: str | None = None  # the tab was not read before the send
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     fill_error: str | None = None  # why the last fill, or fill again, failed (applai.browser)
     fill_again: bool = False  # asked, and the extension has not reported it yet
@@ -324,6 +334,12 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
+        send_corrections=[
+            SentCorrection(label=c.label, filled=c.filled, sent=c.sent)
+            for c in session.scalars(select(SendCorrection).where(
+                SendCorrection.application_id == app.id).order_by(SendCorrection.id))
+        ],
+        send_read_error=app.send_read_error,
         offer_closed=offer.closed_at is not None,
         fill_error=app.fill_error, fill_again=app.fill_again_at is not None,
         filled_in_chrome=app.read_in_chrome_at is not None,

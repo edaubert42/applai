@@ -24,6 +24,7 @@ import json
 import re
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, NoReturn
@@ -35,7 +36,16 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock, l
 from applai.cv import offer_language
 from applai.cv_tailoring import store, tailor_cv
 from applai.drafting_judge import judge_answers
-from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange, WritingRule
+from applai.models import (
+    AgentRun,
+    Application,
+    DraftAnswer,
+    Label,
+    Offer,
+    SendCorrection,
+    StateChange,
+    WritingRule,
+)
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
 from applai.scan import local_now
@@ -220,25 +230,42 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
 
 def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
     """The candidate's last EDITS edits, newest first, as Drafting's input receives them: each
-    answer whose edit stands, with its field's label, the text drafted and the candidate's.
+    answer whose edit stands, with its field's label, the text drafted and the candidate's, and
+    each field changed in the tab before a send, with the value filled and the value sent.
 
     An answer rejected or drafted again since its edit is not one, nor one the candidate wrote
-    with nothing drafted (missing, or cleared); an application dropped keeps its edits.
+    with nothing drafted (missing, or cleared), nor a field the read before the send did not
+    find; an application dropped keeps its edits.
     """
     edited = (  # the answer's last edit label; none from before migration 0027
         select(func.max(Label.id))
         .where(Label.answer_id == DraftAnswer.id, Label.decision == AnswerStatus.EDITED)
         .scalar_subquery()
     )
+    edited_at = (
+        select(func.max(Label.created_at))
+        .where(Label.answer_id == DraftAnswer.id, Label.decision == AnswerStatus.EDITED)
+        .scalar_subquery()
+    )
     query = (
-        select(DraftAnswer)
+        select(DraftAnswer, edited_at)
         .where(DraftAnswer.user_id == user_id, DraftAnswer.status == AnswerStatus.EDITED,
                DraftAnswer.text != "", DraftAnswer.edited_text.is_not(None))
         .order_by(edited.desc().nulls_last(), DraftAnswer.id.desc())
         .limit(EDITS)
     )  # fmt: skip
-    return [{"label": answer.label, "before": answer.text, "after": answer.edited_text or ""}
-            for answer in session.scalars(query)]  # fmt: skip
+    answers = [(at, {"label": answer.label, "before": answer.text, "after": answer.edited_text or ""})
+               for answer, at in session.execute(query)]  # fmt: skip
+    changed = (  # in the tab before the send (applai.validation.record_send_corrections)
+        select(SendCorrection)
+        .where(SendCorrection.user_id == user_id, SendCorrection.sent.is_not(None))
+        .order_by(SendCorrection.id.desc())
+        .limit(EDITS)
+    )
+    sent = [(c.created_at, {"label": c.label, "before": c.filled, "after": c.sent or ""})
+            for c in session.scalars(changed)]  # fmt: skip
+    edits = sorted([*answers, *sent], key=lambda pair: pair[0] or datetime.min, reverse=True)
+    return [edit for _, edit in edits[:EDITS]]
 
 
 def drafting_spec(

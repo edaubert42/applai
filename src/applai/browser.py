@@ -106,7 +106,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -1255,17 +1255,44 @@ def sends(request: Request) -> list[SendToDo]:
         return [SendToDo(application_id=a.id, url=a.form_url) for a in rows if a.form_url]
 
 
+class FieldShown(BaseModel):
+    """One field as the tab showed it just before the send (extension/forms.js readForm)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(max_length=MAX_LABEL)
+    value: _Text | list[_Text] | None = None
+    file: str | None = Field(None, max_length=MAX_LABEL)
+
+
+_SHOWN = TypeAdapter(Annotated[list[FieldShown], Field(max_length=MAX_FIELDS)])
+
+
+class SendDone(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fields: Any = None  # read in the tab before the send (FieldShown); none: not read
+
+
 @router.post("/sends/{application_id}", status_code=204)
-def send_done(application_id: int, request: Request, later: BackgroundTasks) -> None:
-    """Record a form submitted and confirmed by the extension, moving validated -> sent, and
-    write it back to Notion, as after every send (ADR 0006)."""
+def send_done(
+    application_id: int, request: Request, later: BackgroundTasks, body: SendDone | None = None
+) -> None:
+    """Record a form submitted and confirmed by the extension, moving validated -> sent, with
+    what the candidate changed in the tab before (validation.record_send_corrections), and
+    write it back to Notion, as after every send (ADR 0006). Fields that cannot be kept are
+    not read: the send is recorded all the same."""
+    shown = None
+    with suppress(ValidationError):
+        if body is not None and body.fields is not None:
+            shown = [field.model_dump() for field in _SHOWN.validate_python(body.fields)]
     state = request.app.state
     with Session(state.engine) as session, session.begin():
-        _waiting_send(session, application_id)
+        application = _waiting_send(session, application_id)
         try:
             validation.mark_sent(session, LOCAL_USER_ID, application_id)
         except TransitionError as error:
             raise HTTPException(409, str(error)) from None
+        validation.record_send_corrections(session, application, shown)
     later.add_task(notion.write_sent_in_background, state.engine, state.data_dir, application_id)
 
 
