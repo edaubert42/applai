@@ -103,7 +103,7 @@ export default function FinalValidationScreen({
   // A form filled once, whose tab the candidate may have closed (applai.browser).
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
-  const canFillAgain = review !== null && !review.filled_in_chrome && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
   // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
   const canAuthorize = review !== null && ["reviewed", "form_checked", "validated"].includes(review.state);
 

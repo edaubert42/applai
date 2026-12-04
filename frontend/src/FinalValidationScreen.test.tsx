@@ -635,11 +635,17 @@ describe("FinalValidationScreen", () => {
     }
   });
 
-  it("shows no « Reprendre la candidature » button on a form filled in Chrome, which has no fill again", async () => {
-    const { words } = await openValidation({}, "fr", aFormReview({ state: "reviewed", filled_in_chrome: true }));
+  it("asks to fill again a form filled in Chrome with « Reprendre la candidature »", async () => {
+    const { calls, words } = await openValidation({
+      "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),
+    }, "fr", aFormReview({ state: "reviewed", filled_in_chrome: true }));
 
-    expect(screen.queryByRole("button", { name: words["validation.resume"] })).toBeNull();
-    expect(screen.getByRole("button", { name: words["validation.all_good"] })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+
+    await screen.findByRole("button", { name: words["validation.resume_asked"] });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/fill-again", body: undefined },
+    ]);
   });
 
   it("keeps the other buttons of a validated application beside « Reprendre la candidature »", async () => {
