@@ -659,6 +659,12 @@ describe("FinalValidationScreen", () => {
     }
   });
 
+  it.each(["fr", "en"] as const)("shows that the fields changed in Chrome could not be read before the send, in %s", async (language) => {
+    await openSent(aFormReview({ state: "sent", send_read_error: "send_not_read" }), language, {});
+
+    expect((await screen.findByRole("note")).textContent).toBe(wordsOf(language)["message.send_not_read"]);
+  });
+
   it.each(["fr", "en"] as const)("shows send_error alert and authorizes ApplAI to send again in %s", async (language) => {
     const review = aFormReview({ state: "validated", send_error: "send_no_tab" });
     const { calls, words } = await openValidation({

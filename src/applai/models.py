@@ -196,6 +196,8 @@ class Application(Base):
     review_error: Mapped[str | None]  # why the last Review failed, until a review succeeds
     send_authorized_at: Mapped[datetime | None]  # per-application permission to send (ADR 0003)
     send_error: Mapped[str | None]  # why the extension could not submit or confirm
+    # Sent by the extension without reading the tab first: its SendCorrections are unknown.
+    send_read_error: Mapped[str | None]
     # Fast apply (ADR 0012): when the candidate turned it on, and the code of the problem that
     # stopped it at a gate; none while it runs, or when it is off.
     fast_apply_at: Mapped[datetime | None]
@@ -271,6 +273,21 @@ class DraftAnswer(Base):
     missing: Mapped[str | None]  # what the facts do not say, for a missing answer
     # The judge's unsupported sentences, [{sentence, reason}]; None if it did not judge.
     judge_issues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=_utc_now)
+
+
+class SendCorrection(Base):
+    """A filled field changed in the tab before the extension sent the form (applai.validation):
+    its label, the value filled and sent (a file's name), none sent when the read missed it."""
+
+    __tablename__ = "send_corrections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    label: Mapped[str]
+    filled: Mapped[str]
+    sent: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 

@@ -501,6 +501,7 @@
   "message.send_captcha": "a captcha blocks submission. Complete it in Chrome.",
   "message.send_no_button": "no submit button was found on the form.",
   "message.send_not_confirmed": "no confirmation page was detected. Check Chrome before retrying.",
+  "message.send_not_read": "The fields could not be read before sending: what you changed in Chrome is unknown.",
   "message.send_not_sent": "the form could not be submitted in Chrome.",
   "message.validation_stale": "The application changed since this screen opened: it was just loaded again, check it again.",
   "message.validation_filling_again": "The form is being filled again: wait until the fill ends.",

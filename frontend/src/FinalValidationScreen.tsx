@@ -196,6 +196,9 @@ export default function FinalValidationScreen({
           </section>
           )}
 
+          {review.send_read_error && (
+            <p role="note" className="text-sm text-unknown">{serverMessage(review.send_read_error, lookup)}</p>
+          )}
           <SentApplication
             id={id} files={review.sent_files} answers={review.answers}
             onFullScreen={(slot, name, from) => { eye.current = from; setPreview({ slot, name }); }}

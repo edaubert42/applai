@@ -80,6 +80,27 @@ test("on a form with no dropdown, it never dispatches an input, click or submit 
   expect((document.querySelector("#name") as HTMLInputElement).value).toBe("");
 });
 
+test("with values, it reads what each control shows, a file by its name, and still acts on nothing", async () => {
+  document.body.innerHTML = `${FORM}<button type="button" aria-haspopup="listbox" aria-label="Pays">France</button>`;
+  const set = (selector: string, prop: string, value: unknown) =>
+    Object.defineProperty(document.querySelector(selector), prop, { value });
+  set("#name", "value", "Camille Martin");
+  set("#cv", "files", [new File([""], "CV_Camille_Martin.pdf")]);
+  (document.querySelector('select[name="start"]') as HTMLSelectElement).value = "Sous 3 mois";
+  set('input[value="freelance"]', "checked", true);
+  set('input[name="consent"]', "checked", true);
+  const acts = [vi.spyOn(HTMLElement.prototype, "click"), vi.spyOn(HTMLElement.prototype, "focus"),
+    vi.spyOn(EventTarget.prototype, "dispatchEvent")];
+
+  const read = await readForm(document, false, true);
+
+  const consent = "J'accepte la politique de confidentialité";
+  expect(read.map(({ value, file }) => file ?? value)).toEqual(
+    ["Camille Martin", "", "", "CV_Camille_Martin.pdf", "Sous 3 mois", "Freelance", "", consent, "France"]);
+  expect(read.at(-1)?.label).toBe("Pays");
+  for (const act of acts) expect(act).not.toHaveBeenCalled();
+});
+
 // A form drawn by a custom widget: no standard control, part of it in a shadow DOM.
 const WIDGET = `
   <h1>Data engineer chez Pivoine Analytics</h1>

@@ -8,14 +8,17 @@
 // alone in its fieldset or group is named by it, not by its button; never a button whose own label
 // holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
+// With values, each field also gives what it shows, as fillForm reports it (fill.js): its value,
+// a file input its file name; read before a send (background.js), with open false: no click.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
 // fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
-export async function readForm(root, open = true) {
+export async function readForm(root, open = true, values = false) {
   root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what ApplAI accepts (applai.browser.FormField)
+  const MAX_TEXT = 20000; // of a value (applai.browser.FieldShown)
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
@@ -181,8 +184,24 @@ export async function readForm(root, open = true) {
 
   const clean = (label, control) =>
     (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
+  // What a control shows, as fill.js's report reads it: it only reads properties.
+  const shownValue = (control, widget, type, label) => {
+    const text = (value) => ({ value: value === null ? null : String(value ?? "").slice(0, MAX_TEXT) });
+    if (widget) return text(widget.input ? widget.input.value : words(widget.node));
+    if (type === "file") return { file: control.files?.[0]?.name?.slice(0, MAX_LABEL) ?? null };
+    if (type === "select") {
+      const option = control.selectedOptions?.[0] ?? control.options?.[control.selectedIndex];
+      return text(option?.value ? words(option) : null);
+    }
+    if (type === "checkbox") return text(control.checked ? label : null);
+    if (type === "month") {
+      const [month, year] = [String(control.value ?? ""), String(yearOf(control).value ?? "")];
+      return text(month || year ? `${month}/${year}` : "");
+    }
+    return text(control.value);
+  };
   const fields = [];
-  const groups = new Map();
+  const groups = new Map(), checked = new Map(); // a group's options checked, by group
   for (const control of controls) {
     const type = kindOf(control);
     const grouped = ["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1;
@@ -196,18 +215,21 @@ export async function readForm(root, open = true) {
       const options = widget ? (open ? await optionsRead(widget) : [])
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
-        section: sectionOf(control) });
+        section: sectionOf(control), ...(values ? shownValue(control, widget, type, clean(label, control)) : {}) });
       continue;
     }
     if (!groups.has(keyOf(control))) {
       groups.set(keyOf(control),
         { label: clean(label, control), type, required: false, options: [], section: sectionOf(control) });
       fields.push(groups.get(keyOf(control)));
+      checked.set(groups.get(keyOf(control)), []);
     }
     const group = groups.get(keyOf(control));
     if (group.options.length < MAX_OPTIONS) group.options.push(clean(labelOf(control), control));
+    if (control.checked) checked.get(group).push(clean(labelOf(control), control).slice(0, MAX_TEXT));
     group.required ||= required;
   }
+  for (const [group, on] of values ? checked : []) group.value = group.type === "radio" ? (on[0] ?? null) : on;
   return fields;
 }
 

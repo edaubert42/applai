@@ -501,6 +501,7 @@
   "message.send_captcha": "un captcha bloque l’envoi. Résolvez-le dans Chrome.",
   "message.send_no_button": "aucun bouton d’envoi n’a été trouvé sur le formulaire.",
   "message.send_not_confirmed": "aucune page de confirmation n’a été détectée. Vérifiez dans Chrome avant de réessayer.",
+  "message.send_not_read": "Les champs n’ont pas pu être relus avant l’envoi : ce que vous avez modifié dans Chrome n’est pas connu.",
   "message.send_not_sent": "le formulaire n’a pas pu être envoyé depuis Chrome.",
   "message.validation_stale": "La candidature a changé depuis l’ouverture de cet écran : elle vient d’être rechargée, vérifiez-la à nouveau.",
   "message.validation_filling_again": "Le formulaire est en train d’être rempli à nouveau : attendez la fin du remplissage.",

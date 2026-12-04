@@ -13,19 +13,20 @@ the answers or the form. Functions write in the caller's session and do not comm
 """
 
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from applai.capture import MAX_FIELDS, MAX_LABEL
-from applai.models import Application, Label
+from applai.models import Application, Label, SendCorrection
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.review import Reason
 from applai.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without ApplAI
+SEND_NOT_READ = "send_not_read"  # the tab was not read before the extension sent it
 
 FORM_LEVEL, APPLICATION_LEVEL = "form", "application"
 type _FieldLabel = Annotated[str, Field(min_length=1, max_length=MAX_LABEL)]
@@ -197,6 +198,36 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
         session, user_id, application_id, ApplicationState.SENT, APPLICATION_LEVEL, "sent",
         only_from=ApplicationState.VALIDATED,
     )  # fmt: skip
+
+
+def _text(value: str | list[str] | None) -> str:
+    return ", ".join(value) if isinstance(value, list) else value or ""
+
+
+def record_send_corrections(
+    session: Session, app: Application, shown: list[dict[str, Any]] | None
+) -> None:
+    """Record what the candidate changed in the tab before the extension sent it: each field
+    filled with a value (filled_fields), the n-th of its label in the form, against the n-th
+    the tab showed with it, a file input by its file name; a difference is a SendCorrection, a
+    field not found one with no value sent. A tab not read (shown None): send_read_error."""
+    if shown is None:
+        app.send_read_error = SEND_NOT_READ
+        return
+    by_label: dict[str, list[dict[str, Any]]] = {}
+    for seen in shown:
+        by_label.setdefault(seen["label"], []).append(seen)
+    fields = app.fields_to_fill
+    for entry in app.filled_fields or []:
+        at: int = entry["field"]
+        if at >= len(fields):
+            continue
+        label, key = fields[at]["label"], "file" if fields[at]["type"] == "file" else "value"
+        found = by_label.get(label, [])[sum(f["label"] == label for f in fields[:at]) :]
+        filled, sent = _text(entry.get(key)), _text(found[0].get(key)) if found else None
+        if filled and sent != filled:  # an empty field, or one left unfilled, is not filled
+            session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
+                                       label=label, filled=filled, sent=sent))  # fmt: skip
 
 
 def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:

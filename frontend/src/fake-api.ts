@@ -308,6 +308,6 @@ export function aFormReview(overrides: Partial<FormReview> = {}): FormReview {
     ],
     problems: [], review_error: null, has_screenshot: true,
     send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, filled_in_chrome: false, offer_closed: false,
-    sent_files: [], answers: null, fast_apply_at: null, fast_apply_stopped: null, ...overrides,
+    send_corrections: [], send_read_error: null, sent_files: [], answers: null, fast_apply_at: null, fast_apply_stopped: null, ...overrides,
   };
 }
