@@ -635,10 +635,13 @@ describe("FinalValidationScreen", () => {
     }
   });
 
-  it("asks to fill again a form filled in Chrome with « Reprendre la candidature »", async () => {
+  it.each([
+    ["once filled", {}],
+    ["after a failed fill again, which keeps its ask", { fill_again: true, fill_error: "fill_agent_chrome" }],
+  ])("asks to fill again a form filled in Chrome with « Reprendre la candidature », %s", async (_, failed) => {
     const { calls, words } = await openValidation({
       "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),
-    }, "fr", aFormReview({ state: "reviewed", filled_in_chrome: true }));
+    }, "fr", aFormReview({ state: "reviewed", filled_in_chrome: true, ...failed }));
 
     fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
 
