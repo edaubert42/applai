@@ -592,11 +592,9 @@ def test_after_3_failed_linkedin_calls_in_a_row_the_scan_stops_reading_linkedin_
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert _calls(calls) == ["4000000001", "4000000002", "4000000003"]
-    failed = "the LinkedIn MCP server could not read the offer"
     assert errors[1:] == [
-        *(f"LinkedIn: offer {offer_id}: {failed}." for offer_id in ids[:3]),
-        "LinkedIn: 3 calls failed in a row, so the scan stopped reading LinkedIn:"
-        " LinkedIn may be limiting the account.",
+        *(f"linkedin_offer:{offer_id}:linkedin_not_read" for offer_id in ids[:3]),
+        "linkedin_scan_stopped:3",
     ]
     assert _states(data_dir) == dict.fromkeys(ids, "new")
 
@@ -613,7 +611,7 @@ def test_without_the_linkedin_variable_the_offers_stay_new_with_one_error_naming
 
     assert _states(data_dir) == {first: "new", second: "new"}
     assert len(errors) == 2  # Outlook is not set up, and the variable
-    assert COMMAND_VARIABLE in errors[1]
+    assert errors[1] == "linkedin_not_set"
     assert _reads(data_dir) == []  # no call is made
 
 
@@ -631,7 +629,7 @@ def test_a_failed_linkedin_read_is_an_error_of_the_scan_and_the_other_offers_go_
 
     assert _states(data_dir) == {linkedin: "new", public: "triaged"}
     assert len(errors) == 2
-    assert f"offer {linkedin}: the LinkedIn MCP server could not read the offer" in errors[1]
+    assert errors[1] == f"linkedin_offer:{linkedin}:linkedin_not_read"
 
 
 def test_the_status_counts_the_linkedin_reads_of_the_day_by_the_modules_count(
