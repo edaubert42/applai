@@ -1004,19 +1004,23 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
             lock = runner.lock(FORM_FILLER, application_id=application_id)
         except AlreadyRunning:
             continue  # its run goes on: never two on one application
+        started = False
         try:
-            room = _room_for_a_filler(runner, state.engine, state.data_dir)
-        except SettingsError:
-            with Session(state.engine) as written, written.begin():
-                application = written.get_one(Application, application_id)
-                if fill_agent_waiting(application):
-                    application.fill_error = form_filler.SETTINGS
-            room = False
-        if not room:
-            lock.release()
-            return
-        later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir, runner,
-                       application_id, state.address, lock)  # fmt: skip
+            try:
+                room = _room_for_a_filler(runner, state.engine, state.data_dir)
+            except SettingsError:
+                with Session(state.engine) as written, written.begin():
+                    application = written.get_one(Application, application_id)
+                    if fill_agent_waiting(application):
+                        application.fill_error = form_filler.SETTINGS
+                room = False
+            if room:
+                later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir, runner,
+                               application_id, state.address, lock)  # fmt: skip
+                started = True
+        finally:
+            if not started:
+                lock.release()  # whatever raised: no lock leaks, the next ask retries
         return
 
 

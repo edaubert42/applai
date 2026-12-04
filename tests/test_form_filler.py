@@ -448,6 +448,33 @@ def test_an_invalid_cap_setting_shows_on_the_application_and_a_retry_once_fixed_
         assert "message.fill_agent_settings" in words
 
 
+def test_a_failed_write_of_the_settings_error_leaves_no_lock_and_a_retry_fills(
+    tmp_path: Path, engine: Engine
+):
+    _setting(tmp_path, "filling_agents_max: 0\n")
+    application_id = _checked(engine)
+    backend = Chrome(_filled())
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER no_error BEFORE UPDATE OF fill_error ON applications "
+            "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+        )
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        with pytest.raises(Exception, match="disk full"):
+            _fills(client)
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TRIGGER no_error")
+        (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+        _fills(client)
+
+    assert (
+        _get(engine, application_id).fill_error != "fill_agent_settings",
+        len(backend.hooks),
+    ) == (True, 1)
+
+
 def test_the_board_says_each_application_s_agent_state(tmp_path: Path, engine: Engine):
     running, waiting = _checked(engine), _checked(engine)
     to_validate = _application(engine, state="reviewed", read_in_chrome_at=_NOW)
