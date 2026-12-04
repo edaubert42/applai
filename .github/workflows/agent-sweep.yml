@@ -1,4 +1,4 @@
-# Every hour:
+# On its cron, and after each run of CI or of an agent (GitHub often skips the cron):
 # - an owner question left unanswered for 2 hours takes the coder's recommended answer
 #   (unless tagged `[sending]` or without a recommended answer, ADR 0003);
 # - a coder, answerer, fixer or reviewer stopped by an error (the Claude usage limit among them)
@@ -8,6 +8,18 @@ name: Agent sweep
 on:
   schedule:
     - cron: "17,47 * * * *"
+  # Never its own name: each run would start the next. Runs main's code; reads nothing from the run.
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code, reads nothing from the run
+    workflows:
+      - CI
+      - Agent coder
+      - Agent fixer
+      - Agent learner
+      - Agent merge
+      - Agent reviewer
+      - Agent unblock
+    types: [completed]
+    branches: [main, "agent/**"]
   workflow_dispatch:
 
 permissions: {}
@@ -20,9 +32,38 @@ env:
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
 
 jobs:
-  sweep:
+  due:
     # The agents it starts run main's code only; so does the sweep.
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the sweep's own runs and their jobs
+      contents: read
+    outputs:
+      go: ${{ steps.due.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A burst of runs costs at most one probe; the cron and a start by hand always sweep.
+      - name: Skip a sweep started by a run when the sweep swept less than 10 minutes ago
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" = workflow_run ]; then
+            go=$(python3 tools/sweep_due.py "$RUN_ID")
+          else
+            go=true
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    needs: due
+    if: needs.due.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

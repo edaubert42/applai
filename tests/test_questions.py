@@ -434,10 +434,10 @@ def test_a_failed_start_leaves_no_sweep_comment_and_the_next_run_tries_again(
 
 def test_the_sweep_runs_every_hour_and_by_hand_on_main():
     workflow = yaml.safe_load(SWEEP.read_text())
-    assert set(workflow[True]) == {"schedule", "workflow_dispatch"}  # `on:` is read as True
+    assert {"schedule", "workflow_dispatch"} <= set(workflow[True])  # `on:` is read as True
     assert workflow[True]["schedule"][0]["cron"].split()[1:] == ["*", "*", "*", "*"]
+    assert workflow["jobs"]["due"]["if"] == "github.ref == 'refs/heads/main'"
     job = workflow["jobs"]["sweep"]
-    assert job["if"] == "github.ref == 'refs/heads/main'"
     assert set(job["permissions"]) == {"actions", "contents", "issues", "pull-requests"}
     steps = job["steps"]
     scripts = "\n".join(s.get("run", "") for s in steps)
