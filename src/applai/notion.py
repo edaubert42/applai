@@ -248,9 +248,13 @@ def sync_for_scan(engine: Engine, data_dir: Path) -> None:
             sync_notion(session, data_dir, base_url=NOTION_API)
             session.commit()
     except Exception:  # NotionError or a database error: either way nothing was committed
-        _set_write_status(data_dir, ok=False, error=_SYNC_FAILED)
+        ok = False
+    else:
+        ok = True
+    # A read never hides or replaces the error of a failed write: only its own error is its to set
+    if last_write_status(data_dir).last_error not in (None, _SYNC_FAILED):
         return
-    _set_write_status(data_dir, ok=True)
+    _set_write_status(data_dir, ok=ok, error=None if ok else _SYNC_FAILED)
 
 
 def record_sent(

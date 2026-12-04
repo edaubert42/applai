@@ -866,3 +866,23 @@ def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries
     assert len(_old_workflow(data_dir)) == 1
     assert retried["state"] == "orange"  # read again, after a failure of the last 24 hours
     assert retried["last_error"] is None
+
+
+@pytest.mark.parametrize("read_fails", [False, True])
+def test_a_scan_reading_notion_never_hides_nor_replaces_a_failed_write(
+    data_dir: Path, network: Network, app: FastAPI, notion_setup: FakeNotion, read_fails: bool
+):
+    from applai.notion import _set_write_status  # pyright: ignore[reportPrivateUsage]
+
+    _seed_northwind(data_dir, network)
+    write_error = "Notion write failed: upstream"
+    _set_write_status(data_dir, ok=False, error=write_error)
+    if read_fails:
+        notion_setup.answer = (503, {"object": "error", "message": "upstream-secret"})
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        row = _notion_row(client)
+
+    assert row["state"] == ("red" if read_fails else "orange")  # never green: the write failed
+    assert row["last_error"] == write_error
