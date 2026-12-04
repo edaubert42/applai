@@ -95,6 +95,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     offer_closed: false,
     running: null,
     agent_state: null,
+    waiting_on: null,
     reasons: [],
     tab_open: null,
     contract_type: null,

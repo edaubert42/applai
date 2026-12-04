@@ -577,3 +577,60 @@ def test_one_application_never_has_two_agents_and_a_retry_after_a_crash_starts_o
     assert (crashed, retried) == ("interrupted_filling", [202, 202])
     assert (asking.most, len(backend.hooks)) == (1, 1)
     assert _runs(engine, application_id) == ["form_filler", "form_filler"]  # the crashed one
+
+
+def _waiting_on(client: TestClient) -> dict[int, dict[str, Any] | None]:
+    board = client.get("/api/applications").json()
+    return {row["id"]: row["waiting_on"] for group in board.values() for row in group}
+
+
+def test_a_fill_waiting_for_final_validations_says_how_many_wait_and_the_maximum(
+    tmp_path: Path, engine: Engine
+):
+    for state in ("filled", "reviewed", "reviewed", "form_checked", "form_checked"):
+        _application(engine, state=state)
+    application_id = _checked(engine)
+
+    with _client(tmp_path, Chrome(_filled())) as client:
+        _plan(client, application_id)
+        _fills(client)
+        waits = _waiting_on(client)[application_id]
+
+    assert waits == {"cap": "final_validation_max", "count": 5, "max": 5}
+    assert _runs(engine, application_id) == []
+
+
+def test_a_fill_waiting_for_the_agents_at_work_says_how_many_work_and_the_maximum(
+    tmp_path: Path, engine: Engine
+):
+    ids = [_checked(engine) for _ in range(3)]
+    seen: list[dict[int, dict[str, Any] | None]] = []
+
+    def during(settings: Path) -> None:
+        seen.append(_waiting_on(client))
+        _fills(client)  # the next agent starts while this one works
+
+    client = _client(tmp_path, Chrome(_filled(), _filled(), during=during))
+
+    with client:
+        for application_id in ids:
+            _plan(client, application_id)
+        _fills(client)
+
+    first_at_work, both_at_work = seen
+    assert first_at_work == {i: None for i in ids}  # one agent of two: room
+    assert both_at_work[ids[2]] == {"cap": "filling_agents_max", "count": 2, "max": 2}
+    assert both_at_work[ids[0]] is both_at_work[ids[1]] is None  # they work: nothing to wait for
+
+
+def test_a_fill_with_room_says_nothing_and_starts_at_the_next_ask(tmp_path: Path, engine: Engine):
+    _application(engine, state="reviewed")
+    application_id = _checked(engine)
+    backend = Chrome(_filled())
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        before = _waiting_on(client)[application_id]
+        _fills(client)
+
+    assert (before, _runs(engine, application_id)) == (None, ["form_filler"])

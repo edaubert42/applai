@@ -55,6 +55,14 @@ def _agent_state(application: Application, running: str | None) -> AgentState | 
     return None
 
 
+class FillWait(BaseModel):
+    """The cap a waiting fill stands behind: its setting, how many fill its room, its maximum."""
+
+    cap: Literal["filling_agents_max", "final_validation_max"]
+    count: int
+    max: int
+
+
 class Blocked(BaseModel):
     """A failed stage the supervisor marked blocked (applai.supervisor): the error, and the
     candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
@@ -90,6 +98,7 @@ class Row(BaseModel):
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     running: str | None = None  # the agent running on it now (AgentRunner.running)
     agent_state: AgentState | None = None  # the form_filler agent's, read in Chrome only
+    waiting_on: FillWait | None = None  # the cap its waiting fill stands behind (applai.browser)
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
@@ -145,12 +154,14 @@ def board(
     open_tabs: list[str] | None = None,
     running: Mapping[int, str] | None = None,
     blocked: Mapping[int, Blocked] | None = None,
+    waiting_on: Mapping[int, FillWait] | None = None,
 ) -> Board:
     """The candidate's applications in four groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
     blocked: the applications marked blocked, by id (applai.supervisor.blocked).
+    waiting_on: the cap each waiting fill stands behind, by id (applai.browser.fill_waits).
     """
     last_change = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
@@ -192,6 +203,7 @@ def board(
                 offer_closed=offer.closed_at is not None,
                 running=(running or {}).get(application.id),
                 agent_state=_agent_state(application, (running or {}).get(application.id)),
+                waiting_on=(waiting_on or {}).get(application.id),
                 blocked=(blocked or {}).get(application.id),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),

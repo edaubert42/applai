@@ -410,6 +410,19 @@ describe("the Applications dashboard", () => {
     expect([fr["applications.agent.waiting"], fr["applications.agent.running"], fr["applications.agent.to_validate"]].map((words) => words.split(" : ")[1])).toEqual(["en attente", "en cours", "à valider"]);
   });
 
+  it("says which cap a fill waits on, with its numbers, in French", async () => {
+    const validations = aRow({ id: 1, offer_id: 1, title: "Chef de quai", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "final_validation_max", count: 5, max: 5 } });
+    const agents = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "filling_agents_max", count: 2, max: 2 } });
+    const room = aRow({ id: 3, offer_id: 3, title: "Cariste", state: "answers_checked", agent_state: "waiting" });
+    await openScreen(applicationsRoutes({ in_progress: [validations, agents, room] }), "fr");
+
+    const card = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
+    expect(card("Chef de quai").getByText("En attente : 5 candidatures attendent ta validation finale (maximum 5)")).toBeTruthy();
+    expect(card("Chef de quai").queryByText(fr["applications.agent.waiting"])).toBeNull();
+    expect(card("Magasinier").getByText("En attente : 2 remplissages en cours (maximum 2)")).toBeTruthy();
+    expect(card("Cariste").getByText(fr["applications.agent.waiting"])).toBeTruthy();
+  });
+
   it("says the tabs in French as the issue words them", () => {
     expect([fr["applications.tab.open"], fr["applications.tab.closed"]]).toEqual(["Onglet ouvert", "Onglet fermé"]);
     expect([en["applications.tab.open"], en["applications.tab.closed"]]).toEqual(["Tab open", "Tab closed"]);

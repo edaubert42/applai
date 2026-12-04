@@ -186,6 +186,8 @@
   "applications.tab.open": "Onglet ouvert",
   "applications.tab.closed": "Onglet fermé",
   "applications.agent.waiting": "Remplissage dans Chrome : en attente",
+  "applications.agent.waiting_on.final_validation_max": "En attente : {n} candidatures attendent ta validation finale (maximum {max})",
+  "applications.agent.waiting_on.filling_agents_max": "En attente : {n} remplissages en cours (maximum {max})",
   "applications.agent.running": "Remplissage dans Chrome : en cours",
   "applications.agent.to_validate": "Remplissage dans Chrome : à valider",
   "applications.form_url.label": "URL du formulaire",
