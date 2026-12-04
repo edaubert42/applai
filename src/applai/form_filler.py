@@ -59,8 +59,9 @@ options to pick, "attach" the path of a file to upload.
 1. Call tabs_context_mcp with createIfEmpty, then tabs_create_mcp once: that tab is yours. Give
    every other call its tabId, one call at a time. A refused call says why: do what it says (wait
    and retry when your tab is not locked yet), and stop when told to stop.
-2. Navigate to form_url. When it is null (LinkedIn), navigate to offer_url and click its
-   « Postuler » or « Candidature simplifiée » once: the form opens in a dialog.
+2. Navigate to form_url. When it is null, navigate to offer_url and click its « Postuler » or
+   « Candidature simplifiée » once: the form opens in a dialog or in the page. When the page at
+   form_url shows an offer with « Postuler » and no field, click it once and fill what opens.
 3. On each page, carry out its fields' actions: type each text exactly as given, pick exactly
    the options given, upload a file with Claude in Chrome's file upload tool and the path given.
    Enter each field once: never type again in a field you filled. Leave a field without an

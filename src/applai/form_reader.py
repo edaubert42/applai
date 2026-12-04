@@ -1,7 +1,8 @@
 """Form capture in Chrome: the form_reader agent reads the forms the extension cannot (ADR 0011).
 
 When form capture stops with a code in STOPPED (a site outside the extension's list, a form not
-read twice, a LinkedIn offer with no link, as for its Easy Apply), the route that wrote it starts
+read twice, a LinkedIn offer with no link, as for its Easy Apply, a « Postuler » whose click
+stayed on the offer's page, its form opened in the page), the route that wrote it starts
 read_in_chrome once, in the background (applai.browser); nothing starts it again, nor the
 supervisor, which marks the application blocked. The agent runs with Claude in Chrome alone
 (AgentRunner.run_in_chrome) and the hook of applai.chrome, which holds it to the one tab it opens
@@ -51,7 +52,7 @@ log = logging.getLogger(__name__)
 AGENT = "form_reader"
 FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
-STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK)
+STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK, "click_no_form")
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
@@ -100,10 +101,11 @@ captcha, else null.
    never tabs_create_mcp. Give every other call its tabId, one call at a time. A refused call
    says why: do what it says (wait and retry when your tab is not locked yet), and stop when
    told to stop.
-2. Navigate to form_url. When it is null (LinkedIn), navigate to offer_url and click its
-   « Postuler » or « Candidature simplifiée » once: the form opens in a dialog. When tab_id is a
-   number, the candidate signed in or solved the captcha meanwhile: look at your tab's page
-   first, and navigate only when it does not show the form.
+2. Navigate to form_url. When it is null, navigate to offer_url and click its « Postuler » or
+   « Candidature simplifiée » once: the form opens in a dialog or in the page. When the page at
+   form_url shows an offer with « Postuler » and no field, click it once and read what opens.
+   When tab_id is a number, the candidate signed in or solved the captcha meanwhile: look at
+   your tab's page first, and navigate only when it does not show the form.
 3. List the fields of the page shown, then click « Suivant », « Continuer », « Next » or « Review »
    to see the next page, until the page shows a send button. Never type, choose or tick
    anything, never upload a file, and never click a send button (« Envoyer », « Soumettre »,

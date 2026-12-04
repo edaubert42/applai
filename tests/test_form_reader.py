@@ -127,7 +127,11 @@ TRIGGERS: dict[str, tuple[dict[str, Any], str, dict[str, Any]]] = {
     "linkedin_no_link": ({"offer_url": LINKEDIN, "form_url": None,
                           "form_url_error": "linkedin_waiting"}, "apply-links/{}",
                          {"html": "<a href='/jobs'>Emplois</a>"}),
+    # « Postuler » opened the form in the page: the click stayed on the offer's URL.
+    "click_no_form": ({"form_url": None, "form_url_error": "page_no_form"}, "clicks/{}/failure",
+                      {"reason": "no_form"}),
 }  # fmt: skip
+HOSTS = {"linkedin_no_link": "www.linkedin.com", "click_no_form": "jobs.example.org"}
 
 
 @pytest.mark.parametrize("trigger", TRIGGERS)
@@ -148,7 +152,7 @@ def test_a_stopped_capture_runs_the_form_reader_in_chrome_once_with_its_hook(
     [hook] = backend.hooks
     assert (stopped.status_code, again.status_code) == (204, 409)
     assert (spec.model, spec.effort) == ("claude-sonnet-5-5", "medium")
-    host = "www.linkedin.com" if values.get("offer_url") else "careers.brightlake.example"
+    host = HOSTS.get(trigger, "careers.brightlake.example")  # the offer's when no form URL
     assert json.loads(spec.input)["form_url"] == values.get("form_url", FORM)
     assert (hook["state"]["hosts"], hook["state"]["application_id"]) == ([host], application_id)
     assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
@@ -184,6 +188,52 @@ def test_another_failure_a_later_page_or_no_address_never_runs_it(
         FORM, "form_not_read")  # fmt: skip
     assert no_address not in [form["application_id"] for form in forms]
     assert backend.hooks == []
+
+
+@pytest.mark.parametrize("reason", ["sign_in_needed", "not_loaded", "not_read"])
+def test_a_click_stopped_at_a_sign_in_page_or_a_page_not_read_never_runs_it(
+    tmp_path: Path, engine: Engine, reason: str
+):
+    application_id = _application(engine, form_url=None, form_url_error="page_no_form")
+    backend = Chrome()
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        failed = client.post(f"/api/browser/clicks/{application_id}/failure",
+                             json={"reason": reason}, headers=EXTENSION)  # fmt: skip
+
+    assert failed.status_code == 204
+    assert _get(engine, application_id).form_agent_error is None
+    assert backend.hooks == []
+
+
+def test_a_click_no_form_the_agent_finds_no_form_in_either_stays_created_and_a_paste_reads_it(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine, form_url=None, form_url_error="page_no_form")
+    backend = Chrome(_read(error="no_form"), _read(error="no_form"))
+    pasted = "https://jobs.lever.co/brightlake/4f2a/apply"
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/clicks/{application_id}/failure", json={"reason": "no_form"},
+                    headers=EXTENSION)  # fmt: skip
+        [row] = client.get("/api/applications").json()["in_progress"]
+        retried = _retry(client, application_id)
+        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+        after = _get(engine, application_id)
+        paste = client.put(f"/api/applications/{application_id}/form-url", json={"url": pasted})
+        forms = client.get("/api/browser/forms", headers=EXTENSION).json()
+
+    assert (row["form_agent_error"], row["form_url_error"], retried) == (
+        "form_agent_failed", "click_no_form", 202)  # fmt: skip
+    assert (after.state, after.form_fields, after.form_agent_error, fills) == (
+        "created", None, "form_agent_failed", [])  # fmt: skip
+    assert [run.outcome for run in trace(engine, after.offer_id).runs] == ["no_form", "no_form"]
+    assert len(backend.hooks) == 2  # one run per stop or retry, none by itself
+    application = _get(engine, application_id)
+    assert paste.status_code == 200
+    assert (application.form_url, application.form_url_error) == (pasted, None)
+    assert application.form_agent_error is None
+    assert [form["url"] for form in forms] == [pasted]  # the extension reads the pasted form
 
 
 @pytest.mark.parametrize(("pages", "stored"), [((1, 1, 1), [NAME, CV, WHY]),
@@ -540,6 +590,15 @@ def test_the_reader_says_sign_in_on_the_signs_the_extension_knows_and_captcha_no
     assert signs and [sign for sign in signs if sign not in prompt] == []
     assert "visible password field" in prompt
     assert all(f'"{code}"' in prompt for code in ("sign_in", "captcha", "no_form"))
+
+
+def test_the_reader_clicks_postuler_once_on_an_offer_page_at_form_url_or_without_one():
+    prompt = " ".join(form_reader.SYSTEM_PROMPT.split())
+
+    assert ("When the page at form_url shows an offer with « Postuler » and no field, click it "
+            "once and read what opens.") in prompt  # fmt: skip
+    assert "When it is null, navigate to offer_url" in prompt  # any site's offer, not LinkedIn's
+    assert "(LinkedIn)" not in prompt
 
 
 def _kept(data_dir: Path, application_id: int) -> Path:

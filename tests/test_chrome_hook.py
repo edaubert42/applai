@@ -327,8 +327,22 @@ def test_a_linkedin_or_jobteaser_offer_allows_its_page_and_postuler_target(
     assert not allowed(no_form.call("navigate", {"url": EMPLOYER_FORM, "tabId": AGENT_TAB}))
     for url in (offer, EMPLOYER_FORM):
         assert allowed(employer.call("navigate", {"url": url, "tabId": AGENT_TAB})), url
-    with pytest.raises(ValueError):  # another site's offer page is never allowed
-        hook_settings(tmp_path / "board", None, OFFER, applai.application_id, applai.url)
+
+
+def test_another_sites_offer_page_is_allowed_only_without_a_form_url_and_nothing_else(
+    tmp_path: Path, applai: Applai
+) -> None:
+    no_form = Agent(tmp_path / "no-form", applai, form_url=None, offer_url=OFFER)
+    no_form.open_tab()
+    with_form = Agent(tmp_path / "with-form", applai, form_url=FORM, offer_url=OFFER)
+    with_form.open_tab()
+
+    assert allowed(no_form.call("navigate", {"url": OFFER, "tabId": AGENT_TAB}))
+    for url in (FORM, EMPLOYER_FORM, LINKEDIN, "https://example.org/"):
+        refused = no_form.call("navigate", {"url": url, "tabId": AGENT_TAB})
+        assert not allowed(refused), url
+        assert "brindille-logistique.example.org" in refused.stderr
+    assert not allowed(with_form.call("navigate", {"url": OFFER, "tabId": AGENT_TAB}))
 
 
 def test_only_the_blank_tab_of_a_new_group_may_be_closed(agent: Agent) -> None:
