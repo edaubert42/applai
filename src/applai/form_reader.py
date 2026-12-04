@@ -92,8 +92,10 @@ SCHEMA: dict[str, Any] = {
     "required": ["fields", "error", "reason"],
     "additionalProperties": False,
     # A run with an error says why: reason is a sentence then.
-    "anyOf": [{"properties": {"error": {"type": "null"}}},
-              {"properties": {"reason": {"type": "string", "minLength": 1}}}],  # fmt: skip
+    "anyOf": [
+        {"properties": {"error": {"type": "null"}}},
+        {"properties": {"reason": {"type": "string", "minLength": 1}}},
+    ],
 }
 
 SYSTEM_PROMPT = """\

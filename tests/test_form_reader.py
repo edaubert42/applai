@@ -645,8 +645,8 @@ def test_a_refused_reason_keeps_the_state_and_retry_runs_the_agent_again_without
 ):
     application_id = _application(engine)
     too_long = "x" * (form_reader.MAX_REASON + 1)
-    backend = Chrome(_read(error="no_form", reason=ACCOUNT), _read(error="no_form", reason=too_long),
-                     _read(NAME))  # fmt: skip
+    backend = Chrome(_read(error="no_form", reason=ACCOUNT),
+                     _read(error="no_form", reason=too_long), _read(NAME))  # fmt: skip
 
     with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
         client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
