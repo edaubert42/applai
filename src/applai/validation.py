@@ -208,9 +208,9 @@ def record_send_corrections(
     session: Session, app: Application, shown: list[dict[str, Any]] | None
 ) -> None:
     """Record what the candidate changed in the tab before the extension sent it: each field
-    filled (filled_fields, not those unfilled) matched by label, in order, to those the tab
-    showed, a file input by its file name; a difference is a SendCorrection, a field not found
-    one with no value sent. A tab not read (shown None) records only send_read_error."""
+    filled with a value (filled_fields), the n-th of its label in the form, against the n-th
+    the tab showed with it, a file input by its file name; a difference is a SendCorrection, a
+    field not found one with no value sent. A tab not read (shown None): send_read_error."""
     if shown is None:
         app.send_read_error = SEND_NOT_READ
         return
@@ -220,15 +220,14 @@ def record_send_corrections(
     fields = app.fields_to_fill
     for entry in app.filled_fields or []:
         at: int = entry["field"]
-        if entry.get("unfilled") is not None or at >= len(fields):
+        if at >= len(fields):
             continue
-        field = fields[at]
-        key = "file" if field["type"] == "file" else "value"
-        found = by_label.get(field["label"])
-        filled, sent = _text(entry.get(key)), _text(found.pop(0).get(key)) if found else None
-        if sent != filled:
+        label, key = fields[at]["label"], "file" if fields[at]["type"] == "file" else "value"
+        found = by_label.get(label, [])[sum(f["label"] == label for f in fields[:at]) :]
+        filled, sent = _text(entry.get(key)), _text(found[0].get(key)) if found else None
+        if filled and sent != filled:  # an empty field, or one left unfilled, is not filled
             session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
-                                       label=field["label"], filled=filled, sent=sent))  # fmt: skip
+                                       label=label, filled=filled, sent=sent))  # fmt: skip
 
 
 def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:
