@@ -25,7 +25,7 @@ DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 FORM = "https://jobs.example.org/brightlake/1/apply"
-FIELDS = [
+FIELDS: list[dict[str, Any]] = [
     {"label": "Nom et prénom", "type": "text", "required": True, "options": []},
     {"label": "Ville", "type": "text", "required": True, "options": []},
     {"label": "CV", "type": "file", "required": True, "options": []},
@@ -183,15 +183,18 @@ def _drafting_input(engine: Engine) -> tuple[int, int, dict[str, Any]]:
                       company="Pivoine Analytics", state="accepted")  # fmt: skip
         session.add(offer)
         session.flush()
-        field = {"label": "Poste actuel", "type": "textarea", "required": True, "options": []}
+        field: dict[str, Any] = {"label": "Poste actuel", "type": "textarea", "required": True,
+                                 "options": []}  # fmt: skip
         app = Application(user_id=1, offer_id=offer.id, state="form_captured", form_fields=[field])
         session.add(app)
         session.flush()
         application_id = app.id
     drafted = {"answers": {"0": [{"text": "Data Engineer", "facts": ["F1"]}]}}
     verdicts = {"verdicts": [{"supported": True, "reason": None}]}
-    backend = FakeBackend([AgentResult(output=drafted, usage=Usage(model=DRAFTING_MODEL)),
-                           AgentResult(output=verdicts, usage=Usage(model=JUDGE_MODEL))])  # fmt: skip
+    backend = FakeBackend([
+        AgentResult(output=drafted, usage=Usage(model=DRAFTING_MODEL)),
+        AgentResult(output=verdicts, usage=Usage(model=JUDGE_MODEL)),
+    ])  # fmt: skip
     [answer] = draft_application(AgentRunner(backend), engine, application_id,
                                  load_profile(DEMO_DIR))  # fmt: skip
     spec = next(spec for spec in backend.specs if spec.name == "drafting")

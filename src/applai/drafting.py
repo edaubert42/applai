@@ -254,8 +254,8 @@ def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
         .order_by(edited.desc().nulls_last(), DraftAnswer.id.desc())
         .limit(EDITS)
     )  # fmt: skip
-    answers = [(at, {"label": answer.label, "before": answer.text, "after": answer.edited_text or ""})
-               for answer, at in session.execute(query)]  # fmt: skip
+    answers = [(at, {"label": a.label, "before": a.text, "after": a.edited_text or ""})
+               for a, at in session.execute(query)]  # fmt: skip
     changed = (  # in the tab before the send (applai.validation.record_send_corrections)
         select(SendCorrection)
         .where(SendCorrection.user_id == user_id, SendCorrection.sent.is_not(None))

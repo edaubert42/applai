@@ -216,13 +216,14 @@ def record_send_corrections(
         app.send_read_error = SEND_NOT_READ
         return
     by_label: dict[str, list[dict[str, Any]]] = {}
-    for entry in shown:
-        by_label.setdefault(entry["label"], []).append(entry)
+    for seen in shown:
+        by_label.setdefault(seen["label"], []).append(seen)
     fields = app.fields_to_fill
     for entry in app.filled_fields or []:
-        if entry.get("unfilled") is not None or entry["field"] >= len(fields):
+        at: int = entry["field"]
+        if entry.get("unfilled") is not None or at >= len(fields):
             continue
-        field = fields[entry["field"]]
+        field = fields[at]
         key = "file" if field["type"] == "file" else "value"
         found = by_label.get(field["label"])
         filled, sent = _text(entry.get(key)), _text(found.pop(0).get(key)) if found else None
