@@ -650,21 +650,10 @@ describe("FinalValidationScreen", () => {
     }
   });
 
-  it.each(["fr", "en"] as const)("shows what the candidate changed in Chrome before the send, or that it was not read, in %s", async (language) => {
-    const send_corrections = [
-      { label: "Ville", filled: "Lyon", sent: "Lyon 3e" },
-      { label: "Nom et prénom", filled: "Camille Martin", sent: null },
-    ];
-    const words = wordsOf(language);
-    await openSent(aFormReview({ state: "sent", send_corrections }), language, {});
-
-    const changed = await screen.findByRole("region", { name: words["validation.send_corrections.title"] });
-    expect(changed.textContent).toContain("VilleLyon → Lyon 3e");
-    expect(changed.textContent).toContain(`Nom et prénomCamille Martin → ${words["validation.send_corrections.not_read"]}`);
-    cleanup();
-
+  it.each(["fr", "en"] as const)("shows that the fields changed in Chrome could not be read before the send, in %s", async (language) => {
     await openSent(aFormReview({ state: "sent", send_read_error: "send_not_read" }), language, {});
-    expect((await screen.findByRole("note")).textContent).toBe(words["message.send_not_read"]);
+
+    expect((await screen.findByRole("note")).textContent).toBe(wordsOf(language)["message.send_not_read"]);
   });
 
   it.each(["fr", "en"] as const)("shows send_error alert and authorizes ApplAI to send again in %s", async (language) => {

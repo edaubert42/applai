@@ -882,7 +882,7 @@ async function sendFormsWith(
   { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, shown = null } = {},
 ) {
   // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
-  const read = () => (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
+  const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
   const calls = [];
   const fake = faked(calls, { groups });
   const chrome = {
@@ -903,10 +903,10 @@ async function sendFormsWith(
       get: async (id) => ({ id, status: "complete", url: tabAfter ?? LEVER }),
     },
     scripting: {
-      executeScript: async ({ target, func }) =>
+      executeScript: async ({ target, func, args }) =>
         (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && (func === readForm ? read()
+        (calls.push(["run", target, func]) && (func === readForm ? read(args)
           : submit instanceof Error && func === submitForm ? Promise.reject(submit)
           : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
     },
@@ -947,13 +947,12 @@ test("sendForms uses open tabs only, reports failures, and retries reporting wit
 });
 
 test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {
-  const shown = [{ label: "Ville", type: "text", required: true, options: [], section: null, value: "Lyon 3e" },
-    { label: "CV", type: "file", required: true, options: [], section: null, file: "CV_Camille_Martin.pdf" }];
+  const field = { type: "text", required: true, options: [], section: null };
+  const shown = [{ ...field, label: "Ville", value: "Lyon 3e" }, { ...field, label: "CV", file: "CV_Camille_Martin.pdf" }];
   const log = await sendFormsWith([{ application_id: 33, url: LEVER }], { shown });
 
-  const runs = log.filter(([k]) => k === "run").map(([, , fn]) => fn);
-  assert.deepEqual(runs, [readForm, submitForm, isConfirmed]);
-  assert.deepEqual(log.find(([k, , fn]) => k === "run" && fn === readForm)[1], { tabId: 7 });
+  assert.deepEqual(log.filter(([k]) => k === "run").map(([, , fn]) => fn), [readForm, submitForm, isConfirmed]);
+  assert.deepEqual(log.find(([k]) => k === "read")[1], [null, false, true]); // no list opened: no click
   const body = { fields: [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Camille_Martin.pdf" }] };
   assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/33`, { ...SENT, body: JSON.stringify(body) }]);
 });
@@ -969,16 +968,13 @@ test("a read that fails, or takes more than 2 s, never stops the send: the form 
 });
 
 test("a failed send posts no field read, and a report posted again reads nothing again", async () => {
-  const shown = [{ label: "Ville", type: "text", required: true, options: [], section: null, value: "Lyon 3e" }];
+  const shown = [{ label: "Ville", value: "Lyon 3e" }], pending = new Map();
   const captcha = await sendFormsWith([{ application_id: 35, url: LEVER }], { shown, submit: { ok: false, reason: "captcha" } });
-  assert.deepEqual(captcha.at(-1), [`${APPLAI}/api/browser/sends/35/failure`, { ...SENT, body: JSON.stringify({ reason: "captcha" }) }]);
-
-  const pending = new Map();
+  assert.deepEqual(captcha.at(-1)[1].body, JSON.stringify({ reason: "captcha" }));
   await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, postStatus: null, pending });
   const again = await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, pending });
   assert.equal(again.some(([k]) => k === "run"), false, "neither read nor clicked again");
-  const body = JSON.stringify({ fields: [{ label: "Ville", value: "Lyon 3e" }] });
-  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/sends/36`, { ...SENT, body }]);
+  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/sends/36`, { ...SENT, body: JSON.stringify({ fields: shown }) }]);
 });
 
 test("a click's unreported result is stored before it is posted and survives a service-worker restart", async () => {

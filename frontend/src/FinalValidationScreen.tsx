@@ -198,22 +198,6 @@ export default function FinalValidationScreen({
           {review.send_read_error && (
             <p role="note" className="text-sm text-unknown">{serverMessage(review.send_read_error, lookup)}</p>
           )}
-          {review.send_corrections.length > 0 && (
-            <section aria-labelledby="validation-send-corrections" className="space-y-3">
-              <h3 id="validation-send-corrections" className="text-lg font-semibold">{t("validation.send_corrections.title")}</h3>
-              <ul className="space-y-2 text-sm">
-                {review.send_corrections.map((c, index) => (
-                  <li key={index} className="[overflow-wrap:anywhere]">
-                    <strong>{c.label}</strong>
-                    <span className="ml-2">
-                      {t("validation.send_corrections.change", { filled: c.filled, sent: c.sent ?? t("validation.send_corrections.not_read") })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
           <SentApplication
             id={id} files={review.sent_files} answers={review.answers}
             onFullScreen={(slot, name, from) => { eye.current = from; setPreview({ slot, name }); }}
