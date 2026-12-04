@@ -195,6 +195,7 @@ def test_the_form_read_is_stored_with_its_pages_traced_and_drafted(
     application = _get(engine, application_id)
     assert (application.state, application.form_fields) == ("form_captured", stored)
     assert (application.form_url, application.form_url_error) == (FORM, None)
+    assert application.read_in_chrome_at is not None  # filled in Chrome too (applai.form_filler)
     with Session(engine) as session:
         change = session.scalars(select(StateChange)).one()
     assert (change.from_state, change.to_state, change.actor) == (

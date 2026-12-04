@@ -17,6 +17,7 @@ from applai.backup import BackupError, last_backup_at
 from applai.browser import CONNECTED_FOR, extension_outdated
 from applai.details import offer_removed, on_linkedin, read_by_extension
 from applai.drafting import INVALID_CITATION
+from applai.form_filler import AGENT as FORM_FILLER
 from applai.form_reader import AGENT as FORM_READER
 from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
@@ -214,7 +215,7 @@ _AGENT_HINTS: dict[str, Hint] = {
 }
 _NOT_ENDED = (RUNNING, INTERRUPTED)
 # The agents that run in Chrome (ADR 0011): only their runs say whether it is connected.
-_CHROME_AGENTS = (FORM_READER,)
+_CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
 
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:

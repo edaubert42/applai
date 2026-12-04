@@ -658,6 +658,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         application.state not in browser.FILL_AGAIN_STATES
         or application.fill_plan is None
         or application.form_url is None
+        or application.read_in_chrome_at is not None  # filled in Chrome (applai.form_filler)
     ):
         raise HTTPException(409, f"Application {application_id} has no filled form to fill again.")
     application.fill_again_at = browser.utc(request.app.state.clock())
@@ -737,14 +738,17 @@ def retry_review(
 def application_screenshot(
     application_id: int, session: _Session, request: Request
 ) -> FileResponse:
-    """Serve the stored PNG screenshot of a filled form, or 404 when absent."""
+    """Serve the stored screenshot of a filled form, or 404 when absent: a PNG, or the JPEG the
+    form_filler agent took (applai.form_filler)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
     path = review_form.screenshot_path(request.app.state.data_dir, application_id)
     if path is None:
         raise HTTPException(404, "no screenshot")
-    return FileResponse(path, media_type="image/png")
+    with path.open("rb") as image:
+        jpeg = image.read(3) == b"\xff\xd8\xff"
+    return FileResponse(path, media_type="image/jpeg" if jpeg else "image/png")
 
 
 @api.get("/applications/{application_id}/files/{slot}")

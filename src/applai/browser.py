@@ -63,7 +63,8 @@ Filling: an answers_checked application with a fill plan (applai.filling) is lis
 actions; the extension fetches the files they attach, fills the form without sending it,
 then sends back each field's state and a screenshot, and the application moves to filled. A
 fill that fails is kept as its fill_error, and asked for again only after the next scan; at a
-sign-in page, also once the extension reports the candidate signed in, or at Retry.
+sign-in page, also once the extension reports the candidate signed in, or at Retry. A form read
+in Chrome is never listed: the form_filler agent fills it, started by that ask (applai.form_filler).
 A form read page by page is served its last page stored; the extension fills it, turns it
 (extension/pages.js) and reports it: the state stays and the next page is listed in the forms,
 from that page's tab. The page it does not turn, its final page, moves it to filled from
@@ -108,7 +109,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai import closed, details, fast_apply, form_reader, notion, reread, validation
-from applai.agents import AgentRunner
+from applai.agents import AgentRunner, AlreadyRunning
 from applai.capture import (
     CLICKED,
     GOOGLE_WAITING,
@@ -938,6 +939,7 @@ def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
         application.user_id == LOCAL_USER_ID
         and application.fill_plan is not None
         and application.form_url is not None
+        and application.read_in_chrome_at is None  # the form_filler agent's (_fill_in_chrome)
         and ready
     )
 
@@ -952,8 +954,9 @@ def _waiting_fill(session: Session, application_id: int) -> Application:
 
 
 @router.get("/fills", response_model_exclude_none=True)  # a form read at once: no page
-def fills(request: Request) -> list[FillToDo]:
-    """The applications waiting for the extension to fill their form."""
+def fills(request: Request, later: BackgroundTasks) -> list[FillToDo]:
+    """The applications waiting for the extension to fill their form; a form read in Chrome is
+    filled there by the form_filler agent instead, started by this ask."""
     with Session(request.app.state.engine) as session:
         last_scan = _last_scan(session)
         checked = session.scalars(
@@ -966,13 +969,40 @@ def fills(request: Request) -> list[FillToDo]:
             )
             .order_by(Application.id)
         )
-        return [
+        to_do = [
             _fill_to_do(
                 a.id, a.form_url, a.fields_to_fill, a.fill_plan, a.fill_again_at is not None
             )
             for a in checked
             if a.form_url is not None and a.fill_plan is not None and _fill_waiting(a, last_scan)
         ]
+        _fill_in_chrome(request, later, session)
+        return to_do
+
+
+def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) -> None:
+    """Start the form_filler agent in the background on the first form read in Chrome whose fill
+    is planned, while none runs; not in the demo, nor without the watch or ApplAI's address."""
+    from applai import form_filler  # imported here: it imports this module
+
+    state = request.app.state
+    if state.watch is None or state.address is None:
+        return
+    read = session.scalars(
+        select(Application)
+        .where(Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None))
+        .where(Application.state == ApplicationState.ANSWERS_CHECKED)
+        .order_by(Application.id)
+    )
+    first = next((a.id for a in read if form_filler.waiting(a)), None)
+    if first is None:
+        return
+    try:
+        lock = state.watch.runner.lock(form_filler.AGENT, application_id=first, only_one=True)
+    except AlreadyRunning:
+        return  # one at a time
+    later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir,
+                   state.watch.runner, first, state.address, lock)  # fmt: skip
 
 
 def _fill_to_do(

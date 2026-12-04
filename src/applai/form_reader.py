@@ -7,7 +7,7 @@ supervisor, which marks the application blocked. The agent runs with Claude in C
 (AgentRunner.run_in_chrome) and the hook of applai.chrome, which holds it to the one tab it opens
 and has the extension lock that tab against sending. It opens the form's URL, or the offer's
 page and its « Postuler », reads every page of the form, turning pages without filling a field,
-and leaves its tab open for the filling.
+and leaves its tab open. The form_filler agent fills the form it read (applai.form_filler).
 
 Its fields are stored as the extension posts them: a form of one page as if read at once, a form
 of several with each field's page, numbered from 1. The application moves to form_captured and
@@ -29,6 +29,7 @@ other end of a run forgets the kept state.
 import json
 import logging
 import shutil
+from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -216,6 +217,7 @@ def _read(
             return False  # the candidate pasted a URL meanwhile
         application.form_fields, application.form_url_error = fields, None
         application.form_agent_error = None
+        application.read_in_chrome_at = datetime.now(UTC).replace(tzinfo=None)  # as the scans'
         move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
     return True
 
