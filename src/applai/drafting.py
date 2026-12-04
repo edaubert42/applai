@@ -74,8 +74,9 @@ _MESSAGE_ENDS = {"fr": ("Bonjour,", "Cordialement,"), "en": ("Hello,", "Kind reg
 class AnswerStatus(StrEnum):
     """draft_answers.status: pending until the candidate's label (applai.correct); missing
     when no fact answers the question, until the candidate writes its text (edited); cleared
-    when the supervisor emptied it, its optional field asking what the profile does not hold
-    (applai.supervisor): Filling leaves the field blank."""
+    when its optional field asks what the facts do not say (Drafting stores it so) or the
+    supervisor or the candidate emptied it (applai.supervisor, applai.correct): Filling leaves
+    the field blank."""
 
     PENDING = "pending"
     ACCEPTED = "accepted"
@@ -460,7 +461,7 @@ def _run(
         row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
                           field_index=i, label=fields[i]["label"])  # fmt: skip
         if i in missing:
-            rows.append(_missing(row, missing[i]))
+            rows.append(_missing(row, missing[i], fields))
             continue
         row.kind, row.sentences = texts[i]
         row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile)
@@ -475,10 +476,18 @@ def _sentences_or_missing(
     return ([], drafted["missing"]) if isinstance(drafted, dict) else (drafted, None)
 
 
-def _missing(answer: DraftAnswer, reason: str) -> DraftAnswer:
-    """The question's answer, set as one no fact backs: no sentence, no text, no judging."""
+def optional(fields: list[dict[str, Any]], index: int) -> bool:
+    """Whether the form's field at index is there and marked not required."""
+    return 0 <= index < len(fields) and fields[index].get("required") is False
+
+
+def _missing(answer: DraftAnswer, reason: str, fields: list[dict[str, Any]]) -> DraftAnswer:
+    """The question's answer, set as one no fact backs: no sentence, no text, no judging.
+    Cleared, not missing, when its field is optional: it stays blank and blocks nothing."""
     answer.kind, answer.sentences, answer.text, answer.missing = QUESTION, [], "", reason
-    answer.status, answer.edited_text, answer.judge_issues = AnswerStatus.MISSING, None, []
+    answer.status = AnswerStatus.CLEARED if optional(fields, answer.field_index) else (
+        AnswerStatus.MISSING)  # fmt: skip
+    answer.edited_text, answer.judge_issues = None, []
     return answer
 
 
@@ -624,7 +633,7 @@ def redraft_answer(
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
         if missing is not None:  # no fact answers it still: the candidate writes it
-            _missing(answer, missing)
+            _missing(answer, missing, fields)
         if on_replace is not None:
             on_replace(session, application, answer, shown)
     return answer

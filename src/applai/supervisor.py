@@ -46,9 +46,8 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
 from applai.applications import Blocked
 from applai.capture import WAITING
-from applai.correct import optional
 from applai.drafting import AGENT as DRAFTING
-from applai.drafting import AnswerStatus, draft_in_background, rendered, sentence_text
+from applai.drafting import AnswerStatus, draft_in_background, optional, rendered, sentence_text
 from applai.filling import plan_in_background
 from applai.models import Application, DraftAnswer, Offer, Supervision
 from applai.orchestrator import ApplicationState, TransitionError

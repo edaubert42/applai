@@ -188,7 +188,7 @@ export interface ApplicationTrace {
   total_duration_ms: number; // the agents' time
 }
 
-export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "missing";
+export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "missing" | "cleared";
 
 export interface CitedFact {
   id: string;
@@ -205,6 +205,7 @@ export interface Answer {
   edited_text: string | null;
   status: AnswerStatus;
   missing: string | null; // what the facts do not say: the candidate writes the text
+  optional: boolean; // its field is not required: a missing answer can stay blank
   warnings: string[]; // the judge's, shown without blocking
 }
 
@@ -241,7 +242,8 @@ export interface Draft {
 export type AnswerDecision =
   | { decision: "accept" }
   | { decision: "edit"; text: string; reason?: string }
-  | { decision: "reject"; reason: string };
+  | { decision: "reject"; reason: string }
+  | { decision: "clear" };
 
 export interface Remark {
   answer_id: number;
