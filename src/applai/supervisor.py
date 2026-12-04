@@ -21,7 +21,8 @@ reason; code refuses any other choice. A fix, a refusal or a failed call is a tr
 its reason; after MAX_TRIES at a stage, code hands over unasked. No fix adds a word (ADR 0008).
 
 A drafted application blocks stage answers (answers_flagged) while it has a pending answer
-the judge flagged, or a pending or missing answer on an optional field. The agent may then
+with a sentence the judge flagged (an issue on the whole answer is left to the candidate),
+or a pending or missing answer on an optional field. The agent may then
 pick clear_answer, which empties such an optional answer (cleared: Filling leaves the field
 blank), or cut_sentence, which removes a flagged sentence from a pending answer that keeps
 another; the other sentences, their facts and the other warnings stay. An answer the
@@ -153,14 +154,20 @@ def _fixes(answer: DraftAnswer, fields: list[dict[str, Any]]) -> list[str]:
     pending = answer.status == AnswerStatus.PENDING
     if (pending or answer.status == AnswerStatus.MISSING) and optional(fields, answer.field_index):
         found.append(CLEAR_ANSWER)
-    if pending and answer.judge_issues and len(answer.sentences) > 1:
+    if pending and _flagged(answer) and len(answer.sentences) > 1:
         found.append(CUT_SENTENCE)
     return found
 
 
+def _flagged(answer: DraftAnswer) -> list[int]:
+    """The sentences the judge flagged; an issue on the whole answer (sentence None) is none."""
+    return [i["sentence"] for i in answer.judge_issues or [] if i["sentence"] is not None]
+
+
 def _to_fix(answer: DraftAnswer, fields: list[dict[str, Any]]) -> bool:
-    """A pending answer the judge flagged, or a pending or missing one on an optional field."""
-    flagged = answer.status == AnswerStatus.PENDING and bool(answer.judge_issues)
+    """A pending answer with a sentence the judge flagged, or a pending or missing one on an
+    optional field."""
+    flagged = answer.status == AnswerStatus.PENDING and bool(_flagged(answer))
     return flagged or CLEAR_ANSWER in _fixes(answer, fields)
 
 
@@ -417,7 +424,7 @@ def _fix(answer: DraftAnswer | None, choice: _Choice, fields: list[dict[str, Any
         answer.sentences, answer.judge_issues = [], []
         return None
     cut, issues = choice.sentence, answer.judge_issues or []
-    if cut is None or all(issue["sentence"] != cut for issue in issues):
+    if cut is None or cut not in _flagged(answer):
         return (f"Action refusée : la phrase {cut} de la réponse {answer.id} n'est pas "
                 "signalée par le juge.")  # fmt: skip
     sentences = [s for i, s in enumerate(answer.sentences) if i != cut]
@@ -426,8 +433,13 @@ def _fix(answer: DraftAnswer | None, choice: _Choice, fields: list[dict[str, Any
     if before not in answer.text or not set(text.split()) <= set(answer.text.split()):
         return f"Action refusée : le texte de la réponse {answer.id} ne suit pas ses phrases."
     answer.sentences, answer.text = sentences, text
-    answer.judge_issues = [{**issue, "sentence": issue["sentence"] - (issue["sentence"] > cut)}
-                           for issue in issues if issue["sentence"] != cut]  # fmt: skip
+    answer.judge_issues = [
+        issue
+        if issue["sentence"] is None  # on the whole answer: it stays
+        else {**issue, "sentence": issue["sentence"] - (issue["sentence"] > cut)}
+        for issue in issues
+        if issue["sentence"] != cut
+    ]
     return None
 
 

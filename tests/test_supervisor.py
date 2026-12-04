@@ -696,6 +696,32 @@ def test_a_flagged_sentence_is_cut_and_the_other_sentences_facts_and_warnings_fo
     assert draft["answers"][0]["warnings"] == [f"judge_sentence:2 — {UNSUPPORTED_3}"]
 
 
+COMPANY_NOT_NAMED = {"sentence": None, "reason": "company_not_named"}  # the whole answer's
+
+
+def test_cut_sentence_ignores_an_issue_about_the_whole_answer(data_dir: Path, engine: Engine):
+    whole = _answer(3, SENTENCES, judge_issues=[COMPANY_NOT_NAMED])
+    both = _answer(4, SENTENCES, judge_issues=[*FLAGGED[:1], COMPANY_NOT_NAMED])
+    alone, _ = _drafted(engine, [*IDENTITY, QUESTION], whole)
+    application_id, answer_id = _drafted(engine, [*IDENTITY, QUESTION, QUESTION], both)
+    backend = FakeBackend([_fix("cut_sentence", answer_id, 1, CUT_REASON)])
+    watch = _watch(backend)
+
+    _tick(engine, data_dir, watch)
+
+    assert len(backend.specs) == 1  # asked about the flagged sentence only: none on `alone`
+    assert _answers(engine, alone)[0].judge_issues == [COMPANY_NOT_NAMED]
+    [answer] = _answers(engine, application_id)
+    assert (answer.sentences, answer.judge_issues) == (
+        [SENTENCES[0], SENTENCES[2]], [COMPANY_NOT_NAMED],
+    )  # fmt: skip
+    with _client(data_dir, watch) as client:
+        assert _told(client, alone) == []
+        assert _told(client, application_id) == [("fixed", CUT_REASON)]
+        draft = client.get(f"/api/applications/{application_id}/draft").json()
+    assert draft["answers"][0]["warnings"] == ["judge_answer:company_not_named"]
+
+
 def test_a_cut_sentence_alone_in_its_letter_paragraph_takes_the_paragraph_away(
     data_dir: Path, engine: Engine
 ):

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
+from applai.correct import judge_warnings
 from applai.database import open_database
 from applai.drafting import DRAFTING_MODEL, DraftingError, draft_application, redraft_answer
 from applai.drafting_judge import JUDGE_MODEL
@@ -236,13 +237,13 @@ def test_an_answer_citing_a_fact_it_may_not_use_is_refused_and_nothing_is_stored
 
 
 PARAGRAPHS = [  # the body of a letter in 3 paragraphs, each sentence citing a validated fact
-    [{"text": "Votre suivi des prêts m'intéresse.", "facts": ["F1"]}],
+    [{"text": "Le suivi des prêts de Pivoine Analytics m'intéresse.", "facts": ["F1"]}],
     [{"text": SENTENCE, "facts": ["F3"]},
      {"text": "J'ai réduit le pipeline de nuit à 40 minutes (#F2).", "facts": ["F2"]}],
     [{"text": "Je serais heureuse d'en parler avec vous.", "facts": ["F1"]}],
 ]  # fmt: skip
 BODY = (
-    "Votre suivi des prêts m'intéresse.\n\n"
+    "Le suivi des prêts de Pivoine Analytics m'intéresse.\n\n"
     f"{SENTENCE} J'ai réduit le pipeline de nuit à 40 minutes.\n\n"
     "Je serais heureuse d'en parler avec vous."
 )
@@ -387,6 +388,99 @@ def test_a_message_is_stored_between_a_greeting_and_a_closing_line_in_the_offer_
     assert answer.text == (
         f"{greeting}\n\nJ'ai réduit le pipeline de nuit à 40 minutes.\n\n{closing}\nJeanne Dupont"
     )
+
+
+# The judge's checks by code on the whole answer (#563): stored with sentence null.
+NORTHWIND = "J'ai été data engineer trois ans chez Northwind."
+SHORT_VALUE = {"sentence": None, "reason": "short_value"}
+NOT_NAMED = {"sentence": None, "reason": "company_not_named"}
+
+
+def _company(engine: Engine, application_id: int, company: str) -> None:
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, application_id).offer_id
+        session.get_one(Offer, offer_id).company = company
+
+
+def test_a_short_field_answered_with_a_sentence_gets_the_judge_warning_short_value(
+    engine: Engine, profile: Profile
+):
+    current = _field("Poste actuel", "text")
+    application_id = _application(engine, [JOB, current, QUESTION])
+    output = {"answers": {"0": [{"text": NORTHWIND, "facts": ["F1"]}],
+                          "1": [{"text": "Data engineer", "facts": ["F1"]}],
+                          "2": [{"text": NORTHWIND, "facts": ["F1"]}]}}  # fmt: skip
+    draft_application(AgentRunner(FakeBackend([_result(output), SUPPORTED_3])), engine,
+                      application_id, profile)  # fmt: skip
+
+    sentence, value, question = _answers(engine)
+    assert [judge_warnings(a.judge_issues) for a in (sentence, value, question)] == [
+        ["judge_answer:short_value"], [], [],  # a textarea's answer is not a short field
+    ]  # fmt: skip
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        session.get_one(DraftAnswer, value.id).status = "rejected"
+    again = _result({"answers": {"1": [{"text": f"{NORTHWIND[:-1]} !", "facts": ["F1"]}]}})
+
+    redraft_answer(AgentRunner(FakeBackend([again, SUPPORTED])), engine, value.id, "Plus précis.",
+                   profile)  # fmt: skip
+
+    assert _answers(engine)[1].judge_issues == [SHORT_VALUE]
+
+
+NAMED = [{"text": "Le suivi des prêts chez BRÎGHTLAKE m'intéresse.", "facts": ["F1"]}]
+
+
+@pytest.mark.parametrize(
+    ("field", "body", "issues"),
+    [(LETTER_FIELD, PARAGRAPHS, [NOT_NAMED]), (LETTER_FIELD, [NAMED, *PARAGRAPHS[1:]], []),
+     (MESSAGE_FIELD, [_sentences("F3")], [NOT_NAMED]), (MESSAGE_FIELD, [NAMED], [])],
+    ids=["letter", "letter-naming-it", "message", "message-naming-it"],
+)  # fmt: skip
+def test_a_letter_or_a_message_that_never_names_the_company_gets_company_not_named(
+    engine: Engine,
+    profile: Profile,
+    field: dict[str, Any],
+    body: list[list[dict[str, Any]]],
+    issues: list[dict[str, Any]],
+):
+    application_id = _application(engine, [*IDENTITY, field])
+    _company(engine, application_id, "Brightlake")
+    letter = field is LETTER_FIELD
+    output: dict[str, Any] = (
+        {"answers": {}, "cover_letter": body} if letter else {"answers": {"4": body[0]}}
+    )
+    verdicts = [{"supported": True, "reason": None}] * sum(len(p) for p in body)
+    backend = FakeBackend([_result(output), _result({"verdicts": verdicts})])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    [answer] = _answers(engine)
+    assert answer.judge_issues == issues
+    assert judge_warnings(answer.judge_issues) == [f"judge_answer:{i['reason']}" for i in issues]
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        session.get_one(DraftAnswer, answer.id).status = "rejected"
+    backend = FakeBackend([_result(output), _result({"verdicts": verdicts})])
+
+    redraft_answer(AgentRunner(backend), engine, answer.id, "Encore.", profile)
+
+    assert _answers(engine)[0].judge_issues == issues
+
+
+def test_the_code_checks_are_stored_with_the_verdicts_and_a_failed_judge_leaves_none(
+    engine: Engine, profile: Profile
+):
+    flagged, failed = _application(engine, [JOB]), _application(engine, [JOB])
+    output = _result({"answers": {"0": [{"text": NORTHWIND, "facts": ["F1"]}]}})
+    runner = AgentRunner(FakeBackend([output, _result({"verdicts": [FLAGGED]}),
+                                      output, _result({"verdicts": []})]))  # fmt: skip
+
+    draft_application(runner, engine, flagged, profile)
+    draft_application(runner, engine, failed, profile)
+
+    first, second = _answers(engine)
+    assert first.judge_issues == [{"sentence": 0, "reason": REASON}, SHORT_VALUE]
+    assert (second.judge_issues, judge_warnings(second.judge_issues)) == (None, ["not_judged"])
+    assert [_get(engine, a).state for a in (flagged, failed)] == ["drafted", "drafted"]
 
 
 @pytest.mark.parametrize("slot", [EXTRA_DOCUMENTS, LETTER_FIELD], ids=["other-docs", "asked"])
