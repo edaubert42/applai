@@ -80,6 +80,38 @@ test("on a form with no dropdown, it never dispatches an input, click or submit 
   expect((document.querySelector("#name") as HTMLInputElement).value).toBe("");
 });
 
+test("with values, it reads what each control shows, a file by its name, and still acts on nothing", async () => {
+  document.body.innerHTML = `${FORM}<button type="button" aria-haspopup="listbox" aria-label="Pays">France</button>`;
+  const set = (selector: string, prop: string, value: unknown) =>
+    Object.defineProperty(document.querySelector(selector), prop, { value });
+  set("#name", "value", "Camille Martin");
+  set("#cv", "files", [new File([""], "CV_Camille_Martin.pdf")]);
+  (document.querySelector('select[name="start"]') as HTMLSelectElement).value = "Sous 3 mois";
+  set('input[value="freelance"]', "checked", true);
+  set('input[name="consent"]', "checked", true);
+  const events: string[] = [];
+  for (const type of ["input", "change", "click", "submit", "keydown", "focus"]) {
+    document.addEventListener(type, () => events.push(type), true);
+  }
+  const acts = [vi.spyOn(HTMLElement.prototype, "click"), vi.spyOn(HTMLElement.prototype, "focus")];
+
+  const read = await readForm(document, false, true);
+
+  expect(read.map(({ label, value, file }) => ({ label, value, file }))).toEqual([
+    { label: "Nom complet", value: "Camille Martin" },
+    { label: "E-mail", value: "" },
+    { label: "Téléphone", value: "" },
+    { label: "CV", file: "CV_Camille_Martin.pdf" },
+    { label: "Disponibilité", value: "Sous 3 mois" },
+    { label: "Contrat souhaité", value: "Freelance" },
+    { label: "Pourquoi Pivoine Analytics ?", value: "" },
+    { label: "J'accepte la politique de confidentialité", value: "J'accepte la politique de confidentialité" },
+    { label: "Pays", value: "France" },
+  ]);
+  expect(events).toEqual([]);
+  for (const act of acts) expect(act).not.toHaveBeenCalled();
+});
+
 // A form drawn by a custom widget: no standard control, part of it in a shadow DOM.
 const WIDGET = `
   <h1>Data engineer chez Pivoine Analytics</h1>

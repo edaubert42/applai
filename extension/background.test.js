@@ -879,8 +879,10 @@ test("isConfirmed ignores pre-existing text, and detects new confirmation text o
 
 async function sendFormsWith(
   sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {} } = {},
+  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, shown = null } = {},
 ) {
+  // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
+  const read = () => (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
   const calls = [];
   const fake = faked(calls, { groups });
   const chrome = {
@@ -904,7 +906,8 @@ async function sendFormsWith(
       executeScript: async ({ target, func }) =>
         (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && (submit instanceof Error && func === submitForm ? Promise.reject(submit)
+        (calls.push(["run", target, func]) && (func === readForm ? read()
+          : submit instanceof Error && func === submitForm ? Promise.reject(submit)
           : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
     },
   };
@@ -916,7 +919,7 @@ async function sendFormsWith(
       return new Response(null, { status: postStatus });
     },
     chrome,
-    async () => {},
+    async (ms) => { calls.push(["wait", ms]); await new Promise((done) => setImmediate(done)); }, // after any read
     pending,
   );
   return plain(calls);
@@ -941,6 +944,41 @@ test("sendForms uses open tabs only, reports failures, and retries reporting wit
   const retry = await sendFormsWith([{ application_id: 26, url: LEVER }], { postStatus: 204, pending });
   assert.equal(retry.some(([k, , fn]) => k === "run" && fn === submitForm), false);
   assert.deepEqual(retry.at(-1), [`${APPLAI}/api/browser/sends/26`, { ...SENT, body: "{}" }]);
+});
+
+test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {
+  const shown = [{ label: "Ville", type: "text", required: true, options: [], section: null, value: "Lyon 3e" },
+    { label: "CV", type: "file", required: true, options: [], section: null, file: "CV_Camille_Martin.pdf" }];
+  const log = await sendFormsWith([{ application_id: 33, url: LEVER }], { shown });
+
+  const runs = log.filter(([k]) => k === "run").map(([, , fn]) => fn);
+  assert.deepEqual(runs, [readForm, submitForm, isConfirmed]);
+  assert.deepEqual(log.find(([k, , fn]) => k === "run" && fn === readForm)[1], { tabId: 7 });
+  const body = { fields: [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Camille_Martin.pdf" }] };
+  assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/33`, { ...SENT, body: JSON.stringify(body) }]);
+});
+
+test("a read that fails, or takes more than 2 s, never stops the send: the form is sent and posted without fields", async () => {
+  for (const shown of [new Error("frame gone"), "hang"]) {
+    const log = await sendFormsWith([{ application_id: 34, url: LEVER }], { shown });
+
+    assert.ok(log.some(([k, , fn]) => k === "run" && fn === submitForm), "submitted all the same");
+    if (shown === "hang") assert.ok(log.findIndex(([k, ms]) => k === "wait" && ms === 2000) !== -1);
+    assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/34`, { ...SENT, body: "{}" }]);
+  }
+});
+
+test("a failed send posts no field read, and a report posted again reads nothing again", async () => {
+  const shown = [{ label: "Ville", type: "text", required: true, options: [], section: null, value: "Lyon 3e" }];
+  const captcha = await sendFormsWith([{ application_id: 35, url: LEVER }], { shown, submit: { ok: false, reason: "captcha" } });
+  assert.deepEqual(captcha.at(-1), [`${APPLAI}/api/browser/sends/35/failure`, { ...SENT, body: JSON.stringify({ reason: "captcha" }) }]);
+
+  const pending = new Map();
+  await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, postStatus: null, pending });
+  const again = await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, pending });
+  assert.equal(again.some(([k]) => k === "run"), false, "neither read nor clicked again");
+  const body = JSON.stringify({ fields: [{ label: "Ville", value: "Lyon 3e" }] });
+  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/sends/36`, { ...SENT, body }]);
 });
 
 test("a click's unreported result is stored before it is posted and survives a service-worker restart", async () => {
@@ -1067,8 +1105,8 @@ test("sendForms shows the frame while it submits, and removes it whether or not 
   const ok = await sendFormsWith([{ application_id: 33, url: LEVER }]);
   const refused = await sendFormsWith([{ application_id: 34, url: LEVER }], { submit: { ok: false, reason: "captcha" } });
 
-  assert.deepEqual(steps(ok.log, ["overlay", "run"]), ["overlay show", "run submitForm", "run isConfirmed", "overlay hide"]);
-  assert.deepEqual(steps(refused.log, ["overlay", "run"]), ["overlay show", "run submitForm", "overlay hide"]);
+  assert.deepEqual(steps(ok.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "run isConfirmed", "overlay hide"]);
+  assert.deepEqual(steps(refused.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "overlay hide"]);
 });
 
 // The URLs of the tabs of the ApplAI group, posted each minute so ApplAI shows which forms are still open.

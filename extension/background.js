@@ -513,13 +513,14 @@ export async function sendForms(
         else {
           await groupTab(tab, browser); // the candidate may have moved it out of the group
           [path, body] = await framed(tab, browser, async () => {
+            const fields = await shownFields(tab, browser, wait);
             const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm });
             const res = ran?.result;
             if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
             if (!(await confirmedIn(tab.id, url, res.beforeText ?? "", browser, wait))) {
               return ["/failure", { reason: "not_confirmed" }];
             }
-            return ["", {}];
+            return ["", fields ? { fields } : {}];
           });
         }
       } catch {
@@ -535,6 +536,17 @@ export async function sendForms(
       await browser.storage.local.remove(key).catch(() => {}); // posted again next pass, then removed
     }
   }
+}
+
+// The fields the tab shows just before the send, each with its label and value or file name, so
+// ApplAI records what the candidate changed there (#556). It only reads: readForm without opening
+// anything (ADR 0003, 0011). Null when the read fails or takes over READ_MS: the send goes on.
+const READ_MS = 2000;
+async function shownFields(tab, browser, wait) {
+  const read = browser.scripting.executeScript({ target: { tabId: tab.id }, func: readForm, args: [null, false, true] })
+    .then(([done]) => (Array.isArray(done?.result) ? done.result.map(({ label, value, file }) => ({ label, value, file })) : null),
+      () => null);
+  return Promise.race([read, wait(READ_MS).then(() => null)]);
 }
 
 // The send lock of the filling agents' tabs (ADR 0011). ApplAI lists each agent's tab until final
