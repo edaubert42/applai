@@ -123,7 +123,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
     app_id = _application(engine, filled=filled)
     warn = {"severity": "warning", "field": "Pourquoi Pivoine Analytics ?", "message": "Incomplet."}
     backend, profile = _ScriptedBackend([_ok([warn])]), load_profile(data_dir)
-    problems = review_form(AgentRunner(backend), engine, data_dir, app_id, profile)
+    problems = review_form(AgentRunner(backend), engine, data_dir, app_id, profile, lambda: NOON)
     assert [(p.severity, p.field) for p in problems] == [
         ("blocking", "CV"), ("warning", "Pourquoi Pivoine Analytics ?"),
     ]  # fmt: skip
@@ -148,7 +148,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
 def test_clean_filled_form_moves_to_reviewed_with_no_problems(engine: Engine, data_dir: Path):
     app_id = _application(engine, filled=CLEAN_FILLED)
     runner = AgentRunner(_ScriptedBackend([_ok([])]))
-    assert review_form(runner, engine, data_dir, app_id, load_profile(data_dir)) == []
+    assert review_form(runner, engine, data_dir, app_id, load_profile(data_dir), lambda: NOON) == []
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
         assert (app.state, app.review_problems, app.review_error) == ("reviewed", [], None)
@@ -218,7 +218,9 @@ def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
     backend = _RefilledMeanwhile(engine, app_id, outcome)
 
     with pytest.raises((ReviewError, AgentError)):  # stale, or the model's own error
-        review_form(AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir))
+        review_form(
+            AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON
+        )
 
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
@@ -338,7 +340,9 @@ def _reviewed(
 ) -> tuple[list[tuple[str, str, str]], dict[str, Any]]:
     """Review the application, the model finding problems: what is kept, and its input."""
     backend = _ScriptedBackend([_ok(list(problems))])
-    found = review_form(AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir))
+    found = review_form(
+        AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON
+    )
     return [(p.severity, p.field, p.message) for p in found], json.loads(backend.specs[0].input)
 
 
@@ -492,7 +496,9 @@ def test_a_failed_review_call_records_its_error_and_a_second_review_writes_once(
     backend = _ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
 
     with pytest.raises(AgentError):
-        review_form(AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir))
+        review_form(
+            AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON
+        )
 
     state, problems, error = _review_of(engine, app_id)
     assert (state, problems) == ("filled", None) and error and "timeout" in error

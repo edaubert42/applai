@@ -39,6 +39,7 @@ from applai.filling import FillingError, file_path
 from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.models import AgentRun, Application, Offer
 from applai.review_form import SCREENSHOT, review_in_background
+from applai.scan import Clock
 from applai.trace import UNEXPECTED
 
 AGENT = FORM_FILLER
@@ -97,15 +98,16 @@ def fill_in_chrome(
     application_id: int,
     address: str,
     lock: RunLock,
+    clock: Clock,
 ) -> None:
-    """Fill the application's form in Chrome and store it, then review it; address is ApplAI's,
-    where the hook tells the agent's tab. lock is the caller's lock of the agent on the
-    application, released at the end. A failure is in the trace and, as a code, on the
-    application (fill_error)."""
+    """Fill the application's form in Chrome and store it, then review it at the time clock
+    gives; address is ApplAI's, where the hook tells the agent's tab. lock is the caller's lock
+    of the agent on the application, released at the end. A failure is in the trace and, as a
+    code, on the application (fill_error)."""
     with lock:
         if not _fill(engine, data_dir, runner, application_id, address):
             return
-    review_in_background(engine, data_dir, runner, application_id)
+    review_in_background(engine, data_dir, runner, application_id, clock)
 
 
 def _fill(

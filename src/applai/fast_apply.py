@@ -9,7 +9,7 @@ at its gate, its fast_apply_stopped code saying why, and fast apply ends: every 
 the candidate's. A fill again ends it too. Functions write in the caller's session only.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, select, update
@@ -90,15 +90,17 @@ def pass_answers_gate(session: Session, application: Application, profile: Profi
     return True
 
 
-def pass_form_gate(session: Session, application: Application, profile: Profile) -> None:
-    """Record a reviewed application's form check, final validation and send authorization
-    while fast apply runs on it and it is clean; else record why fast apply stopped."""
+def pass_form_gate(
+    session: Session, application: Application, profile: Profile, now: datetime
+) -> None:
+    """Record a reviewed application's form check, final validation and send authorization,
+    authorized at now (UTC, no time zone), while fast apply runs on it and it is clean; else
+    record why fast apply stopped."""
     if not _running(application):
         return
     if code := _problem(session, application, profile, form=True):
         application.fast_apply_stopped = code
         return
-    now = datetime.now(UTC).replace(tzinfo=None)
     # One conditional UPDATE: a turn-off (DELETE /fast-apply) committed since the read wins.
     authorized = session.execute(
         update(Application)

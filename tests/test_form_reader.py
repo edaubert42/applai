@@ -40,7 +40,7 @@ from applai.agents import (
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer, Scan, StateChange, Supervision
-from applai.scan import Watch
+from applai.scan import Clock, Watch, local_now
 from applai.trace import trace
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -49,6 +49,7 @@ FORM = "https://careers.brightlake.example/jobs/data-engineer/apply"
 OFFER = "https://jobs.example.org/brightlake/42"
 LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
 ADDRESS = "http://127.0.0.1:8000"
+NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)  # the app's clock in the tests that fix it
 Field = dict[str, Any]
 NAME: Field = {"label": "Nom complet", "type": "text", "required": True, "options": []}
 CV: Field = {"label": "CV", "type": "file", "required": True, "options": []}
@@ -93,10 +94,12 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _app(tmp_path: Path, backend: Backend, address: str | None = ADDRESS) -> Any:
+def _app(
+    tmp_path: Path, backend: Backend, address: str | None = ADDRESS, clock: Clock = local_now
+) -> Any:
     http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
     watch = Watch(http=http, runner=AgentRunner(backend), ms_client_id=None)
-    app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch)
+    app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=clock)
     app.state.address = address  # as applai serve sets it
     return app
 
@@ -246,14 +249,16 @@ def test_the_form_read_is_stored_with_its_pages_traced_and_drafted(
     read = [{**field, "page": page} for field, page in zip((NAME, CV, WHY), pages, strict=True)]
     backend = Chrome(_read(*read))
 
-    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+    with TestClient(
+        _app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1"
+    ) as client:
         client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
                     headers=EXTENSION)  # fmt: skip
 
     application = _get(engine, application_id)
     assert (application.state, application.form_fields) == ("form_captured", stored)
     assert (application.form_url, application.form_url_error) == (FORM, None)
-    assert application.read_in_chrome_at is not None  # filled in Chrome too (applai.form_filler)
+    assert application.read_in_chrome_at == NOON.replace(tzinfo=None)  # the app clock's time
     with Session(engine) as session:
         change = session.scalars(select(StateChange)).one()
     assert (change.from_state, change.to_state, change.actor) == (

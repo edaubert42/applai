@@ -100,10 +100,12 @@ def fill_in_background(
 ) -> None:
     """Plan the application's fill, then replay its recorded fill and review it."""
     plan_in_background(engine, data_dir, runner, application_id, clock)
-    replay_fill(engine, data_dir, runner, application_id)
+    replay_fill(engine, data_dir, runner, application_id, clock)
 
 
-def replay_fill(engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int) -> None:
+def replay_fill(
+    engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+) -> None:
     """Replay the recorded fill of an application whose fill is planned, then review it."""
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
@@ -121,7 +123,7 @@ def replay_fill(engine: Engine, data_dir: Path, runner: AgentRunner, application
         directory.mkdir(parents=True, exist_ok=True)
         (directory / SCREENSHOT).write_bytes(screenshot)
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
-    review_in_background(engine, data_dir, runner, application_id)
+    review_in_background(engine, data_dir, runner, application_id, clock)
 
 
 def _files(data_dir: Path, application_id: int, plan: Plan) -> dict[str, dict[str, str]]:

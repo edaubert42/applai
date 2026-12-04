@@ -93,7 +93,7 @@ def _reviewed(engine: Engine, data_dir: Path, *problems: dict[str, str], **value
     stored = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN, **values}
     application_id = _fast_applying(engine, "filled", **stored)
     runner = AgentRunner(FakeBackend([_result({"problems": list(problems)})]))
-    review_form(runner, engine, data_dir, application_id, load_profile(data_dir))
+    review_form(runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON)
     return application_id
 
 
@@ -224,7 +224,7 @@ def test_fast_apply_turned_off_while_the_form_gate_runs_authorizes_no_send(
         with _client(data_dir) as client:
             turned_off = client.delete(f"/api/applications/{application_id}/fast-apply")
         assert turned_off.status_code == 204
-        pass_form_gate(session, application, load_profile(data_dir))
+        pass_form_gate(session, application, load_profile(data_dir), NOON.replace(tzinfo=None))
 
     application = _get(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)
@@ -248,7 +248,7 @@ def test_gates_passed_by_fast_apply_are_its_state_changes_and_record_no_label(
         ("filled", "reviewed", "review"), ("reviewed", "form_checked", "fast_apply"),
         ("form_checked", "validated", "fast_apply"),
     ]  # fmt: skip
-    assert _get(engine, reviewed).send_authorized_at is not None
+    assert _get(engine, reviewed).send_authorized_at == NOON.replace(tzinfo=None)  # app clock
     with Session(engine) as session:
         assert session.scalars(select(DraftAnswer.status)).all() == ["accepted"]
         assert session.scalars(select(CvChange.status)).all() == ["accepted"]
