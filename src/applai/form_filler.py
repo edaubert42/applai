@@ -15,6 +15,11 @@ them, only from the tab the extension reported locked: the application moves to 
 reviewed. A failed run moves nothing; fill_error says why, the supervisor marks it blocked, and
 only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
 agent with a fresh hook state, in a new tab: no field is entered twice in one tab.
+
+A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
+it once more with the same plan, in a new tab, whose lock replaces the first tab's, a validated
+form's included. Stored, it is reviewed again as applai.browser.fill_sent's fill again is; a
+failed run keeps the ask and its fill_error, and runs again only at the candidate's next ask.
 """
 
 import json
@@ -27,13 +32,12 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.applications import FORM_FILLER, fill_agent_waiting
-from applai.browser import MAX_TEXT
+from applai.browser import MAX_TEXT, form_filled
 from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.chrome import STATE, UPLOADS, hook_settings
 from applai.filling import FillingError, file_path
 from applai.form_reader import CHROME_NOT_CONNECTED
 from applai.models import AgentRun, Application, Offer
-from applai.orchestrator import Actor, ApplicationState, move
 from applai.review_form import SCREENSHOT, review_in_background
 from applai.trace import UNEXPECTED
 
@@ -152,7 +156,7 @@ def _fill(
                     return False  # planned again meanwhile: the next ask fills it in a new tab
                 application.filled_fields = [f for f in result.output["fields"]
                                              if f["field"] < len(fields)]  # fmt: skip
-                move(session, application, ApplicationState.FILLED, Actor.FILLING)
+                form_filled(session, application)
                 stored = data_dir / "applications" / str(application_id)
                 stored.mkdir(parents=True, exist_ok=True)
                 (stored / SCREENSHOT).write_bytes(screenshot)  # a PNG, or the JPEG the agent saw

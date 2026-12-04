@@ -110,7 +110,7 @@ class FormReview(BaseModel):
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     fill_error: str | None = None  # why the last fill, or fill again, failed (applai.browser)
     fill_again: bool = False  # asked, and the extension has not reported it yet
-    filled_in_chrome: bool = False  # by the agent in Chrome: no fill again (applai.form_filler)
+    filled_in_chrome: bool = False  # by the agent in Chrome (applai.form_filler)
     cv_warning: str | None = None  # of the CV Filling rendered (applai.cv_tailoring)
     sent_files: list[Slot] = []  # the PDFs kept of an application sent outside (applai.sent)
     answers: SentAnswers | None = None  # likewise, the answers sent
