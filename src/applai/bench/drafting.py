@@ -37,7 +37,7 @@ from applai.drafting import (
 )
 from applai.drafting_judge import JUDGE_MODEL, judge_spec
 from applai.profile import Profile, load_profile
-from applai.text import has_words
+from applai.text import names_company
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6
@@ -214,13 +214,13 @@ def form_mismatch(
     """
     text, company = answer_text(kind, field, sentences, offer, profile), offer["company"] or ""
     if kind == COVER_LETTER:
-        return not has_words(text, company)
+        return not names_company(text, company)
     if field["type"] == "text":
         return not is_short_title(text)
     if is_message(field):
         facts = {fact for sentence in sentences for fact in sentence["facts"]}
         return (len(text.split()) > MESSAGE_WORDS or len(facts) > MESSAGE_FACTS
-                or not has_words(text, company))  # fmt: skip
+                or not names_company(text, company))  # fmt: skip
     return None
 
 

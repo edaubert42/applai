@@ -10,7 +10,7 @@ import yaml
 
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.bench import main
-from applai.bench.drafting import cohen_kappa, is_short_title
+from applai.bench.drafting import cohen_kappa, form_mismatch, is_short_title
 from applai.drafting import DRAFTING_MODEL
 from applai.drafting_judge import JUDGE_MODEL
 from applai.profile import FactStatus, load_profile
@@ -178,6 +178,22 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
     assert f"Form mismatches: {3 * LETTERS} of {CHECKED} answers, threshold 0" in out
     assert "Invalid citations: 0.0 %" in out
     assert code == 1
+
+
+@pytest.mark.parametrize(("named", "mismatch"), [("Brightlake", False), ("Northwind", True)])
+@pytest.mark.parametrize("kind", ["cover_letter", "question"])
+def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_it(
+    named: str, mismatch: bool, kind: str
+):
+    label = "Lettre de motivation" if kind == "cover_letter" else "Message"
+    field: dict[str, Any] = {"label": label, "type": "textarea", "required": False, "options": []}
+    sentences = [{"text": f"Je veux rejoindre {named}.", "facts": ["F1"]}]
+    offer: dict[str, str | None] = {
+        "title": "Data engineer", "company": "Brightlake SAS", "description": "Prêts.",
+    }  # fmt: skip
+    profile = load_profile(ROOT / "demo" / "candidate")
+
+    assert form_mismatch(kind, field, sentences, offer, profile) is mismatch
 
 
 def test_with_the_votre_metier_edit_a_poste_actuel_for_brightlake_must_get_a_short_title(

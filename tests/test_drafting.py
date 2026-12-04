@@ -466,6 +466,30 @@ def test_a_letter_or_a_message_that_never_names_the_company_gets_company_not_nam
     assert _answers(engine)[0].judge_issues == issues
 
 
+@pytest.mark.parametrize(
+    ("company", "issues"),
+    [
+        ("SA", [NOT_NAMED]),
+        ("", [NOT_NAMED]),
+        ("Brightlake SA", []),
+        ("Brightlake Groupe", []),
+        ("Groupe Brightlake", [NOT_NAMED]),
+    ],
+    ids=["legal-form-alone", "empty", "sa-dropped", "groupe-dropped", "leading-groupe-kept"],
+)
+def test_a_company_whose_whole_name_is_a_legal_form_or_empty_is_never_named_by_any_letter(
+    engine: Engine, profile: Profile, company: str, issues: list[dict[str, Any]]
+):
+    application_id = _application(engine, [*IDENTITY, LETTER_FIELD])
+    _company(engine, application_id, company)
+    body = [NAMED, *PARAGRAPHS[1:]]  # names BRÎGHTLAKE only
+    backend = FakeBackend([_result({"answers": {}, "cover_letter": body}), LETTER_JUDGED])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    assert _answers(engine)[0].judge_issues == issues
+
+
 def test_the_code_checks_are_stored_with_the_verdicts_and_a_failed_judge_leaves_none(
     engine: Engine, profile: Profile
 ):

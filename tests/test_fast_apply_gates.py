@@ -188,6 +188,33 @@ def test_a_warning_on_the_whole_answer_stops_fast_apply_at_the_answers_gate(
     )  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("named", "issues"),
+    [("Brightlake", []), ("Northwind", [{"sentence": None, "reason": "company_not_named"}])],
+)
+def test_a_letter_naming_the_company_without_its_legal_form_passes_the_answers_gate(
+    data_dir: Path, engine: Engine, named: str, issues: list[dict[str, Any]]
+):
+    letter: dict[str, Any] = {"label": "Lettre de motivation", "type": "textarea"}
+    application_id = _fast_applying(engine, "form_captured", form_fields=[*IDENTITY, letter])
+    with Session(engine) as session, session.begin():
+        session.execute(update(Offer).values(company="Brightlake SAS"))
+    body = [[{"text": f"Le suivi des prêts chez {named} m'intéresse.", "facts": ["F1"]}],
+            [{"text": ANSWER, "facts": ["F3"]}],
+            [{"text": "Parlons-en.", "facts": ["F1"]}]]  # fmt: skip
+    verdicts = _result({"verdicts": [{"supported": True, "reason": None}] * 3})
+    runner = AgentRunner(FakeBackend([_result({"answers": {}, "cover_letter": body}), verdicts]))
+
+    draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
+
+    with Session(engine) as session:
+        assert session.scalars(select(DraftAnswer.judge_issues)).one() == issues
+    if issues:
+        assert _stopped_at(data_dir, engine, application_id, "drafted") == "judge_warning"
+    else:
+        assert _moves(engine, application_id)[-1] == ("drafted", "answers_checked", "fast_apply")
+
+
 def test_a_cv_photo_not_decided_stops_fast_apply_at_the_answers_gate(
     cv_dir: tuple[Path, Engine],
 ):
