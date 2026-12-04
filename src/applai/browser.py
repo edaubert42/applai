@@ -85,7 +85,8 @@ Send lock (ADR 0011): a filling agent's hook (applai.chrome_hook) posts the tab 
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
 reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
 state, and the hook stops the agent. The next agent's tab replaces the lock and clears the
-failure. Final validation lifts the lock: the tab is no longer listed, and sends as any other.
+failure. Final validation lifts the lock: the tab is no longer listed, and sends as any other;
+a validated form the agent is asked to fill again is locked again, in its new tab.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -1002,7 +1003,10 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
     read = session.scalars(
         select(Application)
         .where(Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None))
-        .where(Application.state == ApplicationState.ANSWERS_CHECKED)
+        .where(
+            (Application.state == ApplicationState.ANSWERS_CHECKED)
+            | Application.fill_again_at.is_not(None)
+        )
         .order_by(Application.id)
     )
     for application_id in [a.id for a in read if fill_agent_waiting(a)]:
@@ -1013,7 +1017,7 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
         started = False
         try:
             try:
-                room = _room_for_a_filler(runner, state.engine, state.data_dir)
+                room = _room_for_a_filler(runner, state.engine, state.data_dir, application_id)
             except SettingsError:
                 with Session(state.engine) as written, written.begin():
                     application = written.get_one(Application, application_id)
@@ -1030,9 +1034,12 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
         return
 
 
-def _room_for_a_filler(runner: AgentRunner, engine: Engine, data_dir: Path) -> bool:
-    """Whether one more form_filler run, its lock held, stays within filling_agents_max runs and
-    final_validation_max applications waiting for final validation, runs included. The locks
+def _room_for_a_filler(
+    runner: AgentRunner, engine: Engine, data_dir: Path, application_id: int
+) -> bool:
+    """Whether one more form_filler run on the application, its lock held, stays within
+    filling_agents_max runs and final_validation_max applications waiting for final
+    validation, runs included; a fill again's own application is counted once. The locks
     are counted first: a run that ends in between has moved its application before."""
     at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
     held = runner.held(FORM_FILLER)
@@ -1041,6 +1048,7 @@ def _room_for_a_filler(runner: AgentRunner, engine: Engine, data_dir: Path) -> b
             select(func.count())
             .select_from(Application)
             .where(Application.user_id == LOCAL_USER_ID, Application.state.in_(TO_VALIDATE))
+            .where(Application.id != application_id)
         )
     return held <= at_once and held + (filled or 0) <= to_validate
 
@@ -1130,17 +1138,10 @@ def fill_sent(
             return
         assert screenshot is not None
         application.filled_fields = filled
-        application.fill_again_at = None
         try:
-            if not again:
-                move(session, application, ApplicationState.FILLED, Actor.FILLING)
-            elif application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
-                move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
+            form_filled(session, application)
         except TransitionError as error:  # another post moved it meanwhile
             raise HTTPException(409, str(error)) from None
-        if again:  # the problems and the authorization were of the old fields (ADR 0003)
-            application.review_problems = application.review_error = None
-            application.send_authorized_at = None
         directory = state.data_dir / "applications" / str(application_id)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "filled.png").write_bytes(screenshot)
@@ -1149,6 +1150,21 @@ def fill_sent(
         later.add_task(
             review_in_background, state.engine, state.data_dir, state.watch.runner, application_id
         )
+
+
+def form_filled(session: Session, application: Application) -> None:
+    """Move an application whose form was just filled, in the caller's session: to filled; or,
+    filled again, a form checked or validated back to reviewed, its ask ended and its old
+    problems and send authorization dropped (ADR 0003). Raises TransitionError."""
+    again = application.fill_again_at is not None
+    application.fill_again_at = None
+    if not again:
+        move(session, application, ApplicationState.FILLED, Actor.FILLING)
+        return
+    if application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
+        move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
+    application.review_problems = application.review_error = None
+    application.send_authorized_at = None
 
 
 def _png(screenshot: str) -> bytes:
@@ -1325,12 +1341,19 @@ class LockStatus(BaseModel):
     tab_id: int | None
 
 
+def _lifted(app: Application) -> bool:
+    """Whether final validation lifted the application's lock; a validated form the agent is
+    asked to fill again in Chrome is locked again, in its new tab (applai.form_filler)."""
+    again = app.fill_again_at is not None and app.read_in_chrome_at is not None
+    return app.state in _LIFTED and not (app.state == ApplicationState.VALIDATED and again)
+
+
 def _locked(session: Session, application_id: int, tab_id: int | None = None) -> Application:
     """The application, below final validation, and locking tab_id when it is given."""
     app = session.get(Application, application_id)
     if app is None or app.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
-    if app.state in _LIFTED:
+    if _lifted(app):
         raise HTTPException(409, f"Application {application_id} is past final validation.")
     if tab_id is not None and app.lock_tab != tab_id:
         raise HTTPException(409, f"Tab {tab_id} is not application {application_id}'s lock.")
@@ -1343,17 +1366,13 @@ def locks(request: Request) -> list[Lock]:
     with Session(request.app.state.engine) as session:
         rows = session.scalars(
             select(Application)
-            .where(
-                Application.user_id == LOCAL_USER_ID,
-                Application.lock_tab.is_not(None),
-                Application.state.not_in(_LIFTED),
-            )
+            .where(Application.user_id == LOCAL_USER_ID, Application.lock_tab.is_not(None))
             .order_by(Application.id)
         )
         return [
             Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None)
             for a in rows
-            if a.lock_tab is not None
+            if a.lock_tab is not None and not _lifted(a)
         ]
 
 
@@ -1365,7 +1384,7 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
         app = session.get(Application, application_id)
         if app is None or app.user_id != LOCAL_USER_ID:
             raise HTTPException(404, "no such application")
-        if app.state in _LIFTED:
+        if _lifted(app):
             return LockStatus(status="lifted", tab_id=None)
         if app.fill_error == LOCK_FAILED:
             return LockStatus(status="failed", tab_id=None)

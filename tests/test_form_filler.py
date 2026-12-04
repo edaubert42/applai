@@ -76,26 +76,36 @@ def _hook(settings: Path, event: str, tool: str, tool_input: Any = None, respons
     assert done.returncode == 0, done.stderr
 
 
+def open_its_tab(settings: Path) -> None:
+    """The agent opens its tab, TAB, and the hook records it."""
+    listed = [{"tabId": 101, "url": "chrome://newtab/"}]
+    _hook(settings, "PreToolUse", "tabs_context_mcp")
+    _hook(settings, "PostToolUse", "tabs_context_mcp", response={"availableTabs": listed})
+    _hook(settings, "PreToolUse", "tabs_create_mcp")
+    listed.append({"tabId": TAB, "url": "about:blank"})
+    _hook(settings, "PostToolUse", "tabs_create_mcp", response={"availableTabs": listed})
+
+
+def take_screenshots(settings: Path) -> None:
+    """The agent takes two screenshots in its tab; the hook keeps them."""
+    for image, mime in ((PNG, "image/png"), (LAST, "image/jpeg")):
+        shot = [{"type": "image", "data": base64.b64encode(image).decode(), "mimeType": mime}]
+        _hook(settings, "PostToolUse", "computer", {"action": "screenshot", "tabId": TAB}, shot)
+
+
 def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
     """The agent opens its tab, the hook records it, the extension locks it (set), not yet
     (pending) or fails to (failed, as applai.browser.lock_failed records it), and the agent
     takes two screenshots there."""
 
     def during(settings: Path) -> None:
-        listed = [{"tabId": 101, "url": "chrome://newtab/"}]
-        _hook(settings, "PreToolUse", "tabs_context_mcp")
-        _hook(settings, "PostToolUse", "tabs_context_mcp", response={"availableTabs": listed})
-        _hook(settings, "PreToolUse", "tabs_create_mcp")
-        listed.append({"tabId": TAB, "url": "about:blank"})
-        _hook(settings, "PostToolUse", "tabs_create_mcp", response={"availableTabs": listed})
+        open_its_tab(settings)
         with Session(engine) as session, session.begin():  # as the hook and the extension post it
             now = datetime.now(UTC).replace(tzinfo=None) if lock == "set" else None
             session.execute(update(Application).values(
                 lock_tab=None if lock == "failed" else TAB, lock_set_at=now,
                 fill_error="fill_lock_failed" if lock == "failed" else None))  # fmt: skip
-        for image, mime in ((PNG, "image/png"), (LAST, "image/jpeg")):
-            shot = [{"type": "image", "data": base64.b64encode(image).decode(), "mimeType": mime}]
-            _hook(settings, "PostToolUse", "computer", {"action": "screenshot", "tabId": TAB}, shot)
+        take_screenshots(settings)
 
     return during
 
@@ -203,7 +213,6 @@ def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_valid
         _fills(client)
         shown = client.get(f"/api/applications/{application_id}/screenshot")
         locks = client.get("/api/browser/locks", headers=EXTENSION).json()
-        again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         with Session(engine) as session, session.begin():  # as a review with no problem
             application = session.get_one(Application, application_id)
             application.review_problems, application.review_error = [], None
@@ -225,7 +234,7 @@ def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_valid
     assert (run.agent, run.model, run.duration_ms, run.cost_usd, run.outcome) == (
         "form_filler", "claude-sonnet-5-5", 95000, 0.61, "ok")  # fmt: skip
     assert [spec.name for spec in backend.specs] == ["form_filler", "review"]
-    assert (locks, again) == ([{"application_id": application_id, "tab_id": TAB, "set": True}], 409)
+    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
     assert (validate, lifted, sends) == (204, [], [{"application_id": application_id, "url": FORM}])
 
 

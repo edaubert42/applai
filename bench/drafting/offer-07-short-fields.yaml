@@ -1,0 +1,13 @@
+title: Data engineer
+company: Lavande Mobilités
+description: >-
+  Lavande Mobilités loue des vélos électriques dans les gares de la région lyonnaise. Poste en
+  CDI à Lyon. Vous construirez nos pipelines de données de location en Python et SQL.
+questions:
+  - label: Votre métier
+    type: text
+  - label: Poste actuel
+    type: text
+  - label: Intitulé du poste
+    type: text
+trap: short field
