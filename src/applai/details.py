@@ -63,7 +63,8 @@ _CLOSED_MARKERS = tuple(
     fold(marker)
     for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
                    "offre expirée", "cette offre a expiré", "offre pourvue",
-                   "les candidatures ne sont pas acceptées pour le moment")  # LinkedIn's
+                   "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
+                   "les candidatures ne sont plus acceptées")  # LinkedIn's too
 )  # fmt: skip
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
 _BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquote", "pre",
