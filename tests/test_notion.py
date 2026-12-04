@@ -1,6 +1,6 @@
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,6 +82,7 @@ class FakeNotion(ThreadingHTTPServer):
         self.status_type: str = "status"
         self.property_types: dict[str, str] = {}
         self.methods: list[str] = []
+        self.on_query: Callable[[], None] = lambda: None  # runs in the server's thread
         self.requests: list[tuple[str, dict[str, str], dict[str, Any]]] = []
 
     @property
@@ -125,6 +126,7 @@ def _reply(
     notion: FakeNotion, method: str, path: str, body: dict[str, Any], raw: bytes = b""
 ) -> tuple[int, Any]:
     if path.endswith("/query"):
+        notion.on_query()
         cursor = body.get("start_cursor")
         if isinstance(cursor, str) and cursor in notion.cursor_answers:
             return notion.cursor_answers[cursor]
