@@ -14,7 +14,9 @@ Its fields are stored as the extension posts them: a form of one page as if read
 of several with each field's page, numbered from 1. The application moves to form_captured and
 is drafted. A failed run (Claude in Chrome not connected, a timeout, a result code cannot read)
 moves nothing: the application keeps its state and the error that started it, and its
-form_agent_error says why (the run's outcome in the trace says it too). Only the candidate's
+form_agent_error says why (the run's outcome in the trace says it too); a run that ends with an
+error writes what the page showed in one French sentence, form_agent_reason, which the row shows
+instead of every other error. Only the candidate's
 « Réessayer » runs the agent again (POST /api/applications/{id}/retry-capture), with a fresh
 hook state, so it opens a new tab. A URL the candidate pasted meanwhile wins: nothing is stored.
 
