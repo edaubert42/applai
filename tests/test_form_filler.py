@@ -397,12 +397,12 @@ def test_no_agent_starts_while_m_applications_wait_for_final_validation_until_on
         _plan(client, application_id)
         _fills(client)
         _fills(client)
-        held = len(backend.hooks)
-        decided = client.post(f"/api/applications/{waiting[-1]}/{decision}",
-                              json={"reasons": ["salary"]} if decision == "drop" else None)  # fmt: skip
+        held = (len(backend.hooks), _get(engine, application_id).fill_error)
+        body = {"reasons": ["salary"]} if decision == "drop" else None
+        decided = client.post(f"/api/applications/{waiting[-1]}/{decision}", json=body)
         _fills(client)
 
-    assert (held, _get(engine, application_id).fill_error) == (0, None)
+    assert held == (0, None)
     assert (decided.status_code, len(backend.hooks)) == (204, 1)
 
 
@@ -444,7 +444,8 @@ def test_an_invalid_cap_setting_shows_on_the_application_and_a_retry_once_fixed_
     assert (row["state"], row["fill_error"], ran) == ("answers_checked", "fill_agent_settings", 0)
     assert (retried, len(backend.hooks)) == (202, 1)
     for language in ("fr", "en"):
-        assert "message.fill_agent_settings" in json.loads((LOCALES / f"{language}.json").read_text())
+        words = json.loads((LOCALES / f"{language}.json").read_text())
+        assert "message.fill_agent_settings" in words
 
 
 def test_the_board_says_each_application_s_agent_state(tmp_path: Path, engine: Engine):

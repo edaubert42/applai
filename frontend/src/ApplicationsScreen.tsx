@@ -424,11 +424,18 @@ function ApplicationRow({
           {t("applications.fast_apply.mark")}
         </span>
       )}
-      {!hasError && row.running && (
+      {!hasError && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
           <Mark className="size-5 motion-safe:animate-spin" />
           {lookup(`applications.running.${row.running}`) ?? row.running}
+        </span>
+      )}
+      {/* The agent filling in Chrome: its state replaces the spinner's words while it runs. */}
+      {!hasError && row.agent_state && (
+        <span role={row.agent_state === "running" ? "status" : undefined} className={`${pill} flex items-center gap-2`}>
+          {row.agent_state === "running" && <Mark className="size-5 motion-safe:animate-spin" />}
+          {t(`applications.agent.${row.agent_state}`)}
         </span>
       )}
       {!hasError && !row.running && next &&<span className={`${pill} text-link`}>{next}</span>}

@@ -115,6 +115,8 @@ export interface Row {
   offer_closed: boolean;
   /** The agent running on it now (its name), or null. */
   running: string | null;
+  /** Where the agent filling its form in Chrome stands; null: not read in Chrome, or past it. */
+  agent_state: "waiting" | "running" | "to_validate" | null;
   /** Why the candidate dropped it; empty for any other application. */
   reasons: DropReason[];
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */

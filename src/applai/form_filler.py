@@ -1,11 +1,13 @@
 """Filling in Chrome: the form_filler agent fills the forms the form_reader agent read (ADR 0011).
 
 Such a form (read_in_chrome_at) is never served to the extension's fill: once it is planned
-(applai.filling), the extension's next ask for fills starts fill_in_chrome, one run at a time
-(applai.browser). With the hook of applai.chrome and copies of the files the plan attaches, the
-agent opens a new tab at the form's URL (the offer's page for LinkedIn), enters the plan's
-actions, turns pages up to the last, takes a screenshot and never sends. Its tab stays open,
-locked against sending until final validation; the send path is unchanged.
+(applai.filling), each ask of the extension for fills starts fill_in_chrome on the next one, in
+order, while fewer than filling_agents_max runs go on and fewer than final_validation_max
+applications wait for final validation, runs included (applai.settings, applai.browser). With
+the hook of applai.chrome and copies of the files the plan attaches, the agent opens a new tab
+at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
+the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
+final validation; the send path is unchanged.
 
 Its fields and the last screenshot the hook kept are stored as applai.browser.fill_sent stores
 them, only from the tab the extension reported locked: the application moves to filled, then is
@@ -22,7 +24,8 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
+from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
+from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.browser import MAX_TEXT
 from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.chrome import STATE, hook_settings
@@ -33,7 +36,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.review_form import SCREENSHOT, review_in_background
 from applai.trace import UNEXPECTED
 
-AGENT = "form_filler"
+AGENT = FORM_FILLER
 FORM_FILLER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_FILLER_EFFORT: Effort = "medium"
 NO_SCREENSHOT, NOT_LOCKED = "no_screenshot", "not_locked"  # outcomes of a run code refuses
@@ -41,6 +44,7 @@ NO_SCREENSHOT, NOT_LOCKED = "no_screenshot", "not_locked"  # outcomes of a run c
 ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_timeout",
           NO_SCREENSHOT: "fill_agent_no_screenshot"}  # fmt: skip
 FAILED = "fill_agent_failed"
+SETTINGS = "fill_agent_settings"  # a cap in settings.yaml ApplAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
 
@@ -80,34 +84,18 @@ rules), you only carry out the actions given. You have no tool that sends an app
 """
 
 
-def waiting(application: Application) -> bool:
-    """Whether the form_filler agent is to fill the application: read in Chrome, planned, and
-    no failure since."""
-    return (
-        application.state == ApplicationState.ANSWERS_CHECKED
-        and application.read_in_chrome_at is not None
-        and application.fill_plan is not None
-        and application.fill_error is None
-    )
-
-
 def fill_in_chrome(
     engine: Engine,
     data_dir: Path,
     runner: AgentRunner,
     application_id: int,
     address: str,
-    lock: RunLock | None = None,
+    lock: RunLock,
 ) -> None:
     """Fill the application's form in Chrome and store it, then review it; address is ApplAI's,
     where the hook tells the agent's tab. lock is the caller's lock of the agent on the
-    application, released at the end; without it, this takes one. A failure is in the trace and,
-    as a code, on the application (fill_error)."""
-    if lock is None:
-        try:
-            lock = runner.lock(AGENT, application_id=application_id, only_one=True)
-        except AlreadyRunning:
-            return
+    application, released at the end. A failure is in the trace and, as a code, on the
+    application (fill_error)."""
     with lock:
         if not _fill(engine, data_dir, runner, application_id, address):
             return
@@ -121,7 +109,7 @@ def _fill(
     with Session(engine) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
-        if not waiting(application):
+        if not fill_agent_waiting(application):
             return False
         plan, fields = application.fill_plan or [], application.fields_to_fill
         form_url, offer_url = application.form_url, offer.url
@@ -219,7 +207,7 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
 
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
     """Whether the application still waits for the fill of the plan the run was given."""
-    return waiting(application) and application.fill_plan == plan
+    return fill_agent_waiting(application) and application.fill_plan == plan
 
 
 def _record_error(engine: Engine, application_id: int, plan: list[dict[str, Any]], outcome: str):

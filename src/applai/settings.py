@@ -16,6 +16,7 @@ from applai.profile import DATA_DIR_VARIABLE
 SETTINGS_FILE = "settings.yaml"
 DEFAULT_REVIEW_MIN_SCORE = 40  # the lowest Triage score the To review screen proposes
 DEFAULT_CONTROL_WINDOW, DEFAULT_CONTROL_MIN_LABELS, DEFAULT_CONTROL_MAX_RATE = 20, 20, 10
+DEFAULT_FILLING_AGENTS_MAX, DEFAULT_FINAL_VALIDATION_MAX = 2, 5
 
 
 class SettingsError(Exception):
@@ -52,6 +53,17 @@ def control_min_labels(data_dir: Path | str | None = None) -> int:
 def control_max_rate(data_dir: Path | str | None = None) -> int:
     """The highest correction rate, in percent, of a level that has autonomy."""
     return _whole(data_dir, "control_max_rate", DEFAULT_CONTROL_MAX_RATE, 0, 100)
+
+
+def filling_agents_max(data_dir: Path | str | None = None) -> int:
+    """How many filling agents may run at once in Chrome (ADR 0011)."""
+    return _whole(data_dir, "filling_agents_max", DEFAULT_FILLING_AGENTS_MAX, 1)
+
+
+def final_validation_max(data_dir: Path | str | None = None) -> int:
+    """How many applications may wait for final validation, filling agents at work included,
+    before no filling agent starts (ADR 0011)."""
+    return _whole(data_dir, "final_validation_max", DEFAULT_FINAL_VALIDATION_MAX, 1)
 
 
 def _whole(data_dir: Path | str | None, name: str, default: int, low: int,
