@@ -21,6 +21,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 from applai.drafting_judge import JUDGE_MODEL
+from applai.filling import plan_fill
 from applai.models import (
     AgentRun,
     Application,
@@ -359,6 +360,42 @@ def test_a_failed_redraft_keeps_one_label_with_the_rejected_text_and_a_retry_add
     assert again in backend.specs[1].input  # the retry's drafting, with the new reason
     redrafted = _answer(engine, project)
     assert (redrafted.status, redrafted.text) == ("pending", REDRAFTED)
+
+
+def test_accepting_an_edited_answer_keeps_the_edit_and_its_one_correction_label(
+    engine: Engine, client: TestClient
+):
+    application_id, [why, _] = _drafted(engine)
+    url = f"/api/applications/{application_id}/draft/{why}"
+    client.post(url, json={"decision": "edit", "text": "Data engineer."})
+
+    accepted = client.post(url, json={"decision": "accept"})
+
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert (body["status"], body["edited_text"]) == ("edited", "Data engineer.")
+    answer = _answer(engine, why)
+    assert (answer.status, answer.edited_text) == ("edited", "Data engineer.")
+    [label] = _labels(engine)  # the edit's, still a correction; the accept adds none
+    assert (label.decision, label.correction) == ("edited", True)
+
+
+def test_the_fill_plan_after_answers_checked_uses_the_edited_text_of_an_accepted_edit(
+    data_dir: Path, engine: Engine, client: TestClient
+):
+    application_id, [why, project] = _drafted(engine)
+    url = f"/api/applications/{application_id}"
+    client.post(f"{url}/draft/{why}", json={"decision": "edit", "text": "Data engineer."})
+    client.post(f"{url}/draft/{why}", json={"decision": "accept"})
+    client.post(f"{url}/draft/{project}", json={"decision": "accept"})
+    assert client.post(f"{url}/answers-checked").status_code == 204
+
+    plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id,
+              load_profile(data_dir))  # fmt: skip
+
+    with Session(engine) as session:
+        plan = session.get_one(Application, application_id).fill_plan or []
+    assert {a["field"]: a["value"] for a in plan} == {0: "Data engineer.", 1: SIX_YEARS}
 
 
 def test_answers_checked_moves_drafted_once_every_answer_is_accepted_or_edited(
