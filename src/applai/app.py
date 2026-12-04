@@ -404,7 +404,7 @@ def _read_form_again(
         lock.release()
         raise
     later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, s.watch.runner,
-                   application_id, s.address, lock, in_kept_tab)  # fmt: skip
+                   application_id, s.address, s.clock, lock, in_kept_tab)  # fmt: skip
 
 
 @api.post("/applications/{application_id}/draft", status_code=202)
@@ -731,7 +731,12 @@ def retry_review(
     session.commit()
     s = request.app.state
     later.add_task(
-        review_form.review_in_background, s.engine, s.data_dir, watch.runner, application_id
+        review_form.review_in_background,
+        s.engine,
+        s.data_dir,
+        watch.runner,
+        application_id,
+        s.clock,
     )
 
 

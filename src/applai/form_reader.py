@@ -30,7 +30,7 @@ other end of a run forgets the kept state.
 import json
 import logging
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -45,6 +45,7 @@ from applai.chrome import STATE, hook_settings
 from applai.drafting import draft_in_background
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.scan import Clock
 from applai.trace import UNEXPECTED
 
 log = logging.getLogger(__name__)
@@ -152,11 +153,13 @@ def read_in_chrome(
     runner: AgentRunner,
     application_id: int,
     address: str,
+    clock: Clock,
     lock: RunLock | None = None,
     in_kept_tab: bool = False,
 ) -> None:
     """Read the stopped application's form in Chrome and store it, then draft it; address is
-    ApplAI's, where the hook tells the agent's tab. lock is the caller's lock of the agent on
+    ApplAI's, where the hook tells the agent's tab. The read form is stored at the time clock
+    gives. lock is the caller's lock of the agent on
     the application, released at the end; without it, this takes one. in_kept_tab: run with the
     hook state a stop at a sign-in page or a captcha kept, in its tab, when that tab still holds
     the application's lock. A failure is in the trace and, as a code, on the application
@@ -167,7 +170,7 @@ def read_in_chrome(
         except AlreadyRunning:
             return
     with lock:
-        if not _read(engine, data_dir, runner, application_id, address, in_kept_tab):
+        if not _read(engine, data_dir, runner, application_id, address, in_kept_tab, clock):
             return
     draft_in_background(engine, data_dir, runner, application_id)
 
@@ -179,6 +182,7 @@ def _read(
     application_id: int,
     address: str,
     in_kept_tab: bool,
+    clock: Clock,
 ) -> bool:
     """Whether the form was read and stored."""
     with Session(engine) as session:
@@ -219,7 +223,9 @@ def _read(
             return False  # the candidate pasted a URL meanwhile
         application.form_fields, application.form_url_error = fields, None
         application.form_agent_error = None
-        application.read_in_chrome_at = datetime.now(UTC).replace(tzinfo=None)  # as the scans'
+        application.read_in_chrome_at = (
+            clock().astimezone(UTC).replace(tzinfo=None)
+        )  # as the scans'
         move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
     return True
 

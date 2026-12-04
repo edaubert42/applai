@@ -456,7 +456,7 @@ def _retry(
             plan_in_background(engine, data_dir, runner, application_id, clock)
     elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
                 {"review_error": None}):  # fmt: skip
-        review_in_background(engine, data_dir, runner, application_id)
+        review_in_background(engine, data_dir, runner, application_id, clock)
 
 
 def _take_retry(

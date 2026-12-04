@@ -26,6 +26,7 @@ from applai.letter import letter_subject
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
+from applai.scan import Clock
 from applai.sent import SentAnswers, sent_answers, sent_slots
 from applai.triage import prompt_facts
 
@@ -217,13 +218,19 @@ def code_problems(
 
 
 def review_form(
-    runner: AgentRunner, database: Engine, data_dir: Path, application_id: int, profile: Profile
+    runner: AgentRunner,
+    database: Engine,
+    data_dir: Path,
+    application_id: int,
+    profile: Profile,
+    clock: Clock,
 ) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (applai.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fields reviewed are still the form's: a fill again
     meanwhile is reviewed on its own. A CV source it cannot read is an error, like the model's.
-    Fast apply may then pass the form gate, in the same transaction (applai.fast_apply)."""
+    Fast apply may then pass the form gate, in the same transaction (applai.fast_apply), at the
+    time clock gives."""
     from applai.fast_apply import pass_form_gate  # imported here: it imports this module
 
     with Session(database) as session:
@@ -288,7 +295,7 @@ def review_form(
         app.review_agent_run_id, app.review_error = res.run_id, None
         if app.state == ApplicationState.FILLED:
             move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
-        pass_form_gate(session, app, profile)
+        pass_form_gate(session, app, profile, clock().astimezone(UTC).replace(tzinfo=None))
     return problems
 
 
@@ -301,7 +308,7 @@ def record_failure(database: Engine, application_id: int, error: str) -> None:
 
 
 def review_in_background(
-    database: Engine, data_dir: Path, runner: AgentRunner, application_id: int
+    database: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
 ) -> None:
     """Run Review in the background; any error stays on the application for manual retry."""
     try:
@@ -310,7 +317,7 @@ def review_in_background(
         record_failure(database, application_id, str(error))
         return
     with suppress(Exception):
-        review_form(runner, database, data_dir, application_id, profile)
+        review_form(runner, database, data_dir, application_id, profile, clock)
 
 
 def screenshot_path(data_dir: Path, application_id: int) -> Path | None:
