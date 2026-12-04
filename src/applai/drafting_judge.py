@@ -17,7 +17,7 @@ from sqlalchemy import Engine
 from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import DraftAnswer
 from applai.profile import Profile
-from applai.text import has_words
+from applai.text import names_company
 
 JUDGE = "drafting_judge"
 JUDGE_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
@@ -69,7 +69,7 @@ def judge_spec(sentences: list[dict[str, Any]], profile: Profile) -> AgentSpec:
 
 def _answer_issues(answer: DraftAnswer, fields: list[dict[str, Any]], company: str) -> list[str]:
     """What code finds wrong in a whole answer: a short field's value written as a sentence, or
-    a letter or a message that never names the company (folded, applai.text.has_words)."""
+    a letter or a message that never names the company (folded, applai.text.names_company)."""
     from applai.drafting import COVER_LETTER, QUESTION, is_message, rendered  # imports this
 
     if not answer.sentences:  # missing: nothing drafted
@@ -78,7 +78,7 @@ def _answer_issues(answer: DraftAnswer, fields: list[dict[str, Any]], company: s
     if answer.kind == QUESTION and field["type"] == "text":
         sentence = len(text.split()) > SHORT_WORDS or text.rstrip().endswith((".", "!", "?"))
         return [SHORT_VALUE] if sentence else []
-    if (answer.kind == COVER_LETTER or is_message(field)) and not has_words(text, company):
+    if (answer.kind == COVER_LETTER or is_message(field)) and not names_company(text, company):
         return [COMPANY_NOT_NAMED]
     return []
 
