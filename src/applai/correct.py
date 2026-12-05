@@ -3,12 +3,13 @@
 Each decision on an answer is a label at the answers level (ADR 0004): accepting is not a
 correction; editing and rejecting are. An edit keeps the candidate's text and its word diff
 against the drafted text; a rejected answer is drafted again alone (applai.drafting). Once
-every answer is accepted or edited, or cleared by the supervisor while its field is optional
-(applai.supervisor), and every change of CV tailoring (applai.cv_tailoring) is
-decided the same way, as a label at the "cv" level, the candidate moves the application to
-answers_checked. A later page that asks open questions has its own gate (applai.drafting.
-gate_page): it reads that page's answers only, and refuses decisions on earlier answers and
-on the CV, whose labels stay. Functions write in the caller's session and do not commit.
+every answer is accepted or edited, or cleared while its field is optional (by Drafting when
+no fact answers it, by the supervisor, or by the candidate: « Laisser vide »), and every
+change of CV tailoring (applai.cv_tailoring) is decided the same way, as a label at the "cv"
+level, the candidate moves the application to answers_checked. A later page that asks open
+questions has its own gate (applai.drafting.gate_page): it reads that page's answers only,
+and refuses decisions on earlier answers and on the CV, whose labels stay. Functions write
+in the caller's session and do not commit.
 """
 
 import hashlib
@@ -31,6 +32,7 @@ from applai.drafting import (
     AnswerStatus,
     DraftingError,
     gate_page,
+    optional,
     redraft_answer,
     sentence_text,
 )
@@ -49,17 +51,20 @@ class AnswerDecision(StrEnum):
     ACCEPT = "accept"
     EDIT = "edit"
     REJECT = "reject"
+    CLEAR = "clear"  # leave a missing answer on an optional field blank
 
 
+_CORRECTIONS = (AnswerDecision.EDIT, AnswerDecision.REJECT)  # clearing agrees: nothing was drafted
 _STATUS = {
     AnswerDecision.ACCEPT: AnswerStatus.ACCEPTED,
     AnswerDecision.EDIT: AnswerStatus.EDITED,
     AnswerDecision.REJECT: AnswerStatus.REJECTED,
+    AnswerDecision.CLEAR: AnswerStatus.CLEARED,
 }
 
 
 class AnswerRequest(BaseModel):
-    """A decision on an answer: an edit has its text, a reject its reason."""
+    """A decision on an answer: an edit has its text, a reject its reason, a clear neither."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -97,6 +102,7 @@ class Answer(BaseModel):
     edited_text: str | None
     status: AnswerStatus
     missing: str | None  # what the facts do not say: the candidate writes the text
+    optional: bool  # its field is not required: a missing answer can stay blank (shown by draft)
     warnings: list[str]  # the judge's: shown to the candidate, they never block the gate
 
 
@@ -198,11 +204,6 @@ def refuse_earlier(session: Session, application: Application, answer: DraftAnsw
         raise GateRefused(f"Answer {answer.id} was checked at an earlier answers gate.")
 
 
-def optional(fields: list[dict[str, Any]], index: int) -> bool:
-    """Whether the form's field at index is there and marked not required."""
-    return 0 <= index < len(fields) and fields[index].get("required") is False
-
-
 def _resolved(answer: DraftAnswer, fields: list[dict[str, Any]]) -> bool:
     """Accepted or edited, or cleared while its field is still optional."""
     cleared = answer.status == AnswerStatus.CLEARED and optional(fields, answer.field_index)
@@ -223,9 +224,10 @@ def judge_warnings(judge_issues: list[dict[str, Any]] | None) -> list[str]:
             for issue in judge_issues]  # fmt: skip
 
 
-def answer_view(answer: DraftAnswer, profile: Profile) -> Answer:
+def answer_view(answer: DraftAnswer, profile: Profile, field_optional: bool = False) -> Answer:
     """An answer as the candidate reads it: each sentence with the text of its facts, and the
-    judge's warnings."""
+    judge's warnings. field_optional says its field is not required: only draft needs it, for a
+    missing answer; a decision's answer is never missing."""
     facts = {fact.id: fact.text for fact in profile.facts}
     sentences = [
         Sentence(text=sentence_text(s["text"]),
@@ -235,7 +237,8 @@ def answer_view(answer: DraftAnswer, profile: Profile) -> Answer:
     return Answer(id=answer.id, kind=answer.kind, field_index=answer.field_index,
                   label=answer.label, sentences=sentences, text=answer.text,
                   edited_text=answer.edited_text, status=AnswerStatus(answer.status),
-                  missing=answer.missing, warnings=judge_warnings(answer.judge_issues))  # fmt: skip
+                  missing=answer.missing, optional=field_optional,
+                  warnings=judge_warnings(answer.judge_issues))  # fmt: skip
 
 
 def _cv_changes(session: Session, application_id: int) -> list[CvChange]:
@@ -266,7 +269,9 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
     application = _application(session, user_id, application_id)
     offer = session.get_one(Offer, application.offer_id)
     rows, fields = _answers(session, application), application.form_fields or []
-    answers = [answer_view(answer, profile) for answer in rows]
+    answers = [
+        answer_view(answer, profile, optional(fields, answer.field_index)) for answer in rows
+    ]
     cv = gate_page(session, application) is None
     changes = [cv_change_view(c, profile) for c in _cv_changes(session, application_id) if cv]
     resolved = all(_resolved(answer, fields) for answer in rows)
@@ -302,7 +307,8 @@ def decide(
 
     A rejected answer stays rejected until it is drafted again: it can be rejected again or
     edited, not accepted, which would accept the text the candidate rejected; a missing answer,
-    which has no text, is not accepted either: the candidate writes it. A label names its
+    which has no text, is not accepted either: the candidate writes it, or leaves it blank
+    (clear) when its field is optional, which is no correction. A label names its
     answer; a reject's keeps the text rejected. Accepting an edited answer changes nothing: the
     edit stays, and so does its label. Rejecting again an answer whose redraft failed
     is a retry: its label takes the new reason, and no second label is recorded. Raises
@@ -322,6 +328,12 @@ def decide(
         raise GateRefused(f"Answer {answer_id} has no text: write it.")
     if answer.status == AnswerStatus.CLEARED and request.decision == AnswerDecision.ACCEPT:
         raise GateRefused(f"Answer {answer_id} was cleared: write it or leave it cleared.")
+    if request.decision == AnswerDecision.CLEAR:
+        if answer.status == AnswerStatus.CLEARED:
+            return answer  # a retry: the label stays single
+        fields = application.form_fields or []
+        if answer.status != AnswerStatus.MISSING or not optional(fields, answer.field_index):
+            raise GateRefused(f"Answer {answer_id} is not a missing answer of an optional field.")
     rejects = request.decision == AnswerDecision.REJECT
     if rejects and answer.status == AnswerStatus.REJECTED:
         query = select(Label).where(Label.answer_id == answer.id).order_by(Label.id.desc())
@@ -337,7 +349,7 @@ def decide(
     session.add(
         Label(user_id=user_id, offer_id=application.offer_id, application_id=application.id,
               level=ANSWERS_LEVEL, decision=_STATUS[request.decision], reasons=[],
-              note=request.reason, correction=request.decision != AnswerDecision.ACCEPT,
+              note=request.reason, correction=request.decision in _CORRECTIONS,
               diff=word_diff(answer.text, edited) if edited else None, answer_id=answer.id,
               rejected_text=answer.text if rejects else None)
     )  # fmt: skip

@@ -287,6 +287,26 @@ def test_a_letter_asked_as_a_textarea_and_as_a_file_is_attached_and_the_textarea
     assert _planned(engine, application_id) == {1: ("attach", "cover_letter")}
 
 
+def test_an_optional_field_the_facts_cannot_answer_is_left_blank_and_nothing_blocks_the_fill(
+    data_dir: Path, engine: Engine
+):
+    profile = load_profile(data_dir)
+    address = {**_field("Adresse", "textarea"), "required": False}
+    application_id = _application(engine, [*IDENTITY, address], state="form_captured")
+    drafted = AgentResult(output={"answers": {"6": {"missing": "Les faits n'ont pas d'adresse."}}},
+                          usage=Usage(model="claude-opus-5-5"))  # fmt: skip
+    draft_application(AgentRunner(FakeBackend([drafted])), engine, application_id, profile)
+    with Session(engine) as session, session.begin():
+        [answer] = session.scalars(select(DraftAnswer))
+        assert answer.status == "cleared"
+        check_answers(session, 1, application_id)
+
+    plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
+
+    assert 6 not in _planned(engine, application_id)
+    assert _get(engine, application_id).state == "answers_checked"
+
+
 def test_a_name_field_drafting_leaves_to_identity_is_filled_with_the_name(
     data_dir: Path, engine: Engine
 ):

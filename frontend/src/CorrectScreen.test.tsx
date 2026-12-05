@@ -239,6 +239,35 @@ describe("deciding on an answer", () => {
     expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("offers Laisser vide on a missing answer of an optional field, which enables the validation", async () => {
+    const reason = "Les faits ne donnent pas d'adresse.";
+    const missing = anAnswer({ sentences: [], text: "", status: "missing", missing: reason, optional: true });
+    const cleared = { ...missing, status: "cleared" as const };
+    const { calls, words } = await openCorrect({ [decision(1)]: cleared }, "fr", aDraft([missing]));
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    expect(words["correct.clear"]).toBe("Laisser vide");
+    expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(question.getByRole("button", { name: words["correct.clear"] }));
+
+    expect(await question.findByText(words["correct.status.cleared"])).toBeTruthy();
+    expect(question.queryByRole("button", { name: words["correct.clear"] })).toBeNull();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/draft/1", body: { decision: "clear" } },
+    ]);
+    expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("offers no Laisser vide on a missing answer of a required field: it stays À compléter", async () => {
+    const missing = anAnswer({ sentences: [], text: "", status: "missing", missing: "Rien.", optional: false });
+    const { words } = await openCorrect({}, "fr", aDraft([missing]));
+    const question = answerNamed("Pourquoi ce poste ?");
+
+    expect(question.getByText(words["correct.status.missing"])).toBeTruthy();
+    expect(question.queryByRole("button", { name: words["correct.clear"] })).toBeNull();
+    expect((screen.getByRole("button", { name: words["correct.validate"] }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("sends an edit without a reason when none is typed", async () => {
     const edited = anAnswer({ status: "edited", edited_text: "Court." });
     const { calls, words } = await openCorrect({ [decision(1)]: edited });

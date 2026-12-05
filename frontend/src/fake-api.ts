@@ -203,6 +203,7 @@ export function anAnswer(overrides: Partial<Answer> = {}): Answer {
     edited_text: null,
     status: "pending",
     missing: null,
+    optional: false,
     warnings: [],
     ...overrides,
   };
