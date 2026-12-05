@@ -244,7 +244,8 @@ def decision(
     """Record the candidate's decision on an offer as a label, and move the offer.
 
     An accepted offer's application then gets its form's URL in the background, with the
-    watch's HTTP client (applai.capture); without the watch, the candidate pastes it.
+    watch's HTTP client (applai.capture), then the form_reader agent reads its form, unless the
+    URL waits for the extension (applai.form_reader); without the watch, the candidate pastes it.
     A decline as already_applied also records its application sent outside ApplAI, in the same
     transaction, and writes back to Notion: nothing is looked for or sent (ADR 0003).
     fast_apply accepts the offer and records fast apply on its new application (ADR 0012).
@@ -282,7 +283,10 @@ def decision(
         later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
     watch: Watch | None = request.app.state.watch
     if body.accepts and application_id and watch:
-        later.add_task(find_form, request.app.state.engine, application_id, watch.http)
+        later.add_task(find_form, s.engine, application_id, watch.http)
+        if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
+            later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
+                           application_id, s.address, s.clock)  # fmt: skip
     return recorded
 
 
@@ -332,21 +336,26 @@ class FormUrlRecorded(BaseModel):
 
 @api.put("/applications/{application_id}/form-url")
 def paste_form_url(
-    application_id: int, body: FormUrl, session: _Session, request: Request
+    application_id: int, body: FormUrl, session: _Session, request: Request, later: BackgroundTasks
 ) -> FormUrlRecorded:
-    """Record the form's URL the candidate pasted on an application still created; the
-    extension reads it at once, the failures of the form before forgotten (applai.browser)."""
+    """Record the form's URL the candidate pasted on an application still created, the failures
+    of the form before forgotten; the form_reader agent reads it at once, in the background
+    (applai.form_reader). Refused while the agent reads the application's form."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
     if application.state != ApplicationState.CREATED:
         raise HTTPException(409, f"Application {application_id} is past form capture.")
-    watch: Watch | None = request.app.state.watch
+    s = request.app.state
+    watch: Watch | None = s.watch
     url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
     application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
     application.form_agent_error = None
-    session.commit()
+    if watch is None or s.address is None:  # as in the demo: nothing reads it
+        session.commit()
+    else:
+        _start_reader(application_id, session, request, later, in_kept_tab=False)
     return FormUrlRecorded(form_url=url)
 
 
@@ -356,7 +365,7 @@ def retry_capture(
 ) -> None:
     """Run the form_reader agent again, in the background, on an application it failed to read
     (applai.form_reader), with a fresh hook state: it opens a new tab and reads again. Nothing
-    is filled, and only this route and capture_in_kept_tab run the agent again.
+    is filled, and only this route, capture_in_kept_tab and a paste run the agent again.
 
     Refused while the agent runs on it: its lock is taken here and released by the background
     task, however it ends."""
@@ -387,11 +396,25 @@ def _read_form_again(
     error = application.form_agent_error
     if in_kept_tab and error not in form_reader.KEPT_ERRORS:
         raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")
-    if error is None or not form_reader.stopped(application):
+    if error is None or not form_reader.to_read(application):
         raise HTTPException(409, f"Application {application_id} has no failed form reading.")
     s = request.app.state
     if s.watch is None or s.address is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    application.form_agent_error = None
+    _start_reader(application_id, session, request, later, in_kept_tab)
+
+
+def _start_reader(
+    application_id: int,
+    session: Session,
+    request: Request,
+    later: BackgroundTasks,
+    in_kept_tab: bool,
+) -> None:
+    """Commit the session with the form_reader's lock on the application held, then run it in
+    the background, which releases the lock; 409 and nothing committed while it runs."""
+    s = request.app.state
     try:
         lock = s.watch.runner.lock(form_reader.AGENT, application_id=application_id)
     except AlreadyRunning:
@@ -399,7 +422,6 @@ def _read_form_again(
             409, f"The form of application {application_id} is being read."
         ) from None
     try:
-        application.form_agent_error = None
         session.commit()
     except BaseException:  # the commit failed: no background task will release the lock
         lock.release()

@@ -40,6 +40,7 @@ from applai.agents import (
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer, Scan, StateChange, Supervision
+from applai.orchestrator import Actor, move
 from applai.scan import Clock, Watch, local_now
 from applai.trace import trace
 
@@ -95,9 +96,19 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 
 
 def _app(
-    tmp_path: Path, backend: Backend, address: str | None = ADDRESS, clock: Clock = local_now
+    tmp_path: Path,
+    backend: Backend,
+    address: str | None = ADDRESS,
+    clock: Clock = local_now,
+    pages: dict[str, str] | None = None,
 ) -> Any:
-    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
+    """The real app; pages: the HTML each URL of the network answers, any other a 404."""
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        html = (pages or {}).get(str(request.url))
+        return httpx2.Response(404) if html is None else httpx2.Response(200, text=html)
+
+    http = httpx2.Client(transport=httpx2.MockTransport(serve))
     watch = Watch(http=http, runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=clock)
     app.state.address = address  # as applai serve sets it
@@ -120,6 +131,133 @@ def _application(engine: Engine, offer_url: str = OFFER, user_id: int = 1, **val
 def _get(engine: Engine, application_id: int) -> Application:
     with Session(engine) as session:
         return session.get_one(Application, application_id)
+
+
+ATS = "https://jobs.lever.co/brightlake/4f2a-data-engineer"  # its own form, found without a request
+BOARD = "https://jobs.example.org/offres/42"  # a board's offer: its form is looked for on its page
+JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
+NO_LINK = "<main><h1>Data engineer</h1><a href='/about'>À propos</a></main>"
+
+
+def _accept(engine: Engine, client: TestClient, url: str) -> int:
+    """The candidate accepts the fictional Brightlake's offer at url; its application's id."""
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=url, title="Data engineer", company="Brightlake",
+                      state="later")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        offer_id = offer.id
+    decided = client.post(f"/api/offers/{offer_id}/decision", json={"decision": "interested"})
+    assert decided.status_code == 201
+    with Session(engine) as session:
+        return session.scalars(select(Application.id).where(Application.offer_id == offer_id)).one()
+
+
+def _extension(client: TestClient, path: str, body: dict[str, Any] | None = None) -> Any:
+    """The extension's ask (GET) or post on /api/browser/<path>."""
+    url = f"/api/browser/{path}"
+    if body is None:
+        return client.get(url, headers=EXTENSION).json()
+    return client.post(url, json=body, headers=EXTENSION).status_code
+
+
+def _next_scan(engine: Engine) -> None:
+    with Session(engine) as session, session.begin():
+        now = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+        session.add(Scan(user_id=1, by_hand=True, started_at=now, finished_at=now, errors=[]))
+
+
+def _inputs(backend: Chrome) -> list[dict[str, Any]]:
+    return [json.loads(spec.input) for spec in backend.specs if spec.name == "form_reader"]
+
+
+def test_once_the_form_url_step_ends_the_agent_reads_the_form_once_and_the_extension_never(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(_read(error="chrome_not_connected"), _read(error="chrome_not_connected"))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        found = _accept(engine, client, ATS)  # a URL found
+        none = _accept(engine, client, BOARD)  # Google's search first, then its page: a 404
+        searched = _extension(client, f"apply-links/{none}/failure", {})
+        again = _extension(client, f"apply-links/{none}/failure", {})
+        _next_scan(engine)
+        forms = _extension(client, "forms")
+
+    assert (searched, again) == (204, 409)
+    assert (_get(engine, none).form_url, _get(engine, none).form_url_error) == (
+        None, "page_http:404")  # fmt: skip
+    assert [(sent["form_url"], sent["offer_url"]) for sent in _inputs(backend)] == [
+        (ATS, ATS), (None, BOARD)]  # fmt: skip
+    assert len(backend.hooks) == 2  # once each
+    assert [_get(engine, a).state for a in (found, none)] == ["created", "created"]
+    assert forms == []  # nor after a failed run, nor after the next scan
+
+
+@pytest.mark.parametrize("code", ["page_no_form", "jobteaser_no_link"])
+def test_an_offer_with_no_form_url_found_is_read_from_its_page_and_never_clicked(
+    tmp_path: Path, engine: Engine, code: str
+):
+    url = BOARD if code == "page_no_form" else JOBTEASER
+    backend = Chrome(_read(NAME, CV))
+
+    with TestClient(_app(tmp_path, backend, pages={url: NO_LINK}),
+                    base_url="http://127.0.0.1") as client:  # fmt: skip
+        application_id = _accept(engine, client, url)
+        assert _extension(client, f"apply-links/{application_id}/failure", {}) == 204  # Google's
+        if code == "jobteaser_no_link":  # its page, fetched by the extension
+            assert _extension(client, f"apply-links/{application_id}", {"html": NO_LINK}) == 204
+        clicks = _extension(client, "clicks")
+
+    [sent] = _inputs(backend)
+    [hook] = backend.hooks
+    application = _get(engine, application_id)
+    assert (sent["form_url"], sent["offer_url"], clicks) == (None, url, [])
+    assert hook["state"]["hosts"] == [url.split("/")[2]]  # the offer's site
+    assert (application.state, application.form_fields) == ("form_captured", [NAME, CV])
+    assert application.form_url_error is None
+
+
+def test_a_form_the_agent_read_is_filled_by_the_form_filler_never_by_the_extension(
+    tmp_path: Path, engine: Engine
+):
+    write_profile_without_cv_sources(tmp_path)
+    backend = Chrome(_read(NAME), _read(error="chrome_not_connected"))  # the filler's run, failed
+
+    with TestClient(_app(tmp_path, backend, clock=lambda: NOON),
+                    base_url="http://127.0.0.1") as client:  # fmt: skip
+        application_id = _accept(engine, client, ATS)
+        with Session(engine) as session, session.begin():  # drafted, then the answers gate
+            move(session, session.get_one(Application, application_id), "answers_checked",
+                 Actor.CANDIDATE)  # fmt: skip
+        planned = client.post(f"/api/applications/{application_id}/fill").status_code
+        fills = _extension(client, "fills")
+
+    assert _get(engine, application_id).read_in_chrome_at == NOON.replace(tzinfo=None)
+    assert (planned, fills) == (202, [])
+    assert [spec.name for spec in backend.specs if "form_" in spec.name] == [
+        "form_reader", "form_filler"]  # fmt: skip
+
+
+def test_a_failed_read_records_its_error_stays_created_and_a_retry_reads_once_more_in_a_new_tab(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(AgentError("form_reader", FailureKind.TIMEOUT), _read(NAME))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        application_id = _accept(engine, client, ATS)
+        [row] = client.get("/api/applications").json()["in_progress"]
+        failed = _get(engine, application_id)
+        forms = _extension(client, "forms")
+        retried = _retry(client, application_id)
+        again = _retry(client, application_id)
+
+    assert (row["form_agent_error"], failed.state, failed.form_fields) == (
+        "form_agent_timeout", "created", None)  # fmt: skip
+    assert (failed.form_url, forms) == (ATS, [])
+    assert (retried, again) == (202, 409)
+    assert [hook["state"]["tab"] for hook in backend.hooks] == [None, None]  # a new tab each
+    assert _get(engine, application_id).state == "form_captured"
 
 
 # How each stop is reached: the application, then the extension's post.
@@ -165,14 +303,11 @@ def test_a_stopped_capture_runs_the_form_reader_in_chrome_once_with_its_hook(
     assert _get(engine, application_id).state == "form_captured"
 
 
-@pytest.mark.parametrize("reason", ["not_loaded", "sign_in_needed", "not_read", "later_page"])
-def test_another_failure_a_later_page_or_no_address_never_runs_it(
-    tmp_path: Path, engine: Engine, reason: str
-):
+def test_a_later_page_or_no_address_never_runs_it(tmp_path: Path, engine: Engine):
     paged: dict[str, Any] = {"state": "form_captured", "form_fields": [{**NAME, "page": 1}]}
-    application_id = _application(engine, **(paged if reason == "later_page" else {}))
+    application_id = _application(engine, **paged)
     no_address = _application(engine, form_failures=1)
-    body = {"reason": "not_read", "page": 2} if reason == "later_page" else {"reason": reason}
+    body = {"reason": "not_read", "page": 2}
     backend = Chrome()
 
     with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
@@ -193,27 +328,11 @@ def test_another_failure_a_later_page_or_no_address_never_runs_it(
     assert backend.hooks == []
 
 
-@pytest.mark.parametrize("reason", ["sign_in_needed", "not_loaded", "not_read"])
-def test_a_click_stopped_at_a_sign_in_page_or_a_page_not_read_never_runs_it(
-    tmp_path: Path, engine: Engine, reason: str
-):
-    application_id = _application(engine, form_url=None, form_url_error="page_no_form")
-    backend = Chrome()
-
-    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
-        failed = client.post(f"/api/browser/clicks/{application_id}/failure",
-                             json={"reason": reason}, headers=EXTENSION)  # fmt: skip
-
-    assert failed.status_code == 204
-    assert _get(engine, application_id).form_agent_error is None
-    assert backend.hooks == []
-
-
 def test_a_click_no_form_the_agent_finds_no_form_in_either_stays_created_and_a_paste_reads_it(
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine, form_url=None, form_url_error="page_no_form")
-    backend = Chrome(_read(error="no_form"), _read(error="no_form"))
+    backend = Chrome(_read(error="no_form"), _read(error="no_form"), _read(NAME))
     pasted = "https://jobs.lever.co/brightlake/4f2a/apply"
 
     with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
@@ -230,13 +349,15 @@ def test_a_click_no_form_the_agent_finds_no_form_in_either_stays_created_and_a_p
         "form_agent_failed", "click_no_form", 202)  # fmt: skip
     assert (after.state, after.form_fields, after.form_agent_error, fills) == (
         "created", None, "form_agent_failed", [])  # fmt: skip
-    assert [run.outcome for run in trace(engine, after.offer_id).runs] == ["no_form", "no_form"]
-    assert len(backend.hooks) == 2  # one run per stop or retry, none by itself
+    assert [run.outcome for run in trace(engine, after.offer_id).runs][:3] == [
+        "no_form", "no_form", "ok"]  # fmt: skip
+    assert len(backend.hooks) == 3  # one run per stop, retry or paste, none by itself
     application = _get(engine, application_id)
     assert paste.status_code == 200
     assert (application.form_url, application.form_url_error) == (pasted, None)
-    assert application.form_agent_error is None
-    assert [form["url"] for form in forms] == [pasted]  # the extension reads the pasted form
+    assert (application.form_agent_error, application.state) == (None, "form_captured")
+    assert _inputs(backend)[-1]["form_url"] == pasted  # the agent reads the pasted form
+    assert forms == []  # never the extension
 
 
 @pytest.mark.parametrize(("pages", "stored"), [((1, 1, 1), [NAME, CV, WHY]),
@@ -571,15 +692,27 @@ def test_a_retry_needs_the_watch_and_the_address_and_keeps_the_error_without_the
     assert _get(engine, application_id).form_agent_error == "form_agent_chrome"
 
 
-def test_a_pasted_url_forgets_the_failed_read(tmp_path: Path, engine: Engine):
+def test_a_pasted_url_forgets_the_failed_read_and_is_refused_while_the_reader_runs(
+    tmp_path: Path, engine: Engine
+):
     application_id = _application(engine, form_url_error="form_not_allowed",
                                   form_agent_error="form_agent_chrome")  # fmt: skip
+    pasted = "https://jobs.lever.co/brightlake/4f2a/apply"
+    backend = Chrome(_read(NAME))
+    app = _app(tmp_path, backend)
 
-    with TestClient(_app(tmp_path, Chrome()), base_url="http://127.0.0.1") as client:
-        client.put(f"/api/applications/{application_id}/form-url",
-                   json={"url": "https://jobs.lever.co/brightlake/4f2a/apply"})  # fmt: skip
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        path = f"/api/applications/{application_id}/form-url"
+        with app.state.watch.runner.lock("form_reader", application_id=application_id):
+            busy = client.put(path, json={"url": pasted}).status_code
+        refused = _get(engine, application_id)
+        pasting = client.put(path, json={"url": pasted}).status_code
 
-    assert _get(engine, application_id).form_agent_error is None
+    application = _get(engine, application_id)
+    assert (busy, refused.form_url, refused.form_agent_error) == (409, FORM, "form_agent_chrome")
+    assert (pasting, application.form_agent_error, application.state) == (
+        200, None, "form_captured")  # fmt: skip
+    assert [sent["form_url"] for sent in _inputs(backend)] == [pasted]  # once, after the paste
 
 
 def _fold(text: str) -> str:
