@@ -189,7 +189,8 @@ def applications(session: _Session, request: Request) -> Board:
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
-    return board(session, LOCAL_USER_ID, browser.open_tabs(request), running, blocked)
+    waits = browser.fill_waits(session, request.app.state.data_dir, running)
+    return board(session, LOCAL_USER_ID, browser.open_tabs(request), running, blocked, waits)
 
 
 @api.get("/applications/{application_id}/trace")

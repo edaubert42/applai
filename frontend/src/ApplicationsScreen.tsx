@@ -442,7 +442,9 @@ function ApplicationRow({
       {!hasError && row.agent_state && (
         <span role={row.agent_state === "running" ? "status" : undefined} className={`${pill} flex items-center gap-2`}>
           {row.agent_state === "running" && <Mark className="size-5 motion-safe:animate-spin" />}
-          {t(`applications.agent.${row.agent_state}`)}
+          {row.agent_state === "waiting" && row.waiting_on
+            ? t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
+            : t(`applications.agent.${row.agent_state}`)}
         </span>
       )}
       {!hasError && !row.running && next &&<span className={`${pill} text-link`}>{next}</span>}

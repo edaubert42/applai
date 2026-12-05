@@ -98,7 +98,7 @@ import base64
 import json
 import mimetypes
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -113,7 +113,7 @@ from sqlalchemy.orm import Session
 
 from applai import closed, details, fast_apply, form_reader, notion, reread, validation
 from applai.agents import AgentRunner, AlreadyRunning
-from applai.applications import FORM_FILLER, TO_VALIDATE, fill_agent_waiting
+from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.capture import (
     CLICKED,
     GOOGLE_WAITING,
@@ -1041,16 +1041,58 @@ def _room_for_a_filler(
     filling_agents_max runs and final_validation_max applications waiting for final
     validation, runs included; a fill again's own application is counted once. The locks
     are counted first: a run that ends in between has moved its application before."""
-    at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
     held = runner.held(FORM_FILLER)
     with Session(engine) as session:
-        filled = session.scalar(
+        filled = _to_validate(session, application_id)
+    return _cap_reached(held - 1, filled, data_dir) is None
+
+
+def _to_validate(session: Session, application_id: int | None) -> int:
+    """How many applications wait for final validation, the one given not counted."""
+    return (
+        session.scalar(
             select(func.count())
             .select_from(Application)
             .where(Application.user_id == LOCAL_USER_ID, Application.state.in_(TO_VALIDATE))
             .where(Application.id != application_id)
         )
-    return held <= at_once and held + (filled or 0) <= to_validate
+        or 0
+    )
+
+
+def _cap_reached(running: int, filled: int, data_dir: Path) -> FillWait | None:
+    """The cap one more run would break, else None: running runs hold their locks, filled
+    applications wait for final validation; a run counts on both, as _room_for_a_filler."""
+    at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
+    if running + 1 > at_once:
+        return FillWait(cap="filling_agents_max", count=running, max=at_once)
+    if running + 1 + filled > to_validate:
+        return FillWait(cap="final_validation_max", count=running + filled, max=to_validate)
+    return None
+
+
+def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> dict[int, FillWait]:
+    """The cap each application waiting for its fill in Chrome stands behind, by id; none for
+    one with room, one running, or when a setting is invalid (its fill_error says so)."""
+    held = sum(1 for agent in running.values() if agent == FORM_FILLER)
+    waiting = session.scalars(
+        select(Application).where(
+            Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None)
+        )
+    )
+    waits: dict[int, FillWait] = {}
+    filled = _to_validate(session, None)
+    for application in waiting:
+        if not fill_agent_waiting(application) or running.get(application.id) == FORM_FILLER:
+            continue
+        own = application.state in TO_VALIDATE  # a fill again's own application counts once
+        try:
+            reached = _cap_reached(held, filled - own, data_dir)
+        except SettingsError:
+            continue
+        if reached is not None:
+            waits[application.id] = reached
+    return waits
 
 
 def _fill_to_do(

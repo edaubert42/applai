@@ -186,6 +186,8 @@
   "applications.tab.open": "Tab open",
   "applications.tab.closed": "Tab closed",
   "applications.agent.waiting": "Filling in Chrome: waiting",
+  "applications.agent.waiting_on.final_validation_max": "Waiting: {n} applications wait for your final validation (maximum {max})",
+  "applications.agent.waiting_on.filling_agents_max": "Waiting: {n} fills in progress (maximum {max})",
   "applications.agent.running": "Filling in Chrome: running",
   "applications.agent.to_validate": "Filling in Chrome: to validate",
   "applications.form_url.label": "The form's URL",
