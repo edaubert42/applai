@@ -317,7 +317,7 @@ def test_an_offer_declined_as_already_applied_starts_no_capture_and_gives_the_ex
         )  # fmt: skip
     assert asked == []
     extension = {"Origin": f"chrome-extension://{extension_id}"}
-    for queue in ("forms", "fills", "sends"):
+    for queue in ("fills", "sends"):
         answer = client.get(f"/api/browser/{queue}", headers=extension)
         assert (queue, answer.status_code, answer.json()) == (queue, 200, [])
 
@@ -697,11 +697,6 @@ def _paste(client: TestClient, application_id: int, url: str) -> httpx2.Response
     return client.put(f"/api/applications/{application_id}/form-url", json={"url": url})
 
 
-def _extension_failure(client: TestClient, application_id: int, reason: str) -> int:
-    path = f"/api/browser/forms/{application_id}/failure"
-    return client.post(path, json={"reason": reason}, headers=EXTENSION).status_code
-
-
 def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it(
     engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
     redirects: dict[str, str],
@@ -726,13 +721,11 @@ def test_a_url_redirecting_outside_the_extension_list_is_stored_as_the_final_url
     redirects[GO], pages[OUTSIDE] = OUTSIDE, "<html></html>"
     assert _paste(client, application_id, GO).status_code == 200
 
-    assert _extension_failure(client, application_id, "not_allowed") == 204
-
-    assert _form_url(engine, application_id) == (OUTSIDE, "form_not_allowed")
+    assert _form_url(engine, application_id) == (OUTSIDE, None)
     assert _row(client)["form_url"] == OUTSIDE  # the page words the host of this URL
 
 
-def test_a_redirect_that_times_out_stores_the_url_as_pasted_and_its_failure_is_recorded_once(
+def test_a_redirect_that_times_out_stores_the_url_as_pasted_and_asks_it_once(
     engine: Engine, client: TestClient, tmp_path: Path, timeouts: set[str], asked: list[str]
 ):
     (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
@@ -742,9 +735,7 @@ def test_a_redirect_that_times_out_stores_the_url_as_pasted_and_its_failure_is_r
     response = _paste(client, application_id, GO)
 
     assert (response.status_code, response.json()["form_url"]) == (200, GO)
-    assert _extension_failure(client, application_id, "not_read") == 204
     assert _form_url(engine, application_id) == (GO, None)
-    assert _application(engine, application_id).form_failures == 1
     assert asked.count(GO) == 1  # nothing asked twice
 
 
@@ -1099,152 +1090,12 @@ def test_a_lesjeudis_api_that_fails_leaves_the_failure_and_the_paste_hint(
     assert (silent.form_url, silent.form_url_error) == (None, "page_not_read:ReadTimeout")
 
 
-def test_a_postuler_link_to_the_page_itself_is_no_form_and_the_extension_never_clicks_it(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
+def test_a_postuler_link_to_the_page_itself_is_no_form(
+    engine: Engine, client: TestClient, pages: dict[str, str]
 ):
-    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
     form = _board_form(engine, client, pages, _link("#postuler", "Postuler sur le site"))
 
-    assert form == (None, "page_no_form")
-    assert _clicks(client) == []  # the form_reader clicks it (ADR 0013)
-
-
-def _clicks(client: TestClient) -> list[dict[str, Any]]:
-    answer = client.get("/api/browser/clicks", headers=EXTENSION)
-    assert answer.status_code == 200
-    return answer.json()
-
-
-def _clicked(client: TestClient, application_id: int, body: dict[str, Any], path: str = "") -> int:
-    url = f"/api/browser/clicks/{application_id}{path}"
-    return client.post(url, json=body, headers=EXTENSION).status_code
-
-
-def _no_form(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path, url: str = NORTHFIELD
-) -> int:
-    """An application whose offer page at url links to no form, waiting for its click."""
-    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
-    pages[url] = "<main>Data engineer</main>"
-    application_id = _accept(engine, client, url)
-    assert _form_url(engine, application_id) == (None, "page_no_form")
-    return application_id
-
-
-@pytest.mark.parametrize("landing", [BRIGHTLAKE, "https://jobs.northfield.example/offer/7/apply"])
-def test_where_a_postuler_click_lands_is_the_form_and_the_page_is_not_clicked_again(
-    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str], landing: str
-):
-    application_id = _no_form(engine, client, pages, tmp_path)
-    pages[landing] = "<html></html>"
-
-    assert _clicked(client, application_id, {"url": landing}) == 204
-
-    assert _form_url(engine, application_id) == (landing, None)
-    assert _application(engine, application_id).state == "created"
-    assert _clicks(client) == []
-
-
-def test_a_click_landing_that_redirects_is_stored_as_the_final_url(
-    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
-    redirects: dict[str, str],
-):  # fmt: skip
-    application_id = _no_form(engine, client, pages, tmp_path)
-    redirects[BRIGHTLAKE], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
-
-    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 204
-
-    assert _form_url(engine, application_id) == (GREENHOUSE, None)
-
-
-def test_a_click_landing_whose_redirect_times_out_is_stored_as_posted_and_asked_once(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path,
-    timeouts: set[str],
-):  # fmt: skip
-    application_id = _no_form(engine, client, pages, tmp_path)
-    timeouts.add(BRIGHTLAKE)
-
-    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 204
-    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 409  # a retry moves nothing
-
-    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
-    assert _clicks(client) == []
-
-
-def test_a_click_landing_outside_the_extension_list_is_kept_and_the_failure_names_it(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
-):
-    application_id = _no_form(engine, client, pages, tmp_path)
-    outside = "https://careers.saule.example/jobs/9"
-
-    assert _clicked(client, application_id, {"url": outside}) == 204
-    assert _extension_failure(client, application_id, "not_allowed") == 204
-
-    assert _form_url(engine, application_id) == (outside, "form_not_allowed")
-
-
-@pytest.mark.parametrize(
-    ("reason", "error"),
-    [
-        ("no_form", "click_no_form"),
-        ("sign_in_needed", "click_sign_in_needed"),
-        ("not_loaded", "page_not_read:not_loaded"),
-        ("not_read", "page_not_read:not_read"),
-    ],
-)
-def test_a_click_that_lands_on_no_form_is_recorded_once_and_the_url_can_be_pasted(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path, reason: str,
-    error: str,
-):  # fmt: skip
-    application_id = _no_form(engine, client, pages, tmp_path)
-
-    assert _clicked(client, application_id, {"reason": reason}, "/failure") == 204
-
-    assert _form_url(engine, application_id) == (None, error)
-    assert _application(engine, application_id).state == "created"
-    assert _clicks(client) == []
-    assert _paste(client, application_id, LEVER).status_code == 200
-    assert _form_url(engine, application_id) == (LEVER, None)
-
-
-def test_a_url_pasted_before_the_click_answers_is_kept(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
-):
-    application_id = _no_form(engine, client, pages, tmp_path)
-    assert _paste(client, application_id, LEVER).status_code == 200
-
-    assert _clicked(client, application_id, {"url": BRIGHTLAKE}) == 409
-    assert _clicked(client, application_id, {"reason": "no_form"}, "/failure") == 409
-
-    assert _form_url(engine, application_id) == (LEVER, None)
-
-
-@pytest.mark.parametrize(
-    "body", [{"url": "javascript:alert(1)"}, {"url": "https://"}, {"reason": "clicked"}]
-)
-def test_a_click_answer_that_is_not_an_http_url_nor_a_known_failure_is_refused(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path,
-    body: dict[str, Any],
-):  # fmt: skip
-    application_id = _no_form(engine, client, pages, tmp_path)
-
-    assert _clicked(client, application_id, body, "/failure" if "reason" in body else "") == 422
-
-    assert _form_url(engine, application_id) == (None, "page_no_form")
-
-
-def test_no_page_with_no_form_is_given_to_the_extension_to_click_and_only_it_asks(
-    engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
-):
-    _no_form(engine, client, pages, tmp_path)
-    jobteaser, linkedin = _jobteaser(engine, client, tmp_path), _linkedin(engine, client, tmp_path)
-    assert _post(client, jobteaser, "<main>Data engineer</main>") == 204
-    assert _post(client, linkedin, "<main>Data engineer</main>") == 204
-
-    assert _clicks(client) == []  # the form_reader clicks their « Postuler » (ADR 0013)
-    other = {"Origin": "chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh"}
-    assert client.get("/api/browser/clicks", headers=other).status_code == 403
-    assert _form_url(engine, linkedin) == (None, "linkedin_no_link")
+    assert form == (None, "page_no_form")  # the form_reader clicks it (ADR 0013)
 
 
 HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"

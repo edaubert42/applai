@@ -29,6 +29,7 @@ from applai.database import open_database
 from applai.drafting import draft_application
 from applai.fast_apply import pass_form_gate
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, StateChange, Supervision
+from applai.orchestrator import Actor, move
 from applai.profile import load_profile
 from applai.review_form import review_form
 from applai.scan import Watch
@@ -130,11 +131,14 @@ def test_a_clean_fast_apply_application_passes_its_gates_and_the_extension_sends
     data_dir: Path, engine: Engine
 ):
     application_id = _fast_applying(engine)
+    with Session(engine) as session, session.begin():  # its form read, as the form_reader stores it
+        application = session.get_one(Application, application_id)
+        application.form_fields = FIELDS
+        move(session, application, "form_captured", Actor.FORM_CAPTURE)
+    runner = AgentRunner(FakeBackend([DRAFTED, SUPPORTED]))
+    draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
 
-    with _client(data_dir, DRAFTED, SUPPORTED, CLEAN) as client:
-        form = {"fields": FIELDS}
-        assert client.post(f"/api/browser/forms/{application_id}", json=form,
-                           headers=EXTENSION).status_code == 204  # fmt: skip
+    with _client(data_dir, CLEAN) as client:
         fills = client.get("/api/browser/fills", headers=EXTENSION).json()
         assert [fill["application_id"] for fill in fills] == [application_id]
         filled = {"fields": FILLED, "screenshot": PNG}

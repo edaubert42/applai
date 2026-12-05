@@ -567,17 +567,6 @@ def client(data_dir: Path, engine: Engine) -> Iterator[TestClient]:
         yield client
 
 
-def test_a_captured_form_is_drafted_in_the_background(engine: Engine, client: TestClient):
-    application_id = _application(engine, None, state="created")
-
-    sent = client.post(f"/api/browser/forms/{application_id}",
-                       json={"fields": [*IDENTITY, QUESTION]}, headers=EXTENSION)  # fmt: skip
-
-    assert sent.status_code == 204
-    assert _get(engine, application_id).state == "drafted"
-    assert [answer.application_id for answer in _answers(engine)] == [application_id]
-
-
 def test_drafting_is_retried_on_a_failed_application_and_refused_in_other_states(
     engine: Engine, client: TestClient
 ):
