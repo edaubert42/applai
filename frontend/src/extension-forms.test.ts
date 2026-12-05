@@ -2,7 +2,7 @@
 // no DOM library, so the frontend's jsdom runs this test.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { readForm, readText } from "../../extension/forms.js";
+import { readForm } from "../../extension/forms.js";
 import { hideOverlay, showOverlay } from "../../extension/overlay.js";
 
 const FORM = `
@@ -101,58 +101,16 @@ test("with values, it reads what each control shows, a file by its name, and sti
   for (const act of acts) expect(act).not.toHaveBeenCalled();
 });
 
-// A form drawn by a custom widget: no standard control, part of it in a shadow DOM.
-const WIDGET = `
-  <h1>Data engineer chez Pivoine Analytics</h1>
-  <script>window.tracking = "x";</script>
-  <div role="form">
-    <div class="question">Nom complet *</div><div role="textbox" contenteditable aria-label="Votre nom"></div>
-    <div hidden>Texte masqué</div><div aria-hidden="true">Décor</div>
-    <pivoine-upload></pivoine-upload>
-    <div role="button">Envoyer</div>
-  </div>`;
-
-test("with no control, it reads the page's visible text, its shadow DOM's too, and nothing else", async () => {
-  document.body.innerHTML = WIDGET;
-  const host = document.querySelector("pivoine-upload") as HTMLElement;
-  host.attachShadow({ mode: "open" }).innerHTML = "<label>CV *</label><span>PDF, 2 Mo maximum</span>";
-  const events: string[] = [];
-  for (const type of ["input", "change", "click", "submit", "keydown", "focus", "focusin"]) {
-    document.addEventListener(type, () => events.push(type), true);
-  }
-  const acts = [
-    vi.spyOn(HTMLElement.prototype, "click"),
-    vi.spyOn(HTMLElement.prototype, "focus"),
-    vi.spyOn(EventTarget.prototype, "dispatchEvent"),
-  ];
-  const injected = new Function(`return (${readText.toString()})`)() as typeof readText;
-
-  expect(await readForm(document)).toEqual([]);
-  expect(injected()).toBe(
-    "Data engineer chez Pivoine Analytics Nom complet * Votre nom CV * PDF, 2 Mo maximum Envoyer",
-  );
-  expect(events).toEqual([]);
-  for (const act of acts) expect(act).not.toHaveBeenCalled();
-});
-
-test("it sends at most what ApplAI accepts: 20000 characters", () => {
-  document.body.innerHTML = `<p>${"Pivoine ".repeat(4000)}</p>`;
-
-  expect(readText(document)).toHaveLength(20000);
-});
-
 // The frame the extension draws on a tab it uses (extension/overlay.js).
-test("a page with the overlay gives the same fields and text as without it", async () => {
+test("a page with the overlay gives the same fields as without it", async () => {
   document.body.innerHTML = FORM;
-  const [fields, text] = [await readForm(document), readText(document)];
+  const fields = await readForm(document);
 
   showOverlay(document);
 
   expect(document.getElementById("applai-overlay")).not.toBeNull();
   expect(await readForm(document)).toEqual(fields);
   expect(await readForm(document)).toHaveLength(8);
-  expect(readText(document)).toBe(text);
-  expect(readText(document)).not.toContain("ApplAI");
   hideOverlay(document);
 });
 

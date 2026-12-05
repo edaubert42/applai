@@ -1,9 +1,9 @@
-// The ApplAI extension's service worker: it reads offer pages and forms, and fills waiting forms
-// with this Chrome's session, blocking every submission in code (ADR 0003). Setup: docs/extension.md.
+// The ApplAI extension's service worker: it reads offer pages, and fills waiting forms with this
+// Chrome's session, blocking every submission in code (ADR 0003). Setup: docs/extension.md.
 import { fillForm, filledInView } from "./fill.js";
-import { readForm, readHtml, readText } from "./forms.js";
+import { readForm, readHtml } from "./forms.js";
 import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
-import { clickApply, signInShown, turnPage, workdayStep } from "./pages.js";
+import { signInShown, turnPage, workdayStep } from "./pages.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
@@ -13,8 +13,6 @@ const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const TURNED_WITHIN_MS = 10_000; // a page's button clicked, then the page is reported as not turned
-const CLICKED_WITHIN_MS = 10_000; // an offer's « Postuler » clicked, then it is reported as no form
-const READ_WITHIN_MS = 90_000; // a form's capture, then it is reported as not read
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 const WORKDAY = ["https://*.myworkdayjobs.com/*", "https://*.myworkdaysite.com/*"];
@@ -83,65 +81,6 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
   }
 }
 
-// Ask ApplAI for the offer pages that hold no form URL; open each, on the manifest's hosts only
-// (never LinkedIn's), in an inactive tab, click its « Postuler » once (pages.js: never a submit),
-// and post where it lands: a tab the click opened, or the offer's tab gone to another page, within
-// 10 s, once loaded. A sign-in page there is reported, its URL never posted; a landing outside the
-// manifest's hosts is posted unread. Nothing is filled; every tab is closed. ApplAI asks once.
-export async function clickApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
-  let pages;
-  try {
-    const asked = await applaiFetch(fetch, browser, "/api/browser/clicks");
-    if (!asked.ok) return;
-    pages = await asked.json();
-  } catch {
-    return; // ApplAI is not running
-  }
-  for (const { application_id, url } of pages) {
-    if (!onHosts(url, browser.runtime.getManifest().host_permissions)) continue; // ApplAI keeps its error
-    let path, body;
-    try {
-      [path, body] = await inTab(url, browser, wait, (tab) => landing(tab, browser, wait));
-    } catch (error) {
-      [path, body] = ["/failure", { reason: ["no_form", "not_loaded"].includes(error?.message) ? error.message : "not_read" }];
-    }
-    const sent = await send(fetch, browser, `/api/browser/clicks/${application_id}${path}`, body);
-    if (sent?.status === 422) { // ApplAI refused the URL: a failure, never a page clicked every minute
-      await send(fetch, browser, `/api/browser/clicks/${application_id}/failure`, { reason: "not_read" });
-    }
-  }
-}
-
-// Click « Postuler » in the offer's tab and wait for where it lands: the path and body to post.
-async function landing(tab, browser, wait) {
-  const before = withoutHash((await browser.tabs.get(tab.id)).url);
-  const [clicked] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: clickApply });
-  if (clicked?.result !== "clicked") throw new Error("no_form");
-  let opened = null;
-  try {
-    for (let waited = 0; ; waited += 500) {
-      opened = ((await browser.tabs.query({})) ?? []).find((t) => t.openerTabId === tab.id) ?? null;
-      const shown = opened ?? (await browser.tabs.get(tab.id));
-      if (opened || withoutHash(shown.pendingUrl || shown.url) !== before) {
-        await loaded(shown, browser, wait);
-        const { url } = await browser.tabs.get(shown.id);
-        if (!/^https?:/.test(url ?? "")) throw new Error("no_form");
-        if (!onHosts(url, browser.runtime.getManifest().host_permissions)) return ["", { url }]; // read nowhere
-        const [signIn] = await browser.scripting.executeScript({ target: { tabId: shown.id }, func: signInShown });
-        return signIn?.result ? ["/failure", { reason: "sign_in_needed" }] : ["", { url }];
-      }
-      if (waited >= CLICKED_WITHIN_MS) throw new Error("no_form");
-      await wait(500);
-    }
-  } finally {
-    if (opened) await browser.tabs.remove(opened.id).catch(() => {}); // the offer's tab closes in inTab
-  }
-}
-
-function withoutHash(url) {
-  return (url ?? "").split("#")[0];
-}
-
 // Only a page it fetches, never a tab: these offer pages are not forms.
 function onApplyHost(url) {
   try {
@@ -163,63 +102,16 @@ function leftTheOffer(page, url) {
   }
 }
 
-// Ask ApplAI for the forms to read; open each in an inactive tab, read its controls there
-// (forms.js), close the tab, send the fields back, or the page's text when it shows no control
-// the reader knows. A form outside the manifest's hosts is reported, never opened. ApplAI asks
-// again for a failed form only after its next scan. A form whose first page turns (pages.js) is
-// read page by page: page 1 is posted as such and its tab kept, where each next page ApplAI
-// asks for is read once the fill turned to it.
-export async function readForms(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
-  let forms;
-  try {
-    const asked = await applaiFetch(fetch, browser, "/api/browser/forms");
-    if (!asked.ok) return;
-    forms = await asked.json();
-  } catch {
-    return; // ApplAI is not running
-  }
-  for (const { application_id, url, page } of forms) {
-    let path = "", body;
-    try {
-      body = await within(READ_WITHIN_MS, page
-        ? onPage(application_id, url, page, browser, wait, async (tab) => ({ ...(await fieldsIn(tab, browser, wait)), page }))
-        : readIn(application_id, url, browser, wait));
-    } catch (error) {
-      const known = ["not_allowed", "not_loaded", "sign_in_needed"];
-      const reason = known.includes(error?.message) ? error.message : "not_read";
-      [path, body] = ["/failure", page ? { reason, page } : { reason }];
-    }
-    const sent = await send(fetch, browser, `/api/browser/forms/${application_id}${path}`, body);
-    if (sent?.status === 422) {
-      // ApplAI refused the fields: a failure, not a form to open again every minute
-      await send(fetch, browser, `/api/browser/forms/${application_id}/failure`, page ? { reason: "not_read", page } : { reason: "not_read" });
-    }
-    // Page 1's tab is kept for the fill only once ApplAI has taken the post.
-    if (!page && body.page && !sent?.ok) await dropTab(application_id, browser);
-  }
-}
-
-// The work's result, or not_read once ms have passed: a capture that never ends must not hold the
-// round. The work is not cancelled; it closes its own tab when it ends and its result is dropped.
-function within(ms, work) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("not_read")), ms);
-    work.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
-
-// Open url in an inactive ApplAI tab, or use the tab given, run work there once it has loaded,
-// then close the tab, unless work called keep.
-async function inTab(url, browser, wait, work, given = null) {
+// Open url in an inactive ApplAI tab, run work there once it has loaded, then close the tab.
+async function inTab(url, browser, wait, work) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
-  const tab = given ?? (await browser.tabs.create({ url, active: false }));
-  let kept = false;
+  const tab = await browser.tabs.create({ url, active: false });
   try {
     await groupTab(tab, browser);
     await loaded(tab, browser, wait);
-    return await framed(tab, browser, () => work(tab, () => (kept = true)));
+    return await framed(tab, browser, () => work(tab));
   } finally {
-    if (!kept) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
+    await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
   }
 }
 
@@ -236,13 +128,6 @@ const pageTabKey = (applicationId) => `page-tab:${applicationId}`;
 
 async function keepTab(applicationId, tab, page, browser) {
   await browser.storage.local.set({ [pageTabKey(applicationId)]: { tabId: tab.id, page } }).catch(() => {});
-}
-
-async function dropTab(applicationId, browser) {
-  const key = pageTabKey(applicationId);
-  const kept = (await browser.storage.local.get(key).catch(() => ({})))[key];
-  if (kept) await browser.tabs.remove(kept.tabId).catch(() => {});
-  await browser.storage.local.remove(key).catch(() => {});
 }
 
 // Run work, framed, in the tab showing page: the tab kept for the form when it shows that page or
@@ -284,7 +169,7 @@ async function stopAtSignIn(tab, browser) {
 }
 
 // A tab a sign-in page kept that finishes loading and shows no sign-in page any more: ApplAI is
-// told, serves the capture or fill it paused at once, and they resume there; nothing else is
+// told, serves the fill it paused at once, and it resumes there; nothing else is
 // clicked. A second resume is safe: ApplAI then serves nothing (applai.browser.signed_in).
 export async function resumeOnLoad(tabId, info, browser, resume, fetch = globalThis.fetch) {
   if (info?.status !== "complete") return;
@@ -323,48 +208,6 @@ async function htmlOf(tab, browser, wait) {
   await wait(2000);
   const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readHtml });
   return read?.result ?? "";
-}
-
-// A form is read in the tab a sign-in page kept, where the candidate signed in, else in a new one.
-async function readIn(applicationId, url, browser, wait) {
-  const key = pageTabKey(applicationId);
-  const kept = (await browser.storage.local.get(key).catch(() => ({})))[key];
-  const given = kept ? await browser.tabs.get(kept.tabId).catch(() => null) : null;
-  return inTab(url, browser, wait, async (tab, keep) => {
-    const signedIn = async () => {
-      try {
-        await stopAtSignIn(tab, browser);
-      } catch (error) {
-        keep();
-        await keepTab(applicationId, tab, 1, browser);
-        throw error;
-      }
-    };
-    await signedIn();
-    const read = await fieldsIn(tab, browser, wait);
-    await signedIn(); // a site draws its sign-in form after the page has loaded
-    const [found] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: turnPage, args: [false] });
-    if (found?.result !== "next") {
-      if (kept) await browser.storage.local.remove(key).catch(() => {}); // its tab is closed
-      return read;
-    }
-    keep();
-    await keepTab(applicationId, tab, 1, browser);
-    return { ...read, page: 1 };
-  }, given);
-}
-
-async function fieldsIn(tab, browser, wait) {
-  let fields = [];
-  for (let tries = 0; tries < TRIES && !fields.length; tries++) {
-    if (tries) await wait(2000);
-    const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readForm });
-    fields = read?.result ?? [];
-  }
-  if (fields.length) return { fields };
-  // No control it knows: ApplAI's agent reads the fields in the page's text.
-  const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readText });
-  return { fields, text: read?.result ?? "" };
 }
 
 // Ask ApplAI for forms to fill; fetch attachments, fill in an inactive tab (fill.js), capture a
@@ -842,8 +685,8 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // The locks just before the sends: a tab final validation unlocked can send in the same round.
-  const ALL = [readPages, readApplyPages, clickApplyPages, readForms, fillForms, syncLocks, sendForms, reportTabs];
-  const FILLS = [readForms, fillForms];
+  const ALL = [readPages, readApplyPages, fillForms, syncLocks, sendForms, reportTabs];
+  const FILLS = [fillForms];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake starts a round of fills, never a send; the reload

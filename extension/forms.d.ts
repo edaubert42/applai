@@ -9,4 +9,3 @@ export type Field = {
   file?: string | null; // with values: a file input's file name
 };
 export function readForm(root?: Document | null, open?: boolean, values?: boolean): Promise<Field[]>;
-export function readText(root?: Document): string;
