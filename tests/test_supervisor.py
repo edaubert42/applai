@@ -362,8 +362,7 @@ CLOSED_MARK = {"stage": "watch", "error": "offer_closed", "step": "check_offer"}
 
 
 def _choice(action: str, reason: str = CLOSED_PAGE) -> AgentResult:
-    output = {"action": action, "answer": None, "sentence": None, "reason": reason}
-    return _result("claude-sonnet-5-5", output)
+    return _result("claude-sonnet-5-5", {"action": action, "reason": reason})
 
 
 def _closed(engine: Engine, state: str, fields: list[dict[str, Any]] | None = None) -> int:
@@ -545,7 +544,7 @@ def test_each_fix_and_hand_over_shows_in_the_trace_with_the_agents_reason(
     assert (row["state"], row["blocked"]) == ("created", CLOSED_MARK)
 
 
-# The answer fixes (#503): clear_answer and cut_sentence, only on pending answers in drafted.
+# Stage answers (#589): code marks it blocked at once; no agent changes an answer before Correct.
 SOCIAL = {**_field("Profil Mastodon", "text"), "required": False}
 OPTIONAL = {**QUESTION, "required": False}
 NO_SOCIAL = "Le profil ne dit rien d'un compte Mastodon."
@@ -557,8 +556,7 @@ UNSUPPORTED_3 = "Les faits ne parlent pas d'animer une communauté."
 SENTENCES = [{"text": S1, "facts": ["F3"]}, {"text": S2, "facts": ["F4"]},
              {"text": S3, "facts": ["F5"]}]  # fmt: skip
 FLAGGED = [{"sentence": 1, "reason": UNSUPPORTED_2}, {"sentence": 2, "reason": UNSUPPORTED_3}]
-ONLY_FLAGGED = [{"sentence": 0, "reason": UNSUPPORTED_2}]
-CUT_REASON = "La deuxième phrase dit plus que ses faits."
+COMPANY_NOT_NAMED = {"sentence": None, "reason": "company_not_named"}  # the whole answer's
 PUBLIC = [{"text": "Mon profil Mastodon est public.", "facts": ["F1"]}]
 ANSWERS_MARK = {"stage": "answers", "error": "answers_flagged", "step": "correct_answers"}
 
@@ -569,8 +567,9 @@ def _answer(field_index: int, sentences: list[dict[str, Any]], **more: Any) -> d
             "text": text, "judge_issues": [], **more}  # fmt: skip
 
 
-def _missing(field_index: int) -> dict[str, Any]:
-    return _answer(field_index, [], status="missing", missing=NO_SOCIAL)
+def _cleared(field_index: int) -> dict[str, Any]:
+    """An optional field's answer no fact backs, as Drafting stores it (#581)."""
+    return _answer(field_index, [], status="cleared", missing=NO_SOCIAL)
 
 
 def _drafted(engine: Engine, fields: list[dict[str, Any]], *answers: dict[str, Any]) -> list[int]:
@@ -585,11 +584,6 @@ def _drafted(engine: Engine, fields: list[dict[str, Any]], *answers: dict[str, A
         return [application_id, *(row.id for row in rows)]
 
 
-def _fix(action: str, answer: int, sentence: int | None = None, reason: str = NO_SOCIAL):
-    output = {"action": action, "answer": answer, "sentence": sentence, "reason": reason}
-    return _result("claude-sonnet-5-5", output)
-
-
 def _answers(engine: Engine, application_id: int) -> list[DraftAnswer]:
     with Session(engine) as session:
         query = select(DraftAnswer).where(DraftAnswer.application_id == application_id)
@@ -600,36 +594,102 @@ def _seen(answer: DraftAnswer) -> tuple[Any, ...]:
     return (answer.status, answer.text, answer.edited_text, answer.sentences, answer.judge_issues)
 
 
-@pytest.mark.parametrize("status", ["pending", "missing"])
-def test_an_optional_field_the_profile_cannot_fill_is_cleared_and_filling_leaves_it_blank(
-    data_dir: Path, engine: Engine, status: str
+def test_a_flagged_sentence_reaches_correct_unchanged_and_no_supervisor_run_starts(
+    data_dir: Path, engine: Engine
 ):
-    social = _answer(3, PUBLIC) if status == "pending" else _missing(3)
-    application_id, answer_id = _drafted(engine, [*IDENTITY, SOCIAL], social)
-    backend = FakeBackend([_fix("clear_answer", answer_id)])
+    flagged = _answer(3, SENTENCES, judge_issues=FLAGGED)
+    application_id, _ = _drafted(engine, [*IDENTITY, QUESTION], flagged)
+    before = [_seen(a) for a in _answers(engine, application_id)]
+    backend = FakeBackend([])
+    watch = _watch(backend)
+
+    for minutes in (3, 8, 13):
+        _tick(engine, data_dir, watch, minutes)
+
+    assert backend.specs == []
+    assert _runs(engine) == []
+    assert [_seen(a) for a in _answers(engine, application_id)] == before
+    with _client(data_dir, watch) as client:
+        draft = client.get(f"/api/applications/{application_id}/draft").json()
+    [answer] = draft["answers"]
+    assert (answer["status"], answer["text"]) == ("pending", f"{S1} {S2} {S3}")
+    assert answer["warnings"] == [f"judge_sentence:2 — {UNSUPPORTED_2}",
+                                  f"judge_sentence:3 — {UNSUPPORTED_3}"]  # fmt: skip
+
+
+def test_a_flagged_sentence_shows_blocked_with_step_correct_answers_until_the_candidate_acts(
+    data_dir: Path, engine: Engine
+):
+    flagged = _answer(3, SENTENCES, judge_issues=FLAGGED)
+    application_id, answer_id = _drafted(engine, [*IDENTITY, QUESTION], flagged)
+    watch = _watch(FakeBackend([]))
+
+    _tick(engine, data_dir, watch, minutes=0)  # at once, however young
+    _tick(engine, data_dir, watch, minutes=8)
+
+    with _client(data_dir, watch) as client:
+        assert _acts(client, application_id) == [
+            ("blocked", "answers", "answers_flagged", "correct_answers")
+        ]  # marked once, by code, with no reason  # fmt: skip
+        assert _told(client, application_id) == [("blocked", None)]
+        row = _row(client, application_id)
+        url = f"/api/applications/{application_id}/draft/{answer_id}"
+        assert client.post(url, json={"decision": "accept"}).status_code == 200
+        accepted = _row(client, application_id)
+    assert (row["state"], row["blocked"]) == ("drafted", ANSWERS_MARK)
+    assert accepted["blocked"] is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [_answer(3, PUBLIC), _answer(3, SENTENCES, judge_issues=[COMPANY_NOT_NAMED])],
+    ids=["optional_unflagged", "whole_answer_issue"],
+)
+def test_only_a_sentence_the_judge_flagged_blocks_stage_answers(
+    data_dir: Path, engine: Engine, answer: dict[str, Any]
+):
+    application_id, _ = _drafted(engine, [*IDENTITY, OPTIONAL], answer)
+    backend = FakeBackend([])
     watch = _watch(backend)
 
     _tick(engine, data_dir, watch)
 
-    assert '"clear_answer"' in backend.specs[0].input
-    [answer] = _answers(engine, application_id)
-    assert (answer.status, answer.text, answer.sentences) == ("cleared", "", [])
+    assert backend.specs == []
     with _client(data_dir, watch) as client:
-        assert _told(client, application_id) == [("fixed", NO_SOCIAL)]
-        assert _get(engine, application_id).state == "drafted"  # the candidate closes the gate
-        response = client.post(f"/api/applications/{application_id}/answers-checked")
-    assert response.status_code == 204
-    plan = _get(engine, application_id).fill_plan or []
-    assert [action["field"] for action in plan] == [0, 1, 2]  # field 3 stays blank
+        assert _acts(client, application_id) == []
+        assert _row(client, application_id)["blocked"] is None
+
+
+def test_a_review_failed_with_an_agent_error_is_reviewed_again_once_without_the_candidate(
+    data_dir: Path, engine: Engine
+):
+    """With drop_closed on watch and the retries of Drafting and Filling above: the other
+    stages are as they were."""
+    application_id = _application(engine, "filled", IDENTITY, fill_plan=PLAN, filled_fields=[],
+                                  review_error="agent review failed: unknown")  # fmt: skip
+    backend = FakeBackend([_result("claude-sonnet-5-5", {"problems": []})])
+    watch = _watch(backend)
+
+    _tick(engine, data_dir, watch, minutes=1)  # under 2 minutes old: left alone
+    assert backend.specs == []
+    _tick(engine, data_dir, watch)
+    _tick(engine, data_dir, watch, minutes=6)
+
+    application = _get(engine, application_id)
+    assert (application.state, application.review_error) == ("reviewed", None)
+    assert [spec.name for spec in backend.specs] == ["review"]
+    with _client(data_dir, watch) as client:
+        assert _acts(client, application_id) == [
+            ("retried", "review", "agent review failed: unknown", None)
+        ]  # fmt: skip
 
 
 @pytest.mark.parametrize(("required", "closes"), [(False, 204), (True, 409)])
 def test_the_answers_gate_counts_a_cleared_answer_resolved_only_while_its_field_is_optional(
     data_dir: Path, engine: Engine, required: bool, closes: int
 ):
-    application_id, answer_id = _drafted(engine, [*IDENTITY, SOCIAL], _missing(3))
-    watch = _watch(FakeBackend([_fix("clear_answer", answer_id)]))
-    _tick(engine, data_dir, watch)
+    application_id, _ = _drafted(engine, [*IDENTITY, SOCIAL], _cleared(3))
+    watch = _watch(FakeBackend([]))
     with Session(engine) as session, session.begin():  # the form, captured again
         application = session.get_one(Application, application_id)
         application.form_fields = [*IDENTITY, {**SOCIAL, "required": required}]
@@ -642,9 +702,8 @@ def test_the_answers_gate_counts_a_cleared_answer_resolved_only_while_its_field_
 
 
 def test_a_cleared_answer_cannot_be_accepted_but_can_be_edited(data_dir: Path, engine: Engine):
-    application_id, answer_id = _drafted(engine, [*IDENTITY, SOCIAL], _missing(3))
-    watch = _watch(FakeBackend([_fix("clear_answer", answer_id)]))
-    _tick(engine, data_dir, watch)
+    application_id, answer_id = _drafted(engine, [*IDENTITY, SOCIAL], _cleared(3))
+    watch = _watch(FakeBackend([]))
     url = f"/api/applications/{application_id}/draft/{answer_id}"
 
     with _client(data_dir, watch) as client:
@@ -662,10 +721,9 @@ def test_a_cleared_cover_letter_file_field_stays_blank_and_takes_no_cv(
 ):
     letter_field = {**_field("Lettre de motivation", "file"), "required": False}
     fields = [_field("Prénom", "text"), _field("Nom", "text"), letter_field]
-    letter = {**_answer(2, PUBLIC), "kind": "cover_letter"}
-    application_id, answer_id = _drafted(engine, fields, letter)
-    watch = _watch(FakeBackend([_fix("clear_answer", answer_id)]))
-    _tick(engine, data_dir, watch)
+    letter = {**_cleared(2), "kind": "cover_letter"}
+    application_id, _ = _drafted(engine, fields, letter)
+    watch = _watch(FakeBackend([]))
 
     with _client(data_dir, watch) as client:
         response = client.post(f"/api/applications/{application_id}/answers-checked")
@@ -673,147 +731,3 @@ def test_a_cleared_cover_letter_file_field_stays_blank_and_takes_no_cv(
     assert response.status_code == 204
     plan = _get(engine, application_id).fill_plan or []
     assert [action["field"] for action in plan] == [0, 1]  # no CV in the letter's field
-
-
-def test_a_flagged_sentence_is_cut_and_the_other_sentences_facts_and_warnings_follow(
-    data_dir: Path, engine: Engine
-):
-    application_id, answer_id = _drafted(
-        engine, [*IDENTITY, QUESTION], _answer(3, SENTENCES, judge_issues=FLAGGED)
-    )
-    watch = _watch(FakeBackend([_fix("cut_sentence", answer_id, 1, CUT_REASON)]))
-
-    _tick(engine, data_dir, watch)
-
-    [answer] = _answers(engine, application_id)
-    assert answer.status == "pending"
-    assert answer.sentences == [SENTENCES[0], SENTENCES[2]]
-    assert answer.text == f"{S1} {S3}"
-    assert answer.judge_issues == [{"sentence": 1, "reason": UNSUPPORTED_3}]
-    with _client(data_dir, watch) as client:
-        assert _told(client, application_id) == [("fixed", CUT_REASON)]
-        draft = client.get(f"/api/applications/{application_id}/draft").json()
-    assert draft["answers"][0]["warnings"] == [f"judge_sentence:2 — {UNSUPPORTED_3}"]
-
-
-COMPANY_NOT_NAMED = {"sentence": None, "reason": "company_not_named"}  # the whole answer's
-
-
-def test_cut_sentence_ignores_an_issue_about_the_whole_answer(data_dir: Path, engine: Engine):
-    whole = _answer(3, SENTENCES, judge_issues=[COMPANY_NOT_NAMED])
-    both = _answer(4, SENTENCES, judge_issues=[*FLAGGED[:1], COMPANY_NOT_NAMED])
-    alone, _ = _drafted(engine, [*IDENTITY, QUESTION], whole)
-    application_id, answer_id = _drafted(engine, [*IDENTITY, QUESTION, QUESTION], both)
-    backend = FakeBackend([_fix("cut_sentence", answer_id, 1, CUT_REASON)])
-    watch = _watch(backend)
-
-    _tick(engine, data_dir, watch)
-
-    assert len(backend.specs) == 1  # asked about the flagged sentence only: none on `alone`
-    assert _answers(engine, alone)[0].judge_issues == [COMPANY_NOT_NAMED]
-    [answer] = _answers(engine, application_id)
-    assert (answer.sentences, answer.judge_issues) == (
-        [SENTENCES[0], SENTENCES[2]], [COMPANY_NOT_NAMED],
-    )  # fmt: skip
-    with _client(data_dir, watch) as client:
-        assert _told(client, alone) == []
-        assert _told(client, application_id) == [("fixed", CUT_REASON)]
-        draft = client.get(f"/api/applications/{application_id}/draft").json()
-    assert draft["answers"][0]["warnings"] == ["judge_answer:company_not_named"]
-
-
-def test_a_cut_sentence_alone_in_its_letter_paragraph_takes_the_paragraph_away(
-    data_dir: Path, engine: Engine
-):
-    letter = [{**SENTENCES[0], "paragraph": 0}, {**SENTENCES[1], "paragraph": 1},
-              {**SENTENCES[2], "paragraph": 2}]  # fmt: skip
-    text = f"Madame, Monsieur,\n\n{S1}\n\n{S2}\n\n{S3}\n\nCordialement,\nJeanne Dupont"
-    application_id, answer_id = _drafted(
-        engine, [*IDENTITY, _field("Lettre de motivation", "textarea")],
-        _answer(3, letter, kind="cover_letter", text=text, judge_issues=FLAGGED[:1]),
-    )  # fmt: skip
-    watch = _watch(FakeBackend([_fix("cut_sentence", answer_id, 1, CUT_REASON)]))
-
-    _tick(engine, data_dir, watch)
-
-    [answer] = _answers(engine, application_id)
-    assert answer.sentences == [letter[0], letter[2]]
-    assert answer.text == f"Madame, Monsieur,\n\n{S1}\n\n{S3}\n\nCordialement,\nJeanne Dupont"
-    assert answer.judge_issues == []
-
-
-def test_an_answer_whose_only_sentence_is_flagged_is_never_emptied_the_supervisor_hands_over(
-    data_dir: Path, engine: Engine
-):
-    only = _answer(3, SENTENCES[1:2], judge_issues=ONLY_FLAGGED)
-    application_id, _ = _drafted(engine, [*IDENTITY, QUESTION], only)
-    backend = FakeBackend([])
-    watch = _watch(backend)
-
-    _tick(engine, data_dir, watch)
-
-    assert backend.specs == []  # no fix is possible: the model is not asked
-    [answer] = _answers(engine, application_id)
-    assert _seen(answer) == ("pending", S2, None, SENTENCES[1:2], ONLY_FLAGGED)
-    with _client(data_dir, watch) as client:
-        assert [action for action, _ in _told(client, application_id)] == ["handed_over"]
-        row = _row(client, application_id)
-    assert (row["state"], row["blocked"]) == ("drafted", ANSWERS_MARK)
-
-
-@pytest.mark.parametrize(
-    ("status", "action"),
-    [(s, a) for s in ("accepted", "edited", "rejected") for a in ("clear_answer", "cut_sentence")]
-    + [("only_sentence", "cut_sentence")],
-)
-def test_a_fix_on_an_answer_the_candidate_labeled_is_a_refused_try_and_touches_nothing(
-    data_dir: Path, engine: Engine, status: str, action: str
-):
-    target = _answer(3, SENTENCES[:2], status=status, judge_issues=FLAGGED[:1])
-    if status == "edited":
-        target["edited_text"] = S1
-    if status == "only_sentence":  # pending, but its one sentence is flagged: never emptied
-        target = _answer(3, SENTENCES[1:2], judge_issues=ONLY_FLAGGED)
-    others = (_answer(4, SENTENCES, judge_issues=FLAGGED), _missing(5))  # both fixes allowed
-    fields = [*IDENTITY, OPTIONAL, QUESTION, SOCIAL]
-    application_id, target_id, *_ = _drafted(engine, fields, target, *others)
-    before = [_seen(a) for a in _answers(engine, application_id)]
-    sentence = 0 if status == "only_sentence" else 1
-    backend = FakeBackend([_fix(action, target_id, sentence)] * 2)
-    watch = _watch(backend)
-
-    for minutes in (3, 8, 13):
-        _tick(engine, data_dir, watch, minutes)
-
-    assert len(backend.specs) == 2  # each refusal is a try: the third tick hands over
-    assert [_seen(a) for a in _answers(engine, application_id)] == before
-    assert _labels(engine, application_id) == []
-    with _client(data_dir, watch) as client:
-        told = _told(client, application_id)
-    assert [act for act, _ in told] == ["refused", "refused", "handed_over"]
-    assert str(target_id) in (told[0][1] or "")
-
-
-def test_after_any_fix_no_answer_holds_a_word_that_was_not_in_its_draft(
-    data_dir: Path, engine: Engine
-):
-    application_id, social_id, cut_id = _drafted(
-        engine, [*IDENTITY, SOCIAL, QUESTION],
-        _answer(3, PUBLIC), _answer(4, SENTENCES, judge_issues=FLAGGED),
-    )  # fmt: skip
-    drafts = {a.id: " ".join([a.text, *(s["text"] for s in a.sentences)]).split()
-              for a in _answers(engine, application_id)}  # fmt: skip
-    backend = FakeBackend([_fix("clear_answer", social_id),
-                           _fix("cut_sentence", cut_id, 2, CUT_REASON)])  # fmt: skip
-    watch = _watch(backend)
-
-    _tick(engine, data_dir, watch)
-    _tick(engine, data_dir, watch, minutes=8)
-
-    answers = _answers(engine, application_id)
-    assert [(a.status, len(a.sentences)) for a in answers] == [("cleared", 0), ("pending", 2)]
-    for answer in answers:
-        words = " ".join([answer.text, answer.edited_text or "",
-                          *(s["text"] for s in answer.sentences)]).split()  # fmt: skip
-        assert set(words) <= set(drafts[answer.id])
-    assert _get(engine, application_id).send_authorized_at is None
