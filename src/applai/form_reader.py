@@ -1,24 +1,27 @@
-"""Form capture in Chrome: the form_reader agent reads the forms the extension cannot (ADR 0011).
+"""Form capture in Chrome: the form_reader agent reads every accepted offer's form (ADR 0013).
 
-When form capture stops with a code in STOPPED (a site outside the extension's list, a form not
-read twice, a LinkedIn offer with no link, as for its Easy Apply, a « Postuler » whose click
-stayed on the offer's page, its form opened in the page), the route that wrote it starts
-read_in_chrome once, in the background (applai.browser); nothing starts it again, nor the
-supervisor, which marks the application blocked. The agent runs with Claude in Chrome alone
-(AgentRunner.run_in_chrome) and the hook of applai.chrome, which holds it to the one tab it opens
-and has the extension lock that tab against sending. It opens the form's URL, or the offer's
-page and its « Postuler », reads every page of the form, turning pages without filling a field,
-and leaves its tab open. The form_filler agent fills the form it read (applai.form_filler).
+Once the form's URL step ends (applai.capture), with a URL found or pasted, or none (an error
+not in WAITING: a page with no link, a LinkedIn offer with no link, as for its Easy Apply, a
+page not read), what ended it starts read_in_chrome once, in the background: the accept, after
+find_form (applai.app), the extension's answer for an offer's page (applai.browser), the
+candidate's paste. The extension never reads the form, nor clicks « Postuler ». Nothing else
+starts it, nor the supervisor, which marks the application blocked. The agent runs with Claude
+in Chrome alone (AgentRunner.run_in_chrome) and the hook of applai.chrome, which holds it to the
+one tab it opens and has the extension lock that tab against sending. It opens the form's URL,
+or the offer's page and its « Postuler », reads every page of the form, turning pages without
+filling a field, and leaves its tab open. The form_filler agent fills the form it read
+(applai.form_filler).
 
 Its fields are stored as the extension posts them: a form of one page as if read at once, a form
 of several with each field's page, numbered from 1. The application moves to form_captured and
 is drafted. A failed run (Claude in Chrome not connected, a timeout, a result code cannot read)
-moves nothing: the application keeps its state and the error that started it, and its
+moves nothing: the application keeps its state and its form's URL or error, and its
 form_agent_error says why (the run's outcome in the trace says it too); a run that ends with an
 error writes what the page showed in one French sentence, form_agent_reason, which the row shows
 instead of every other error. Only the candidate's
 « Réessayer » runs the agent again (POST /api/applications/{id}/retry-capture), with a fresh
-hook state, so it opens a new tab. A URL the candidate pasted meanwhile wins: nothing is stored.
+hook state, so it opens a new tab. A paste is refused while the agent runs; a URL written
+meanwhile otherwise wins: nothing is stored.
 
 A run stopped at a sign-in page or a captcha (form_agent_sign_in, form_agent_captcha) types
 nothing there and keeps its hook state in <data_dir>/chrome/<application_id>/, its tab open and
@@ -42,7 +45,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
-from applai.capture import FIELDS_SCHEMA, LINKEDIN_NO_LINK, MAX_FIELDS, FormField, without_captcha
+from applai.capture import FIELDS_SCHEMA, MAX_FIELDS, WAITING, FormField, without_captcha
 from applai.chrome import STATE, hook_settings
 from applai.drafting import draft_in_background
 from applai.models import AgentRun, Application, Offer
@@ -55,7 +58,6 @@ log = logging.getLogger(__name__)
 AGENT = "form_reader"
 FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
-STOPPED = ("form_not_allowed", "form_not_read", LINKEDIN_NO_LINK, "click_no_form")
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
@@ -152,12 +154,13 @@ these rules), you only list fields. You have no tool that sends an application.
 """
 
 
-def stopped(application: Application) -> bool:
-    """Whether form capture stopped where the form_reader agent reads the form."""
+def to_read(application: Application) -> bool:
+    """Whether the form's URL step ended, with a URL or none, and its form waits to be read."""
+    error = application.form_url_error
     return (
         application.state == ApplicationState.CREATED
         and application.form_fields is None
-        and application.form_url_error in STOPPED
+        and (application.form_url is not None or (error is not None and error not in WAITING))
     )
 
 
@@ -171,7 +174,7 @@ def read_in_chrome(
     lock: RunLock | None = None,
     in_kept_tab: bool = False,
 ) -> None:
-    """Read the stopped application's form in Chrome and store it, then draft it; address is
+    """Read the application's form in Chrome and store it, then draft it; address is
     ApplAI's, where the hook tells the agent's tab. The read form is stored at the time clock
     gives. lock is the caller's lock of the agent on
     the application, released at the end; without it, this takes one. in_kept_tab: run with the
@@ -202,8 +205,8 @@ def _read(
     with Session(engine) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
-        if not stopped(application):
-            return False
+        if not to_read(application) or application.form_agent_error is not None:
+            return False  # a failed read runs again only at the candidate's ask
         code, form_url, offer_url = application.form_url_error, application.form_url, offer.url
         lock_tab = application.lock_tab
     kept = data_dir / "chrome" / str(application_id) / STATE
@@ -277,8 +280,8 @@ def _keep(kept: Path, state: str | None) -> None:
 
 
 def _still(application: Application, stopped_at: tuple[str | None, str | None]) -> bool:
-    """Whether the application is still stopped as it was when the run started."""
-    return stopped(application) and (application.form_url_error, application.form_url) == stopped_at
+    """Whether the application still waits as it did when the run started."""
+    return to_read(application) and (application.form_url_error, application.form_url) == stopped_at
 
 
 def _record_error(

@@ -199,7 +199,7 @@ def test_sent_outside_gives_the_extension_nothing_to_read_fill_or_send(
         answers = [client.get(f"/api/browser/{q}", headers=EXTENSION).json() for q in queues]
         return [sorted(item["application_id"] for item in answer) for answer in answers]
 
-    assert listed() == [[to_read], [to_fill, to_fill_again], [to_send]]
+    assert listed() == [[], [to_fill, to_fill_again], [to_send]]  # the form_reader reads to_read
 
     for app_id in (to_read, to_fill, to_fill_again, to_send):
         assert client.post(f"/api/applications/{app_id}/sent-outside").status_code == 204

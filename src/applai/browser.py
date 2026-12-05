@@ -20,13 +20,13 @@ is kept (409). A board's offer waiting for its Google Jobs search (google_waitin
 with that search's URL, read in a tab: its card's employer or ATS link is the form; with none,
 or a failure, the form is found as without the search (applai.capture).
 
-An offer page that holds no form URL (applai.capture.CLICKED) is listed too (GET /clicks): the
-extension opens it, clicks its « Postuler » once, never a submit, and sends back where it landed,
-stored as the form's URL as a pasted one is, or why it found none (click_no_form,
-click_sign_in_needed). Same rules: one answer ends the wait, a URL pasted meanwhile is kept.
-After click_no_form, the form_reader agent opens the offer page and clicks it (applai.form_reader).
+Once that answer ends the form's URL step, with a URL or none, the form_reader agent reads the
+form (applai.form_reader, ADR 0013): no offer page is listed to click (GET /clicks), and no
+form's first read is listed (GET /forms). The routes that took them, described below, stay until
+the hand-written path is removed. A click (POST /clicks) sent back where it landed, stored as
+the form's URL as a pasted one is, or why it found none (click_no_form, click_sign_in_needed).
 
-Form capture: an application created with its form's URL (applai.capture) and no fields is
+Form capture: an application created with its form's URL (applai.capture) and no fields was
 listed for the extension, which opens the form in a tab, lists its controls without filling
 anything and sends them back; the application moves to form_captured, and is drafted in the
 background (applai.drafting). With no control, it sends the page's text, and the form_capture
@@ -529,7 +529,8 @@ def apply_page_sent(
 ) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
     if _search_waits(request, application_id):
-        return _searched(request, application_id, body.html)
+        _searched(request, application_id, body.html)
+        return _read_in_chrome(request, later, application_id)
     watch: Watch | None = request.app.state.watch
     with Session(request.app.state.engine) as session:
         offer = session.get_one(Offer, _waiting_apply_page(session, application_id).offer_id)
@@ -549,21 +550,25 @@ def apply_page_sent(
         application = _waiting_apply_page(session, application_id)
         application.form_url, application.form_url_error = found, error
         session.commit()
-    _read_in_chrome(request, later, application_id)  # a LinkedIn page with no link
+    _read_in_chrome(request, later, application_id)
 
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
-def apply_page_failed(application_id: int, body: PageFailed, request: Request) -> None:
+def apply_page_failed(
+    application_id: int, body: PageFailed, request: Request, later: BackgroundTasks
+) -> None:
     """Record an offer page the extension could not fetch; a Google Jobs search that failed
     finds the form as without it."""
     if _search_waits(request, application_id):
-        return _searched(request, application_id, None)
+        _searched(request, application_id, None)
+        return _read_in_chrome(request, later, application_id)
     with Session(request.app.state.engine) as session:
         application = _waiting_apply_page(session, application_id)
         application.form_url_error = (
             f"page_http:{body.status}" if body.status else "page_not_read:NotFetched"
         )
         session.commit()
+    _read_in_chrome(request, later, application_id)
 
 
 class ClickSent(BaseModel):
@@ -598,23 +603,10 @@ def _waiting_click(session: Session, application_id: int) -> Application:
 
 
 @router.get("/clicks")
-def click_pages(request: Request) -> list[ApplyPageToRead]:
-    """The offer pages with no form URL whose « Postuler » the extension is to click, once each:
-    an answer, even a failure, ends the wait. The extension opens only its manifest's hosts."""
-    with Session(request.app.state.engine) as session:
-        waiting = session.execute(
-            select(Application.id, Offer.url)
-            .join(Offer, Offer.id == Application.offer_id)
-            .where(
-                Application.user_id == LOCAL_USER_ID,
-                Application.state == ApplicationState.CREATED,
-                Application.form_url.is_(None),
-                Application.form_url_error.in_(CLICKED),
-                Offer.closed_at.is_(None),  # the site closed it: nothing to apply to
-            )
-            .order_by(Application.id)
-        )
-        return [ApplyPageToRead(application_id=id, url=url) for id, url in waiting]
+def click_pages() -> list[ApplyPageToRead]:
+    """None: the form_reader agent clicks the « Postuler » of an offer page with no form URL
+    (applai.form_reader, ADR 0013)."""
+    return []
 
 
 @router.post("/clicks/{application_id}", status_code=204)
@@ -659,21 +651,19 @@ def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
     )
 
 
-@router.get("/forms", response_model_exclude_none=True)  # a form's first read: no page
+@router.get("/forms")
 def forms(request: Request) -> list[FormToRead]:
-    """The forms waiting for the extension, and the next page of those read page by page."""
+    """The next page of the forms read page by page; never a form's first read: the form_reader
+    agent reads it (applai.form_reader, ADR 0013)."""
     with Session(request.app.state.engine) as session:
         last_scan = _last_scan(session)
         waiting = session.scalars(
-            select(Application)
-            .where(Application.state.in_([ApplicationState.CREATED, *_PAGED_STATES]))
-            .order_by(Application.id)
+            select(Application).where(Application.state.in_(_PAGED_STATES)).order_by(Application.id)
         )
         return [
-            FormToRead(application_id=a.id, url=a.form_url, page=_next_page(a, last_scan))
+            FormToRead(application_id=a.id, url=a.form_url, page=page)
             for a in waiting
-            if a.form_url is not None
-            and (_form_waiting(a, last_scan) or _next_page(a, last_scan) is not None)
+            if a.form_url is not None and (page := _next_page(a, last_scan)) is not None
         ]
 
 
@@ -783,13 +773,13 @@ def form_failed(
 
 
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
-    """Once a route stopped form capture where the form_reader agent reads the form, start it
-    in the background; not in the demo, nor without the watch, nor ApplAI's own address."""
+    """Once a route ended the form's URL step, start the form_reader agent in the background;
+    not in the demo, nor without the watch, nor ApplAI's own address."""
     state = request.app.state
     if state.watch is None or state.address is None:
         return
     with Session(state.engine) as session:
-        if not form_reader.stopped(session.get_one(Application, application_id)):
+        if not form_reader.to_read(session.get_one(Application, application_id)):
             return
     later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
                    application_id, state.address, state.clock)  # fmt: skip

@@ -79,15 +79,17 @@ def _get(engine: Engine, application_id: int) -> Application:
         return session.get_one(Application, application_id)
 
 
-def test_the_forms_listed_are_those_with_a_url_and_no_fields(engine: Engine, client: TestClient):
-    waiting = _application(engine)
+def test_no_form_s_first_read_is_listed_the_form_reader_reads_it(
+    engine: Engine, client: TestClient
+):
+    _application(engine)
     _application(engine, form_url=None)
     _application(engine, fields=FIELDS)
     _application(engine, state="form_captured", fields=FIELDS)
 
     listed = client.get("/api/browser/forms", headers=EXTENSION)
 
-    assert listed.json() == [{"application_id": waiting, "url": LEVER}]
+    assert listed.json() == []  # ADR 0013
 
 
 def test_fields_posted_are_stored_and_the_application_is_form_captured(
@@ -194,14 +196,12 @@ def test_a_failed_form_waits_for_the_next_scan_and_a_second_failure_keeps_an_err
     [row] = client.get("/api/applications").json()["in_progress"]
 
     assert (empty.status_code, second.status_code) == (204, 204)
-    assert before_scan == []
-    assert after_scan == [{"application_id": application_id, "url": LEVER}]
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
+    assert (before_scan, after_scan) == ([], [])  # the form_reader reads it (ADR 0013)
     assert (row["state"], row["form_url"]) == ("created", None)  # the candidate pastes it
     assert row["form_url_error"] == "form_not_loaded"
     pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": LEVER})
     assert pasted.status_code == 200
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == after_scan
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
 
 
 def test_a_form_with_no_field_is_reported_at_once_keeps_url_and_clears_on_paste(
@@ -231,9 +231,7 @@ def test_a_form_with_no_field_is_reported_at_once_keeps_url_and_clears_on_paste(
     [updated] = client.get("/api/applications").json()["in_progress"]
     assert pasted.status_code == 200
     assert (updated["form_url"], updated["form_url_error"]) == (other, None)
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
-        {"application_id": application_id, "url": other}
-    ]
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []  # the form_reader's
 
 
 BRIGHTLAKE = "https://careers.brightlake.example/jobs/data-engineer/apply"
@@ -264,21 +262,18 @@ def test_a_site_outside_the_extension_list_is_reported_at_once_keeps_url_and_cle
     [updated] = client.get("/api/applications").json()["in_progress"]
     assert pasted.status_code == 200
     assert (updated["form_url"], updated["form_url_error"]) == (LEVER, None)
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
-        {"application_id": application_id, "url": LEVER}
-    ]
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []  # the form_reader's
 
 
 WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042"
 
 
-def test_a_sign_in_page_keeps_the_url_is_served_once_signed_in_and_is_not_counted(
+def test_a_sign_in_page_keeps_the_url_is_never_served_again_and_is_not_counted(
     engine: Engine, client: TestClient
 ):
     application_id = _application(engine, form_url=WORKDAY)
     path = f"/api/browser/forms/{application_id}"
     signed_in = f"/api/browser/signed-in/{application_id}"
-    served = [{"application_id": application_id, "url": WORKDAY}]
 
     def scan(minute: int) -> None:  # after the failures, posted at the clock's noon in Paris
         with Session(engine) as session, session.begin():
@@ -297,9 +292,8 @@ def test_a_sign_in_page_keeps_the_url_is_served_once_signed_in_and_is_not_counte
     scan(1)  # as any failure, served again after the next scan
 
     assert (first.status_code, second.status_code, resumed.status_code) == (204, 204, 204)
-    assert before == []  # the minute's round opens no tab: a closed tab is not opened again
-    assert (after, before_scan) == (served, [])
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == served
+    assert (before, after, before_scan) == ([], [], [])  # the form_reader reads it (ADR 0013)
+    assert client.get("/api/browser/forms", headers=EXTENSION).json() == []
     assert (row["state"], row["form_url"], row["form_url_error"]) == (
         "created", WORKDAY, "form_sign_in_needed",
     )  # fmt: skip

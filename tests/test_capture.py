@@ -528,7 +528,7 @@ def test_an_accepted_jobteaser_offer_waits_for_its_page_and_no_request_is_made(
     assert asked == []
 
 
-def test_a_jobteaser_postuler_link_to_an_ats_is_the_form_and_the_form_is_asked_for(
+def test_a_jobteaser_postuler_link_to_an_ats_is_the_form(
     engine: Engine, client: TestClient, tmp_path: Path
 ):
     application_id = _jobteaser(engine, client, tmp_path)
@@ -540,8 +540,6 @@ def test_a_jobteaser_postuler_link_to_an_ats_is_the_form_and_the_form_is_asked_f
     assert (application.form_url, application.form_url_error) == (GREENHOUSE, None)
     assert application.state == "created"
     assert _listed(client) == []
-    forms = client.get("/api/browser/forms", headers=EXTENSION).json()
-    assert forms == [{"application_id": application_id, "url": GREENHOUSE}]
 
 
 def test_a_jobteaser_postuler_link_to_a_workday_job_goes_through_the_workday_rule(
@@ -704,7 +702,7 @@ def _extension_failure(client: TestClient, application_id: int, reason: str) -> 
     return client.post(path, json={"reason": reason}, headers=EXTENSION).status_code
 
 
-def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it_and_the_form_is_asked_for(
+def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it(
     engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
     redirects: dict[str, str],
 ):  # fmt: skip
@@ -717,9 +715,6 @@ def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it_and_the_form_
     assert response.status_code == 200
     assert response.json() == {"form_url": GREENHOUSE, "form_url_error": None}
     assert _form_url(engine, application_id) == (GREENHOUSE, None)
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
-        {"application_id": application_id, "url": GREENHOUSE}
-    ]
 
 
 def test_a_url_redirecting_outside_the_extension_list_is_stored_as_the_final_url_the_failure_names(
@@ -1104,14 +1099,14 @@ def test_a_lesjeudis_api_that_fails_leaves_the_failure_and_the_paste_hint(
     assert (silent.form_url, silent.form_url_error) == (None, "page_not_read:ReadTimeout")
 
 
-def test_a_postuler_link_to_the_page_itself_is_no_form_and_the_page_waits_for_a_click(
+def test_a_postuler_link_to_the_page_itself_is_no_form_and_the_extension_never_clicks_it(
     engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
 ):
     (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
     form = _board_form(engine, client, pages, _link("#postuler", "Postuler sur le site"))
 
     assert form == (None, "page_no_form")
-    assert _clicks(client) == [{"application_id": 1, "url": NORTHFIELD}]
+    assert _clicks(client) == []  # the form_reader clicks it (ADR 0013)
 
 
 def _clicks(client: TestClient) -> list[dict[str, Any]]:
@@ -1148,9 +1143,6 @@ def test_where_a_postuler_click_lands_is_the_form_and_the_page_is_not_clicked_ag
     assert _form_url(engine, application_id) == (landing, None)
     assert _application(engine, application_id).state == "created"
     assert _clicks(client) == []
-    assert client.get("/api/browser/forms", headers=EXTENSION).json() == [
-        {"application_id": application_id, "url": landing}
-    ]
 
 
 def test_a_click_landing_that_redirects_is_stored_as_the_final_url(
@@ -1239,22 +1231,17 @@ def test_a_click_answer_that_is_not_an_http_url_nor_a_known_failure_is_refused(
     assert _clicked(client, application_id, body, "/failure" if "reason" in body else "") == 422
 
     assert _form_url(engine, application_id) == (None, "page_no_form")
-    assert _clicks(client) == [{"application_id": application_id, "url": NORTHFIELD}]
 
 
-def test_only_open_pages_with_no_form_off_linkedin_are_clicked_and_only_by_the_extension(
+def test_no_page_with_no_form_is_given_to_the_extension_to_click_and_only_it_asks(
     engine: Engine, client: TestClient, pages: dict[str, str], tmp_path: Path
 ):
-    northfield = _no_form(engine, client, pages, tmp_path)
-    closed = _no_form(engine, client, pages, tmp_path, "https://jobs.northfield.example/offer/8")
+    _no_form(engine, client, pages, tmp_path)
     jobteaser, linkedin = _jobteaser(engine, client, tmp_path), _linkedin(engine, client, tmp_path)
     assert _post(client, jobteaser, "<main>Data engineer</main>") == 204
     assert _post(client, linkedin, "<main>Data engineer</main>") == 204
-    with Session(engine) as session, session.begin():
-        offer = session.get_one(Offer, _application(engine, closed).offer_id)
-        offer.closed_at = datetime(2026, 11, 20)
 
-    assert [page["application_id"] for page in _clicks(client)] == [northfield, jobteaser]
+    assert _clicks(client) == []  # the form_reader clicks their « Postuler » (ADR 0013)
     other = {"Origin": "chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh"}
     assert client.get("/api/browser/clicks", headers=other).status_code == 403
     assert _form_url(engine, linkedin) == (None, "linkedin_no_link")
