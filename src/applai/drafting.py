@@ -75,7 +75,7 @@ class AnswerStatus(StrEnum):
     """draft_answers.status: pending until the candidate's label (applai.correct); missing
     when no fact answers the question, until the candidate writes its text (edited); cleared
     when its optional field asks what the facts do not say (Drafting stores it so) or the
-    supervisor or the candidate emptied it (applai.supervisor, applai.correct): Filling leaves
+    candidate emptied it (applai.correct): Filling leaves
     the field blank."""
 
     PENDING = "pending"

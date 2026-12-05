@@ -420,7 +420,7 @@ class Supervision(Base):
     """What the supervisor did on a failed stage of an application (applai.supervisor):
     action "retried", "blocked", or its agent's "fixed", "refused", "failed" or "handed_over";
     the error it saw, for a mark the candidate's step, and why: the agent's words, the refusal
-    or the failure. target is the part of the application a fix is about, none for a drop."""
+    or the failure. target is the answer an earlier answer fix was about, none since #589."""
 
     __tablename__ = "supervisions"
 

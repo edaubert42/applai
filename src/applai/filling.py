@@ -153,7 +153,8 @@ def by_code(
 ) -> tuple[list[FillAction], list[int]]:  # fmt: skip
     """The actions code plans, and the choice fields left to the agent. A text field asking
     where the candidate found the offer, which Drafting leaves, gets the offer's source. A
-    cleared field (its answer emptied by the supervisor) stays blank: nothing is planned."""
+    cleared field (its answer left blank by Drafting or the candidate) stays blank: nothing is
+    planned."""
     files = [i for i, field in enumerate(fields)
              if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
