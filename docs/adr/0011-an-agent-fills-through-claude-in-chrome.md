@@ -6,7 +6,7 @@ The extension's form capture and filling are written by hand, widget by widget. 
 - A Claude Code hook given to every filling agent lets it open one tab and refuses any browser call on another tab, or any navigation off the form's site (without a form URL, the offer page's site, where its « Postuler » is: amended by #548). Checked on the real Claude in Chrome: a call on a second tab was refused before it ran.
 - The extension blocks submission in every filling agent's tab until the candidate's final validation of that application: in the page, in the capture phase, before the site's handlers, it cancels every `submit` event and every click or Enter on a send control. This is the code refusal of the submit click that ADR 0003 asks of the filling tools. The agent has no tool that sends. Sending stays ApplAI's, after a send authorization or under autosend (ADR 0003, 0004).
 - The filled tab stays open; the agent reports the filled fields and a screenshot; final validation is unchanged.
-- The hand-written path stays first: it is free, fast, and tested in CI.
+- The hand-written path stays first: it is free, fast, and tested in CI. Amended by [ADR 0013](0013-agents-read-and-fill-every-form.md): the agents read and fill every form, and the hand-written path is removed.
 
 ## Considered options
 
