@@ -507,7 +507,9 @@ def test_a_drafted_row_counts_its_questions_to_complete(engine: Engine, client: 
     _answer(engine, offer_id, "missing", field_index=0)
     _answer(engine, offer_id, "missing", field_index=1)
     _answer(engine, offer_id, "pending", field_index=2)
-    _answer(engine, offer_id, "edited", field_index=3)  # the candidate wrote it: nothing to complete
+    _answer(
+        engine, offer_id, "edited", field_index=3
+    )  # the candidate wrote it: nothing to complete
 
     assert _cause(client) == {"code": "questions_missing", "count": 2}
 
@@ -540,7 +542,7 @@ def test_a_drafted_row_with_nothing_to_complete_or_check_has_no_cause(
     assert _cause(client) is None
 
 
-CLOSED_SENTENCE = "La page dit que l’offre n’est plus ouverte."
+CLOSED_SENTENCE = "La page dit que l'offre n'est plus ouverte."
 
 
 @pytest.mark.parametrize(
@@ -587,7 +589,12 @@ def test_a_row_shows_the_one_cause_of_its_failure(
         ),
         ("created", {"form_url_error": "form_not_read", "draft_error": "x"}, True, "closed"),
         ("created", {"form_url_error": "form_not_read", "draft_error": "x"}, False, "no_form"),
-        ("answers_checked", {"fill_error": "fill_not_filled", "review_error": "x"}, False, "step_failed"),
+        (
+            "answers_checked",
+            {"fill_error": "fill_not_filled", "review_error": "x"},
+            False,
+            "step_failed",
+        ),
     ],
 )
 def test_a_row_with_several_failures_shows_the_first_cause_in_the_tables_order(
