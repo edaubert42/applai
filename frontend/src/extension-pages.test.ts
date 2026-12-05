@@ -2,9 +2,9 @@
 // (extension/background.js) filling a 3-page form against a fake ApplAI.
 import { expect, test, vi } from "vitest";
 
-import { APPLAI, fillForms, readForms } from "../../extension/background.js";
+import { APPLAI, fillForms } from "../../extension/background.js";
 import { hideOverlay, showOverlay, showSignIn } from "../../extension/overlay.js";
-import { clickApply, signInShown, turnPage, workdayStep } from "../../extension/pages.js";
+import { signInShown, turnPage, workdayStep } from "../../extension/pages.js";
 
 function page(buttons: string): HTMLButtonElement[] {
   document.body.innerHTML = `<form action="/apply" method="post">
@@ -89,30 +89,22 @@ function fictionalSite() {
   return { site, render };
 }
 
-// ApplAI as the extension sees it: page 1 asked first, each page served once posted, the next
-// asked once a page is reported turned, nothing after the final page.
+// ApplAI as the extension sees it, the form read already: page 1 served first, the next once a
+// page is reported turned, nothing after the final page.
 function fakeApplai() {
-  const posted: { page?: number }[] = [], reported: { page: number; final?: boolean; fields: { value: string }[] }[] = [];
-  const last = () => reported.at(-1);
+  const reported: { page: number; final?: boolean; fields: { value: string }[] }[] = [];
   const fetch = async (url: string, init?: RequestInit) => {
-    const id = { application_id: 4, url: FORM_URL };
-    const page = posted.length;
-    if (url === `${APPLAI}/api/browser/forms`) {
-      if (!page) return Response.json([id]);
-      return Response.json(last()?.page === page && !last()?.final ? [{ ...id, page: page + 1 }] : []);
-    }
+    const page = (reported.at(-1)?.page ?? 0) + 1;
     if (url === `${APPLAI}/api/browser/fills`) {
-      if (!page || last()?.page === page) return Response.json([]);
+      if (reported.at(-1)?.final) return Response.json([]);
       const actions = PAGES[page - 1]!.fields.map((label, field) => ({ field, label, kind: "fill", value: VALUES[label] }));
-      return Response.json([{ ...id, page, actions }]);
+      return Response.json([{ application_id: 4, url: FORM_URL, page, actions }]);
     }
-    const body = JSON.parse(String(init?.body));
-    if (url === `${APPLAI}/api/browser/forms/4`) posted.push(body);
-    else if (url === `${APPLAI}/api/browser/fills/4`) reported.push(body);
-    else throw new Error(`unexpected ${url}`);
+    if (url !== `${APPLAI}/api/browser/fills/4`) throw new Error(`unexpected ${url}`);
+    reported.push(JSON.parse(String(init?.body)));
     return new Response(null, { status: 204 });
   };
-  return { fetch, posted, reported };
+  return { fetch, reported };
 }
 
 function fakeChrome(render: () => void) {
@@ -148,12 +140,8 @@ test("a 3-page form with no open question is filled page by page and never sent"
   const applai = fakeApplai();
   const { chrome, open } = fakeChrome(render);
 
-  for (let minute = 0; minute < 5; minute++) {
-    await readForms(applai.fetch, chrome, async () => {});
-    await fillForms(applai.fetch, chrome, async () => {});
-  }
+  for (let minute = 0; minute < 5; minute++) await fillForms(applai.fetch, chrome, async () => {});
 
-  expect(applai.posted.map((body) => body.page)).toEqual([1, 2, 3]);
   expect(applai.reported.map(({ page, final }) => [page, final])).toEqual([[1, undefined], [2, undefined], [3, true]]);
   expect(applai.reported.flatMap((body) => body.fields.map((f) => f.value))).toEqual(Object.values(VALUES));
   expect(site.values).toEqual(VALUES);
@@ -209,51 +197,3 @@ test("the note asks to sign in in the page's language, catches no click, and goe
   document.documentElement.lang = "";
 });
 
-// A fictional board's offer page; each click on a link or button is recorded, and no link navigates.
-function offer(html: string): string[] {
-  document.body.innerHTML = `<main>${html}</main>`;
-  const clicked: string[] = [];
-  document.querySelector("main")!.addEventListener("click", (event) => {
-    const target = (event.target as HTMLElement).closest("a, button, input");
-    if (target) clicked.push(target.textContent?.trim() || (target as HTMLInputElement).value);
-    if (target?.getAttribute("href")?.startsWith("http")) event.preventDefault();
-  });
-  return clicked;
-}
-
-test("a « Postuler » button with no link is clicked once, and nothing else", () => {
-  const clicked = offer(`<a href="/offres">Offres</a><button type="button">Postuler sur le site de l'entreprise</button><button>Postuler</button>`);
-
-  expect(clickApply()).toBe("clicked");
-  expect(clicked).toEqual(["Postuler sur le site de l'entreprise"]);
-});
-
-test("a « Postuler » link to a block of the page is followed by the first « Postuler » in it: 2 clicks", () => {
-  const clicked = offer(`<a href="#postuler">Postuler sur le site du recruteur</a>
-    <div id="postuler" hidden><p>Brightlake recrute sur son site.</p>
-      <a href="https://careers.brightlake.example/jobs/42" target="_blank">Postuler</a><a href="https://careers.brightlake.example/">Apply</a></div>`);
-  document.querySelector('a[href="#postuler"]')!.addEventListener("click", () => document.getElementById("postuler")!.removeAttribute("hidden"));
-
-  expect(clickApply()).toBe("clicked");
-  expect(clicked).toEqual(["Postuler sur le site du recruteur", "Postuler"]);
-});
-
-test("a submit button, a control inside a form, or one labeled with a send word is never clicked", () => {
-  for (const html of [
-    `<button type="submit">Postuler</button>`,
-    `<input type="submit" value="Postuler">`,
-    `<form><button type="button">Postuler</button></form>`,
-    `<form><a href="https://careers.brightlake.example/jobs/42">Apply</a></form>`,
-    `<button type="button">Postuler et envoyer</button><button type="button">Valider ma candidature</button>`,
-    `<button type="button" aria-label="Confirmer et postuler">Postuler</button>`,
-    `<button type="button" disabled>Postuler</button><a href="/offres">Offres</a>`,
-  ]) {
-    const clicked = offer(html);
-    let submitted = 0;
-    document.querySelector("form")?.addEventListener("submit", () => (submitted += 1));
-
-    expect(clickApply(), html).toBe("none");
-    expect(clicked, html).toEqual([]);
-    expect(submitted).toBe(0);
-  }
-});

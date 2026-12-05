@@ -239,7 +239,15 @@ def test_drafting_command_passes_opus_and_high_effort():
 
 
 def test_every_agent_pins_its_effort():
-    from applai import capture, cv_tailoring, drafting, drafting_judge, filling, review_form, triage
+    from applai import (
+        cv_tailoring,
+        drafting,
+        drafting_judge,
+        filling,
+        form_reader,
+        review_form,
+        triage,
+    )
 
     assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-5", "high")
     assert (cv_tailoring.CV_TAILORING_MODEL, cv_tailoring.CV_TAILORING_EFFORT) == (
@@ -247,7 +255,7 @@ def test_every_agent_pins_its_effort():
         "high",
     )
     assert triage.TRIAGE_EFFORT == "low"
-    assert capture.FORM_EFFORT == "medium"
+    assert form_reader.FORM_READER_EFFORT == "medium"
     assert filling.FILLING_EFFORT == "medium"
     assert review_form.REVIEW_EFFORT == "medium"
     assert drafting_judge.JUDGE_EFFORT == "medium"

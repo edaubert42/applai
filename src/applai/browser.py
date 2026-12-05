@@ -1,5 +1,5 @@
-"""JobTeaser's and Google's pages and the applications' forms, read by the ApplAI extension in
-the candidate's own Chrome (ADR 0005).
+"""JobTeaser's and Google's pages, and the applications' forms filled and sent, through the
+ApplAI extension in the candidate's own Chrome (ADR 0005).
 
 Those sites refuse ApplAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.details). Every minute the extension (extension/) asks for them, fetches each page with
@@ -21,36 +21,9 @@ with that search's URL, read in a tab: its card's employer or ATS link is the fo
 or a failure, the form is found as without the search (applai.capture).
 
 Once that answer ends the form's URL step, with a URL or none, the form_reader agent reads the
-form (applai.form_reader, ADR 0013): no offer page is listed to click (GET /clicks), and no
-form's first read is listed (GET /forms). The routes that took them, described below, stay until
-the hand-written path is removed. A click (POST /clicks) sent back where it landed, stored as
-the form's URL as a pasted one is, or why it found none (click_no_form, click_sign_in_needed).
-
-Form capture: an application created with its form's URL (applai.capture) and no fields was
-listed for the extension, which opens the form in a tab, lists its controls without filling
-anything and sends them back; the application moves to form_captured, and is drafted in the
-background (applai.drafting). With no control, it sends the page's text, and the form_capture
-agent reads the fields in it (applai.capture.read_fields). A form that fails is asked for again
-only after the next scan; after MAX_FORM_FAILURES its URL is dropped and the candidate pastes
-one, which counts from zero again; a form not read keeps its URL and is not asked for again. A
-form outside the extension's list, not read, or behind a LinkedIn page with no link is read once
-by the form_reader agent in Chrome, started by the route that stopped it (applai.form_reader).
-A form that shows no field is not counted: its URL stays, the
-error shows at once, and it is not asked for again until the candidate pastes another. A
-sign-in page (extension/pages.js) is not counted: its tab is kept, the URL stays, and the error
-asks the candidate to sign in. Once that tab shows no sign-in page, the extension reports it
-(signed_in) and the form is served at once.
-A form spread over pages at one URL is posted page by page, each field stored with its page;
-indices count across pages. Page 1 moves it to form_captured; while it stays there, a page code
-fills alone (applai.filling.by_code_only) is planned by code and served as a fill, and the next
-page may be posted. The first page that is not stops: it is drafted, then the gate runs; each
-page after it is planned by Filling, unless it asks what the gate did not check: then it moves
-back to form_captured, is drafted alone and goes through its own gate (applai.drafting.
-gate_page), and no page is posted again. A page posted again replaces it, unless drafting
-reads it or a later page's fields would move.
-A later page that fails or is refused keeps the URL, the pages read and the state; its
-form_url_error clears when that page (form_failed_page) is posted, or at the answers gate
-(applai.correct), past which a stored page is not posted again.
+form (applai.form_reader, ADR 0013). The extension reads no form and clicks no « Postuler »:
+a sign-in page its fill meets (extension/pages.js) keeps its tab, and once that tab shows no
+sign-in page the extension reports it (signed_in) and the fill is served at once.
 The pages also list the triaged offers the candidate asked to read again (applai.reread); the
 page received for one is read for its text, and the offer is triaged again in the background.
 An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are listed.
@@ -67,9 +40,9 @@ fill that fails is kept as its fill_error, and asked for again only after the ne
 sign-in page, also once the extension reports the candidate signed in, or at Retry. A form read
 in Chrome is never listed: the form_filler agent fills it, started by that ask (applai.form_filler).
 A form read page by page is served its last page stored; the extension fills it, turns it
-(extension/pages.js) and reports it: the state stays and the next page is listed in the forms,
-from that page's tab. The page it does not turn, its final page, moves it to filled from
-answers_checked; from form_captured it is drafted, then served again once planned.
+(extension/pages.js) and reports it: the state stays. The page it does not turn, its final
+page, moves it to filled from answers_checked; from form_captured it is drafted, then served
+again once planned.
 Fill again, « Reprendre la candidature »: a form filled once is listed again (again: true), with
 the same plan, from the candidate's ask (POST /api/applications/{id}/fill-again) until the
 extension reports it. Its tab, if still open in the ApplAI group, is made active and nothing is
@@ -103,11 +76,10 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -115,19 +87,15 @@ from applai import closed, details, fast_apply, form_reader, notion, reread, val
 from applai.agents import AgentRunner, AlreadyRunning
 from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.capture import (
-    CLICKED,
     GOOGLE_WAITING,
     MAX_FIELDS,
     MAX_LABEL,
     WAITING,
-    FormField,
     FormNotFound,
     found_by_search,
     jobteaser_apply_url,
     landed,
     linkedin_apply_url,
-    read_fields,
-    without_captcha,
 )
 from applai.details import (
     MAX_PAGE_FAILURES,
@@ -138,10 +106,10 @@ from applai.details import (
     read_by_extension,
 )
 from applai.drafting import Fields as _Fields
-from applai.drafting import draft_in_background, drafted_fields, gate_page
+from applai.drafting import draft_in_background
 from applai.drafting import last_page as _last_page
 from applai.drafting import page_range as _page_range
-from applai.filling import FillAction, Slot, by_code, by_code_only, file_path
+from applai.filling import FillAction, Slot, by_code_only, file_path
 from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
@@ -153,11 +121,9 @@ from applai.settings import SettingsError, filling_agents_max, final_validation_
 from applai.triage import retriage_offer, triage_offer
 
 CONNECTED_FOR = timedelta(minutes=5)  # after the extension's last ask
-MAX_FORM_FAILURES = 2
-MAX_TEXT = 20_000  # characters of a form page's text, as extension/forms.js keeps them
+MAX_TEXT = 20_000  # characters of a field's value
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
-# Why a form was not read, as the extension reports it, in the error the dashboard shows.
 MAX_SCREENSHOT = 20_000_000  # characters of base64: a full page's PNG
 # Why a form was not filled, as the extension reports it, in the error the dashboard shows.
 EXTENSION_HEADER = "X-ApplAI-Extension"
@@ -214,29 +180,6 @@ class PageSent(BaseModel):
 
 class PageFailed(BaseModel):
     status: int | None = Field(None, ge=100, le=599)  # the page's; none: it was not fetched
-
-
-class FormToRead(BaseModel):
-    application_id: int
-    url: str
-    page: int | None = None  # a form read page by page: the next page, once the last is turned
-
-
-class FormSent(BaseModel):
-    fields: list[FormField] = Field(max_length=MAX_FIELDS)  # none: read from text, if sent
-    text: str | None = Field(None, max_length=MAX_TEXT)  # the page's visible text
-    page: int | None = Field(None, ge=1, le=MAX_FIELDS)  # none: the whole form at once
-
-    @field_validator("fields")
-    @classmethod
-    def _without_captcha(cls, fields: list[FormField]) -> list[FormField]:
-        return without_captcha(fields)
-
-
-class FormFailed(BaseModel):
-    # sign_in_needed: a sign-in page (extension/pages.js); ApplAI never signs in
-    reason: Literal["not_allowed", "not_loaded", "not_read", "sign_in_needed"]
-    page: int | None = Field(None, ge=1, le=MAX_FIELDS)
 
 
 class BrowserStatus(BaseModel):
@@ -571,102 +514,6 @@ def apply_page_failed(
     _read_in_chrome(request, later, application_id)
 
 
-class ClickSent(BaseModel):
-    url: str = Field(max_length=MAX_URL)  # where the click landed, after its redirects
-
-    @field_validator("url")
-    @classmethod
-    def _http(cls, url: str) -> str:
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError("a landing is an http(s) URL")
-        return url
-
-
-class ClickFailed(BaseModel):
-    # no_form: nothing to click, or nothing opened; sign_in_needed: it landed on a sign-in page
-    reason: Literal["no_form", "sign_in_needed", "not_loaded", "not_read"]
-
-
-def _waiting_click(session: Session, application_id: int) -> Application:
-    """An application waiting for its offer page's « Postuler » click; 404, or 409 once not."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    if (
-        application.state != ApplicationState.CREATED
-        or application.form_url is not None
-        or application.form_url_error not in CLICKED
-    ):
-        raise HTTPException(409, f"Application {application_id} is not waiting for a click.")
-    return application
-
-
-@router.get("/clicks")
-def click_pages() -> list[ApplyPageToRead]:
-    """None: the form_reader agent clicks the « Postuler » of an offer page with no form URL
-    (applai.form_reader, ADR 0013)."""
-    return []
-
-
-@router.post("/clicks/{application_id}", status_code=204)
-def click_landed(application_id: int, body: ClickSent, request: Request) -> None:
-    """Record where the click landed as the form's URL, after its HTTP redirects (landed)."""
-    watch: Watch | None = request.app.state.watch
-    with Session(request.app.state.engine) as session:
-        _waiting_click(session, application_id)  # refused before the URL is followed
-    url = landed(body.url, watch and watch.http)  # outside any session: no lock held
-    with Session(request.app.state.engine) as session:
-        application = _waiting_click(session, application_id)
-        application.form_url, application.form_url_error = url, None
-        session.commit()
-
-
-@router.post("/clicks/{application_id}/failure", status_code=204)
-def click_failed(
-    application_id: int, body: ClickFailed, request: Request, later: BackgroundTasks
-) -> None:
-    """Record a click that found no form: the candidate pastes its URL. A click that stayed on
-    the offer's page (no_form), whose form may open in the page, starts the form_reader."""
-    with Session(request.app.state.engine) as session:
-        application = _waiting_click(session, application_id)
-        reason = body.reason
-        clicked = reason in ("no_form", "sign_in_needed")
-        application.form_url_error = f"click_{reason}" if clicked else f"page_not_read:{reason}"
-        session.commit()
-    _read_in_chrome(request, later, application_id)
-
-
-def _form_waiting(application: Application, last_scan: datetime | None) -> bool:
-    """Created, with a form's URL and no fields, allowed, and not failed since the last scan
-    started."""
-    failed = application.form_failed_at
-    return (
-        application.user_id == LOCAL_USER_ID
-        and application.state == ApplicationState.CREATED
-        and application.form_url is not None
-        and application.form_fields is None
-        and application.form_url_error not in ("form_not_allowed", "form_not_read", "form_no_field")
-        and (failed is None or (last_scan is not None and last_scan > failed))
-    )
-
-
-@router.get("/forms")
-def forms(request: Request) -> list[FormToRead]:
-    """The next page of the forms read page by page; never a form's first read: the form_reader
-    agent reads it (applai.form_reader, ADR 0013)."""
-    with Session(request.app.state.engine) as session:
-        last_scan = _last_scan(session)
-        waiting = session.scalars(
-            select(Application).where(Application.state.in_(_PAGED_STATES)).order_by(Application.id)
-        )
-        return [
-            FormToRead(application_id=a.id, url=a.form_url, page=page)
-            for a in waiting
-            if a.form_url is not None and (page := _next_page(a, last_scan)) is not None
-        ]
-
-
 # Where a form read page by page is filled and turned, before and after the answers gate.
 _PAGED_STATES = (ApplicationState.FORM_CAPTURED, ApplicationState.ANSWERS_CHECKED)
 
@@ -682,96 +529,6 @@ def _turned(application: Application) -> bool:
     return any(entry["field"] in on for entry in application.filled_fields or [])
 
 
-def _next_page(application: Application, last_scan: datetime | None) -> int | None:
-    """The page after a turned one, unless reading it failed since the last scan started."""
-    failed = application.form_failed_at
-    if not _turned(application) or (failed is not None and not (last_scan and last_scan > failed)):
-        return None
-    page = (_last_page(application.form_fields) or 0) + 1
-    return page if _page_waiting(application, page) else None
-
-
-@router.post("/forms/{application_id}", status_code=204)
-def form_sent(
-    application_id: int, body: FormSent, request: Request, later: BackgroundTasks
-) -> None:
-    """Store a waiting application's fields and move it to form_captured, then draft it in
-    the background with the watch's runner (applai.drafting). With no fields and the page's
-    text, the form_capture agent reads them in the text; none found is a failure, as are fields
-    holding a password: a sign-in page, recorded as sign_in_needed, never stored. A page
-    code fills alone is planned, not drafted; a page after the answers gate is planned by
-    Filling (applai.filling.plan_fill), unless it asks what the gate did not check: then it
-    moves back to form_captured, to be drafted alone."""
-    state = request.app.state
-    engine, watch, page = state.engine, state.watch, body.page
-    fields, reason, draft, plan = body.fields, "no_field", True, False
-    if not fields and body.text and watch is not None:
-        with Session(engine) as session:  # refused before the model is called
-            _waiting_form(session, application_id, page)
-        try:  # no session is held while the agent runs
-            fields = read_fields(watch.runner, engine, application_id, body.text)
-        except Exception:  # in the trace; a 500 would open the form again every minute
-            reason = "not_read"
-    if any(field.type == "password" for field in fields):  # a sign-in page: ApplAI never signs in
-        fields, reason = [], "sign_in_needed"
-    with Session(engine) as session:
-        application = _waiting_form(session, application_id, page)
-        captured = application.state != ApplicationState.CREATED  # a later page, or again
-        # A field outside a section is stored without one, as fields captured before sections.
-        stored = [field.model_dump(exclude_none=True) for field in fields]
-        posted = [{**field, "page": page} for field in stored]
-        refused = None
-        if not fields:
-            _form_failed(application, reason, state.clock(), page)
-        elif page is None:  # page 1 clears a sign-in page's error below (_store_page)
-            application.form_fields = stored
-            application.form_url_error = None
-        elif application.state == ApplicationState.ANSWERS_CHECKED:
-            # The page after the last (_page_waiting); not served until planned again.
-            _clear_page_error(application, page)
-            application.form_fields = [*(application.form_fields or []), *posted]
-            application.fill_plan = application.fill_failed_at = None
-            questions, letter = drafted_fields(posted)
-            asks = bool(questions) or letter is not None
-            # A page that asks what the gate did not check moves back to form_captured below,
-            # for its own gate (applai.drafting.gate_page); else Filling plans the form again.
-            draft, plan, captured = asks, not asks, not asks
-        elif _moves_later_pages(application.form_fields or [], posted, page):
-            refused = "page_changed", f"Page {page} would move the fields of the pages after it."
-        else:
-            draft = _store_page(application, posted, page, state.data_dir)
-        if refused is not None:  # shown on the row until that page is posted
-            _form_failed(application, refused[0], state.clock(), page)
-            session.commit()
-            raise HTTPException(409, refused[1])
-        if fields and not captured:
-            try:
-                move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
-            except TransitionError as error:  # another post moved it meanwhile
-                raise HTTPException(409, str(error)) from None
-        session.commit()
-    if fields and draft and watch is not None:
-        later.add_task(draft_in_background, state.engine, state.data_dir, watch.runner,
-                       application_id)  # fmt: skip
-    if plan and watch is not None:
-        later.add_task(state.plan_fill, engine, state.data_dir, watch.runner, application_id,
-                       state.clock)  # fmt: skip
-    if not fields:
-        _read_in_chrome(request, later, application_id)
-
-
-@router.post("/forms/{application_id}/failure", status_code=204)
-def form_failed(
-    application_id: int, body: FormFailed, request: Request, later: BackgroundTasks
-) -> None:
-    """Record a form, or a page of it, the extension could not read."""
-    with Session(request.app.state.engine) as session:
-        application = _waiting_form(session, application_id, body.page)
-        _form_failed(application, body.reason, request.app.state.clock(), body.page)
-        session.commit()
-    _read_in_chrome(request, later, application_id)
-
-
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
     """Once a route ended the form's URL step, start the form_reader agent in the background;
     not in the demo, nor without the watch, nor ApplAI's own address."""
@@ -785,97 +542,12 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
                    application_id, state.address, state.clock)  # fmt: skip
 
 
-def _waiting_form(session: Session, application_id: int, page: int | None) -> Application:
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    first = page in (None, 1) and _form_waiting(application, _last_scan(session))
-    reopened = gate_page(session, application) is not None  # no page is posted again past a gate
-    if reopened or (not first and not _page_waiting(application, page)):
-        raise HTTPException(409, f"Application {application_id} is not waiting for this form.")
-    return application
-
-
-def _page_waiting(application: Application, page: int | None) -> bool:
-    """form_captured page by page: a page before the last, or, when code fills the last page
-    alone, that one or the next. A last page that waits for drafting is not replaced.
-    answers_checked: the page after the last, once the pages before it are planned."""
-    last = _last_page(application.form_fields)
-    if application.user_id != LOCAL_USER_ID or page is None or last is None:
-        return False
-    if application.state == ApplicationState.ANSWERS_CHECKED:
-        return page == last + 1 and application.fill_plan is not None
-    return application.state == ApplicationState.FORM_CAPTURED and (
-        page < last or (page <= last + 1 and _last_page_by_code(application.form_fields))
-    )
-
-
 def _last_page_by_code(fields: _Fields | None) -> bool:
     """Whether a form is read page by page and code alone fills its last page."""
     if not fields or (last := _last_page(fields)) is None:
         return False
     on = _page_range(fields, last)
     return by_code_only(fields[on.start : on.stop])
-
-
-def _moves_later_pages(fields: _Fields, posted: _Fields, page: int) -> bool:
-    """Whether a page posted again would move a later page's indices, or stop before it."""
-    old = _page_range(fields, page)
-    return old.stop < len(fields) and (len(posted) != len(old) or not by_code_only(posted))
-
-
-def _store_page(application: Application, posted: _Fields, page: int, data_dir: Path) -> bool:
-    """Store a page's fields in place of its own and clear its errors; plan the page if code
-    fills it alone, keeping the other pages' actions. Whether it waits for drafting.
-    A profile that does not load is kept as the fill_error: the page is not served."""
-    fields = application.form_fields or []
-    old = _page_range(fields, page)
-    last = _last_page(fields) or 0
-    application.form_fields = [*fields[: old.start], *posted, *fields[old.stop :]]
-    _clear_page_error(application, page)
-    if page >= last:  # the fill served, and its fill_error, are the last page's
-        application.fill_error = None
-    application.fill_failed_at = None
-    kept = [action for action in application.fill_plan or [] if action["field"] not in old]
-    application.fill_plan = kept
-    if not by_code_only(posted):
-        return True
-    try:
-        actions, _ = by_code(posted, {}, load_profile(data_dir), cv=False)
-    except ProfileError as error:  # its message holds no value of the profile
-        application.fill_error = str(error)
-        return False
-    planned = [{**action.model_dump(), "field": action.field + old.start} for action in actions]
-    application.fill_plan = sorted([*kept, *planned], key=lambda action: action["field"])
-    return False
-
-
-def _clear_page_error(application: Application, page: int) -> None:
-    """Clear the form_url_error of a page read page by page, once that page is posted."""
-    if application.form_failed_page in (None, page):
-        application.form_url_error = application.form_failed_page = None
-
-
-def _form_failed(application: Application, reason: str, now: datetime, page: int | None) -> None:
-    """Record a form not read, asked for again after the next scan; after the last failure
-    allowed, drop its URL so the candidate pastes one, unless not_read: the URL stays, and is
-    asked no more. A sign-in page, a site outside the extension's list or a page with no field
-    keeps its URL without counting; the last two stop asking. A later page of a form read page
-    by page keeps its URL, its pages and its state: the error shows
-    until that page is posted."""
-    application.form_failed_at = now.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
-    if application.state != ApplicationState.CREATED:  # form_captured or answers_checked
-        application.form_url_error, application.form_failed_page = f"form_{reason}", page
-        return
-    if reason in ("sign_in_needed", "not_allowed", "no_field"):
-        application.form_url_error = f"form_{reason}"
-        return
-    application.form_url_error = None  # a sign-in page's: this failure is another
-    application.form_failures += 1
-    if application.form_failures >= MAX_FORM_FAILURES:
-        if reason != "not_read":  # a form not read keeps its URL, for the agent (form_reader)
-            application.form_url = None
-        application.form_url_error = f"form_{reason}"
 
 
 # The states of a form filled once, which the candidate may ask to fill again.
