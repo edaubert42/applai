@@ -174,6 +174,9 @@ class Application(Base):
     # Why the form_reader agent failed to read the form in Chrome (applai.form_reader), until a
     # read succeeds or the candidate pastes the URL.
     form_agent_error: Mapped[str | None]
+    # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
+    # with form_agent_error. The row shows it instead of the error's message.
+    form_agent_reason: Mapped[str | None]
     # When that agent read it: the form_filler agent fills it in Chrome (applai.form_filler).
     read_in_chrome_at: Mapped[datetime | None]
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
@@ -417,7 +420,7 @@ class Supervision(Base):
     """What the supervisor did on a failed stage of an application (applai.supervisor):
     action "retried", "blocked", or its agent's "fixed", "refused", "failed" or "handed_over";
     the error it saw, for a mark the candidate's step, and why: the agent's words, the refusal
-    or the failure. target is the part of the application a fix is about, none for a drop."""
+    or the failure. target is the answer an earlier answer fix was about, none since #589."""
 
     __tablename__ = "supervisions"
 

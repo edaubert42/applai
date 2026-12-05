@@ -351,7 +351,7 @@ def paste_form_url(
     url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
     application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
-    application.form_agent_error = None
+    application.form_agent_error = application.form_agent_reason = None
     if watch is None or s.address is None:  # as in the demo: nothing reads it
         session.commit()
     else:
@@ -401,7 +401,7 @@ def _read_form_again(
     s = request.app.state
     if s.watch is None or s.address is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
-    application.form_agent_error = None
+    application.form_agent_error = application.form_agent_reason = None
     _start_reader(application_id, session, request, later, in_kept_tab)
 
 

@@ -88,6 +88,9 @@ export interface Quota {
  * sign-in page or a captcha, whose path is resume-capture. */
 export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 
+/** What blocks a row, as the server names it (applai.applications.Cause). */
+export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "step_failed";
+
 export const GROUPS = ["in_progress", "waiting", "sent", "dropped"] as const;
 export type Group = (typeof GROUPS)[number];
 
@@ -107,6 +110,8 @@ export interface Row {
   form_url_error: string | null;
   /** Why the agent reading the form in Chrome failed: a code the candidate can retry. */
   form_agent_error: string | null;
+  /** What that agent saw on the page, in its own French sentence: shown instead of the error. */
+  form_agent_reason: string | null;
   fill_error: string | null;
   draft_error: string | null;
   review_error: string | null;
@@ -120,6 +125,8 @@ export interface Row {
   agent_state: "waiting" | "running" | "to_validate" | null;
   /** The cap its waiting fill stands behind, with how many hold its room; null: room, or not waiting. */
   waiting_on: { cap: "filling_agents_max" | "final_validation_max"; count: number; max: number } | null;
+  /** The one thing that blocks it, in the table's order; count: the questions or sentences, else null. */
+  cause: { code: Cause; count: number | null } | null;
   /** Why the candidate dropped it; empty for any other application. */
   reasons: DropReason[];
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */
@@ -190,7 +197,7 @@ export interface ApplicationTrace {
   total_duration_ms: number; // the agents' time
 }
 
-export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "missing";
+export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "missing" | "cleared";
 
 export interface CitedFact {
   id: string;
@@ -207,6 +214,7 @@ export interface Answer {
   edited_text: string | null;
   status: AnswerStatus;
   missing: string | null; // what the facts do not say: the candidate writes the text
+  optional: boolean; // its field is not required: a missing answer can stay blank
   warnings: string[]; // the judge's, shown without blocking
 }
 
@@ -243,7 +251,8 @@ export interface Draft {
 export type AnswerDecision =
   | { decision: "accept" }
   | { decision: "edit"; text: string; reason?: string }
-  | { decision: "reject"; reason: string };
+  | { decision: "reject"; reason: string }
+  | { decision: "clear" };
 
 export interface Remark {
   answer_id: number;

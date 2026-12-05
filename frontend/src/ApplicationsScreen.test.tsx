@@ -37,7 +37,11 @@ async function openScreen(
   return calls;
 }
 
-const groupNamed = (name: string) => within(screen.getByRole("region", { name }));
+// What the server says blocks a row (applai.applications.Cause), one per row.
+const noForm = { code: "no_form", count: null } as const;
+const stepFailed = { code: "step_failed", count: null } as const;
+
+const groupNamed =(name: string) => within(screen.getByRole("region", { name }));
 
 describe("the Applications dashboard", () => {
   it.each([
@@ -199,8 +203,8 @@ describe("the Applications dashboard", () => {
     ["fr", fr],
     ["en", en],
   ] as const)("shows why the form was not found and sends a pasted URL, in %s", async (language, words) => {
-    const error = words["message.page_http"].replace("{detail}", "403");
-    const created = aRow({ id: 7, offer_id: 7, state: "created", form_url_error: "page_http:403" });
+    const error = words["applications.cause.no_form"];
+    const created = aRow({ id: 7, offer_id: 7, state: "created", form_url_error: "page_http:403", cause: noForm });
     const lever = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
     const calls = fakeApi({
       ...reviewRoutes(),
@@ -213,12 +217,13 @@ describe("the Applications dashboard", () => {
     const row = within(await screen.findByRole("listitem"));
 
     expect(row.getByText(error)).toBeTruthy();
+    expect(row.queryByText(/403/)).toBeNull(); // the raw error is the Trace's
     fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
     fireEvent.click(row.getByRole("button", { name: words["applications.form_url.save"] }));
 
     const link = await row.findByRole("link", { name: words["applications.form"] });
     expect(link.getAttribute("href")).toBe(lever);
-    expect(row.queryByText(error)).toBeNull();
+    expect(row.queryByText(error)).toBeNull(); // the line goes once the URL is saved
     expect(calls.filter((call) => call.method === "PUT")).toEqual([
       { method: "PUT", path: "/api/applications/7/form-url", body: { url: lever } },
     ]);
@@ -229,12 +234,12 @@ describe("the Applications dashboard", () => {
     ["en", en],
   ] as const)("says a created card's form has no field and keeps the paste box, in %s", async (language, words) => {
     const page = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
-    const empty = aRow({ id: 7, offer_id: 7, state: "created", form_url: page, form_url_error: "form_no_field" });
+    const empty = aRow({ id: 7, offer_id: 7, state: "created", form_url: page, form_url_error: "form_no_field", cause: noForm });
     await openScreen(applicationsRoutes({ in_progress: [empty] }), language);
 
     const row = within(await screen.findByRole("listitem"));
-    expect(row.getByText(words["message.form_no_field"])).toBeTruthy();
-    expect(words["message.form_no_field"]).toContain(language === "fr" ? "Aucun formulaire trouvé à cette adresse." : "No form found at this address.");
+    expect(row.getByText(words["applications.cause.no_form"])).toBeTruthy();
+    expect(row.queryByText(words["message.form_no_field"])).toBeNull();
     expect(row.getByLabelText(words["applications.form_url.label"])).toBeTruthy();
     expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
   });
@@ -245,10 +250,11 @@ describe("the Applications dashboard", () => {
     ["fr", fr, "click_sign_in_needed"],
     ["en", en, "click_sign_in_needed"],
   ] as const)("words a « Postuler » click that found no form and keeps the paste box, in %s: %s", async (language, words, code) => {
-    await openScreen(applicationsRoutes({ in_progress: [aRow({ id: 7, offer_id: 7, state: "created", form_url_error: code })] }), language);
+    await openScreen(applicationsRoutes({ in_progress: [aRow({ id: 7, offer_id: 7, state: "created", form_url_error: code, cause: noForm })] }), language);
 
     const row = within(await screen.findByRole("listitem"));
-    expect(row.getByText(words[`message.${code}`])).toBeTruthy();
+    expect(row.getByText(words["applications.cause.no_form"])).toBeTruthy();
+    expect(row.queryByText(words[`message.${code}`])).toBeNull();
     expect(row.getByLabelText(words["applications.form_url.label"])).toBeTruthy();
     expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
   });
@@ -343,9 +349,10 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("warns an answers_checked row to check the Chrome extension when disconnected or failed, in %s", async (language, words) => {
+  ] as const)("says Claude in Chrome is not connected on a row waiting on Filling, in place of its other line, with Relancer, in %s", async (language, words) => {
     const waiting = aRow({ id: 8, offer_id: 8, state: "answers_checked" });
-    const errored = aRow({ id: 9, offer_id: 9, title: "Chef de produit", state: "answers_checked", fill_error: "form not loaded" });
+    const errored = aRow({ id: 9, offer_id: 9, title: "Chef de produit", state: "answers_checked", fill_error: "form not loaded", cause: stepFailed });
+    const post = vi.spyOn(window, "postMessage");
     await openScreen(
       {
         ...applicationsRoutes({ in_progress: [waiting, errored] }),
@@ -355,10 +362,16 @@ describe("the Applications dashboard", () => {
     );
 
     const rows = groupNamed(fill(words["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
-    expect(within(rows[0] as HTMLElement).getByRole("alert").textContent).toContain(
-      words["applications.fill.extension_disconnected"],
-    );
-    expect(within(rows[1] as HTMLElement).getByRole("alert").textContent).toContain("form not loaded");
+    for (const row of rows) {
+      const line = within(row as HTMLElement);
+      expect(line.getByRole("alert").textContent).toBe(words["applications.cause.chrome"]);
+      expect(line.getAllByRole("alert")).toHaveLength(1);
+      expect(line.queryByText(words["applications.cause.step_failed"])).toBeNull();
+      expect(line.queryByText(/form not loaded/)).toBeNull();
+    }
+    expect(fr["applications.cause.chrome"]).toBe("Claude in Chrome n’est pas connecté");
+    fireEvent.click(within(rows[0] as HTMLElement).getByRole("button", { name: words["services.reload"] }));
+    expect(post).toHaveBeenCalledWith({ type: "applai-reload" }, window.location.origin); // the extension reloads, nothing else
   });
 
   it("shows no extension message in the demo, whose fills are replayed", async () => {
@@ -371,7 +384,7 @@ describe("the Applications dashboard", () => {
 
     await waitFor(() => expect(calls.map((call) => call.path)).toContain("/api/browser/status"));
     await new Promise((resolve) => setTimeout(resolve, 50)); // the answers are applied
-    expect(screen.queryByText(fr["applications.fill.extension_disconnected"])).toBeNull();
+    expect(screen.queryByText(fr["applications.cause.chrome"])).toBeNull();
   });
 
   it.each([
@@ -411,14 +424,15 @@ describe("the Applications dashboard", () => {
   });
 
   it("says which cap a fill waits on, with its numbers, in French", async () => {
-    const validations = aRow({ id: 1, offer_id: 1, title: "Chef de quai", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "final_validation_max", count: 5, max: 5 } });
-    const agents = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "filling_agents_max", count: 2, max: 2 } });
+    const validations = aRow({ id: 1, offer_id: 1, title: "Chef de quai", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "final_validation_max", count: 5, max: 5 }, cause: { code: "cap", count: null } });
+    const agents = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "answers_checked", agent_state: "waiting", waiting_on: { cap: "filling_agents_max", count: 2, max: 2 }, cause: { code: "cap", count: null } });
     const room = aRow({ id: 3, offer_id: 3, title: "Cariste", state: "answers_checked", agent_state: "waiting" });
     await openScreen(applicationsRoutes({ in_progress: [validations, agents, room] }), "fr");
 
     const card = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
     expect(card("Chef de quai").getByText("En attente : 5 candidatures attendent ta validation finale (maximum 5)")).toBeTruthy();
     expect(card("Chef de quai").queryByText(fr["applications.agent.waiting"])).toBeNull();
+    expect(card("Chef de quai").queryByRole("button", { name: /Réessayer|Reprendre|Corriger|Relancer/ })).toBeNull(); // a cap has no button
     expect(card("Magasinier").getByText("En attente : 2 remplissages en cours (maximum 2)")).toBeTruthy();
     expect(card("Cariste").getByText(fr["applications.agent.waiting"])).toBeTruthy();
   });
@@ -431,12 +445,14 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("words why the extension could not fill a form, in %s", async (language, words) => {
-    const errored = aRow({ id: 9, offer_id: 9, state: "answers_checked", fill_error: "fill_not_loaded" });
+  ] as const)("says a step failed when the extension could not fill a form, not why, in %s", async (language, words) => {
+    const errored = aRow({ id: 9, offer_id: 9, state: "answers_checked", fill_error: "fill_not_loaded", cause: stepFailed });
     await openScreen(applicationsRoutes({ in_progress: [errored] }), language);
 
-    const alert = await screen.findByText(fill(words["applications.fill.error"], { error: words["message.fill_not_loaded"] }));
+    const alert = await screen.findByText(words["applications.cause.step_failed"]);
     expect(alert.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(new RegExp(words["message.fill_not_loaded"]))).toBeNull(); // the Trace says why
+    expect(screen.getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
   });
 
   it.each([
@@ -444,16 +460,24 @@ describe("the Applications dashboard", () => {
     ["en", en],
   ] as const)("tells the candidate to sign in on a Workday form, read or filled, in %s", async (language, words) => {
     const url = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042";
-    const read = aRow({ id: 8, offer_id: 8, title: "Cariste", state: "created", form_url: url, form_url_error: "form_sign_in_needed" });
-    const filled = aRow({ id: 9, offer_id: 9, state: "answers_checked", form_url: url, fill_error: "fill_sign_in_needed" });
+    const signIn = { code: "sign_in", count: null } as const;
+    const read = aRow({ id: 8, offer_id: 8, title: "Cariste", state: "created", form_url: url, form_url_error: "form_sign_in_needed", cause: signIn });
+    const filled = aRow({ id: 9, offer_id: 9, state: "answers_checked", form_url: url, fill_error: "fill_sign_in_needed", cause: signIn });
     await openScreen(applicationsRoutes({ in_progress: [read, filled] }), language);
 
-    const asked = await screen.findByText(words["message.form_sign_in_needed"]);
-    expect(asked.getAttribute("role")).toBe("alert");
+    const lines = await screen.findAllByText(words["applications.cause.sign_in"]);
+    expect(lines.map((line) => line.getAttribute("role"))).toEqual(["alert", "alert"]);
     expect(screen.queryByRole("textbox", { name: words["applications.form_url.label"] })).toBeNull(); // its URL stays
-    const row = screen.getByText(fill(words["applications.fill.error"], { error: words["message.fill_sign_in_needed"] })).closest("li");
-    expect(within(row as HTMLElement).getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
-    expect(words["message.fill_again_sign_in_needed"]).toBeTruthy(); // a fill again's, on final validation
+    const [readRow, filledRow] = lines.map((line) => within(line.closest("li") as HTMLElement));
+    // The tab first, then Reprendre where something goes on (the fill); a read that rereads by itself has none.
+    expect(readRow!.getByRole("link", { name: words["applications.cause.open_tab"] }).getAttribute("href")).toBe(url);
+    expect(readRow!.queryByRole("button", { name: words["applications.resume"] })).toBeNull();
+    expect(filledRow!.queryByRole("button", { name: words["applications.resume"] })).toBeNull();
+    const open = filledRow!.getByRole("link", { name: words["applications.cause.open_tab"] });
+    expect(open.getAttribute("target")).toBe("_blank");
+    fireEvent.click(open);
+    expect(filledRow!.queryByRole("link", { name: words["applications.cause.open_tab"] })).toBeNull();
+    expect(filledRow!.getByRole("button", { name: words["applications.resume"] })).toBeTruthy();
   });
 
   it.each([
@@ -470,6 +494,7 @@ describe("the Applications dashboard", () => {
       running: "form_capture",
       form_url: brightlake,
       form_url_error: "form_not_allowed",
+      cause: noForm,
     });
     let board = applicationsRoutes({ in_progress: [created] })["GET /api/applications"];
     const calls = await openScreen(
@@ -485,7 +510,7 @@ describe("the Applications dashboard", () => {
     );
 
     const row = within(screen.getByRole("heading", { name: "Analyste données" }).closest("li") as HTMLElement);
-    const expectedMessage = fill(words["applications.form_not_allowed_host"], { host: "careers.brightlake.example" });
+    const expectedMessage = words["applications.cause.no_form"];
     expect(row.getByRole("alert").textContent).toBe(expectedMessage);
     expect(row.queryByRole("status")).toBeNull();
     const formLink = row.getByRole("link", { name: words["applications.form"] });
@@ -518,6 +543,7 @@ describe("the Applications dashboard", () => {
       state: "created",
       form_url: brightlake,
       form_url_error: "form_not_allowed",
+      cause: noForm,
     });
     const legacy = aRow({
       id: 12,
@@ -526,6 +552,7 @@ describe("the Applications dashboard", () => {
       state: "created",
       form_url: null,
       form_url_error: "form_not_allowed",
+      cause: noForm,
     });
     let board = applicationsRoutes({ in_progress: [withUrl, legacy] })["GET /api/applications"];
     const calls = await openScreen({
@@ -545,7 +572,7 @@ describe("the Applications dashboard", () => {
     expect(calls.some((call) => call.method === "POST" && call.path === "/api/applications/11/sent-outside")).toBe(true);
 
     const row12 = within(screen.getByRole("heading", { name: "Offre sans URL" }).closest("li") as HTMLElement);
-    expect(row12.getByRole("alert").textContent).toBe(fr["message.form_not_allowed"]);
+    expect(row12.getByRole("alert").textContent).toBe(fr["applications.cause.no_form"]);
     expect(row12.queryByRole("link", { name: fr["applications.form"] })).toBeNull();
   });
 });
@@ -629,67 +656,39 @@ describe("who acts next on an application", () => {
     ["fr", fr],
     ["en", en],
   ] as const)("shows a failure and no spinner on a row with a draft_error or a fill_error, in %s", async (language, words) => {
-    const drafting = aRow({ id: 1, offer_id: 1, title: "Poste rédaction", state: "form_captured", running: "drafting", draft_error: "drafting_failed" });
-    const filling = aRow({ id: 2, offer_id: 2, title: "Poste remplissage", state: "answers_checked", running: "filling", fill_error: "fill_not_loaded" });
+    const drafting = aRow({ id: 1, offer_id: 1, title: "Poste rédaction", state: "form_captured", running: "drafting", draft_error: "drafting_failed", cause: stepFailed });
+    const filling = aRow({ id: 2, offer_id: 2, title: "Poste remplissage", state: "answers_checked", running: "filling", fill_error: "fill_not_loaded", cause: stepFailed });
     await openScreen(applicationsRoutes({ in_progress: [drafting, filling] }), language);
 
-    const failedDrafting = rowOf("Poste rédaction");
-    expect(failedDrafting.getByRole("alert").textContent).toBe(
-      fill(words["applications.draft.error"], { error: "drafting_failed" }),
-    );
-    expect(failedDrafting.queryByRole("status")).toBeNull();
-    const failedFilling = rowOf("Poste remplissage");
-    expect(failedFilling.getByRole("alert").textContent).toBe(
-      fill(words["applications.fill.error"], { error: words["message.fill_not_loaded"] }),
-    );
-    expect(failedFilling.queryByRole("status")).toBeNull();
-  });
-
-  it("shows a page not read and a page not planned on a form_captured row, with no spinner", async () => {
-    const unread = aRow({ id: 1, offer_id: 1, title: "Poste page", state: "form_captured", running: "drafting", form_url_error: "form_not_loaded" });
-    const unplanned = aRow({ id: 2, offer_id: 2, title: "Poste plan", state: "form_captured", fill_error: "profile.yaml not found" });
-    await openScreen(applicationsRoutes({ in_progress: [unread, unplanned] }));
-
-    expect(rowOf("Poste page").getByRole("alert").textContent).toBe(fr["applications.form_page.error"]);
-    expect(rowOf("Poste page").queryByRole("status")).toBeNull();
-    expect(rowOf("Poste plan").getByRole("alert").textContent).toBe(
-      fill(fr["applications.fill.error"], { error: "profile.yaml not found" }),
-    );
-  });
-
-  it("shows a page after the answers gate not read on an answers_checked row", async () => {
-    const unread = aRow({ id: 1, offer_id: 1, title: "Poste suite", state: "answers_checked", form_url_error: "form_not_loaded" });
-    await openScreen(applicationsRoutes({ in_progress: [unread] }));
-
-    expect(rowOf("Poste suite").getAllByRole("alert").map((alert) => alert.textContent)).toContain(fr["applications.form_page.error"]);
-  });
-
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("says which stage a stopped ApplAI cut short, Review included, in %s", async (language, words) => {
-    const rows = [
-      aRow({ id: 1, offer_id: 1, title: "Poste rédaction", state: "form_captured", draft_error: "interrupted_drafting" }),
-      aRow({ id: 2, offer_id: 2, title: "Poste remplissage", state: "answers_checked", fill_error: "interrupted_filling" }),
-      aRow({ id: 3, offer_id: 3, title: "Poste relecture", state: "filled", review_error: "interrupted_review" }),
-    ];
-    await openScreen(applicationsRoutes({ in_progress: rows }), language);
-
-    for (const [title, stage] of [["Poste rédaction", "drafting"], ["Poste remplissage", "filling"], ["Poste relecture", "review"]] as const) {
-      expect(rowOf(title).getByRole("alert").textContent).toBe(words[`message.interrupted_${stage}`]);
-      expect(rowOf(title).queryByRole("status")).toBeNull();
+    for (const title of ["Poste rédaction", "Poste remplissage"]) {
+      const failed = rowOf(title);
+      expect(failed.getByRole("alert").textContent).toBe(words["applications.cause.step_failed"]);
+      expect(failed.queryByRole("status")).toBeNull();
     }
   });
 
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("says in a sentence of its own that filling stopped as its tab could not be locked, in %s", async (language, words) => {
-    const stopped = aRow({ id: 9, offer_id: 9, title: "Chef de quai", state: "answers_checked", fill_error: "fill_lock_failed" });
-    await openScreen(applicationsRoutes({ in_progress: [stopped] }), language);
+  it("shows one failure line, whatever the stage and the error, and none of the raw errors", async () => {
+    const errors = {
+      "Poste page": { state: "form_captured", running: "drafting", form_url_error: "form_not_loaded" },
+      "Poste plan": { state: "form_captured", fill_error: "profile.yaml not found" },
+      "Poste suite": { state: "answers_checked", form_url_error: "form_not_loaded" },
+      "Poste rédaction": { state: "form_captured", draft_error: "interrupted_drafting" },
+      "Poste remplissage": { state: "answers_checked", fill_error: "interrupted_filling" },
+      "Poste verrou": { state: "answers_checked", fill_error: "fill_lock_failed" },
+      "Poste relecture": { state: "filled", review_error: "interrupted_review" },
+    } as const;
+    const rows = Object.entries(errors).map(([title, fields], i) => aRow({ id: i + 1, offer_id: i + 1, title, ...fields, cause: stepFailed }));
+    await openScreen(applicationsRoutes({ in_progress: rows }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe(words["message.fill_lock_failed"]);
-    expect(fr["message.fill_lock_failed"]).toBe("Remplissage arrêté : protection d’envoi impossible.");
+    for (const title of Object.keys(errors)) {
+      const row = rowOf(title);
+      expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([fr["applications.cause.step_failed"]]);
+      expect(row.queryByRole("status")).toBeNull();
+    }
+    for (const code of ["interrupted_drafting", "interrupted_filling", "interrupted_review", "fill_lock_failed"] as const) {
+      expect(screen.queryByText(fr[`message.${code}`])).toBeNull();
+    }
+    expect(screen.queryByText(/profile\.yaml|form_not_loaded/)).toBeNull();
   });
 });
 
@@ -732,13 +731,13 @@ describe("dropping an application", () => {
     ["fr", fr],
     ["en", en],
   ] as const)("says the site closed the offer and preselects Offer closed in the drop panel, in %s", async (language, words) => {
-    const closed = aRow({ id: 5, offer_id: 5, title: "Offre fermée", state: "drafted", offer_closed: true });
+    const closed = aRow({ id: 5, offer_id: 5, title: "Offre fermée", state: "drafted", offer_closed: true, cause: { code: "closed", count: null } });
     const open = aRow({ id: 6, offer_id: 6, title: "Offre ouverte", state: "drafted" });
     await openBoard(applicationsRoutes({ waiting: [closed, open] }), language);
 
-    expect(rowOf("Offre fermée").getByText(words["applications.offer_closed"])).toBeTruthy();
+    expect(rowOf("Offre fermée").getByRole("alert").textContent).toBe(words["applications.offer_closed"]);
     expect(rowOf("Offre ouverte").queryByText(words["applications.offer_closed"])).toBeNull();
-    fireEvent.click(rowOf("Offre fermée").getByRole("button", { name: words["validation.drop"] }));
+    fireEvent.click(rowOf("Offre fermée").getByRole("button", { name: words["validation.drop"] })); // the line's only button
     expect((screen.getByRole("button", { name: words["decline.save"] }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -994,7 +993,7 @@ describe("retrying a stage that failed", () => {
     ["en", en],
   ] as const)("offers Retry next to each of the three errors and on no row without one, in %s", async (language, words) => {
     const failed = stages.map(([stage, state, error], i) =>
-      aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${stage}`, state, ...error }),
+      aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${stage}`, state, ...error, cause: stepFailed }),
     );
     const fine = aRow({ id: 9, offer_id: 9, title: "Poste sain", state: "form_captured" });
     // a fill_error past answers_checked shows on final validation, not on the row
@@ -1010,12 +1009,12 @@ describe("retrying a stage that failed", () => {
   });
 
   it.each(stages)("calls the %s retry once on a double click, then shows the running agent", async (stage, state, error, running) => {
-    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state, ...error });
+    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state, ...error, cause: stepFailed });
     let board = boardOf({ in_progress: [row] });
     const calls = await openBoard({
       "GET /api/applications": () => board,
       [`POST /api/applications/4/${stage}`]: () => {
-        board = boardOf({ in_progress: [{ ...row, draft_error: null, fill_error: null, review_error: null, running }] });
+        board = boardOf({ in_progress: [{ ...row, draft_error: null, fill_error: null, review_error: null, cause: null, running }] });
         return new Response(null, { status: 202 });
       },
     });
@@ -1032,7 +1031,7 @@ describe("retrying a stage that failed", () => {
   });
 
   it("loads the board again on a 409, and shows where the row stands", async () => {
-    const row = aRow({ id: 4, offer_id: 4, state: "form_captured", draft_error: "drafting_failed" });
+    const row = aRow({ id: 4, offer_id: 4, state: "form_captured", draft_error: "drafting_failed", cause: stepFailed });
     let board = boardOf({ in_progress: [row] });
     await openBoard({
       "GET /api/applications": () => board,
@@ -1048,14 +1047,14 @@ describe("retrying a stage that failed", () => {
   });
 
   it("says so on the row after another failure, keeps the button, and a second click retries again", async () => {
-    const row = aRow({ id: 4, offer_id: 4, state: "filled", review_error: "review_failed" });
+    const row = aRow({ id: 4, offer_id: 4, state: "filled", review_error: "review_failed", cause: stepFailed });
     let fails = true;
     let board = boardOf({ in_progress: [row] });
     const calls = await openBoard({
       "GET /api/applications": () => board,
       "POST /api/applications/4/review": () => {
         if (fails) return new Response("boom", { status: 500 });
-        board = boardOf({ in_progress: [{ ...row, review_error: null, running: "review" }] });
+        board = boardOf({ in_progress: [{ ...row, review_error: null, cause: null, running: "review" }] });
         return new Response(null, { status: 202 });
       },
     });
@@ -1063,7 +1062,7 @@ describe("retrying a stage that failed", () => {
     fireEvent.click(button());
 
     expect(await rowOf("Chef de quai").findByText(fr["applications.retry_failed"])).toBeTruthy();
-    expect(rowOf("Chef de quai").getByText(fill(fr["applications.review.error"], { error: "review_failed" }))).toBeTruthy();
+    expect(rowOf("Chef de quai").getByText(fr["applications.cause.step_failed"])).toBeTruthy();
     expect(button().disabled).toBe(false);
 
     fails = false;
@@ -1074,12 +1073,15 @@ describe("retrying a stage that failed", () => {
   });
 });
 
-describe("retrying the form read in Chrome that failed", () => {
+describe("the form read in Chrome that failed or stopped", () => {
   const codes = ["form_agent_chrome", "form_agent_timeout", "form_agent_unreadable", "form_agent_failed"];
   const li = (title: string) => screen.getByRole("heading", { name: title }).closest("li") as HTMLElement;
   const rowOf = (title: string) => within(li(title));
   const failed = (overrides = {}) =>
-    aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", form_url_error: "form_not_allowed", ...overrides });
+    aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", form_url_error: "form_not_allowed", cause: stepFailed, ...overrides });
+  // A stop at a sign-in page or a captcha, as the server words its cause.
+  const stopped = (code: "form_agent_sign_in" | "form_agent_captcha") =>
+    failed({ form_agent_error: code, cause: { code: code === "form_agent_sign_in" ? "sign_in" : "captcha", count: null } });
 
   async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
     const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
@@ -1091,25 +1093,37 @@ describe("retrying the form read in Chrome that failed", () => {
   }
 
   it.each(codes.flatMap((code) => [["fr", fr, code] as const, ["en", en, code] as const]))(
-    "shows the message of the failure and Retry on the row, in %s: %s",
+    "says a step failed, not why, with Retry on the row, in %s: %s",
     async (language, words, code) => {
-      const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed" });
+      const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed", cause: noForm });
       await openBoard(applicationsRoutes({ in_progress: [failed({ form_agent_error: code }), fine] }), language);
 
-      const message = (words as Record<string, string>)[`message.${code}`];
-      expect(message).toBeTruthy();
-      expect(rowOf("Agent de quai").getAllByRole("alert").map((alert) => alert.textContent)).toContain(message);
-      expect(rowOf("Agent de quai").getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
+      const row = rowOf("Agent de quai");
+      expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([words["applications.cause.step_failed"]]);
+      expect(row.queryByText((words as Record<string, string>)[`message.${code}`] as string)).toBeNull(); // the Trace's
+      expect(row.getByRole("button", { name: words["applications.retry"] })).toBeTruthy();
       expect(rowOf("Poste sain").queryByRole("button", { name: words["applications.retry"] })).toBeNull();
     },
   );
 
-  it("says in French that Claude in Chrome is not connected", async () => {
-    await openBoard(applicationsRoutes({ in_progress: [failed({ form_agent_error: "form_agent_chrome" })] }));
+  it.each(["form_not_allowed", "form_not_read"])(
+    "shows the agent's reason as the row's only line, with Drop and no other button: %s",
+    async (stop) => {
+      const reason = "Le site demande de créer un compte candidat";
+      await openBoard(
+        applicationsRoutes({
+          in_progress: [failed({ form_url_error: stop, form_agent_error: "form_agent_failed", form_agent_reason: reason, cause: { code: "closed", count: null } })],
+        }),
+      );
 
-    expect(fr["message.form_agent_chrome"]).toContain("Claude in Chrome");
-    expect(rowOf("Agent de quai").getByText(fr["message.form_agent_chrome"])).toBeTruthy();
-  });
+      const row = rowOf("Agent de quai");
+      expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([reason]);
+      expect(row.queryByText(fr["message.form_agent_failed"])).toBeNull();
+      expect(row.queryByText(fr[`message.${stop}` as "message.form_not_allowed"])).toBeNull();
+      expect(row.getByRole("button", { name: fr["validation.drop"] })).toBeTruthy();
+      expect(row.queryByRole("button", { name: fr["applications.retry"] })).toBeNull();
+    },
+  );
 
   it("calls the retry once on a double click, then shows the agent running", async () => {
     const row = failed({ form_agent_error: "form_agent_timeout" });
@@ -1117,7 +1131,7 @@ describe("retrying the form read in Chrome that failed", () => {
     const calls = await openBoard({
       "GET /api/applications": () => board,
       "POST /api/applications/4/retry-capture": () => {
-        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, running: "form_reader" }] })["GET /api/applications"];
+        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, cause: null, running: "form_reader" }] })["GET /api/applications"];
         return new Response(null, { status: 202 });
       },
     });
@@ -1126,13 +1140,13 @@ describe("retrying the form read in Chrome that failed", () => {
     fireEvent.click(button);
 
     expect((await rowOf("Agent de quai").findByRole("status")).textContent).toBe(fr["applications.running.form_reader"]);
-    expect(rowOf("Agent de quai").queryByText(fr["message.form_agent_timeout"])).toBeNull();
+    expect(rowOf("Agent de quai").queryByText(fr["applications.cause.step_failed"])).toBeNull(); // the line goes with the cause
     expect(calls.filter((call) => call.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/4/retry-capture", body: undefined },
     ]);
   });
 
-  it("shows the existing error and changes nothing on the row when the call fails", async () => {
+  it("keeps the line and changes nothing on the row when the retry call fails", async () => {
     const calls = await openBoard({
       ...applicationsRoutes({ in_progress: [failed({ form_agent_error: "form_agent_failed" })] }),
       "POST /api/applications/4/retry-capture": () => new Response("boom", { status: 500 }),
@@ -1141,40 +1155,37 @@ describe("retrying the form read in Chrome that failed", () => {
     fireEvent.click(row.getByRole("button", { name: fr["applications.retry"] }));
 
     expect(await row.findByText(fr["applications.retry_failed"])).toBeTruthy();
-    expect(row.getByText(fr["message.form_agent_failed"])).toBeTruthy();
+    expect(row.getByText(fr["applications.cause.step_failed"])).toBeTruthy();
     expect((row.getByRole("button", { name: fr["applications.retry"] }) as HTMLButtonElement).disabled).toBe(false);
     expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(1);
   });
-});
-
-describe("resuming the form read in Chrome that stopped at a sign-in page or a captcha", () => {
-  const li = (title: string) => screen.getByRole("heading", { name: title }).closest("li") as HTMLElement;
-  const rowOf = (title: string) => within(li(title));
-  const stopped = (code: string) =>
-    aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", form_url_error: "form_not_allowed", form_agent_error: code });
-
-  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
-    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
-    if (language === "en") localStorage.setItem("applai.language", "en");
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: (language === "en" ? en : fr)["nav.applications"] }));
-    await screen.findAllByRole("region");
-    return calls;
-  }
 
   it.each([
-    ["fr", fr, "form_agent_sign_in", "Connectez-vous au site dans un autre onglet, puis Reprendre"],
-    ["en", en, "form_agent_sign_in", "Sign in to the site in another tab, then Resume"],
-    ["fr", fr, "form_agent_captcha", "Résolvez le captcha dans l’onglet, puis Reprendre"],
-    ["en", en, "form_agent_captcha", "Solve the captcha in the tab, then Resume"],
-  ] as const)("shows the message and Resume, not Retry, in %s: %s", async (language, words, code, message) => {
-    const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed" });
-    await openBoard(applicationsRoutes({ in_progress: [stopped(code), fine] }), language);
+    ["fr", fr],
+    ["en", en],
+  ] as const)("opens the tab at a sign-in page, then offers Resume, not Retry, in %s", async (language, words) => {
+    const fine = aRow({ id: 5, offer_id: 5, title: "Poste sain", state: "created", form_url_error: "form_not_allowed", cause: noForm });
+    await openBoard(applicationsRoutes({ in_progress: [stopped("form_agent_sign_in"), fine] }), language);
 
-    expect(rowOf("Agent de quai").getAllByRole("alert").map((alert) => alert.textContent)).toContain(message);
-    expect(rowOf("Agent de quai").getByRole("button", { name: words["applications.resume"] })).toBeTruthy();
-    expect(rowOf("Agent de quai").queryByRole("button", { name: words["applications.retry"] })).toBeNull();
+    const row = rowOf("Agent de quai");
+    expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([words["applications.cause.sign_in"]]);
+    expect(row.queryByRole("button", { name: words["applications.resume"] })).toBeNull();
+    fireEvent.click(row.getByRole("link", { name: words["applications.cause.open_tab"] }));
+    expect(row.getByRole("button", { name: words["applications.resume"] })).toBeTruthy();
+    expect(row.queryByRole("button", { name: words["applications.retry"] })).toBeNull();
     expect(rowOf("Poste sain").queryByRole("button", { name: words["applications.resume"] })).toBeNull();
+  });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("offers Resume at once at a captcha, in %s", async (language, words) => {
+    await openBoard(applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }), language);
+
+    const row = rowOf("Agent de quai");
+    expect(row.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([words["applications.cause.captcha"]]);
+    expect(row.getByRole("button", { name: words["applications.resume"] })).toBeTruthy();
+    expect(row.queryByRole("link", { name: words["applications.cause.open_tab"] })).toBeNull();
   });
 
   it("calls resume-capture once on a double click, then shows the agent running", async () => {
@@ -1183,15 +1194,17 @@ describe("resuming the form read in Chrome that stopped at a sign-in page or a c
     const calls = await openBoard({
       "GET /api/applications": () => board,
       "POST /api/applications/4/resume-capture": () => {
-        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, running: "form_reader" }] })["GET /api/applications"];
+        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_error: null, cause: null, running: "form_reader" }] })["GET /api/applications"];
         return new Response(null, { status: 202 });
       },
     });
+    fireEvent.click(rowOf("Agent de quai").getByRole("link", { name: fr["applications.cause.open_tab"] }));
     const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement;
     fireEvent.click(button);
     fireEvent.click(button);
 
     expect((await rowOf("Agent de quai").findByRole("status")).textContent).toBe(fr["applications.running.form_reader"]);
+    expect(rowOf("Agent de quai").queryByText(fr["applications.cause.sign_in"])).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/4/resume-capture", body: undefined },
     ]);
@@ -1213,7 +1226,7 @@ describe("resuming the form read in Chrome that stopped at a sign-in page or a c
 
   it("shows the message of a 409 on the row and keeps the stop", async () => {
     await openBoard({
-      ...applicationsRoutes({ in_progress: [stopped("form_agent_sign_in")] }),
+      ...applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }),
       "POST /api/applications/4/resume-capture": () =>
         Response.json({ detail: "The form of application 4 is being read." }, { status: 409 }),
     });
@@ -1221,7 +1234,7 @@ describe("resuming the form read in Chrome that stopped at a sign-in page or a c
     fireEvent.click(row.getByRole("button", { name: fr["applications.resume"] }));
 
     expect(await row.findByText("The form of application 4 is being read.")).toBeTruthy();
-    expect(row.getByText(fr["message.form_agent_sign_in"])).toBeTruthy();
+    expect(row.getByText(fr["applications.cause.captcha"])).toBeTruthy();
     expect((row.getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -1234,7 +1247,7 @@ describe("resuming the form read in Chrome that stopped at a sign-in page or a c
     fireEvent.click(row.getByRole("button", { name: fr["applications.resume"] }));
 
     expect(await row.findByText(fr["applications.retry_failed"])).toBeTruthy();
-    expect(row.getByText(fr["message.form_agent_captcha"])).toBeTruthy();
+    expect(row.getByText(fr["applications.cause.captcha"])).toBeTruthy();
     expect((row.getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement).disabled).toBe(false);
     expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(1);
   });
@@ -1315,7 +1328,7 @@ describe("board auto-refresh and menu placement", () => {
 
 describe("a send that failed", () => {
   const form = "https://jobs.lever.co/brindille/1/apply";
-  const failed = aRow({ state: "validated", form_url: form, send_error: "send_not_confirmed" });
+  const failed = aRow({ state: "validated", form_url: form, send_error: "send_not_confirmed", cause: stepFailed });
   const boardOf = (row: ReturnType<typeof aRow>) => applicationsRoutes({ waiting: [row] })["GET /api/applications"];
   const rowOf = () => within(screen.getByRole("heading", { name: "Chef de quai" }).closest("li") as HTMLElement);
   const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method === "POST").map((call) => call.path);
@@ -1337,16 +1350,12 @@ describe("a send that failed", () => {
     await openBoard({ "GET /api/applications": boardOf(failed) }, language);
 
     const row = rowOf();
-    const message = fill(words["validation.send_error"], { error: words["message.send_not_confirmed"] });
-    expect(row.getByRole("alert").textContent).toBe(message);
+    expect(row.getByRole("alert").textContent).toBe(words["applications.cause.step_failed"]);
+    expect(row.queryByText(words["message.send_not_confirmed"])).toBeNull(); // the Trace says why
     expect(row.queryByText(words["applications.next.validated"])).toBeNull();
     expect(row.getByRole("link", { name: words["applications.form"] }).getAttribute("href")).toBe(form);
     expect(row.getByRole("button", { name: words["applications.sent_outside.open"] })).toBeTruthy();
     expect(row.getByRole("button", { name: words["validation.open"] })).toBeTruthy();
-  });
-
-  it("words the failure as the issue does", () => {
-    expect(fill(fr["validation.send_error"], { error: "x" })).toBe("L’envoi a échoué : x");
   });
 
   it("offers I applied on a failed send with no form, and records it once confirmed", async () => {
@@ -1354,7 +1363,7 @@ describe("a send that failed", () => {
     const calls = await openBoard({
       "GET /api/applications": () => board,
       "POST /api/applications/1/sent-outside": () => {
-        board = applicationsRoutes({ sent: [{ ...failed, state: "sent", send_error: null }] })["GET /api/applications"];
+        board = applicationsRoutes({ sent: [{ ...failed, state: "sent", send_error: null, cause: null }] })["GET /api/applications"];
         return new Response(null, { status: 204 });
       },
     });
@@ -1374,7 +1383,7 @@ describe("a send that failed", () => {
       "GET /api/applications": () => board,
       "GET /api/applications/1/review": aFormReview({ state: "validated", form_url: form, send_error: "send_not_confirmed" }),
       "POST /api/applications/1/validate-and-authorize": () => {
-        board = boardOf({ ...failed, send_error: null });
+        board = boardOf({ ...failed, send_error: null, cause: null });
         return new Response(null, { status: 204 });
       },
     });
@@ -1388,7 +1397,7 @@ describe("a send that failed", () => {
   });
 
   it("shows no failure on a row that is not validated", async () => {
-    await openBoard({ "GET /api/applications": boardOf({ ...failed, state: "form_checked" }) });
+    await openBoard({ "GET /api/applications": boardOf({ ...failed, state: "form_checked", cause: null }) });
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(rowOf().getByText(fr["applications.next.form_checked"])).toBeTruthy();

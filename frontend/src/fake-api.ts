@@ -88,6 +88,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     form_url: null,
     form_url_error: null,
     form_agent_error: null,
+    form_agent_reason: null,
     fill_error: null,
     draft_error: null,
     review_error: null,
@@ -96,6 +97,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     running: null,
     agent_state: null,
     waiting_on: null,
+    cause: null,
     reasons: [],
     tab_open: null,
     contract_type: null,
@@ -202,6 +204,7 @@ export function anAnswer(overrides: Partial<Answer> = {}): Answer {
     edited_text: null,
     status: "pending",
     missing: null,
+    optional: false,
     warnings: [],
     ...overrides,
   };

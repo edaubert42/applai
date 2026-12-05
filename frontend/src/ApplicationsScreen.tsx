@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type DropReason, type Group, type RetryStage, type Row } from "./api";
+import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type Cause, type DropReason, type Group, type RetryStage, type Row } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import CorrectScreen from "./CorrectScreen";
 import DeclinePanel from "./DeclinePanel";
@@ -7,9 +7,9 @@ import { useDemo } from "./demo";
 import FastApplyMark from "./FastApplyMark";
 import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
+import { reloadExtension } from "./ReloadExtension";
 import { Logo } from "./ReviewCard";
-import { LOCK_FAILED, serverMessage } from "./server-message";
-import { useSettings, type MessageKey } from "./settings";
+import { useSettings } from "./settings";
 import { button } from "./styles";
 import TraceScreen from "./TraceScreen";
 
@@ -20,15 +20,6 @@ const MENU_MIN_SPACE = 260;
 
 function isWorking(row: Row): boolean {
   return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
-}
-
-function formHost(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).hostname || null;
-  } catch {
-    return null;
-  }
 }
 
 /** The five steps of a card's line, each with the states it covers. */
@@ -235,58 +226,57 @@ function ApplicationRow({
   // An application's state is translated; a Notion status stays as written.
   const state = old ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
   const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
-  // A failure is shown instead of the spinner and of the gate: it is what the candidate must see.
-  // Only the errors the row shows: a fill_error past answers_checked shows on final validation.
-  const reviewError = row.state === "filled" ? row.review_error : null;
-  // A form read page by page: a page not read, or not planned, before or after the answers gate.
-  const pageError = row.state === "form_captured" || row.state === "answers_checked" ? row.form_url_error : null;
-  const fillError = row.state === "answers_checked" || row.state === "form_captured" ? row.fill_error : null;
   // The form's URL the finder recorded, or the one the candidate pasted since.
   const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
   const formUrl = savedFormUrl ?? row.form_url;
   // The error is the row's until the row shows the pasted URL: its own read may then fail, and say so.
-  const formError = savedFormUrl !== null && savedFormUrl !== row.form_url ? null : row.form_url_error;
+  const pastedUrl = savedFormUrl !== null && savedFormUrl !== row.form_url;
+  const formError = pastedUrl ? null : row.form_url_error;
   const [pasted, setPasted] = useState("");
   // What the last paste failed on: the end of its message's key.
   const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
   const id = row.id;
-  // A form on a site outside the extension's list: keep its URL, report its host, and offer manual steps.
+  // A form on a site outside the extension's list: keep its URL and offer manual steps.
   const notAllowed = row.state === "created" && formError === "form_not_allowed";
-  const host = notAllowed ? formHost(formUrl) : null;
-  // A Workday sign-in page: the candidate signs in, in the tab the extension kept; the URL stays.
-  const signIn = row.form_url_error === "form_sign_in_needed" && (row.state === "created" || pageError !== null);
   // A send that failed: the gate is the candidate's again, with the failure in its place.
   const sendError = row.state === "validated" ? row.send_error : null;
-  // The agent that reads the form in Chrome failed: its code, until a retry or a pasted URL clears it.
-  const agentError = row.state === "created" ? row.form_agent_error : null;
-  // The agent reading the form runs again on a form_not_allowed row: the spinner shows, not the old error.
-  const reading = row.running === "form_reader";
-  const hasError = agentError !== null || row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || (notAllowed && !reading) || sendError !== null;
+  // The one thing that blocks the row: the Chrome line of a fill whose extension is not there, else the
+  // server's cause (the first of the table's), none once a URL was pasted. It shows instead of the spinner
+  // and of the gate, and no error code of the row: the Trace has them.
+  const cause: Cause | "chrome" | null =
+    row.state === "answers_checked" && !extensionConnected ? "chrome" : pastedUrl ? null : (row.cause?.code ?? null);
+  const hasError = cause !== null;
   // The form and « J’ai postulé » sit on the row, not behind « ⋯ », for a candidate who goes on by hand.
   const byHand = notAllowed || sendError !== null;
-  // The stage the candidate can start again: the one whose error the row shows.
+  // The stage the candidate can start again: the one whose error the row has.
   const retry: RetryStage | null =
-    agentError === "form_agent_sign_in" || agentError === "form_agent_captcha"
+    row.state === "created" && (row.form_agent_error === "form_agent_sign_in" || row.form_agent_error === "form_agent_captcha")
       ? "resume" // the candidate is through: the reader goes on in its tab
-      : agentError !== null
-      ? "capture"
-      : row.state === "form_captured" && row.draft_error !== null
-      ? "draft"
-      : row.state === "answers_checked" && row.fill_error !== null
-        ? "fill"
-        : reviewError !== null
-          ? "review"
-          : null;
-  // A stage's failure; a stage a stopped ApplAI cut short, or a filling stopped as its tab could not be
-  // locked against sending, says so in a sentence of its own.
-  const failure = (key: MessageKey, error: string) =>
-    error.startsWith("interrupted_") || error === LOCK_FAILED
-      ? serverMessage(error, lookup)
-      : t(key, { error: serverMessage(error, lookup) });
+      : row.state === "created" && row.form_agent_error !== null
+        ? "capture"
+        : row.state === "form_captured" && row.draft_error !== null
+          ? "draft"
+          : row.state === "answers_checked" && row.fill_error !== null
+            ? "fill"
+            : row.state === "filled" && row.review_error !== null
+              ? "review"
+              : null;
+  // A sign-in page: « Ouvrir l'onglet » takes the candidate to the site, then « Reprendre » goes on.
+  const [tabOpened, setTabOpened] = useState(false);
+  const openTab = cause === "sign_in" && (retry === null || !tabOpened);
+  const canRetry = retry !== null && (cause === "step_failed" || cause === "captcha" || (cause === "sign_in" && tabOpened));
+  const causeLine =
+    cause === "questions_missing" || cause === "sentences_flagged"
+      ? t(`applications.cause.${cause}.${row.cause?.count === 1 ? "one" : "other"}`, { n: row.cause?.count ?? 0 })
+      : cause === "closed"
+        ? (row.form_agent_reason ?? t("applications.offer_closed"))
+        : cause === "cap"
+          ? row.waiting_on && t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
+          : cause && t(`applications.cause.${cause}`);
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
-  // A created card always offers it: a URL kept may be the offer's page, not its form. A sign-in page keeps its URL.
-  const canPaste = id !== null && row.state === "created" && !signIn;
+  // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
+  const canPaste = id !== null && row.state === "created" && (cause === null || cause === "no_form" || cause === "step_failed");
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
@@ -518,7 +508,7 @@ function ApplicationRow({
               {t("applications.sent_outside.open")}
             </button>
           )}
-          {canDrop && !dropping && (
+          {canDrop && !dropping && cause !== "closed" && (
             <button type="button" onClick={onDrop} className={button}>
               {t("validation.drop")}
             </button>
@@ -539,11 +529,6 @@ function ApplicationRow({
           />
         </div>
       )}
-      {canDrop && row.offer_closed && (
-        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
-          {t("applications.offer_closed")}
-        </p>
-      )}
       {row.fast_apply_stopped && (
         <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
           {t("applications.fast_apply.stopped", {
@@ -563,13 +548,6 @@ function ApplicationRow({
       )}
       {byHand && (
         <div className="flex basis-full flex-wrap items-center gap-3">
-          <p role="alert" className="basis-full text-sm text-minus">
-            {sendError !== null
-              ? t("validation.send_error", { error: serverMessage(sendError, lookup) })
-              : host
-                ? t("applications.form_not_allowed_host", { host })
-                : serverMessage("form_not_allowed", lookup)}
-          </p>
           {formUrl && (
             <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
               {t("applications.form")}
@@ -605,35 +583,32 @@ function ApplicationRow({
           {t("applications.sent_outside.failed")}
         </p>
       )}
-      {row.draft_error && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {failure("applications.draft.error", row.draft_error)}
-        </p>
-      )}
-      {agentError && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {serverMessage(agentError, lookup)}
-        </p>
-      )}
-      {(pageError || signIn) && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {signIn ? serverMessage("form_sign_in_needed", lookup) : t("applications.form_page.error")}
-        </p>
-      )}
-      {(fillError || (row.state === "answers_checked" && !extensionConnected)) && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {fillError ? failure("applications.fill.error", fillError) : t("applications.fill.extension_disconnected")}
-        </p>
-      )}
-      {reviewError && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {failure("applications.review.error", reviewError)}
-        </p>
-      )}
-      {id !== null && retry && (
-        <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
-          {t(retry === "resume" ? "applications.resume" : "applications.retry")}
-        </button>
+      {causeLine && (
+        <div className="flex basis-full flex-wrap items-center gap-3">
+          <p role={cause === "cap" ? "status" : "alert"} className={`text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
+            {causeLine}
+          </p>
+          {openTab && (
+            <a href={formUrl ?? row.url} target="_blank" rel="noopener noreferrer" onClick={() => setTabOpened(true)} className={button}>
+              {t("applications.cause.open_tab")}
+            </a>
+          )}
+          {id !== null && retry && canRetry && (
+            <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
+              {t(cause === "step_failed" && retry !== "resume" ? "applications.retry" : "applications.resume")}
+            </button>
+          )}
+          {cause === "closed" && canDrop && !dropping && (
+            <button type="button" onClick={onDrop} className={button}>
+              {t("validation.drop")}
+            </button>
+          )}
+          {cause === "chrome" && (
+            <button type="button" onClick={reloadExtension} className={button}>
+              {t("services.reload")}
+            </button>
+          )}
+        </div>
       )}
       {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">
@@ -642,7 +617,6 @@ function ApplicationRow({
       )}
       {canPaste && (
         <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          {formError && !notAllowed && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
           <input
             type="url"
             required

@@ -6,7 +6,7 @@ import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
-const RESOLVED = ["accepted", "edited"];
+const RESOLVED = ["accepted", "edited", "cleared"];
 
 /**
  * The Correct screen: the drafted answers of one application, to accept, edit or reject one
@@ -214,6 +214,7 @@ function AnswerCard({
   const [shortening, setShortening] = useState(false);
   const [failed, setFailed] = useState(false);
   const shown = answer.edited_text ?? answer.text;
+  const blank = answer.status === "missing" || answer.status === "cleared"; // no text: the candidate writes it
   const titleId = `answer-${answer.id}`;
 
   function open(next: Mode) {
@@ -274,7 +275,7 @@ function AnswerCard({
           {t("correct.warning", { warning: serverMessage(warning, lookup) })}
         </p>
       ))}
-      {answer.status === "missing" && (
+      {blank && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -282,19 +283,33 @@ function AnswerCard({
           }}
           className="space-y-3"
         >
-          <p role="note" className="text-sm [overflow-wrap:anywhere]">
-            {t("correct.missing", { missing: answer.missing ?? "" })}
-          </p>
+          {answer.missing !== null && (
+            <p role="note" className="text-sm [overflow-wrap:anywhere]">
+              {t("correct.missing", { missing: answer.missing })}
+            </p>
+          )}
           <label className="block space-y-1">
             <span className="text-sm text-muted">{t("correct.missing_text")}</span>
             <textarea value={text} rows={4} onChange={(event) => setText(event.target.value)} className={field} />
           </label>
-          <button type="submit" disabled={busy || rewriting || !text.trim()} className={button}>
-            {t("correct.save")}
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" disabled={busy || rewriting || !text.trim()} className={button}>
+              {t("correct.save")}
+            </button>
+            {answer.optional && answer.status === "missing" && (
+              <button
+                type="button"
+                disabled={busy || rewriting}
+                onClick={() => send({ decision: "clear" })}
+                className={button}
+              >
+                {t("correct.clear")}
+              </button>
+            )}
+          </div>
         </form>
       )}
-      {answer.status !== "missing" && (
+      {!blank && (
         <AnswerHighlights
           answerId={answer.id}
           answerLabel={answer.label}
@@ -307,7 +322,7 @@ function AnswerCard({
       )}
       <Facts sentences={answer.sentences} />
 
-      {mode === "view" && answer.status !== "missing" && (
+      {mode === "view" && !blank && (
         <div className="flex flex-wrap gap-3">
           {answer.status !== "accepted" && answer.status !== "edited" && (
             <button

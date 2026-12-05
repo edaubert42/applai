@@ -600,6 +600,31 @@ def test_a_fill_waiting_for_final_validations_says_how_many_wait_and_the_maximum
     assert _runs(engine, application_id) == []
 
 
+def test_a_fill_waiting_on_a_cap_is_the_rows_cause_until_there_is_room(
+    tmp_path: Path, engine: Engine
+):
+    for state in ("filled", "reviewed", "reviewed", "form_checked", "form_checked"):
+        _application(engine, state=state)
+    application_id = _checked(engine)
+
+    with _client(tmp_path, Chrome(_filled())) as client:
+        _plan(client, application_id)
+        _fills(client)
+        board = client.get("/api/applications").json()
+        [waiting] = [r for rows in board.values() for r in rows if r["id"] == application_id]
+        with Session(engine) as session, session.begin():  # one is dropped: room
+            checked = session.scalars(
+                select(Application).where(Application.state == "form_checked")
+            ).first()
+            assert checked is not None
+            move(session, checked, "dropped", Actor.CANDIDATE)
+        board = client.get("/api/applications").json()
+        [roomy] = [r for rows in board.values() for r in rows if r["id"] == application_id]
+
+    assert waiting["cause"] == {"code": "cap", "count": None}
+    assert roomy["cause"] is None
+
+
 def test_a_fill_waiting_for_the_agents_at_work_says_how_many_work_and_the_maximum(
     tmp_path: Path, engine: Engine
 ):

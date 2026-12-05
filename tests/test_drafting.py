@@ -659,7 +659,8 @@ def test_a_draft_that_crashed_does_not_block_its_application(data_dir: Path, eng
     assert _get(engine, application_id).state == "drafted"
 
 
-SALARY = _field("Quelles sont vos prétentions salariales ?", "textarea")  # field 5
+SALARY = {**_field("Quelles sont vos prétentions salariales ?", "textarea"), "required": True}  # 5
+ADDRESS = _field("Adresse", "textarea")  # field 5, optional
 NO_SALARY = "Les faits ne donnent pas de prétentions salariales."
 WITH_MISSING = _result({"answers": {"4": _sentences("F3"), "5": {"missing": NO_SALARY}}})
 
@@ -681,6 +682,23 @@ def test_a_question_no_fact_answers_is_stored_missing_with_its_reason_and_no_tex
     assert missing.judge_issues == []  # nothing to judge: no warning
     assert '{"missing": ...}' in backend.specs[0].system_prompt
     assert _get(engine, application_id).state == "drafted"
+
+
+def test_a_missing_answer_on_an_optional_field_is_stored_cleared_and_a_required_one_stays_missing(
+    engine: Engine, profile: Profile
+):
+    optional = _application(engine, [*IDENTITY, QUESTION, ADDRESS])
+    required = _application(engine, [*IDENTITY, QUESTION, SALARY])
+    backend = FakeBackend([WITH_MISSING, SUPPORTED, WITH_MISSING, SUPPORTED])
+
+    draft_application(AgentRunner(backend), engine, optional, profile)
+    draft_application(AgentRunner(backend), engine, required, profile)
+
+    by_application = {a.application_id: a for a in _answers(engine) if a.field_index == 5}
+    cleared, missing = by_application[optional], by_application[required]
+    assert (cleared.status, cleared.text, cleared.sentences) == ("cleared", "", [])
+    assert (missing.status, missing.text, missing.missing) == ("missing", "", NO_SALARY)
+    assert cleared.judge_issues == []
 
 
 def test_a_failed_drafting_stores_nothing_and_its_retry_drafts_once(data_dir: Path, engine: Engine):

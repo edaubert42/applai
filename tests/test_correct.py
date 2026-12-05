@@ -451,6 +451,59 @@ def test_the_gate_refuses_a_missing_answer_until_the_candidate_writes_its_text(
     assert _application_state(engine, application_id) == "answers_checked"
 
 
+def _missing(engine: Engine, answer_id: int) -> None:
+    with Session(engine) as session, session.begin():  # as Drafting stores a missing answer
+        answer = session.get_one(DraftAnswer, answer_id)
+        answer.sentences, answer.text, answer.status, answer.missing = [], "", "missing", NO_START
+
+
+def test_a_missing_answer_on_an_optional_field_is_left_blank_and_the_gate_closes(
+    engine: Engine, client: TestClient
+):
+    fields = [FIELDS[0], {**FIELDS[1], "required": False}]
+    application_id, [why, project] = _drafted(engine, fields)
+    _missing(engine, project)
+    url = f"/api/applications/{application_id}"
+    client.post(f"{url}/draft/{why}", json={"decision": "accept"})
+
+    early = client.post(f"{url}/answers-checked")
+    offered = client.get(f"{url}/draft").json()["answers"][1]
+    cleared = client.post(f"{url}/draft/{project}", json={"decision": "clear"})
+    again = client.post(f"{url}/draft/{project}", json={"decision": "clear"})  # a retry
+    shown = client.get(f"{url}/draft").json()
+    checked = client.post(f"{url}/answers-checked")
+
+    assert early.status_code == 409
+    assert (offered["status"], offered["optional"]) == ("missing", True)
+    assert (cleared.status_code, cleared.json()["status"]) == (200, "cleared")
+    assert (again.status_code, again.json()["status"]) == (200, "cleared")
+    assert (shown["answers"][1]["text"], shown["resolved"]) == ("", True)
+    assert checked.status_code == 204
+    assert _application_state(engine, application_id) == "answers_checked"
+    [*_, label] = _labels(engine)  # one label, not a correction: the agent had nothing to write
+    assert (label.answer_id, label.decision, label.correction) == (project, "cleared", False)
+    assert [x.decision for x in _labels(engine)].count("cleared") == 1
+
+
+def test_a_missing_answer_on_a_required_field_cannot_be_left_blank(
+    engine: Engine, client: TestClient
+):
+    application_id, [why, project] = _drafted(engine)
+    _missing(engine, project)
+    url = f"/api/applications/{application_id}"
+    client.post(f"{url}/draft/{why}", json={"decision": "accept"})
+
+    offered = client.get(f"{url}/draft").json()["answers"][1]
+    cleared = client.post(f"{url}/draft/{project}", json={"decision": "clear"})
+    early = client.post(f"{url}/answers-checked")
+
+    assert (offered["status"], offered["optional"]) == ("missing", False)
+    assert (cleared.status_code, early.status_code) == (409, 409)
+    assert _answer(engine, project).status == "missing"
+    assert "cleared" not in [label.decision for label in _labels(engine)]
+    assert _application_state(engine, application_id) == "drafted"
+
+
 @pytest.mark.parametrize("backend", [FakeBackend([AgentResult(
     output={"answers": {"1": {"missing": NO_START}}},
     usage=Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=60),
