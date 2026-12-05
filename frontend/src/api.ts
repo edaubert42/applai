@@ -88,6 +88,9 @@ export interface Quota {
  * sign-in page or a captcha, whose path is resume-capture. */
 export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 
+/** What blocks a row, as the server names it (applai.applications.Cause). */
+export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "step_failed";
+
 export const GROUPS = ["in_progress", "waiting", "sent", "dropped"] as const;
 export type Group = (typeof GROUPS)[number];
 
@@ -122,6 +125,8 @@ export interface Row {
   agent_state: "waiting" | "running" | "to_validate" | null;
   /** The cap its waiting fill stands behind, with how many hold its room; null: room, or not waiting. */
   waiting_on: { cap: "filling_agents_max" | "final_validation_max"; count: number; max: number } | null;
+  /** The one thing that blocks it, in the table's order; count: the questions or sentences, else null. */
+  cause: { code: Cause; count: number | null } | null;
   /** Why the candidate dropped it; empty for any other application. */
   reasons: DropReason[];
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */

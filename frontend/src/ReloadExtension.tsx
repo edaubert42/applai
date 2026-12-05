@@ -6,6 +6,9 @@ import { button } from "./styles";
 /** How long the reloaded extension has to ask ApplAI for its pages before it is said not to answer. */
 const ANSWER_MS = 10_000;
 
+/** Ask the extension to reload itself: the page relays the message (extension/wake.js). */
+export const reloadExtension = () => window.postMessage({ type: "applai-reload" }, window.location.origin);
+
 /**
  * The Relancer button of the extension's row when its hint is reload_extension, in the services chip's list and on
  * Réglages. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the
@@ -19,7 +22,7 @@ export default function ReloadExtension({ service, onServices }: { service: Serv
   if (service.id !== "extension" || service.hint !== "reload_extension") return null;
 
   const reload = () => {
-    window.postMessage({ type: "applai-reload" }, window.location.origin);
+    reloadExtension();
     setWaiting(true);
     setAnswer("none");
     setTimeout(() => {

@@ -6,7 +6,7 @@ has no application: the Notion sync only reads it (ADR 0006). It is a row of its
 progress, with its Notion status as written; no status is guessed to mean sent or dropped.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlsplit
@@ -15,8 +15,10 @@ from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.capture import WAITING
 from applai.cv import offer_contract_type
-from applai.models import Application, Label, Offer, OfferOrigin, StateChange
+from applai.drafting import AnswerStatus
+from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 
 _S = ApplicationState
@@ -25,6 +27,9 @@ _S = ApplicationState
 _WAITING = (_S.DRAFTED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 _IN_PROGRESS = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED, _S.FILLED)
 # The states with a filled form in a tab, waiting for the candidate's last click.
+# The states of a form read page by page, and the errors of a sign-in page in them.
+_FORM_READ = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED)
+SIGN_IN = ("form_agent_sign_in", "fill_sign_in_needed", "form_sign_in_needed")
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 # The states of a filled form waiting for final validation: it caps the filling agents.
 TO_VALIDATE = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED)
@@ -73,6 +78,20 @@ class Blocked(BaseModel):
     step: str
 
 
+Code = Literal[
+    "questions_missing", "sentences_flagged", "sign_in", "captcha", "closed", "no_form", "cap",
+    "step_failed",
+]  # fmt: skip
+
+
+class Cause(BaseModel):
+    """The one thing that blocks an application, a code the page words; count: the questions to
+    complete or the sentences to check, else none."""
+
+    code: Code
+    count: int | None = None
+
+
 class Row(BaseModel):
     """One application, or one offer of the old workflow, which has no application: no id.
 
@@ -101,6 +120,7 @@ class Row(BaseModel):
     agent_state: AgentState | None = None  # the form_filler agent's, read in Chrome only
     waiting_on: FillWait | None = None  # the cap its waiting fill stands behind (applai.browser)
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
+    cause: Cause | None = None  # what blocks it, the first of the Applications table's causes
     reasons: list[str] = []  # why the candidate dropped it (applai.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
@@ -149,6 +169,54 @@ def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | N
     return any(same_form_url(url, application.form_url) for url in open_tabs)
 
 
+def _cause(
+    a: Application,
+    closed: bool,
+    answers: Sequence[DraftAnswer],
+    wait: FillWait | None,
+    reading: bool,
+) -> Cause | None:
+    """The first cause that blocks an application, in the order of the Applications table: its
+    drafted answers (answers), a sign-in page or a captcha, an offer or site closed (closed: the
+    offer's page), no form, a cap its fill waits behind (wait), then any other failed stage.
+    A stage failure the page does not word names one line: step_failed. reading: the form_reader
+    agent runs on it, so no form is not yet a cause."""
+    if a.state in (_S.SENT, _S.DROPPED):
+        return None
+    created = a.state == _S.CREATED
+    if a.state == _S.DRAFTED:
+        missing = sum(x.status == AnswerStatus.MISSING for x in answers)
+        if missing:
+            return Cause(code="questions_missing", count=missing)
+        flagged = sum(
+            sum(i["sentence"] is not None for i in x.judge_issues or [])
+            for x in answers
+            if x.status == AnswerStatus.PENDING
+        )
+        if flagged:
+            return Cause(code="sentences_flagged", count=flagged)
+    signs_in = (a.form_agent_error, a.fill_error, a.form_url_error)
+    if a.state in _FORM_READ and any(e in SIGN_IN for e in signs_in):
+        return Cause(code="sign_in")
+    if a.form_agent_error == "form_agent_captcha":
+        return Cause(code="captcha")
+    if closed or (created and a.form_agent_reason is not None):
+        return Cause(code="closed")
+    form = a.form_url_error
+    if created and form and form not in WAITING and not reading and a.form_agent_error is None:
+        return Cause(code="no_form")
+    if wait is not None:
+        return Cause(code="cap")
+    failed = (
+        (created and a.form_agent_error)
+        or a.draft_error
+        or (a.state in (_S.FORM_CAPTURED, _S.ANSWERS_CHECKED) and (a.fill_error or form))
+        or (a.state == _S.FILLED and a.review_error)
+        or (a.state == _S.VALIDATED and a.send_error)
+    )
+    return Cause(code="step_failed") if failed else None
+
+
 def board(
     session: Session,
     user_id: int,
@@ -182,6 +250,13 @@ def board(
         )
     )
     drop_reasons = {application_id: reasons for application_id, reasons in drops}
+    answers: dict[int, list[DraftAnswer]] = {}
+    for answer in session.scalars(
+        select(DraftAnswer)
+        .join(Application, Application.id == DraftAnswer.application_id)
+        .where(Application.user_id == user_id, Application.state == _S.DRAFTED)
+    ):
+        answers.setdefault(answer.application_id, []).append(answer)
     rows = [
         (
             str(application.state),
@@ -207,6 +282,13 @@ def board(
                 agent_state=_agent_state(application, (running or {}).get(application.id)),
                 waiting_on=(waiting_on or {}).get(application.id),
                 blocked=(blocked or {}).get(application.id),
+                cause=_cause(
+                    application,
+                    offer.closed_at is not None,
+                    answers.get(application.id, []),
+                    (waiting_on or {}).get(application.id),
+                    (running or {}).get(application.id) == "form_reader",
+                ),
                 reasons=drop_reasons.get(application.id, []),
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract),
