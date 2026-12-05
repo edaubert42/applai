@@ -345,7 +345,7 @@ def paste_form_url(
     url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
     application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
-    application.form_agent_error = None
+    application.form_agent_error = application.form_agent_reason = None
     session.commit()
     return FormUrlRecorded(form_url=url)
 
@@ -399,7 +399,7 @@ def _read_form_again(
             409, f"The form of application {application_id} is being read."
         ) from None
     try:
-        application.form_agent_error = None
+        application.form_agent_error = application.form_agent_reason = None
         session.commit()
     except BaseException:  # the commit failed: no background task will release the lock
         lock.release()

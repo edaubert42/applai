@@ -259,6 +259,8 @@ function ApplicationRow({
   const sendError = row.state === "validated" ? row.send_error : null;
   // The agent that reads the form in Chrome failed: its code, until a retry or a pasted URL clears it.
   const agentError = row.state === "created" ? row.form_agent_error : null;
+  // What that agent saw on the page, in its own sentence: then the row's only error.
+  const agentReason = agentError !== null ? row.form_agent_reason : null;
   // The agent reading the form runs again on a form_not_allowed row: the spinner shows, not the old error.
   const reading = row.running === "form_reader";
   const hasError = agentError !== null || row.draft_error !== null || fillError !== null || reviewError !== null || pageError !== null || signIn || (notAllowed && !reading) || sendError !== null;
@@ -563,13 +565,15 @@ function ApplicationRow({
       )}
       {byHand && (
         <div className="flex basis-full flex-wrap items-center gap-3">
-          <p role="alert" className="basis-full text-sm text-minus">
-            {sendError !== null
-              ? t("validation.send_error", { error: serverMessage(sendError, lookup) })
-              : host
-                ? t("applications.form_not_allowed_host", { host })
-                : serverMessage("form_not_allowed", lookup)}
-          </p>
+          {agentReason === null && (
+            <p role="alert" className="basis-full text-sm text-minus">
+              {sendError !== null
+                ? t("validation.send_error", { error: serverMessage(sendError, lookup) })
+                : host
+                  ? t("applications.form_not_allowed_host", { host })
+                  : serverMessage("form_not_allowed", lookup)}
+            </p>
+          )}
           {formUrl && (
             <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
               {t("applications.form")}
@@ -612,7 +616,7 @@ function ApplicationRow({
       )}
       {agentError && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {serverMessage(agentError, lookup)}
+          {agentReason ?? serverMessage(agentError, lookup)}
         </p>
       )}
       {(pageError || signIn) && (
@@ -642,7 +646,7 @@ function ApplicationRow({
       )}
       {canPaste && (
         <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          {formError && !notAllowed && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
+          {formError && !notAllowed && agentReason === null && <p className="basis-full text-sm text-minus">{serverMessage(formError, lookup)}</p>}
           <input
             type="url"
             required

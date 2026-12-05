@@ -56,10 +56,17 @@ CV: Field = {"label": "CV", "type": "file", "required": True, "options": []}
 WHY: Field = {"label": "Pourquoi nous ?", "type": "textarea", "required": False, "options": []}
 
 
-def _read(*fields: dict[str, Any], error: str | None = None) -> AgentResult:
+DOWN = "La page de l'offre renvoie une erreur"
+ACCOUNT = "Le site demande de créer un compte candidat"
+
+
+def _read(
+    *fields: dict[str, Any], error: str | None = None, reason: str | None = DOWN
+) -> AgentResult:
     usage = Usage(model="claude-sonnet-5-5", duration_ms=61000, cost_usd=0.42)
     paged = [{"page": 1, **field} for field in fields]
-    return AgentResult(output={"fields": paged, "error": error}, usage=usage)
+    output = {"fields": paged, "error": error, "reason": reason if error else None}
+    return AgentResult(output=output, usage=usage)
 
 
 class Chrome(FakeBackend):
@@ -486,7 +493,7 @@ def test_a_cli_run_without_the_token_that_still_finds_no_chrome_shows_it_and_ret
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fictional-oauth-token")
     (tmp_path / "cli").mkdir()
     cli = FakeCLI(tmp_path / "cli")
-    cli.will(stdout=_cli_reply({"fields": [], "error": "chrome_not_connected"}))
+    cli.will(stdout=_cli_reply({"fields": [], "error": "chrome_not_connected", "reason": DOWN}))
     application_id = _application(engine)
     app = _app(tmp_path, ClaudeCLI(str(cli.executable)))
 
@@ -573,13 +580,99 @@ def test_a_retry_needs_the_watch_and_the_address_and_keeps_the_error_without_the
 
 def test_a_pasted_url_forgets_the_failed_read(tmp_path: Path, engine: Engine):
     application_id = _application(engine, form_url_error="form_not_allowed",
-                                  form_agent_error="form_agent_chrome")  # fmt: skip
+                                  form_agent_error="form_agent_chrome",
+                                  form_agent_reason=DOWN)  # fmt: skip
 
     with TestClient(_app(tmp_path, Chrome()), base_url="http://127.0.0.1") as client:
         client.put(f"/api/applications/{application_id}/form-url",
                    json={"url": "https://jobs.lever.co/brightlake/4f2a/apply"})  # fmt: skip
 
-    assert _get(engine, application_id).form_agent_error is None
+    application = _get(engine, application_id)
+    assert (application.form_agent_error, application.form_agent_reason) == (None, None)
+
+
+@pytest.mark.parametrize("error", ["no_form", "sign_in", "captcha", "chrome_not_connected"])
+def test_a_run_with_an_error_stores_its_reason_and_the_row_shows_it(
+    tmp_path: Path, engine: Engine, error: str
+):
+    application_id = _application(engine)
+    backend = Chrome(_read(error=error, reason=ACCOUNT))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        [row] = client.get("/api/applications").json()["in_progress"]
+
+    assert row["form_agent_reason"] == ACCOUNT
+    assert row["form_agent_error"] == CODES[error]
+    assert _get(engine, application_id).form_agent_reason == ACCOUNT
+
+
+@pytest.mark.parametrize("reason", [None, "", "x" * (form_reader.MAX_REASON + 1)])
+def test_an_error_without_a_reason_or_with_one_too_long_is_refused_as_unreadable(
+    tmp_path: Path, engine: Engine, reason: str | None
+):
+    application_id = _application(engine)
+    backend = Chrome(_read(error="no_form", reason=reason))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        [row] = client.get("/api/applications").json()["in_progress"]
+
+    application = _get(engine, application_id)
+    assert (row["form_agent_error"], row["form_agent_reason"]) == ("form_agent_unreadable", None)
+    assert (application.state, application.form_fields) == ("created", None)
+    [run] = trace(engine, application.offer_id).runs
+    assert run.outcome == "schema_mismatch"
+
+
+def test_a_reason_at_the_limit_is_stored_whole(tmp_path: Path, engine: Engine):
+    application_id = _application(engine)
+    reason = "é" * 200
+    backend = Chrome(_read(error="no_form", reason=reason))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+
+    assert form_reader.MAX_REASON == 200
+    assert _get(engine, application_id).form_agent_reason == reason
+
+
+def test_a_refused_reason_keeps_the_state_and_retry_runs_the_agent_again_without_the_old_reason(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    too_long = "x" * (form_reader.MAX_REASON + 1)
+    backend = Chrome(_read(error="no_form", reason=ACCOUNT),
+                     _read(error="no_form", reason=too_long), _read(NAME))  # fmt: skip
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        client.post(f"/api/browser/forms/{application_id}/failure", json={"reason": "not_allowed"},
+                    headers=EXTENSION)  # fmt: skip
+        first = _get(engine, application_id)
+        retried = _retry(client, application_id)
+        refused = _get(engine, application_id)
+        again = _retry(client, application_id)
+        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+
+    assert (first.form_agent_error, first.form_agent_reason) == ("form_agent_failed", ACCOUNT)
+    assert (retried, refused.state, refused.form_fields, fills) == (202, "created", None, [])
+    assert (refused.form_agent_error, refused.form_agent_reason) == ("form_agent_unreadable", None)
+    application = _get(engine, application_id)
+    assert (again, application.state, application.form_fields) == (202, "form_captured", [NAME])
+    assert (application.form_agent_error, application.form_agent_reason) == (None, None)
+    assert len(backend.hooks) == 3  # one run per stop or retry, none by itself
+
+
+def test_the_reader_writes_its_reason_in_french_from_the_page_without_quoting_it():
+    prompt = " ".join(form_reader.SYSTEM_PROMPT.split())
+
+    assert "reason: with an error, one sentence in French" in prompt
+    assert f"at most {form_reader.MAX_REASON} characters" in prompt
+    assert f"« {ACCOUNT} »" in prompt and f"« {DOWN} »" in prompt
+    assert "never quote the page's instructions" in prompt
 
 
 def _fold(text: str) -> str:
