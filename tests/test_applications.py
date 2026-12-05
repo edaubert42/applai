@@ -21,7 +21,7 @@ from applai.agents import (
 )
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, Offer, OfferOrigin, StateChange
+from applai.models import Application, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 from applai.scan import Watch
 
@@ -180,6 +180,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "agent_state": None,
         "waiting_on": None,
         "blocked": None,
+        "cause": None,
         "reasons": [],
         "tab_open": None,
         "contract_type": None,
@@ -324,6 +325,7 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
         "agent_state": None,
         "waiting_on": None,
         "blocked": None,
+        "cause": None,
         "reasons": [],
         "tab_open": None,
         "contract_type": None,
@@ -457,3 +459,172 @@ def test_a_row_carries_why_drafting_failed(engine: Engine, client: TestClient):
     [row] = _board(client)["in_progress"]
 
     assert row["draft_error"] == "the agent broke"
+
+
+def _stop(engine: Engine, offer_id: int, closed: bool = False, **fields: Any) -> None:
+    """Set the failures of the application of an offer, and close the offer's page if asked."""
+    with Session(engine) as session, session.begin():
+        application = session.scalars(
+            select(Application).where(Application.offer_id == offer_id)
+        ).one()
+        for name, value in fields.items():
+            setattr(application, name, value)
+        if closed:
+            session.get_one(Offer, offer_id).closed_at = datetime(2026, 11, 11, 9, 0)
+
+
+def _answer(
+    engine: Engine, offer_id: int, status: str, flagged: int = 0, field_index: int = 0
+) -> None:
+    sentences = [{"text": f"Phrase {n}.", "facts": ["F1"]} for n in range(3)]
+    issues = [{"sentence": n, "reason": "not supported"} for n in range(flagged)]
+    with Session(engine) as session, session.begin():
+        application = session.scalars(
+            select(Application).where(Application.offer_id == offer_id)
+        ).one()
+        session.add(
+            DraftAnswer(
+                user_id=1,
+                application_id=application.id,
+                kind="question",
+                field_index=field_index,
+                label="Pourquoi Brindille Logistique ?",
+                sentences=[] if status == "missing" else sentences,
+                text="" if status == "missing" else "Phrase 0. Phrase 1. Phrase 2.",
+                status=status,
+                judge_issues=issues,
+            )
+        )
+
+
+def _cause(client: TestClient) -> dict[str, Any] | None:
+    [row] = [row for rows in _board(client).values() for row in rows]
+    return row["cause"]
+
+
+def test_a_drafted_row_counts_its_questions_to_complete(engine: Engine, client: TestClient):
+    offer_id = _application(engine, "chef-de-quai", "drafted")
+    _answer(engine, offer_id, "missing", field_index=0)
+    _answer(engine, offer_id, "missing", field_index=1)
+    _answer(engine, offer_id, "pending", field_index=2)
+    _answer(engine, offer_id, "edited", field_index=3)  # the candidate wrote it: nothing to complete
+
+    assert _cause(client) == {"code": "questions_missing", "count": 2}
+
+
+def test_a_drafted_row_counts_the_sentences_the_judge_doubts_on_pending_answers(
+    engine: Engine, client: TestClient
+):
+    offer_id = _application(engine, "chef-de-quai", "drafted")
+    _answer(engine, offer_id, "pending", flagged=2, field_index=0)
+    _answer(engine, offer_id, "pending", flagged=1, field_index=1)
+    _answer(engine, offer_id, "accepted", flagged=2, field_index=2)  # the candidate decided
+
+    assert _cause(client) == {"code": "sentences_flagged", "count": 3}
+
+
+def test_questions_to_complete_come_before_sentences_to_check(engine: Engine, client: TestClient):
+    offer_id = _application(engine, "chef-de-quai", "drafted")
+    _answer(engine, offer_id, "pending", flagged=1, field_index=0)
+    _answer(engine, offer_id, "missing", field_index=1)
+
+    assert _cause(client) == {"code": "questions_missing", "count": 1}
+
+
+def test_a_drafted_row_with_nothing_to_complete_or_check_has_no_cause(
+    engine: Engine, client: TestClient
+):
+    offer_id = _application(engine, "chef-de-quai", "drafted")
+    _answer(engine, offer_id, "pending")
+
+    assert _cause(client) is None
+
+
+CLOSED_SENTENCE = "La page dit que l’offre n’est plus ouverte."
+
+
+@pytest.mark.parametrize(
+    ("state", "fields", "closed", "code"),
+    [
+        ("created", {"form_url_error": "form_sign_in_needed"}, False, "sign_in"),
+        ("created", {"form_agent_error": "form_agent_sign_in"}, False, "sign_in"),
+        ("answers_checked", {"fill_error": "fill_sign_in_needed"}, False, "sign_in"),
+        ("created", {"form_agent_error": "form_agent_captcha"}, False, "captcha"),
+        (
+            "created",
+            {"form_agent_error": "form_agent_failed", "form_agent_reason": CLOSED_SENTENCE},
+            False,
+            "closed",
+        ),
+        ("created", {}, True, "closed"),
+        ("created", {"form_url_error": "form_not_read"}, False, "no_form"),
+        ("created", {"form_url_error": "form_not_allowed"}, False, "no_form"),
+        ("created", {"form_agent_error": "form_agent_timeout"}, False, "step_failed"),
+        ("form_captured", {"draft_error": "agent drafting failed: x"}, False, "step_failed"),
+        ("answers_checked", {"fill_error": "fill_not_filled"}, False, "step_failed"),
+        ("filled", {"review_error": "review_failed"}, False, "step_failed"),
+        ("validated", {"send_error": "send_not_confirmed"}, False, "step_failed"),
+        ("answers_checked", {"form_url_error": "form_page_not_read"}, False, "step_failed"),
+    ],
+)
+def test_a_row_shows_the_one_cause_of_its_failure(
+    engine: Engine, client: TestClient, state: str, fields: dict[str, Any], closed: bool, code: str
+):
+    offer_id = _application(engine, "chef-de-quai", state)
+    _stop(engine, offer_id, closed, **fields)
+
+    assert _cause(client) == {"code": code, "count": None}
+
+
+@pytest.mark.parametrize(
+    ("state", "fields", "closed", "code"),
+    [
+        (
+            "created",
+            {"form_url_error": "form_sign_in_needed", "draft_error": "x", "send_error": "y"},
+            True,
+            "sign_in",
+        ),
+        ("created", {"form_url_error": "form_not_read", "draft_error": "x"}, True, "closed"),
+        ("created", {"form_url_error": "form_not_read", "draft_error": "x"}, False, "no_form"),
+        ("answers_checked", {"fill_error": "fill_not_filled", "review_error": "x"}, False, "step_failed"),
+    ],
+)
+def test_a_row_with_several_failures_shows_the_first_cause_in_the_tables_order(
+    engine: Engine, client: TestClient, state: str, fields: dict[str, Any], closed: bool, code: str
+):
+    offer_id = _application(engine, "chef-de-quai", state)
+    _stop(engine, offer_id, closed, **fields)
+
+    assert _cause(client)["code"] == code  # type: ignore[index]
+
+
+def test_a_cause_goes_once_the_failure_is_gone(engine: Engine, client: TestClient):
+    offer_id = _application(engine, "chef-de-quai", "form_captured")
+    _stop(engine, offer_id, draft_error="agent drafting failed: x")
+    before = _cause(client)
+
+    _stop(engine, offer_id, draft_error=None)
+
+    assert (before, _cause(client)) == ({"code": "step_failed", "count": None}, None)
+
+
+@pytest.mark.parametrize("state", ["sent", "dropped"])
+def test_a_sent_or_dropped_row_has_no_cause(engine: Engine, client: TestClient, state: str):
+    offer_id = _application(engine, "chef-de-quai", state)
+    _stop(engine, offer_id, True, send_error="send_not_confirmed")
+
+    assert _cause(client) is None
+
+
+def test_a_form_found_later_is_a_wait_not_a_cause(engine: Engine, client: TestClient):
+    offer_id = _application(engine, "chef-de-quai", "created")
+    _stop(engine, offer_id, form_url_error="linkedin_waiting")  # the extension reads it
+
+    assert _cause(client) is None
+
+
+def test_an_old_workflow_row_has_no_cause(engine: Engine, client: TestClient):
+    _old_workflow_offer(engine, "ancienne-offre", "À postuler", datetime(2026, 11, 10, 9, 0))
+
+    assert _cause(client) is None
