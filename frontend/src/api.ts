@@ -91,7 +91,7 @@ export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 /** What blocks a row, as the server names it (applai.applications.Cause). */
 export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "step_failed";
 
-export const GROUPS = ["in_progress", "waiting", "sent", "dropped"] as const;
+export const GROUPS = ["in_progress", "waiting", "sent", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */

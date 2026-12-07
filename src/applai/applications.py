@@ -143,6 +143,7 @@ class Board(BaseModel):
     waiting: list[Row]
     sent: list[Row]
     dropped: list[Row]
+    archived: list[Row]  # old workflow offers Notion does not mark sent
 
 
 def _form_key(url: str) -> tuple[str, str, int | None, str, str]:
@@ -224,13 +225,16 @@ def board(
     running: Mapping[int, str] | None = None,
     blocked: Mapping[int, Blocked] | None = None,
     waiting_on: Mapping[int, FillWait] | None = None,
+    sent_statuses: Sequence[str] = (),
 ) -> Board:
-    """The candidate's applications in four groups, the latest change first in each.
+    """The candidate's applications in five groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
     blocked: the applications marked blocked, by id (applai.supervisor.blocked).
     waiting_on: the cap each waiting fill stands behind, by id (applai.browser.fill_waits).
+    sent_statuses: the Notion statuses that put an old workflow offer in sent, archived otherwise
+      (notion.applied_statuses).
     """
     last_change = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
@@ -309,7 +313,7 @@ def board(
     )
     rows += [
         (
-            _S.CREATED,  # in progress: the old workflow is still handling it
+            _S.SENT if offer.notion_status in sent_statuses else "archived",
             Row(
                 id=None,
                 offer_id=offer.id,
@@ -335,4 +339,5 @@ def board(
         waiting=group(*_WAITING),
         sent=group(_S.SENT),
         dropped=group(_S.DROPPED),
+        archived=group("archived"),
     )

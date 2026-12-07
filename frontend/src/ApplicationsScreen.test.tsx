@@ -22,6 +22,7 @@ const groups = {
   ],
   sent: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent" })],
   dropped: [],
+  archived: [],
 };
 
 async function openScreen(
@@ -47,15 +48,17 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("lists the four groups with their rows, in %s", async (language, words) => {
+  ] as const)("lists the four groups with their rows, your turn first in progress, in %s", async (language, words) => {
     await openScreen(undefined, language);
 
-    for (const [group, count] of [["in_progress", 1], ["waiting", 2], ["sent", 1], ["dropped", 0]] as const) {
+    for (const [group, count] of [["in_progress", 3], ["sent", 1], ["dropped", 0], ["archived", 0]] as const) {
       expect(screen.getByRole("region", { name: fill(words[`applications.group.${group}`], { n: count }) })).toBeTruthy();
     }
-    const waiting = groupNamed(fill(words["applications.group.waiting"], { n: 2 }));
-    const rows = waiting.getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
+    expect(screen.queryByText(/^(En attente de vous|Waiting for you)/)).toBeNull();
+    const rows = groupNamed(fill(words["applications.group.in_progress"], { n: 3 })).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    // the next-step label already says it is the owner's turn: no second mark
+    expect(screen.queryByText(words["applications.your_turn"])).toBeNull();
     const first = within(rows[0] as HTMLElement);
     expect(first.getByRole("heading", { name: "Chef de quai" })).toBeTruthy();
     expect(first.getByText("Brindille Logistique")).toBeTruthy();
@@ -75,9 +78,9 @@ describe("the Applications dashboard", () => {
     ["en", en],
   ] as const)("shows the current step's action on the row and the other actions in a closed menu, in %s", async (language, words) => {
     await openScreen(undefined, language);
-    const waiting = groupNamed(fill(words["applications.group.waiting"], { n: 2 }));
+    const waiting = groupNamed(fill(words["applications.group.in_progress"], { n: 3 }));
     const [drafted, checked] = waiting.getAllByRole("listitem").map((row) => within(row as HTMLElement));
-    const inMenu = (element: HTMLElement) => element.closest("details");
+    const inMenu = (element: HTMLElement) => element.closest("li details");
 
     expect(inMenu(drafted!.getByRole("button", { name: words["correct.open"] }))).toBeNull();
     expect(inMenu(checked!.getByRole("button", { name: words["validation.open"] }))).toBeNull();
@@ -95,7 +98,7 @@ describe("the Applications dashboard", () => {
 
   it("closes the « ⋯ » menu on a click outside it and once an action in it is chosen", async () => {
     await openScreen();
-    const row = within(groupNamed(fill(fr["applications.group.waiting"], { n: 2 })).getAllByRole("listitem")[0] as HTMLElement);
+    const row = within(groupNamed(fill(fr["applications.group.in_progress"], { n: 3 })).getAllByRole("listitem")[0] as HTMLElement);
     const summary = row.getByLabelText(fr["applications.more"]);
     const menu = summary.closest("details") as HTMLDetailsElement;
 
@@ -114,11 +117,36 @@ describe("the Applications dashboard", () => {
   it("keeps the API's order inside a group", async () => {
     await openScreen();
 
-    const titles = groupNamed(fill(fr["applications.group.waiting"], { n: 2 }))
+    const titles = groupNamed(fill(fr["applications.group.in_progress"], { n: 3 }))
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
 
-    expect(titles).toEqual(["Chef de quai", "Analyste logistique"]);
+    expect(titles).toEqual(["Chef de quai", "Analyste logistique", "Assistant douane"]);
+  });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("marks your turn on a row whose next step a blocking cause hides, in %s", async (language, words) => {
+    const blocked = aRow({ state: "drafted", cause: { code: "questions_missing", count: 2 } });
+    await openScreen(applicationsRoutes({ waiting: [blocked], in_progress: groups.in_progress }), language);
+
+    const [mine, agents] = groupNamed(fill(words["applications.group.in_progress"], { n: 2 }))
+      .getAllByRole("listitem")
+      .map((row) => within(row as HTMLElement));
+    expect(mine!.getByText(words["applications.your_turn"])).toBeTruthy();
+    expect(agents!.queryByText(words["applications.your_turn"])).toBeNull();
+  });
+
+  it("keeps in progress and sent open, and folds dropped and archived", async () => {
+    await openScreen();
+
+    const open = Object.fromEntries(
+      screen.getAllByRole("region").map((region) => [region.getAttribute("aria-labelledby"), region.querySelector("details")?.open]),
+    );
+    expect(open).toEqual({
+      "group-in_progress": true, "group-sent": true, "group-dropped": false, "group-archived": false,
+    });
   });
 
   it.each([
@@ -396,15 +424,12 @@ describe("the Applications dashboard", () => {
     const unknown = aRow({ id: 3, offer_id: 3, title: "Cariste", state: "validated", tab_open: null });
     await openScreen(applicationsRoutes({ in_progress: [open], waiting: [closed, unknown] }), language);
 
-    const [inProgress, waiting] = [
-      groupNamed(fill(words["applications.group.in_progress"], { n: 1 })),
-      groupNamed(fill(words["applications.group.waiting"], { n: 2 })),
-    ];
-    expect(inProgress.getByText(words["applications.tab.open"])).toBeTruthy();
-    expect(waiting.getByText(words["applications.tab.closed"])).toBeTruthy();
-    expect(waiting.queryByText(words["applications.tab.open"])).toBeNull();
-    const rows = waiting.getAllByRole("listitem");
-    expect(within(rows[1] as HTMLElement).queryByText(/^(Tab|Onglet) /)).toBeNull();
+    const [closedRow, unknownRow, openRow] = groupNamed(fill(words["applications.group.in_progress"], { n: 3 }))
+      .getAllByRole("listitem")
+      .map((row) => within(row as HTMLElement));
+    expect(openRow!.getByText(words["applications.tab.open"])).toBeTruthy();
+    expect(closedRow!.getByText(words["applications.tab.closed"])).toBeTruthy();
+    expect(unknownRow!.queryByText(/^(Tab|Onglet) /)).toBeNull();
   });
 
   it("shows where the agent filling in Chrome stands on each application, in French", async () => {
@@ -518,9 +543,9 @@ describe("the Applications dashboard", () => {
     expect(formLink.getAttribute("target")).toBe("_blank");
     expect(formLink.getAttribute("rel")).toContain("noopener");
     expect(formLink.getAttribute("rel")).toContain("noreferrer");
-    expect(formLink.closest("details")).toBeNull();
+    expect(formLink.closest("li details")).toBeNull();
     const sentButton = row.getByRole("button", { name: words["applications.sent_outside.open"] });
-    expect(sentButton.closest("details")).toBeNull();
+    expect(sentButton.closest("li details")).toBeNull();
 
     // Pasting a new form URL clears the error; the paste form stays, a created card's form may fail again.
     fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
@@ -1306,7 +1331,7 @@ describe("board auto-refresh and menu placement", () => {
       }),
     );
 
-    const rows = groupNamed(fill(fr["applications.group.waiting"], { n: 2 })).getAllByRole("listitem");
+    const rows = groupNamed(fill(fr["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
     const topMenu = within(rows[0] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
     const bottomMenu = within(rows[1] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
 

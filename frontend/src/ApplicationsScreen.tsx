@@ -106,6 +106,10 @@ export default function ApplicationsScreen({ landing = false, onLanded }: { land
   return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
+// waiting is shown first in in_progress, marked your turn: one group for every unsent step.
+const SHOWN = ["in_progress", "sent", "dropped", "archived"] as const;
+const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
+
 /** Every application in four groups, the latest change first. */
 function Board({
   onCorrect,
@@ -154,7 +158,8 @@ function Board({
   }, [working, reload]);
 
   const [contract, setContract] = useContractChoice();
-  const shown = (group: Group) => groups?.[group].filter((row) => matches(contract, row)) ?? [];
+  const rows = (group: Group) => (!groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress] : groups[group]);
+  const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
 
   return (
     <div className="mx-auto max-w-215 space-y-7">
@@ -165,34 +170,39 @@ function Board({
         </div>
       )}
       {groups &&
-        GROUPS.map((group) => (
-          <section key={group} aria-labelledby={`group-${group}`} className="space-y-3">
-            <h2 id={`group-${group}`} className="text-xl font-semibold">
-              {t(`applications.group.${group}`, { n: shown(group).length })}
-            </h2>
-            {shown(group).length === 0 ? (
-              <p className="text-muted">{t("applications.none")}</p>
-            ) : (
-              <ul className="space-y-3">
-                {shown(group).map((row) => (
-                  <ApplicationRow
-                    key={row.offer_id}
-                    row={row}
-                    extensionConnected={extensionConnected || demo}
-                    onCorrect={onCorrect}
-                    onValidate={onValidate}
-                    onTrace={onTrace}
-                    onStale={reload}
-                    dropping={row.id !== null && row.id === dropping}
-                    onDrop={() => setDropping(row.id)}
-                    onDropEnd={(dropped) => {
-                      setDropping(null);
-                      if (dropped) reload();
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
+        SHOWN.map((group) => (
+          <section key={group} aria-labelledby={`group-${group}`}>
+            <details open={!FOLDED.includes(group)} className="space-y-3">
+              <summary className="cursor-pointer">
+                <h2 id={`group-${group}`} className="inline text-xl font-semibold">
+                  {t(`applications.group.${group}`, { n: shown(group).length })}
+                </h2>
+              </summary>
+              {shown(group).length === 0 ? (
+                <p className="text-muted">{t("applications.none")}</p>
+              ) : (
+                <ul className="space-y-3">
+                  {shown(group).map((row) => (
+                    <ApplicationRow
+                      key={row.offer_id}
+                      row={row}
+                      yourTurn={groups.waiting.includes(row)}
+                      extensionConnected={extensionConnected || demo}
+                      onCorrect={onCorrect}
+                      onValidate={onValidate}
+                      onTrace={onTrace}
+                      onStale={reload}
+                      dropping={row.id !== null && row.id === dropping}
+                      onDrop={() => setDropping(row.id)}
+                      onDropEnd={(dropped) => {
+                        setDropping(null);
+                        if (dropped) reload();
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
+            </details>
           </section>
         ))}
     </div>
@@ -201,6 +211,7 @@ function Board({
 
 function ApplicationRow({
   row,
+  yourTurn,
   extensionConnected,
   onCorrect,
   onValidate,
@@ -211,6 +222,7 @@ function ApplicationRow({
   onDropEnd,
 }: {
   row: Row;
+  yourTurn: boolean;
   extensionConnected: boolean;
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
@@ -275,6 +287,7 @@ function ApplicationRow({
           : cause && t(`applications.cause.${cause}`);
   // The gate the candidate is at, for an application whose next move is theirs.
   const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
+  const showsNext = !hasError && !row.running && next !== undefined; // its "À vous : …" says whose turn
   // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
   const canPaste = id !== null && row.state === "created" && (cause === null || cause === "no_form" || cause === "step_failed");
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
@@ -412,6 +425,7 @@ function ApplicationRow({
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
         <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
       </div>
+      {yourTurn && !showsNext && <span className={`${pill} font-semibold text-link`}>{t("applications.your_turn")}</span>}
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
       {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}
       {state && <span className={pill}>{state}</span>}
@@ -437,7 +451,7 @@ function ApplicationRow({
             : t(`applications.agent.${row.agent_state}`)}
         </span>
       )}
-      {!hasError && !row.running && next &&<span className={`${pill} text-link`}>{next}</span>}
+      {showsNext && <span className={`${pill} text-link`}>{next}</span>}
       {row.reasons.map((reason) => (
         <span key={reason} className={`${pill} text-muted`}>
           {lookup(`reason.${reason}`) ?? reason}

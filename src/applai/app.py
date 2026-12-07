@@ -188,12 +188,14 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
 
 @api.get("/applications")
 def applications(session: _Session, request: Request) -> Board:
-    """The candidate's applications: in progress, waiting for them, sent and dropped."""
+    """The candidate's applications: in progress, waiting for them, sent, dropped and archived."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
     waits = browser.fill_waits(session, request.app.state.data_dir, running)
-    return board(session, LOCAL_USER_ID, browser.open_tabs(request), running, blocked, waits)
+    statuses = notion.applied_statuses(request.app.state.data_dir)
+    tabs = browser.open_tabs(request)
+    return board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
 
 
 @api.get("/applications/{application_id}/trace")
