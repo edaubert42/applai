@@ -7,6 +7,7 @@ ADR 0011 kept the extension's hand-written form capture and filling first, becau
 - The extension keeps the rest: it fetches offer pages (LinkedIn, JobTeaser, Google Jobs) for the form's URL, locks every agent's tab against sending until final validation, watches each locked tab for a confirmation page, and sends after final validation.
 - The hook still holds each agent to its one tab and its form's site (ADR 0011).
 - Sending stays a human decision (ADR 0003): no agent has a tool that sends, and the send authorization, fast apply and autosend are unchanged (ADR 0004, 0012).
+- Amended by [ADR 0014](0014-copilot-fills-the-candidates-tab.md): with copilot, the extension's lock lets the candidate's send through once the agent has filled the form, and ApplAI does not send.
 
 ## Considered options
 
