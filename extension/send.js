@@ -1,7 +1,7 @@
 // Submits an already-open form tab after per-application send authorization (ADR 0003 & ADR 0005).
 // Chrome injects each function alone via executeScript, so every helper stays inside it.
-// Only the filled form's own submit is clicked: its fields are found as fillForm's collect finds
-// them (fill.js), with nothing kept between the two. Fields in several forms, the form with the
+// Only the filled form's own submit is clicked: its fields are found on the page, with nothing kept
+// from the fill. Fields in several forms, the form with the
 // file input when only one has it; fields in no form, the page's only submit. Anything else, or a
 // form with not exactly one submit, clicks nothing; a bookmark or alert control is never clicked.
 export function submitForm(root = document) {

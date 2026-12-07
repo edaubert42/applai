@@ -83,7 +83,7 @@ _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _I
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 _NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
-_MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # as extension/fill.js fills a month
+_MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 _YEAR = re.compile(r"\b[0-9]{4}\b")
 _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a current job
 

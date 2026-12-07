@@ -2,12 +2,10 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, fillForms, readApplyPages, readPages, reportTabs, resumeOnLoad, sendForms, syncLocks, unlockPage } from "./background.js";
-import { fillForm, filledInView } from "./fill.js";
+import { APPLAI, readApplyPages, readPages, reportTabs, sendForms, syncLocks, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
-import { hideOverlay, showOverlay, showSignIn } from "./overlay.js";
-import { signInShown, turnPage, workdayStep } from "./pages.js";
+import { hideOverlay, showOverlay } from "./overlay.js";
 import { isConfirmed, submitForm } from "./send.js";
 
 const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";
@@ -280,404 +278,11 @@ function chromeWith(calls, { status = "complete", fields = FIELDS, groups = [] }
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, args }) =>
-        (func === signInShown && [{ result: false }]) || // no sign-in page: not logged
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: fields }]),
     },
   };
 }
-
-const PLAN = [
-  { field: 0, label: "Nom complet", kind: "fill", value: "Camille Moreau" },
-  { field: 1, label: "CV", kind: "attach", value: "cv" },
-];
-const FILLED = [{ field: 0, value: "Camille Moreau" }, { field: 1, file: "cv.pdf" }];
-
-// open: the tabs of the ApplAI group, as Chrome lists them; focusError: the tab or the window cannot be shown.
-// inView: the first control filled is in the window once the tab is shown (filledInView).
-function fillChromeWith(calls, { status = "complete", filled = FILLED, captureError = false, throws = false, groups = [], noGroups = false, open = [], focusError = false, inView = true } = {}) {
-  const fake = faked(calls, { groups: open.length ? [{ id: 100, windowId: 1, title: "ApplAI" }, ...groups] : groups });
-  let opened = 8;
-  return {
-    runtime: { getManifest: () => manifest },
-    tabGroups: noGroups ? undefined : fake.tabGroups, // as a Chrome without the permission
-    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
-    tabs: {
-      ...fake.tabs,
-      create: async (options) => calls.push(["open", options]) && { id: ++opened, windowId: 1, groupId: -1 },
-      get: async (id) => ({ id, status, windowId: 1, groupId: fake.groupOf(id) }),
-      query: async (where) => (where.active ? [{ id: 1, active: true, windowId: 1 }] : open),
-      update: async (id, props) => {
-        if (focusError && open.some((t) => t.id === id)) throw new Error("no such tab");
-        return calls.push(["update", id, props]) && { id };
-      },
-      captureVisibleTab: async (windowId, opts) => {
-        calls.push(["capture", windowId, opts]);
-        if (captureError) throw new Error("minimized");
-        return "data:image/png;base64,iVBORw0KGgo=";
-      },
-      remove: async (id) => calls.push(["close", id]),
-    },
-    windows: {
-      update: async (id, props) => {
-        if (focusError) throw new Error("no such window");
-        return calls.push(["window", id, props]);
-      },
-    },
-    scripting: {
-      executeScript: async ({ target, func, args }) => {
-        if (func === signInShown) return [{ result: false }]; // no sign-in page: not logged
-        if (func === filledInView) return calls.push(["view", target.tabId]) && [{ result: inView }];
-        if (fake.overlay(target.tabId, func)) return [{ result: null }];
-        calls.push(["run", target, func, args]);
-        if (throws) throw new Error("tab crashed");
-        return [{ result: filled }];
-      },
-    },
-  };
-}
-
-async function fillFormsWith(fills, options = {}) {
-  const calls = [];
-  await fillForms(
-    async (url, init) => {
-      calls.push([url, init]);
-      if (url === `${APPLAI}/api/browser/fills`) return Response.json(fills);
-      if (url.includes("/files/cv")) {
-        return new Response(new Uint8Array([37, 80, 68, 70]), {
-          status: 200,
-          headers: { "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="cv.pdf"' },
-        });
-      }
-      return new Response(null, { status: 204 });
-    },
-    fillChromeWith(calls, options),
-    async () => {},
-  );
-  return plain(calls);
-}
-
-test("fillForms fetches files, fills, captures screenshot, leaves tab open, and posts state", async () => {
-  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
-  assert.equal(calls.some(([kind]) => kind === "close"), false);
-  const run = calls.find(([kind]) => kind === "run");
-  assert.equal(run[2], fillForm);
-  assert.deepEqual(run[3][0], PLAN);
-  assert.equal(run[3][1].cv.name, "cv.pdf");
-  assert.equal(run[3][1].cv.base64, Buffer.from("%PDF").toString("base64"));
-  assert.deepEqual(calls.filter(([k]) => k === "update" || k === "capture"), [
-    ["update", 9, { active: true }], ["capture", 1, { format: "png" }], ["update", 1, { active: true }],
-  ]);
-  assert.deepEqual(calls.at(-1), [
-    `${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED, screenshot: "iVBORw0KGgo=" }) },
-  ]);
-});
-
-const OPEN_TAB = { id: 7, windowId: 3, groupId: 100, url: `${LEVER}/` }; // a trailing slash is the same form
-const RESUME = [{ application_id: 12, url: LEVER, actions: PLAN, again: true }];
-
-test("resuming a form whose tab is open in the group makes it active and focuses its window, filling nothing", async () => {
-  const calls = await fillFormsWith(RESUME, { open: [{ id: 6, windowId: 3, groupId: 100, url: "https://jobs.lever.co/other" }, OPEN_TAB] });
-
-  assert.deepEqual(calls.filter(([k]) => ["open", "close", "run", "capture", "update", "window"].includes(k)), [
-    ["update", 7, { active: true }], ["window", 3, { focused: true }],
-  ]);
-  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/brought-forward`, { ...SENT, body: "{}" }]);
-});
-
-test("a tab outside the ApplAI group is not the form's tab: resuming fills in a new tab", async () => {
-  const calls = await fillFormsWith(RESUME, { open: [{ ...OPEN_TAB, groupId: -1 }, { id: 8, windowId: 3, groupId: 100, url: "https://jobs.lever.co/other" }] });
-
-  assert.equal(calls.filter(([k]) => k === "open").length, 1);
-  assert.equal(calls.at(-1)[0], `${APPLAI}/api/browser/fills/12`);
-});
-
-test("resuming a form whose tab is closed fills it in a new tab, which is active and focused once filled", async () => {
-  const calls = await fillFormsWith(RESUME);
-
-  assert.deepEqual(calls.filter(([k]) => k === "open"), [["open", { url: LEVER, active: false }]]);
-  assert.equal(calls.some(([k]) => k === "close"), false);
-  assert.deepEqual(calls.filter(([k]) => k === "update" || k === "capture" || k === "window").slice(-3), [
-    ["update", 1, { active: true }], ["update", 9, { active: true }], ["window", 1, { focused: true }],
-  ]);
-  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12`, { ...SENT, body: JSON.stringify({ fields: FILLED, screenshot: "iVBORw0KGgo=" }) }]);
-});
-
-test("a first fill leaves its tab where it is: neither active nor focused", async () => {
-  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
-
-  assert.deepEqual(calls.filter(([k]) => k === "window"), []);
-});
-
-test("a tab that cannot be shown is reported as a failure, and opens no second tab", async () => {
-  const calls = await fillFormsWith(RESUME, { open: [OPEN_TAB], focusError: true });
-
-  assert.equal(calls.some(([k]) => k === "open" || k === "run"), false);
-  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_filled" }) }]);
-});
-
-test("a filled new tab that cannot be shown is still reported as filled, so a retry never opens another", async () => {
-  const calls = await fillFormsWith(RESUME, { focusError: true });
-
-  assert.equal(calls.filter(([k]) => k === "open").length, 1);
-  assert.equal(calls.at(-1)[0], `${APPLAI}/api/browser/fills/12`);
-});
-
-test("a form that does not load when resuming is reported, and its new tab closed", async () => {
-  const calls = await fillFormsWith(RESUME, { status: "loading" });
-
-  assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]);
-  assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
-});
-
-const NO_SCREENSHOT = { ...SENT, body: JSON.stringify({ reason: "no_screenshot" }) };
-
-test("the screenshot is taken once the first filled control is in view, and of the tab shown", async () => {
-  const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
-
-  assert.deepEqual(calls.filter(([k]) => ["run", "update", "view", "capture"].includes(k)).map(([k, ...rest]) => k === "run" ? "fill" : k), [
-    "fill", "update", "view", "capture", "update",
-  ]);
-  assert.deepEqual(calls.find(([k]) => k === "view"), ["view", 9]);
-});
-
-const NOT_FILLED = { ...SENT, body: JSON.stringify({ reason: "not_filled" }) };
-
-test("a fill that enters no field is reported as not_filled, never no_screenshot, and its tab is closed", async () => {
-  for (const fills of [[{ application_id: 12, url: LEVER, actions: PLAN }], RESUME]) {
-    const calls = await fillFormsWith(fills, { filled: [] });
-
-    assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NOT_FILLED]);
-    assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
-    assert.equal(calls.some(([k]) => k === "capture"), false); // nothing to photograph
-    assert.deepEqual(calls.filter(([k]) => k === "close"), [["close", 9]]); // nothing filled: nothing to check
-  }
-});
-
-test("a fill that entered fields but is not photographed is reported as no_screenshot and posts no form", async () => {
-  for (const options of [{ inView: false }, { captureError: true }]) {
-    const calls = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], options);
-
-    assert.deepEqual(calls.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
-    assert.equal(calls.some(([url]) => url === `${APPLAI}/api/browser/fills/12`), false);
-  }
-  const again = await fillFormsWith(RESUME, { inView: false });
-  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/fills/12/failure`, NO_SCREENSHOT]);
-});
-
-test("a form filled but not photographed keeps its tab, in the ApplAI group, for the candidate to check", async () => {
-  for (const options of [{ inView: false }, { captureError: true }]) {
-    const calls = []; // raw: fillFormsWith drops the group marks
-    const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
-      ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
-      : new Response(null, { status: 204 }));
-    await fillForms(fetch, fillChromeWith(calls, options), async () => {});
-
-    assert.equal(calls.some(([k]) => k === "close"), false);
-    assert.deepEqual(calls.filter(([k]) => k === "group").map(([, , tabIds]) => tabIds), [[9]]);
-  }
-});
-
-test("a retry after a form filled but not photographed fills a new tab, never the same tab twice", async () => {
-  const calls = [];
-  const stored = new Map(); // what the extension keeps between two asks
-  const chrome = fillChromeWith(calls, { captureError: true });
-  chrome.storage.local = {
-    get: async (key) => (stored.has(key) ? { [key]: stored.get(key) } : {}),
-    set: async (items) => Object.entries(items).forEach(([key, value]) => stored.set(key, value)),
-    remove: async (key) => stored.delete(key),
-  };
-  const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
-    ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
-    : new Response(null, { status: 204 }));
-
-  await fillForms(fetch, chrome, async () => {});
-  await fillForms(fetch, chrome, async () => {});
-
-  assert.deepEqual(calls.filter(([k]) => k === "open").length, 2);
-  const filledIn = calls.filter(([k, target, func]) => k === "run" && func === fillForm).map(([, target]) => target.tabId);
-  assert.deepEqual(filledIn, [9, 10]);
-});
-
-test("a tab kept at a sign-in page, filled but not photographed, is not reused by the retry", async () => {
-  const calls = [];
-  const stored = new Map([["page-tab:12", { tabId: 7, page: 1 }]]); // the candidate signed in there
-  const chrome = fillChromeWith(calls, { captureError: true });
-  chrome.storage.local = {
-    get: async (key) => (stored.has(key) ? { [key]: stored.get(key) } : {}),
-    set: async (items) => Object.entries(items).forEach(([key, value]) => stored.set(key, value)),
-    remove: async (key) => stored.delete(key),
-  };
-  const fetch = async (url) => (url === `${APPLAI}/api/browser/fills`
-    ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }])
-    : new Response(null, { status: 204 }));
-
-  await fillForms(fetch, chrome, async () => {});
-  await fillForms(fetch, chrome, async () => {});
-
-  const filledIn = calls.filter(([k, , func]) => k === "run" && func === fillForm).map(([, target]) => target.tabId);
-  assert.deepEqual(filledIn, [7, 9]);
-  assert.equal(calls.some(([k]) => k === "close"), false);
-});
-
-test("fillForms reports load or host errors", async () => {
-  const outside = await fillFormsWith([{ application_id: 13, url: "https://jobs.example.org/apply", actions: PLAN }]);
-  assert.deepEqual(outside, [
-    [`${APPLAI}/api/browser/fills`, ASKED],
-    [`${APPLAI}/api/browser/fills/13/failure`, { ...SENT, body: JSON.stringify({ reason: "not_allowed" }) }],
-  ]);
-  const loading = await fillFormsWith([{ application_id: 14, url: LEVER, actions: PLAN }], { status: "loading" });
-  assert.deepEqual(loading.at(-1), [`${APPLAI}/api/browser/fills/14/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
-});
-
-test("a failed fill closes its tab: a timeout reports not_loaded, a throwing script not_filled", async () => {
-  const loading = await fillFormsWith([{ application_id: 14, url: LEVER, actions: PLAN }], { status: "loading" });
-  assert.deepEqual(loading.filter(([k]) => k === "close"), [["close", 9]]);
-  assert.deepEqual(loading.at(-1), [`${APPLAI}/api/browser/fills/14/failure`, { ...SENT, body: JSON.stringify({ reason: "not_loaded" }) }]);
-
-  const throwing = await fillFormsWith([{ application_id: 15, url: LEVER, actions: PLAN }], { throws: true });
-  assert.deepEqual(throwing.filter(([k]) => k === "close"), [["close", 9]]);
-  assert.deepEqual(throwing.at(-1), [`${APPLAI}/api/browser/fills/15/failure`, { ...SENT, body: JSON.stringify({ reason: "not_filled" }) }]);
-});
-
-// A form at one URL whose pages a tab turns: turns[page] is what turnPage finds there ("next",
-// "final" or "none"); a page in stuck does not change when its button is clicked.
-// A tab in signIn shows a Workday sign-in page; Workday's progress bar shows the page a tab is at.
-function pagedChrome(calls, { turns = { 1: "next", 2: "next", 3: "final" }, stuck = [], open = {}, stored = {}, signIn = [], blind = false } = {}) {
-  const at = new Map(Object.entries(open).map(([id, page]) => [Number(id), page])); // tab -> page shown
-  let opened = 9;
-  return {
-    runtime: { getManifest: () => manifest },
-    tabGroups: undefined, // grouping is tested above
-    tabs: {
-      create: async (options) => calls.push(["open", options]) && at.set(++opened, 1) && { id: opened, windowId: 1 },
-      get: async (id) => { if (!at.has(id)) throw new Error("No tab"); return { id, status: "complete", windowId: 1 }; },
-      remove: async (id) => calls.push(["close", id]) && at.delete(id),
-      query: async () => [],
-      update: async () => ({}),
-      captureVisibleTab: async () => "data:image/png;base64,iVBORw0KGgo=",
-    },
-    storage: { local: {
-      get: async (key) => ({ [key]: stored[key] }),
-      set: async (items) => Object.assign(stored, items),
-      remove: async (key) => delete stored[key],
-    } },
-    scripting: {
-      executeScript: async ({ target: { tabId }, func, args = [] }) => {
-        const page = at.get(tabId);
-        if (func === readForm) return [{ result: [{ label: `Page ${page}`, type: "text", required: true, options: [] }] }];
-        if (func === fillForm) return calls.push(["fill", tabId, page]) && [{ result: [{ field: 0, value: "Lyon" }] }];
-        if (func === signInShown) return [{ result: signIn.includes(tabId) }];
-        if (func === filledInView) return [{ result: !blind }];
-        if (func === workdayStep) return [{ result: page }];
-        if (func === showSignIn) return calls.push(["sign in here", tabId]) && [{ result: null }];
-        if (func !== turnPage) return [{ result: null }]; // the frame
-        const found = turns[page] ?? "none";
-        if (found === "next" && args[0] && !stuck.includes(page)) at.set(tabId, page + 1);
-        return [{ result: found }];
-      },
-    },
-  };
-}
-
-const CITY = [{ field: 0, label: "Ville", kind: "fill", value: "Lyon" }];
-
-async function pagedWith(loop, asked, options, status = 204) {
-  const calls = [];
-  await loop(async (url, init) => {
-    calls.push([url, init]);
-    if (url === `${APPLAI}/api/browser/fills`) return Response.json(asked);
-    if (status === null) throw new Error("ApplAI stopped");
-    return new Response(null, { status });
-  }, pagedChrome(calls, options), async () => {});
-  return calls;
-}
-
-test("a page filled and turned is reported with its number; the final page with its screenshot", async () => {
-  const stored = { "page-tab:4": { tabId: 9, page: 1 } };
-  const first = await pagedWith(fillForms, [{ application_id: 4, url: LEVER, page: 1, actions: CITY }], { open: { 9: 1 }, stored });
-  const turned = structuredClone(stored);
-  stored["page-tab:4"].page = 3;
-  const final = await pagedWith(fillForms, [{ application_id: 4, url: LEVER, page: 3, actions: CITY }], { open: { 9: 3 }, stored });
-
-  const filled = [{ field: 0, value: "Lyon" }];
-  assert.deepEqual(first.slice(1), [
-    ["fill", 9, 1],
-    [`${APPLAI}/api/browser/fills/4`, { ...SENT, body: JSON.stringify({ fields: filled, page: 1 }) }],
-  ]);
-  assert.deepEqual(final.at(-1), [`${APPLAI}/api/browser/fills/4`, {
-    ...SENT, body: JSON.stringify({ fields: filled, screenshot: "iVBORw0KGgo=", page: 3, final: true }),
-  }]);
-  assert.deepEqual(turned, { "page-tab:4": { tabId: 9, page: 2 } }); // the tab shows page 2
-  assert.equal(final.some(([kind]) => kind === "close"), false); // Send uses it (ADR 0003)
-});
-
-test("a final page seen with no filled control is posted without screenshot, and ApplAI's refusal is not overwritten", async () => {
-  const stored = { "page-tab:4": { tabId: 9, page: 3 } };
-  const asked = [{ application_id: 4, url: LEVER, page: 3, actions: CITY }];
-  const calls = await pagedWith(fillForms, asked, { open: { 9: 3 }, stored, blind: true }, 422);
-
-  assert.deepEqual(calls.slice(1).filter(([url]) => url.startsWith(APPLAI)).map(([url, init]) => [url, init.body]), [
-    [`${APPLAI}/api/browser/fills/4`, JSON.stringify({ fields: [{ field: 0, value: "Lyon" }], page: 3, final: true })],
-  ]); // the server decides: it records no_screenshot itself, and none is asked for a draft
-});
-
-test("a page turn that fails is reported as not_turned, and its tab stays open on that page", async () => {
-  for (const options of [{ turns: { 1: "none" } }, { stuck: [1] }]) {
-    const stored = { "page-tab:4": { tabId: 9, page: 1 } };
-    const calls = await pagedWith(fillForms, [{ application_id: 4, url: LEVER, page: 1, actions: CITY }], { ...options, open: { 9: 1 }, stored });
-
-    assert.deepEqual(calls.slice(1), [
-      ["fill", 9, 1],
-      [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "not_turned" }) }],
-    ]);
-    assert.deepEqual(stored, { "page-tab:4": { tabId: 9, page: 1 } });
-  }
-});
-
-test("a retry fills from the page its tab shows; with the tab closed, from page 1, refilling nothing", async () => {
-  const fill = [{ application_id: 4, url: LEVER, page: 2, actions: CITY }];
-  const kept = await pagedWith(fillForms, fill, { open: { 9: 2 }, stored: { "page-tab:4": { tabId: 9, page: 2 } } });
-  const closed = await pagedWith(fillForms, fill, { stored: { "page-tab:4": { tabId: 9, page: 2 } } });
-
-  assert.deepEqual(kept.filter(([kind]) => ["open", "fill"].includes(kind)), [["fill", 9, 2]]);
-  assert.deepEqual(closed.filter(([kind]) => ["open", "fill"].includes(kind)), [
-    ["open", { url: LEVER, active: false }],
-    ["fill", 10, 2], // page 1 is turned, not filled again
-  ]);
-  assert.equal(closed.at(-1)[0], `${APPLAI}/api/browser/fills/4`);
-});
-
-const WORKDAY = "https://ormeau.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data-engineer_R-0042/apply/applyManually";
-
-test("a Workday sign-in page met by a fill fills nothing and keeps its tab, with a note", async () => {
-  const fill = [{ application_id: 4, url: WORKDAY, page: 2, actions: CITY }];
-  const stored = { "page-tab:4": { tabId: 9, page: 2 } };
-  const calls = await pagedWith(fillForms, fill, { open: { 9: 2 }, stored, signIn: [9] });
-  const single = await pagedWith(fillForms, [{ ...fill[0], page: undefined }], { signIn: [10] });
-
-  assert.deepEqual(calls.slice(1), [
-    ["sign in here", 9],
-    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
-  ]);
-  assert.deepEqual(single.slice(1), [
-    ["open", { url: WORKDAY, active: false }],
-    ["sign in here", 10],
-    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
-  ]);
-});
-
-test("a retry on Workday resumes at its progress bar's step: an earlier one turned, a later one not_turned", async () => {
-  const fill = (page) => [{ application_id: 4, url: WORKDAY, page, actions: CITY }];
-  const stale = () => ({ "page-tab:4": { tabId: 9, page: 1 } }); // before the candidate signed in
-  const earlier = await pagedWith(fillForms, fill(3), { open: { 9: 2 }, stored: stale() });
-  const later = await pagedWith(fillForms, fill(2), { open: { 9: 3 }, stored: stale(), turns: { 3: "next" } });
-
-  assert.deepEqual(earlier.slice(1, -1), [["fill", 9, 3]]); // step 2 turned once, never filled
-  assert.deepEqual(later.slice(1), [
-    [`${APPLAI}/api/browser/fills/4/failure`, { ...SENT, body: JSON.stringify({ reason: "not_turned" }) }],
-  ]);
-});
 
 function fakeDom({ text = "Formulaire", href = LEVER } = {}) {
   return { defaultView: { location: { href } }, body: { textContent: text } };
@@ -722,7 +327,6 @@ async function sendFormsWith(
     },
     scripting: {
       executeScript: async ({ target, func, args }) =>
-        (func === signInShown && [{ result: false }]) ||
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func]) && (func === readForm ? read(args)
           : submit instanceof Error && func === submitForm ? Promise.reject(submit)
@@ -838,34 +442,11 @@ const firstOf = (log, kind) => log.findIndex(([k]) => k === kind);
 const IN_GROUP = [{ id: 100, windowId: 1, title: "ApplAI", color: "green" }];
 const TAB = { id: 7, url: LEVER, status: "complete", windowId: 1 };
 
-// The calls of these kinds in order, each as a short label: "overlay show", "run fillForm", "close".
+// The calls of these kinds in order, each as a short label: "overlay show", "run readForm", "close".
 function steps(log, kinds) {
   const label = ([kind, , third]) => (kind === "run" ? `run ${third.name}` : kind === "overlay" ? `overlay ${third}` : kind);
   return log.filter(([kind]) => kinds.includes(kind)).map(label);
 }
-
-test("a form fill adds its tab to a group titled ApplAI, a second tab in the window joins the same group", async () => {
-  const { log } = await fillFormsWith([
-    { application_id: 12, url: LEVER, actions: PLAN },
-    { application_id: 13, url: LEVER, actions: PLAN },
-  ]);
-
-  assert.deepEqual(grouping(log), [
-    ["group", 100, [9], { windowId: 1 }],
-    ["group-update", 100, APPLAI_GROUP],
-    ["group", 100, [10], undefined],
-  ]);
-  assert.ok(firstOf(log, "group") < firstOf(log, "run"), "grouped before it is filled");
-});
-
-test("a tab group that cannot be made never stops a fill", async () => {
-  const { log } = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }], { noGroups: true });
-
-  assert.deepEqual(log.at(-1), [
-    `${APPLAI}/api/browser/fills/12`,
-    { ...SENT, body: JSON.stringify({ fields: FILLED, screenshot: "iVBORw0KGgo=" }) },
-  ]);
-});
 
 test("sendForms puts back into the group a tab that is not in it, before it submits", async () => {
   const { log } = await sendFormsWith([{ application_id: 30, url: LEVER }], { tabs: [{ ...TAB, groupId: -1 }], groups: IN_GROUP });
@@ -881,21 +462,6 @@ test("sendForms leaves a tab already in the group alone, and makes the group whe
 
   assert.deepEqual(grouping(inside.log), []);
   assert.deepEqual(grouping(none.log), [["group", 100, [7], { windowId: 1 }], ["group-update", 100, APPLAI_GROUP]]);
-});
-
-test("a fill shows the frame before fillForm runs and removes it before the screenshot", async () => {
-  const { log } = await fillFormsWith([{ application_id: 12, url: LEVER, actions: PLAN }]);
-
-  assert.deepEqual(steps(log, ["overlay", "run", "update", "capture"]), [
-    "overlay show", "run fillForm", "overlay hide", "update", "capture", "update",
-  ]);
-  assert.deepEqual(log.filter(([k]) => k === "overlay").map(([, tabId]) => tabId), [9, 9]);
-});
-
-test("a fill that throws removes the frame, then closes the tab", async () => {
-  const { log } = await fillFormsWith([{ application_id: 15, url: LEVER, actions: PLAN }], { throws: true });
-
-  assert.deepEqual(steps(log, ["overlay", "run", "close"]), ["overlay show", "run fillForm", "overlay hide", "close"]);
 });
 
 test("sendForms shows the frame while it submits, and removes it whether or not the click went through", async () => {
@@ -947,50 +513,6 @@ test("reportTabs survives a post that fails or is refused", async () => {
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: null });
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: 422 });
 });
-
-test("a sign-in page on any site, not only Workday, is reported and its tab kept, by a fill", async () => {
-  const fill = await pagedWith(fillForms, [{ application_id: 5, url: LEVER, actions: CITY }], { signIn: [10] });
-
-  assert.deepEqual(fill.slice(1), [
-    ["open", { url: LEVER, active: false }],
-    ["sign in here", 10],
-    [`${APPLAI}/api/browser/fills/5/failure`, { ...SENT, body: JSON.stringify({ reason: "sign_in_needed" }) }],
-  ]);
-});
-
-test("a single-page fill keeps its sign-in tab and the retry reuses it, filling once", async () => {
-  const stored = {};
-  const asked = [{ application_id: 4, url: LEVER, actions: CITY }];
-  const first = await pagedWith(fillForms, asked, { stored, signIn: [10] });
-  const kept = structuredClone(stored);
-  const retry = await pagedWith(fillForms, asked, { stored, open: { 10: 1 } });
-
-  assert.deepEqual(first.filter(([k]) => k === "close"), []);
-  assert.deepEqual(kept, { "page-tab:4": { tabId: 10, page: 1 } });
-  assert.deepEqual(retry.filter(([k]) => k === "open" || k === "close"), []); // no new tab
-  assert.equal(retry.filter(([k]) => k === "fill").length, 1);
-  assert.deepEqual(stored, {}); // the tab is now the filled form
-});
-
-test("a kept tab that finishes loading without a sign-in page reports it and resumes; with one, or loading, not", async () => {
-  const run = async (info, signIn) => {
-    const done = [];
-    const browser = {
-      storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 }, other: 1 }) } },
-      scripting: { executeScript: async () => [{ result: signIn }] },
-    };
-    const fetch = async (url, options) => done.push([url, options.method]) && new Response(null, { status: 204 });
-    await resumeOnLoad(10, info, browser, async () => done.push("resume"), fetch);
-    await resumeOnLoad(11, info, browser, async () => done.push("resume"), fetch); // not a kept tab
-    return done;
-  };
-
-  // ApplAI serves the paused capture or fill again only once told; the round then asks for it.
-  assert.deepEqual(await run({ status: "complete" }, false), [[`${APPLAI}/api/browser/signed-in/4`, "POST"], "resume"]);
-  assert.deepEqual(await run({ status: "complete" }, true), []);
-  assert.deepEqual(await run({ status: "loading" }, false), []);
-});
-
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
 // real listeners are registered. asked lists the ApplAI paths the worker fetched; reloads, each
 // chrome.runtime.reload() it called.
@@ -1021,7 +543,7 @@ async function startWorker(held) {
   };
   globalThis.fetch = async (url) => {
     asked.push(url.replace(APPLAI, ""));
-    if (url === `${APPLAI}/api/browser/fills` && held) await held;
+    if (url === `${APPLAI}/api/browser/locks` && held) await held;
     return Response.json([]);
   };
   await import(`./background.js?worker=${started++}`);
@@ -1031,15 +553,15 @@ async function startWorker(held) {
 
 const PAGE = { url: `${APPLAI}/` };
 const WAKE = { type: "applai-wake" };
-const fillsAsked = (worker) => worker.asked.filter((path) => path === "/api/browser/fills").length;
+const locksAsked = (worker) => worker.asked.filter((path) => path === "/api/browser/locks").length;
 
-test("a wake from ApplAI's page runs a round of fills at once: forms filled, nothing else", async () => {
+test("a wake from ApplAI's page runs syncLocks at once, never a send", async () => {
   const worker = await startWorker();
   try {
     worker.listeners.message(WAKE, PAGE);
     await worker.settle();
 
-    assert.deepEqual(worker.asked, ["/api/browser/fills"]);
+    assert.deepEqual(worker.asked, ["/api/browser/locks"]);
   } finally { worker.done(); }
 });
 
@@ -1052,13 +574,13 @@ test("a wake while a round runs starts nothing twice, and the next one runs once
     worker.listeners.message(WAKE, PAGE);
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
-    assert.equal(fillsAsked(worker), 1);
+    assert.equal(locksAsked(worker), 1);
 
     release();
     await worker.settle();
     worker.listeners.message(WAKE, PAGE);
     await worker.settle();
-    assert.equal(fillsAsked(worker), 2);
+    assert.equal(locksAsked(worker), 2);
   } finally { worker.done(); }
 });
 
@@ -1072,18 +594,18 @@ test("a round still running after 5 min no longer blocks the next one", async ()
     mock.timers.tick(5 * 60_000 - 1);
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
-    assert.equal(fillsAsked(worker), 1);
+    assert.equal(locksAsked(worker), 1);
 
     mock.timers.tick(1);
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
-    assert.equal(fillsAsked(worker), 2);
+    assert.equal(locksAsked(worker), 2);
 
     release(); // both rounds end: the lock is free once the newer one has ended
     await worker.settle();
     worker.listeners.message(WAKE, PAGE);
     await worker.settle();
-    assert.equal(fillsAsked(worker), 3);
+    assert.equal(locksAsked(worker), 3);
   } finally { mock.timers.reset(); worker.done(); }
 });
 
@@ -1094,7 +616,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/pages", "/api/browser/apply-links", "/api/browser/fills",
+      "/api/browser/pages", "/api/browser/apply-links",
       "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
   } finally { worker.done(); }
@@ -1118,7 +640,7 @@ test("a wake that does not come from ApplAI's page, or carries anything, starts 
   } finally { worker.done(); }
 });
 
-test("a wake while ApplAI is stopped fills nothing, and the next wake runs again", async () => {
+test("a wake while ApplAI is stopped locks nothing, and the next wake runs again", async () => {
   const worker = await startWorker();
   const fetch = globalThis.fetch;
   try {
@@ -1130,8 +652,8 @@ test("a wake while ApplAI is stopped fills nothing, and the next wake runs again
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/fills", // refused: ApplAI is stopped
-      "/api/browser/fills", // the next wake runs a whole round again
+      "/api/browser/locks", // refused: ApplAI is stopped
+      "/api/browser/locks", // the next wake runs again
     ]);
   } finally { worker.done(); }
 });
@@ -1273,7 +795,6 @@ test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's versi
   const ok = (body) => new Response(body, { status: body ? 200 : 204 });
   await readPages(record(async (u) => (u.endsWith("/pages") ? Response.json([{ offer_id: 7, url: OFFER }]) : ok(u.startsWith(APPLAI) ? null : "<html>offer</html>"))), chrome, async () => {});
   await readApplyPages(record(async (u) => (u.endsWith("/apply-links") ? Response.json([{ application_id: 3, url: LINKEDIN }]) : ok(u.startsWith(APPLAI) ? null : "<html>li</html>"))), chrome);
-  await fillForms(record(async (u) => (u.endsWith("/fills") ? Response.json([{ application_id: 12, url: LEVER, actions: PLAN }]) : u.includes("/files/cv") ? ok(new Uint8Array([37, 80, 68, 70])) : ok(null))), fillChromeWith([], {}), async () => {});
   const fake = faked([], {});
   await sendForms(record(async (u) => (u.endsWith("/sends") ? Response.json([{ application_id: 22, url: LEVER }]) : ok(null))), {
     ...chrome, ...fake, storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
@@ -1281,11 +802,10 @@ test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's versi
     scripting: { executeScript: async ({ func }) => [{ result: func === isConfirmed ? true : { ok: true, beforeText: "Form" } }] },
   }, async () => {}, new Map());
   await reportTabs(record(async () => ok(null)), { ...chrome, tabGroups: { query: async () => IN_GROUP }, tabs: { query: async () => [{ id: 1, url: LEVER, groupId: 100 }] } });
-  await resumeOnLoad(10, { status: "complete" }, { ...chrome, storage: { local: { get: async () => ({ "page-tab:4": { tabId: 10, page: 1 } }) } }, scripting: { executeScript: async () => [{ result: false }] } }, async () => {}, record(async () => ok(null)));
 
   const applaiCalls = seen.filter(([u]) => u.startsWith(APPLAI));
   const externalCalls = seen.filter(([u]) => !u.startsWith(APPLAI));
-  assert.ok(applaiCalls.some(([u]) => u.includes("/files/cv")) && applaiCalls.some(([u]) => u.includes("/signed-in/")) && externalCalls.length >= 2);
+  assert.ok(applaiCalls.some(([u]) => u.includes("/sends")) && externalCalls.length >= 2);
   for (const [url, version] of applaiCalls) assert.equal(version, manifest.version, url);
   for (const [url, version] of externalCalls) assert.equal(version, undefined, url);
 });

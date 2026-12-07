@@ -6,9 +6,9 @@
 // list (aria-controls) read as it loads (a search-select ArrowDown did not open within a second is
 // pressed and clicked, as Greenhouse's open on the mouse), then closed with Escape; a file input
 // alone in its fieldset or group is named by it, not by its button; never a button whose own label
-// holds a send word, and any submit the click starts is cancelled, as turnPage does (ADR 0003).
+// holds a send word, and any submit the click starts is cancelled, as the lock does (ADR 0003, 0011).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
-// With values, each field also gives what it shows, as fillForm reports it (fill.js): its value,
+// With values, each field also gives what it shows: its value,
 // a file input its file name; read before a send (background.js), with open false: no click.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
 // fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
@@ -19,12 +19,12 @@ export async function readForm(root, open = true, values = false) {
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what ApplAI accepts (applai.browser.FormField)
   const MAX_TEXT = 20000; // of a value (applai.browser.FieldShown)
-  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as turnPage's (pages.js)
+  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as lock.js's
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
   const KEY_WITHIN_MS = 1000; // a search-select's wait for ArrowDown before it is clicked
   // A captcha's response field is the captcha's, never a question: named or with the id of one
-  // of its responses, or inside an element send.js's CAPTCHA selector matches (fill.js: the same).
+  // of its responses, or inside an element send.js's CAPTCHA selector matches.
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
   const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
@@ -84,7 +84,7 @@ export async function readForm(root, open = true, values = false) {
   const listOf = ({ node, input }) =>
     root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
   const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
-  // A click as turnPage's: never on an element whose own label holds a send word, and any submit
+  // A click is never on an element whose own label holds a send word, and any submit
   // it starts cancelled (ADR 0003).
   const click = (el, pressed = false) => {
     if (!shown(el) || [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
@@ -155,7 +155,7 @@ export async function readForm(root, open = true, values = false) {
     }
   }
   // A field's section: the closest section around it that is an add button's, named by its
-  // legend, aria-label or labelledby, else its first heading, as fill.js names it; else null.
+  // legend, aria-label or labelledby, else its first heading; else null.
   const holders = new Set(adds().map((b) => b.closest(SECTION)));
   const nameOf = (section) => (words(section.querySelector(":scope > legend")) || named(section) ||
     words(section.querySelector("h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
@@ -184,7 +184,7 @@ export async function readForm(root, open = true, values = false) {
 
   const clean = (label, control) =>
     (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
-  // What a control shows, as fill.js's report reads it: it only reads properties.
+  // What a control shows: it only reads properties.
   const shownValue = (control, widget, type, label) => {
     const text = (value) => ({ value: value === null ? null : String(value ?? "").slice(0, MAX_TEXT) });
     if (widget) return text(widget.input ? widget.input.value : words(widget.node));
