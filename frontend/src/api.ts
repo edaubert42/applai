@@ -481,6 +481,14 @@ export interface Health {
   demo: boolean;
 }
 
+/** GET /api/cv: the contract is the profile's word for it. */
+export interface CvParams {
+  title: string;
+  contract: "permanent" | "internship" | "apprenticeship";
+  lang: "fr" | "en";
+  photo: boolean;
+}
+
 export const api = {
   health: () => request<Health>("GET", "/api/health"),
   cards: (view: View) => request<Card[]>("GET", `/api/review?view=${view}`),
@@ -519,6 +527,14 @@ export const api = {
    * authorization still missing from the state the screen shows; a refusal's detail is a message code. */
   validateAndAuthorize: (id: number, state: string, corrected_fields: string[]) =>
     requestEmpty("POST", `/api/applications/${id}/validate-and-authorize`, state === "reviewed" ? { state, corrected_fields } : { state }),
+  /** A CV made for this title, contract, language and photo choice: the PDF and its file name. */
+  generateCv: async (params: CvParams): Promise<{ blob: Blob; name: string }> => {
+    const path = `/api/cv?${new URLSearchParams({ ...params, photo: String(params.photo) })}`;
+    const response = await fetch(path);
+    if (!response.ok) throw new ApiError("GET", path, response.status, await detailOf(response));
+    const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "CV.pdf";
+    return { blob: await response.blob(), name };
+  },
   fillAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/fill-again`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
   /** Record a send the candidate already made outside ApplAI: ApplAI sends nothing. */

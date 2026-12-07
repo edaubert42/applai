@@ -151,7 +151,7 @@ describe("the Settings page", () => {
     expect(language.map((button) => button.textContent)).toEqual([fr["language.fr"], fr["language.en"]]);
     expect(language.map(pressed)).toEqual(["true", "false"]);
     expect(main.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.rules.add"],
+      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.rules.add"], fr["settings.cv.download"],
     ]);
     expect(main.queryAllByRole("link")).toEqual([]);
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);

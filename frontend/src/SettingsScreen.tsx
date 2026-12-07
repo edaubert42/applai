@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
+import CvGenerate from "./CvGenerate";
 import ReloadExtension from "./ReloadExtension";
 import { ServiceLogo } from "./ServiceLogo";
 import { modelName, serviceHint, serviceName } from "./service-state";
@@ -34,6 +35,7 @@ export default function SettingsScreen() {
     <div className="mx-auto max-w-215 space-y-7">
       <Preferences />
       <WritingRules hideLoadError={failed} />
+      <CvGenerate />
       {failed && <p role="alert" className="text-minus">{t("settings.error")}</p>}
       {services &&
         CATEGORIES.map((category) => (
