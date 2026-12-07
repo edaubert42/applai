@@ -2,7 +2,6 @@
 through Claude in Chrome (ADR 0011), in the real app; the models are mocked, the hook is real."""
 
 import json
-import re
 import shlex
 import subprocess
 import threading
@@ -768,13 +767,14 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFD", text).encode("ascii", "ignore").decode().lower()
 
 
-def test_the_reader_says_sign_in_on_the_signs_the_extension_knows_and_captcha_not_no_form():
-    pages = (Path(__file__).parents[1] / "extension" / "pages.js").read_text(encoding="utf-8")
-    found = re.search(r"const SIGN_IN = (\[[^\]]*\]);", pages)
-    assert found is not None
-    signs: list[str] = json.loads(found[1])
+SIGN_IN_SIGNS = [
+    "creer un compte", "connexion", "se connecter", "sign in", "log in", "create account",
+]  # fmt: skip
+
+
+def test_the_reader_says_sign_in_on_the_usual_signs_and_captcha_not_no_form():
     prompt = _fold(form_reader.SYSTEM_PROMPT)
-    assert signs and [sign for sign in signs if sign not in prompt] == []
+    assert [sign for sign in SIGN_IN_SIGNS if sign not in prompt] == []
     assert "visible password field" in prompt
     assert all(f'"{code}"' in prompt for code in ("sign_in", "captcha", "no_form"))
 

@@ -79,12 +79,12 @@ class FormField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=MAX_LABEL)
-    # month: filled MM/YYYY (extension/fill.js); password: a sign-in page, never stored (browser.py)
+    # month: filled MM/YYYY; password: a sign-in page, never stored (browser.py)
     type: FieldType | Literal["month", "password"]
     required: bool
     options: list[str] = Field(max_length=MAX_OPTIONS)
     # The name of its add-another section, none outside one: the extension's alone, not the
-    # form_capture agent's (FIELDS_SCHEMA). Fill adds blocks by it (extension/fill.js).
+    # form_capture agent's (FIELDS_SCHEMA). The form_filler adds blocks by it.
     section: str | None = Field(None, min_length=1, max_length=MAX_LABEL)
 
 

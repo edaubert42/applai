@@ -1,7 +1,7 @@
 // The send lock of a filling agent's tab (ADR 0011): a content script in every page and frame, at
 // document_start (manifest.json). Until the candidate's final validation, it cancels, in the
 // capture phase on window, before the site's own handlers, every submit event, and every click,
-// press or Enter on a control whose own label holds a send word, as turnPage's SEND (pages.js).
+// press or Enter on a control whose own label holds a send word.
 // It is on at once, while the tab's lock is unknown, and goes off only when the service worker
 // answers that the tab is not locked (background.js); a page that never gets an answer stays
 // locked. Run again by the service worker on a tab it locks, it asks again; unlockPage turns it

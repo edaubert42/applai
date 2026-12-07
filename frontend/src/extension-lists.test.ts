@@ -1,11 +1,8 @@
-// The ApplAI extension's reader and filler (extension/forms.js, extension/fill.js) on a fictional
-// page built like Workday's dropdowns and search-selects, and its page turner (extension/pages.js).
+// The ApplAI extension's reader (extension/forms.js) on a fictional page built like Workday's
+// dropdowns and search-selects.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { APPLAI, fillForms } from "../../extension/background.js";
-import { fillForm } from "../../extension/fill.js";
 import { readForm } from "../../extension/forms.js";
-import { turnPage } from "../../extension/pages.js";
 
 // A fictional Workday tenant's step: a dropdown button and a search-select, whose options it draws
 // only once opened, 30 ms later, as these sites fetch them; Escape or a pick removes the list.
@@ -214,120 +211,10 @@ test("only a dropdown button and an option of the list it controls are clicked, 
     { label: "Postuler avec LinkedIn", type: "select", required: false, options: [], section: null },
     { label: "Lieu", type: "select", required: false, options: ["Postuler via LinkedIn", "Lyon"], section: null },
   ]);
-  const filled = await inject(fillForm)([
-    { field: 0, label: "Pays", kind: "choose", value: ["France"] },
-    { field: 3, label: "Postuler avec LinkedIn", kind: "choose", value: ["Lyon"] },
-    { field: 4, label: "Lieu", kind: "choose", value: ["Postuler via LinkedIn"] },
-  ]);
 
-  expect(site.clicked).toEqual(["country", "where", "country", "France", "where"]);
-  expect(filled[3]).toEqual({ field: 3, unfilled: "not_clicked" });
-  expect(filled[4]).toEqual({ field: 4, unfilled: "not_clicked" });
+  expect(site.clicked).toEqual(["country", "where"]);
   expect(document.querySelector("#where")!.textContent).toBe("Choisir");
   expect([site.submits, submit.mock.calls.length, lists()]).toEqual([0, 0, 0]);
-});
-
-test("on a page turnPage calls final, dropdowns are still read and filled, and the page gets no turn click", async () => {
-  const site = tenant(STEP.replace("Enregistrer et continuer", "Envoyer ma candidature"));
-
-  const fields = await readForm(document);
-  const filled = await fillForm([{ field: 0, label: "Pays", kind: "choose", value: ["Suisse"] }]);
-
-  expect(fields[0]?.options).toEqual(["France", "Belgique", "Suisse"]);
-  expect(filled[0]).toEqual({ field: 0, value: "Suisse" });
-  expect(turnPage(true)).toBe("final");
-  expect(site.clicked).toEqual(["country", "country", "Suisse"]);
-  expect(site.submits).toBe(0);
-});
-
-test("dropdowns and search-selects are filled from the plan like any choice field, and read back", async () => {
-  const site = tenant();
-
-  const filled = await fillForm([
-    { field: 0, label: "Pays", kind: "choose", value: ["Belgique"] },
-    { field: 1, label: "Comment avez-vous connu cette offre ?", kind: "choose", value: ["Salon"] },
-    { field: 2, label: "Ville", kind: "fill", value: "Lyon" },
-  ]);
-
-  expect(filled).toEqual([
-    { field: 0, value: "Belgique" },
-    { field: 1, value: "Salon" },
-    { field: 2, value: "Lyon" },
-  ]);
-  expect(document.querySelector("#country")!.textContent).toBe("Belgique");
-  expect(document.querySelector("#picked")!.textContent).toContain("Salon");
-  expect(site.clicked).toEqual(["country", "Belgique", "Salon"]); // the search-select's input: no click
-  expect((await readForm(document)).map((f) => f.label)).toEqual(["Pays", "Comment avez-vous connu cette offre ?", "Ville"]);
-  expect([site.submits, lists()]).toEqual([0, 0]);
-});
-
-test("the fill loop picks a dropdown's option, turns the page, and never opens the dropdown to see the page turn", async () => {
-  const site = tenant();
-  document.querySelector('button[type="submit"]')!.addEventListener("click", () => {
-    document.body.innerHTML = `<h2>Mon expérience</h2><label>Intitulé du poste <input name="job"></label>`;
-  });
-  const url = "https://jobs.lever.co/pivoine-analytics/4f2a/apply";
-  const reported: unknown[] = [];
-  const fetch = async (asked: string, init?: RequestInit) => {
-    if (asked === `${APPLAI}/api/browser/fills`) {
-      return Response.json([{ application_id: 4, url, page: 1, actions: [{ field: 0, label: "Pays", kind: "choose", value: ["Belgique"] }] }]);
-    }
-    reported.push([asked, JSON.parse(String(init?.body))]);
-    return new Response(null, { status: 204 });
-  };
-  const stored: Record<string, unknown> = {};
-  const chrome = {
-    runtime: { getManifest: () => ({ host_permissions: ["https://*.lever.co/*"] }) },
-    tabs: {
-      create: async () => ({ id: 9, windowId: 1 }), get: async (id: number) => ({ id, status: "complete" }),
-      remove: async () => {}, query: async () => [], update: async () => ({}), group: async () => 1,
-      captureVisibleTab: async () => "",
-    },
-    tabGroups: { query: async () => [], update: async () => ({}) },
-    scripting: {
-      executeScript: async ({ func, args = [] }: { func: (...a: unknown[]) => unknown; args?: unknown[] }) => [{ result: await func(...args) }],
-    },
-    storage: { local: {
-      get: async (key: string) => ({ [key]: stored[key] }),
-      set: async (items: Record<string, unknown>) => { Object.assign(stored, items); },
-      remove: async (key: string) => { delete stored[key]; },
-    } },
-  };
-
-  await fillForms(fetch, chrome, async () => {});
-
-  expect(reported).toEqual([[`${APPLAI}/api/browser/fills/4`, { fields: [
-    { field: 0, value: "Belgique" }, { field: 1, value: null }, { field: 2, value: "" },
-  ], page: 1 }]]);
-  expect(site.clicked).toEqual(["country", "Belgique", "Enregistrer et continuer"]);
-  expect(site.submits).toBe(0);
-});
-
-test("an option missing, or a list that never loads, is reported unfilled, nothing picked, and a retry fills it", async () => {
-  vi.useFakeTimers();
-  const site = tenant(STEP.replace("</form>", `<label for="late">Région</label>
-    <button id="late" type="button" aria-haspopup="listbox" aria-controls="never-list">Choisir</button></form>`));
-
-  const first = fillForm([
-    { field: 0, label: "Pays", kind: "choose", value: ["Allemagne"] },
-    { field: 3, label: "Région", kind: "choose", value: ["Rhône"] },
-  ]);
-  await vi.advanceTimersByTimeAsync(20_000);
-
-  expect((await first).filter((f) => f.field !== 2)).toEqual([
-    { field: 0, unfilled: "option_missing" },
-    { field: 1, value: null },
-    { field: 3, unfilled: "option_missing" },
-  ]);
-  expect(document.querySelector("#country")!.textContent).toBe("Sélectionnez une valeur");
-  expect(site.clicked).toEqual(["country", "late"]);
-  expect([site.submits, lists()]).toEqual([0, 0]);
-
-  const retry = fillForm([{ field: 0, label: "Pays", kind: "choose", value: ["France"] }]);
-  await vi.advanceTimersByTimeAsync(20_000);
-  expect((await retry)[0]).toEqual({ field: 0, value: "France" });
-  expect(site.clicked).toEqual(["country", "late", "country", "France"]);
-  expect(site.submits).toBe(0);
 });
 
 test("a search-select's wait counts real elapsed time: 8 that never draw a list are read in under 60 s in an inactive tab", async () => {
