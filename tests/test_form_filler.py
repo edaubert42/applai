@@ -33,9 +33,11 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 from applai import form_filler, supervisor
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
 from applai.chrome import STATE
-from applai.models import AgentRun, Application, StateChange, Supervision
+from applai.models import AgentRun, Application, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move
+from applai.profile import load_profile
 from applai.trace import trace
+from applai.triage import prompt_facts
 
 ADDRESS = "http://127.0.0.1:9"  # nothing answers: the hook's post of its tab fails, and is retried
 CV_NAME, TAB = "CV_Jeanne_Dupont.pdf", 102
@@ -164,6 +166,7 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     assert (planned, served) == (202, [])  # never served to the extension
     assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
     assert sent["offer_url"].startswith(offer_url)
+    assert sent.keys() == {"form_url", "offer_url", "actions", "fields"}  # no choice: no facts
     assert sent["actions"] == [
         {"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
         {"field": 1, "label": "CV", "kind": "attach", "value": uploaded[0]}]  # fmt: skip
@@ -359,6 +362,8 @@ FAILURES: dict[str, tuple[AgentResult | Exception, str, str | None]] = {
     "no_form": (_filled("no_form"), "fill_agent_failed", "no_form"),
     "sign_in_needed": (_filled("sign_in_needed"), "fill_agent_failed", "sign_in_needed"),
     "unknown": (AgentError("form_filler", FailureKind.UNKNOWN), "fill_agent_failed", "unknown"),
+    "unreadable": (AgentError("form_filler", FailureKind.UNREADABLE_OUTPUT),
+                   "fill_agent_unreadable", "unreadable_output"),
     "not locked": (_filled(), "fill_agent_failed", "not_locked"),
     "lock failed": (_filled(), "fill_lock_failed", "not_locked"),  # the extension's code stays
     "no letter file": (_filled(), "fill_agent_failed", None),  # before any run
@@ -774,3 +779,110 @@ def test_a_fill_with_room_says_nothing_and_starts_at_the_next_ask(tmp_path: Path
         _fills(client)
 
     assert (before, _runs(engine, application_id)) == (None, ["form_filler"])
+
+
+CONTRACT: dict[str, Any] = {"label": "Contrat souhaité", "type": "select", "required": True,
+                            "options": ["CDI", "CDD", "Stage"]}  # fmt: skip
+HOW = {**CONTRACT, "label": "Où avez-vous vu l'offre ?", "options": ["LinkedIn", "JobTeaser"]}
+REMOTE = {**CONTRACT, "label": "Télétravail", "type": "radio", "options": ["Oui", "Non"]}
+CHOOSING = [NAME, CV, CONTRACT, HOW, REMOTE]  # choice fields 2, 3 and 4
+BLANK = {"options": None, "rests_on": None}  # no fact settles it
+PICKS = {"2": {"options": ["CDI"], "rests_on": "offer.contract_type"},
+         "3": {"options": ["JobTeaser"], "rests_on": "offer.source"}, "4": BLANK}  # fmt: skip
+CDI_ON_JOBTEASER = {"contract": "CDI", "source": "alert_jobteaser"}
+
+
+def _choosing(engine: Engine, **offer: Any) -> int:
+    """A planned application of the offer whose form has choice fields 2, 3 and 4."""
+    application_id = _application(engine, state="answers_checked", read_in_chrome_at=_NOW,
+                                  form_fields=CHOOSING)  # fmt: skip
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, application_id).offer_id
+        session.execute(update(Offer).where(Offer.id == offer_id).values(**offer))
+    return application_id
+
+
+def _chose(picks: dict[str, Any]) -> AgentResult:
+    return _filled().model_copy(update={"output": {**_filled().output, "choices": picks}})
+
+
+@pytest.mark.parametrize(("offer", "known"), [
+    (CDI_ON_JOBTEASER, {"contract_type": "permanent", "source": "JobTeaser"}),
+    ({"contract": "Stage", "source": "alert_google", "board": "Indeed"}, {"source": "Indeed"}),
+    ({"source": "alert_google"}, {"source": "Google"}), ({"source": None}, {}),
+])  # a contract the candidate does not target is not sent, nor an unknown site  # fmt: skip
+def test_the_plan_runs_no_choice_agent_and_the_form_filler_gets_the_choices_and_the_facts(
+    tmp_path: Path, engine: Engine, offer: dict[str, Any], known: dict[str, str]
+):
+    application_id = _choosing(engine, **offer)
+    backend = Chrome(_chose(PICKS))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    [spec] = backend.specs  # the form_filler's: no filling agent ran
+    sent, profile = json.loads(spec.input), load_profile(tmp_path)
+    assert (spec.name, sent["choices"]) == ("form_filler", [2, 3, 4])
+    assert [action["field"] for action in sent["actions"]] == [0, 1]  # none on a choice
+    assert sent["fields"] == [{"field": i, **field} for i, field in enumerate(CHOOSING)]
+    assert sent["facts"] == [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]
+    assert (sent["offer"], sent["city"]) == (known, profile.identity.city)
+    assert sent["targets"]["contracts"] == ["permanent", "freelance"]
+    assert sent["base_answers"].keys() == profile.base_answers.keys()
+    assert "which contract the candidate seeks" in spec.system_prompt
+    assert "null when no option names it" in spec.system_prompt
+
+
+def test_each_pick_is_stored_with_what_it_rests_on_and_a_field_no_fact_settles_is_blank(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _choosing(engine, **CDI_ON_JOBTEASER)
+    fact = prompt_facts(load_profile(tmp_path))[0]
+    picks = {**PICKS, "2": {"options": ["CDI"], "rests_on": fact.id}}
+    backend = Chrome(_chose(picks), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_choices) == ("filled", [
+        {"field": 2, "label": CONTRACT["label"], "options": ["CDI"], "rests_on": fact.id,
+         "text": fact.text},
+        {"field": 3, "label": HOW["label"], "options": ["JobTeaser"], "rests_on": "offer.source",
+         "text": "JobTeaser"},
+        {"field": 4, "label": REMOTE["label"], "options": None, "rests_on": None, "text": None},
+    ])  # fmt: skip
+
+
+@pytest.mark.parametrize("pick", [
+    {"options": ["Freelance"], "rests_on": "offer.contract_type"},  # not one of its options
+    {"options": ["CDI", "CDD"], "rests_on": "offer.contract_type"},  # two on a select
+    {"options": ["CDI"], "rests_on": "offer.title"},  # on something it was not sent
+    {"options": ["CDI"], "rests_on": None},  # on nothing
+])  # fmt: skip
+def test_a_pick_off_its_options_or_its_sources_fails_the_run_and_a_retry_fills_a_new_tab_once(
+    tmp_path: Path, engine: Engine, pick: dict[str, Any]
+):
+    application_id = _choosing(engine, **CDI_ON_JOBTEASER)
+    backend = Chrome(_chose({**PICKS, "2": pick}), _chose(PICKS), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        failed = _get(engine, application_id)
+        _fills(client)  # recorded as failed: not run again until « Réessayer »
+        ran_before_retry = len(backend.hooks)
+        retried = _plan(client, application_id)
+        _fills(client)
+        _fills(client)  # filled: nothing runs again
+
+    assert (failed.state, failed.fill_error) == ("answers_checked", "fill_agent_unreadable")
+    assert (failed.filled_fields, failed.fill_choices) == (None, None)
+    application = _get(engine, application_id)
+    assert (ran_before_retry, retried, application.state) == (1, 202, "filled")
+    assert [hook["state"]["tab"] for hook in backend.hooks] == [None, None]  # each a new tab
+    assert [c["options"] for c in application.fill_choices or []] == [["CDI"], ["JobTeaser"], None]
+    assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
+        "schema_mismatch", "ok"]  # fmt: skip

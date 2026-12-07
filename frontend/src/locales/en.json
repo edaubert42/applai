@@ -476,6 +476,7 @@
   "message.fill_agent_chrome": "Claude in Chrome is not connected. Open Chrome with the Claude in Chrome extension, then retry",
   "message.fill_agent_timeout": "filling in Chrome took too long. Nothing was sent; retry",
   "message.fill_agent_no_screenshot": "the form filled in Chrome was not photographed. Nothing was sent; retry",
+  "message.fill_agent_unreadable": "the result of filling in Chrome is unreadable. Nothing was sent; retry",
   "message.fill_agent_failed": "filling in Chrome failed. Nothing was sent; retry, or finish the application by hand",
   "message.fill_agent_settings": "filling in Chrome did not start: filling_agents_max or final_validation_max is invalid in settings.yaml (a whole number, 1 or more). Fix it, then retry",
   "message.page_not_ours": "ApplAI does not read this offer’s page: paste the form’s address.",
