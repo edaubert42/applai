@@ -10,7 +10,7 @@ it, so the app answers only requests for its own host, and writes only from its 
 import mimetypes
 import re
 from collections.abc import AsyncGenerator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -43,7 +43,7 @@ from applai import (
     validation,
 )
 from applai.agents import AgentError, AlreadyRunning
-from applai.applications import Board, board
+from applai.applications import FORM_FILLER, Board, board
 from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.capture import find_form, landed
 from applai.control import Control, level_rates
@@ -559,6 +559,61 @@ def copilot_status(url: str, session: _Session, request: Request) -> copilot.Sta
         raise HTTPException(500, str(error)) from None
 
 
+def _run_copilot[T](session: Session, fn: Callable[..., T], *args: Any, **kw: Any) -> T:
+    try:
+        with session.begin():
+            return fn(session, LOCAL_USER_ID, *args, **kw)
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except TransitionError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@api.post("/browser/copilot/{application_id}/fields", status_code=204)
+def copilot_fields(application_id: int, body: browser.FieldsRead, session: _Session) -> None:
+    """Store one page's fields read before « Suivant » or send on a copilot application."""
+    shown = [f.model_dump() for f in body.fields]
+    _run_copilot(session, copilot.save_fields, application_id, shown)
+
+
+@api.post("/browser/copilot/{application_id}/sent", status_code=204)
+@api.post("/browser/copilot/{application_id}/sent-by-hand", status_code=204)
+def copilot_sent(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks,
+    body: browser.CopilotSend | None = None,
+) -> None:  # fmt: skip
+    """Record a copilot send (confirmed or « Je l'ai envoyée »), corrections and Notion."""
+    read_error = body.read_error if body is not None else False
+    fields = None if body is None or read_error else browser.parse_shown(body.fields)
+    if _run_copilot(session, copilot.record_sent, application_id, fields, read_error=read_error):
+        s = request.app.state
+        later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+
+
+@api.post("/browser/copilot/{application_id}/unconfirmed", status_code=204)
+def copilot_unconfirmed(
+    application_id: int, session: _Session, request: Request, body: browser.SendDone | None = None
+) -> None:
+    """Record an unconfirmed send click on a copilot application; keeps state."""
+    fields = browser.parse_shown(body.fields) if body is not None else None
+    now = browser.utc(request.app.state.clock())
+    _run_copilot(session, copilot.mark_unconfirmed, application_id, now, fields)
+
+
+@api.post("/browser/copilot/{application_id}/by-hand", status_code=204)
+def copilot_by_hand(application_id: int, session: _Session, request: Request) -> None:
+    """Record « Je finis à la main » after a fill failure, when no form_filler run is active."""
+    watch: Watch | None = request.app.state.watch
+    now = browser.utc(request.app.state.clock())
+    try:
+        runner = watch.runner if watch is not None else None
+        lock = runner.lock(FORM_FILLER, application_id=application_id) if runner else nullcontext()
+    except AlreadyRunning:
+        raise HTTPException(409, f"Application {application_id} is being filled.") from None
+    with lock:
+        _run_copilot(session, copilot.finish_by_hand, application_id, now)
+
+
 def _profile(request: Request) -> Profile:
     try:
         return load_profile(request.app.state.data_dir)
@@ -764,7 +819,8 @@ def plan_again(
     watch: Watch | None = request.app.state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
-    application.fill_error, application.fill_failed_at = None, None
+    application.fill_error = application.fill_failed_at = None
+    application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
     session.commit()
     s = request.app.state
     later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
@@ -1216,6 +1272,7 @@ class SameOriginWrites:
 _SEND_PATHS = re.compile(
     r"/api/applications/[^/]+/(authorize-send|validate-and-authorize|sent|sent-outside)"
     r"|/api/browser/sends(/.*)?"
+    r"|/api/browser/copilot/[^/]+/(fields|sent|unconfirmed|sent-by-hand|by-hand)"
 )
 
 

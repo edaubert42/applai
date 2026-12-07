@@ -18,6 +18,6 @@ To send about 15 applications a day, the candidate wants a path with no stop bet
 
 ## Consequences
 
-- A copilot application records no answer-level labels, only the corrections read at the send: the answers level learns from what was sent, not from each answer's accept or edit.
+- A copilot application records no labels at the answers gate; at the send, once the fields are read, one answers-level label per filled drafted answer and one full-application `validated` label are recorded from the corrections, so the answers and full-application levels learn from what was sent.
 - A site that sends through its own script, with no `submit` and no send control, sends without its fields being read: the application is sent, with its corrections « not read ».
 - Taking over the candidate's tab depends on Claude in Chrome acting in a tab it did not open. This is checked live before that issue is built.
