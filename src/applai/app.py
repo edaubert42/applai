@@ -515,7 +515,13 @@ def copilot_start(
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)
+    passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
+        session, application
+    )  # taken over at its answers gate: the click passes it
     session.commit()
+    if passed:
+        later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
+                       s.clock)  # fmt: skip
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)

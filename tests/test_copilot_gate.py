@@ -212,3 +212,28 @@ def test_a_non_copilot_applications_answers_gate_waits_for_the_candidate_and_rev
         ("answers_checked", "filled", "filling"), ("filled", "reviewed", "review"),
     ]  # fmt: skip
     assert _agents(engine, application_id)[-1] == "review"
+
+
+def test_a_click_on_an_application_already_drafted_passes_its_answers_gate_once(
+    data_dir: Path, engine: Engine
+):
+    application_id = _copilot(engine, copilot_at=None, copilot_tab_id=None,
+                              copilot_language=None, copilot_photo=None)  # fmt: skip
+    draft_application(AgentRunner(FakeBackend([DRAFTED, FLAGGED])), engine, application_id,
+                      load_profile(data_dir), data_dir)  # fmt: skip
+    with Session(engine) as session:
+        url = session.scalars(select(Offer.url)).one()
+    click = {"url": url, "html": "<html></html>", "tab_id": 7, "language": "fr", "photo": "auto"}
+
+    with _client(data_dir) as client:
+        first = client.post("/api/browser/copilot", json=click, headers=EXTENSION)
+        again = client.post("/api/browser/copilot", json=click, headers=EXTENSION)
+
+    assert (first.status_code, again.status_code) == (202, 202)
+    assert _moves(engine, application_id) == [
+        ("form_captured", "drafted", "drafting"), ("drafted", "answers_checked", "copilot"),
+    ]  # fmt: skip
+    application = _get(engine, application_id)
+    assert application.copilot_at is not None
+    assert 6 in {action["field"] for action in application.fill_plan or []}
+    assert application.fill_error is None

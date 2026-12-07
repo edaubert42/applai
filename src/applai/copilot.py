@@ -11,7 +11,8 @@ decision, a label at the offer level, with no triage; an application already in 
 taken over instead, never duplicated, and keeps its state. Either way it records the click, its
 tab and the choices. The caller starts form capture and Drafting, or resumes them.
 
-Drafting calls pass_answers_gate on reaching drafted (a later page's gate too): the candidate
+Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), and the click on
+an application already drafted does too: the candidate
 checks the answers in their tab, so copilot passes the gate on its own, with no label, and
 filling starts. Review does not run after its fill (applai.review_form): it stays filled.
 """
