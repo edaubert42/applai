@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, Label, Offer, StateChange
+from applai.models import Application, Label, Offer
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 3, 9, 30, tzinfo=UTC)
@@ -143,18 +143,18 @@ def test_a_failed_save_of_fast_apply_writes_nothing_and_a_retry_works(
     assert _application(engine).fast_apply_at == NOW.replace(tzinfo=None)
 
 
-def test_fast_apply_on_a_declined_offer_answers_409_and_writes_nothing(
+def test_fast_apply_accepts_a_declined_offer_again_once_and_a_second_answers_409(
     engine: Engine, client: TestClient
-):
+):  # the candidate's decision wins over an earlier decline (#608)
     offer_id = _offer(engine, state="declined")
 
-    assert _fast_apply(client, offer_id).status_code == 409
+    assert _fast_apply(client, offer_id).status_code == 201
     assert _fast_apply(client, offer_id).status_code == 409
 
     with Session(engine) as session:
-        assert session.scalars(select(Application)).all() == []
-        assert session.scalars(select(Label)).all() == []
-        assert session.scalars(select(StateChange)).all() == []
+        assert len(session.scalars(select(Application)).all()) == 1
+        assert len(session.scalars(select(Label)).all()) == 1
+        assert session.get_one(Offer, offer_id).state == "accepted"
 
 
 def test_fast_apply_is_refused_in_the_demo_and_writes_nothing(tmp_path: Path, engine: Engine):

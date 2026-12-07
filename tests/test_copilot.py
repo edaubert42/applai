@@ -40,7 +40,8 @@ PAGE = (
     "</html>"
 )
 NO_COMPANY = "<html><head><title>Data engineer</title></head><body><p>Missions</p></body></html>"
-WHY = {"label": "Pourquoi nous ?", "type": "textarea", "required": True, "options": []}
+WHY: dict[str, Any] = {
+    "label": "Pourquoi nous ?", "type": "textarea", "required": True, "options": []}  # fmt: skip
 FAILED = AgentError("form_reader", FailureKind.TIMEOUT)
 
 
@@ -305,7 +306,8 @@ def test_a_failed_drafting_is_recorded_and_a_new_call_drafts_again_under_its_loc
     assert again.status_code == 202
     assert _agents(backend) == [FORM_READER, DRAFTING]  # read once, drafted again once
     application = _application(engine)
-    assert (application.state, application.draft_error) == ("form_captured", "agent drafting failed: timeout")
+    assert (application.state, application.draft_error) == (
+        "form_captured", "agent drafting failed: timeout")  # fmt: skip
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 1]
 
 
