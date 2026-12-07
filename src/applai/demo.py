@@ -15,7 +15,7 @@ database, so whatever a visitor changed is gone at the next one.
 applai demo record runs it with the real agents through a Recorder and writes every run to
 demo/candidate/recordings.json: the runs the file holds are answered from it, so only the
 missing ones call Claude, and the file keeps the others. It also plans the fill of every
-drafted application, its answers checked as drafted, and records the fills demo/fills lacks.
+drafted application, its answers checked as drafted, and replays the fills demo/fills holds.
 """
 
 import shutil
@@ -289,7 +289,7 @@ def record(backend: Backend, path: Path) -> tuple[Recorder, list[str]]:
                 runner = AgentRunner(recorder)
                 demo_history.seed_history(database)  # as run_demo: its edits reach Drafting
                 failures, checked = _build(runner, database)
-                failures += _record_fills(runner, database, data_dir, checked)
+                failures += _replay_fills(runner, database, data_dir, checked)
                 failures += _send_first(database, data_dir, checked)
             finally:
                 database.dispose()
@@ -298,25 +298,18 @@ def record(backend: Backend, path: Path) -> tuple[Recorder, list[str]]:
     return recorder, failures
 
 
-def _record_fills(
+def _replay_fills(
     runner: AgentRunner, database: Engine, data_dir: Path, checked: list[int]
 ) -> list[str]:
     """Check the answers of the drafted application too, plan the fill of every checked
-    application, record the fills demo/fills lacks (applai.demo_fill), then replay them and
-    review: the runs Review lacks are recorded too. What failed, by application."""
+    application, then replay the fills demo/fills holds and review: the runs Review lacks are
+    recorded. No fill is recorded: a plan with none is stuck at no_recording (applai.demo_fill).
+    What failed, by application."""
     with Session(database) as session, session.begin():
         drafted = select(Application.id).where(Application.state == ApplicationState.DRAFTED)
         waiting = list(session.scalars(drafted.order_by(Application.id)))
         for application_id in waiting:
             _check_answers(session, application_id)
     ids = checked + waiting
-    _fill(runner, database, data_dir, ids)  # planned; replayed where recorded
-    with Session(database) as session:
-        planned = select(Application).where(
-            Application.id.in_(ids), Application.state == ApplicationState.ANSWERS_CHECKED,
-            Application.fill_plan.is_not(None),
-        )  # fmt: skip
-        plans = [(a.id, a.form_fields or [], a.fill_plan or []) for a in session.scalars(planned)]
-    failures = demo_fill.record_fills(data_dir, plans)
-    _fill(runner, database, data_dir, [plan[0] for plan in plans])
-    return failures + _stuck(database, ids)
+    _fill(runner, database, data_dir, ids)
+    return _stuck(database, ids)

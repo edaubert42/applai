@@ -1,6 +1,5 @@
-"""Fill again: a form filled again is reviewed and checked again (ADR 0003); the extension's tab
-brought forward is refused unless asked. The form_filler agent fills it again
-(test_form_filler_again)."""
+"""Fill again: a form filled again is reviewed and checked again (ADR 0003). The form_filler
+agent fills it again (test_form_filler_again)."""
 
 from collections import deque
 from collections.abc import Iterator
@@ -23,7 +22,6 @@ from applai.models import Application, Offer, StateChange
 from applai.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
-EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 FORM = "https://jobs.lever.co/pivoine/1/apply"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FIELDS: list[dict[str, Any]] = [{"label": "Prénom", "type": "text", "required": True}]
@@ -59,13 +57,6 @@ def engine(data_dir: Path) -> Iterator[Engine]:
     eng = open_database(data_dir)
     yield eng
     eng.dispose()
-
-
-@pytest.fixture
-def client(data_dir: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(data_dir, frontend_dir=data_dir / "none", clock=lambda: NOON)
-    with TestClient(app, base_url="http://127.0.0.1") as test_client:
-        yield test_client
 
 
 def _watching(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
@@ -109,21 +100,6 @@ def _changes(engine: Engine, app_id: int) -> list[StateChange]:
     with Session(engine) as session:
         changes = select(StateChange).where(StateChange.application_id == app_id)
         return list(session.scalars(changes))
-
-
-def test_a_tab_cannot_be_brought_forward_without_an_ask_or_for_another_candidate_or_origin(
-    data_dir: Path, engine: Engine, client: TestClient
-):
-    unasked = _app(engine, data_dir, "validated")
-    foreign = _app(engine, data_dir, "validated", user_id=2)
-
-    answers = [client.post(f"/api/browser/fills/{i}/brought-forward", headers=EXTENSION)
-               for i in (unasked, foreign, 999)]  # fmt: skip
-    web = client.post(f"/api/browser/fills/{unasked}/brought-forward",
-                      headers={"Origin": "https://evil.example"})  # fmt: skip
-
-    assert [a.status_code for a in answers] == [409, 404, 404]
-    assert web.status_code == 403
 
 
 def test_a_refilled_form_cannot_be_checked_before_its_review_arrives(

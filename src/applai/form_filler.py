@@ -1,10 +1,10 @@
 """Filling in Chrome: the form_filler agent fills every form (ADR 0011, 0013), whoever read it:
 the form_reader agent, or the extension before it read none.
 
-No form is served to the extension's fill: once one is planned (applai.filling), each ask of
-the extension for fills starts fill_in_chrome on the next one, in order, while fewer than
-filling_agents_max runs go on and fewer than final_validation_max applications wait for final
-validation, runs included (applai.settings, applai.browser). With
+The extension fills no form: once one is planned (applai.filling), each ask of the extension
+for the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
+fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
+for final validation, runs included (applai.settings, applai.browser). With
 the hook of applai.chrome and copies of the files the plan attaches, in the one directory the
 CLI lets Claude in Chrome's file upload read (--add-dir), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
@@ -196,7 +196,7 @@ def _spec(
 ) -> AgentSpec:
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
-    filled = _object({  # as applai.browser.FieldFilled
+    filled = _object({  # as applai.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _LABEL, "unfilled": _LABEL})  # fmt: skip

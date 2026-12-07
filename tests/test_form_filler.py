@@ -135,8 +135,9 @@ def _client(tmp_path: Path, backend: Chrome, address: str | None = ADDRESS) -> T
 
 
 def _fills(client: TestClient) -> list[dict[str, Any]]:
-    """The extension's ask for fills, each minute."""
-    return client.get("/api/browser/fills", headers=EXTENSION).json()
+    """The extension's ask for the tabs to lock, each minute and before each send: it starts
+    the form_filler."""
+    return client.get("/api/browser/locks", headers=EXTENSION).json()
 
 
 def _plan(client: TestClient, application_id: int) -> int:
@@ -191,26 +192,81 @@ def test_an_application_read_by_the_extension_is_filled_by_the_agent(
     assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
 
 
-def test_the_extension_is_served_no_fill_its_ask_starts_the_agent_and_its_post_is_refused(
+OTHER_TAB = 7  # the tab another application's agent filled, locked
+_LOCK = {"tab_id": OTHER_TAB, "set": True}
+
+
+def _locked_elsewhere(engine: Engine) -> int:
+    """A filled application whose tab the extension locked."""
+    return _application(engine, state="filled", lock_tab=OTHER_TAB, lock_set_at=_NOW)
+
+
+def _locks_of(engine: Engine) -> list[tuple[int | None, datetime | None]]:
+    with Session(engine) as session:
+        return [(a.lock_tab, a.lock_set_at) for a in session.scalars(
+            select(Application).order_by(Application.id))]  # fmt: skip
+
+
+def test_the_ask_for_the_locks_starts_the_agent_and_answers_as_before_it(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine, read=False)
-    backend = Chrome(_filled(), during=opens_its_tab(engine))
-    filled = {"fields": [{"field": 0, "value": "Jeanne Dupont"}],
-              "screenshot": base64.b64encode(PNG).decode()}  # fmt: skip
+    other = _locked_elsewhere(engine)
+    application_id = _checked(engine)
 
-    with _client(tmp_path, backend) as client:
+    def during(settings: Path) -> None:  # its tab opened, then locked by the extension
+        open_its_tab(settings)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            application.lock_tab, application.lock_set_at = TAB, _NOW
+        take_screenshots(settings)
+
+    with _client(tmp_path, Chrome(_filled(), during=during)) as client:
         _plan(client, application_id)
-        posted = client.post(f"/api/browser/fills/{application_id}", json=filled,
-                             headers=EXTENSION)  # fmt: skip
-        stayed = _get(engine, application_id)
-        served = _fills(client)
+        asked = _fills(client)
+        then = _fills(client)
+        gone = [client.get("/api/browser/fills", headers=EXTENSION).status_code,
+                client.post(f"/api/browser/fills/{application_id}/failure", headers=EXTENSION,
+                            json={"reason": "not_filled"}).status_code]  # fmt: skip
 
-    assert (posted.status_code, stayed.state, stayed.filled_fields) == (
-        409, "answers_checked", None)  # fmt: skip
-    assert served == []
-    assert len(backend.hooks) == 1  # the ask started the agent
+    assert asked == [{"application_id": other, **_LOCK}]  # what it answered before the agent
+    assert _get(engine, application_id).filled_fields == FILLED
+    assert _runs(engine, application_id)[0] == "form_filler"
+    assert then == [{"application_id": other, **_LOCK},
+                    {"application_id": application_id, "tab_id": TAB, "set": True}]  # fmt: skip
+    assert gone == [404, 404]  # the extension's fill routes are removed
+
+
+@pytest.mark.parametrize("failure", ["cap unreadable", "lock held"])
+def test_a_start_that_fails_leaves_the_locks_and_their_answer_and_the_next_ask_starts_it(
+    tmp_path: Path, engine: Engine, failure: str
+):
+    other = _locked_elsewhere(engine)
+    application_id = _checked(engine)
+    if failure == "cap unreadable":
+        _setting(tmp_path, "filling_agents_max: 0\n")
+    app = _app(tmp_path, Chrome(_filled(), during=opens_its_tab(engine)), ADDRESS)
+    before = _locks_of(engine)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _plan(client, application_id)
+        runner: AgentRunner = app.state.watch.runner
+        if failure == "lock held":  # another run holds the agent on it
+            with runner.lock("form_filler", application_id=application_id):
+                asked = _fills(client)
+        else:
+            asked = _fills(client)
+        failed = (_locks_of(engine), _get(engine, application_id), _runs(engine, application_id))
+        if failure == "cap unreadable":  # fixed, then « Réessayer », as the error says
+            (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+            _plan(client, application_id)
+        _fills(client)
+
+    locks, stayed, runs = failed
+    assert asked == [{"application_id": other, **_LOCK}]
+    assert (locks, stayed.state, runs) == (before, "answers_checked", [])
+    assert stayed.fill_error == ("fill_agent_settings" if failure == "cap unreadable" else None)
     assert _get(engine, application_id).state == "filled"
+    assert _runs(engine, application_id)[0] == "form_filler"
 
 
 def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without_one():
@@ -328,13 +384,13 @@ def test_a_failed_run_shows_its_code_keeps_the_state_and_is_blocked_never_run_ag
         later: Callable[[], datetime] = lambda: datetime.now(UTC) + timedelta(minutes=10)  # noqa: E731
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
-        served = _fills(client)
+        _fills(client)
         [row] = client.get("/api/applications").json()["in_progress"]
         agents = client.get("/api/services").json()["agents"]
 
     application = _get(engine, application_id)
     assert (application.state, application.filled_fields) == ("answers_checked", None)
-    assert (row["fill_error"], row["blocked"]["error"], served) == (code, code, [])
+    assert (row["fill_error"], row["blocked"]["error"]) == (code, code)
     assert not (tmp_path / "applications" / str(application_id) / "filled.png").exists()
     with Session(engine) as session:
         assert [act.action for act in session.scalars(select(Supervision))] == ["blocked"]

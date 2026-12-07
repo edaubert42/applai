@@ -10,7 +10,7 @@ import denylist
 import pii
 import pytest
 from conftest import build_once  # type: ignore[import-not-found]
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai import demo, demo_fill
@@ -29,6 +29,7 @@ from applai.bench.triage import DEMO_DIR
 from applai.cli import main
 from applai.database import open_database
 from applai.models import AgentRun, Application
+from applai.scan import Clock
 from applai.sent import sent_answers, sent_slots
 from applai.trace import OK
 from applai.triage import TAGS
@@ -104,18 +105,41 @@ class Models:
         return AgentResult(output=output, usage=usage)
 
 
+def _write_fill(plan: list[dict[str, Any]]) -> None:
+    """A recorded fill of the plan in demo_fill.FILLS, as demo/fills holds them: every planned
+    field filled, and a screenshot."""
+    recorded = demo_fill.FILLS / demo_fill.fill_key(plan)
+    recorded.parent.mkdir(parents=True, exist_ok=True)
+    states = [{"field": a["field"], "file": f"{a['value']}.pdf"} if a["kind"] == "attach"
+              else {"field": a["field"], "value": a["value"]} for a in plan]  # fmt: skip
+    recorded.with_suffix(".json").write_text(json.dumps(states))
+    recorded.with_suffix(".png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+
 @pytest.fixture(scope="session")
 def recorded_fills_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Real Playwright fills for Models(), recorded once across all xdist workers."""
+    """A recorded fill of each plan of Models()'s demo, written once across all xdist workers:
+    applai demo record writes none, the repository holds those of the real recordings."""
 
     def _build(staging: Path) -> None:
-        saved_rec, saved_fills = demo.RECORDINGS, demo_fill.FILLS
+        saved = demo.RECORDINGS, demo_fill.FILLS, demo_fill.replay_fill
+        replay = demo_fill.replay_fill
+
+        def recorded_first(
+            engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+        ) -> None:
+            with Session(engine) as session:
+                plan = session.get_one(Application, application_id).fill_plan
+            if plan is not None:
+                _write_fill(plan)
+            replay(engine, data_dir, runner, application_id, clock)
+
         demo.RECORDINGS = staging / "recordings.json"
-        demo_fill.FILLS = staging / "fills"
+        demo_fill.FILLS, demo_fill.replay_fill = staging / "fills", recorded_first
         try:
             main(["demo", "record"], runner=AgentRunner(Models()))
         finally:
-            demo.RECORDINGS, demo_fill.FILLS = saved_rec, saved_fills
+            demo.RECORDINGS, demo_fill.FILLS, demo_fill.replay_fill = saved
 
     return build_once(tmp_path_factory, "demo_record_fills", _build) / "fills"
 
@@ -135,7 +159,7 @@ def recordings(
 
 @pytest.fixture
 def empty_recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Empty recordings.json and empty fills/ for tests that exercise Playwright record_fills."""
+    """Empty recordings.json and no recorded fill."""
     path = tmp_path / "recordings.json"
     monkeypatch.setattr(demo, "RECORDINGS", path)
     monkeypatch.setattr(demo_fill, "FILLS", tmp_path / "fills")
@@ -243,51 +267,18 @@ def test_an_output_the_schema_refuses_is_not_recorded_and_the_next_record_asks_a
     assert recording_key(bad) in read_recordings(recordings)
 
 
-def test_record_fills_each_checked_demo_form_with_playwright_once(empty_recordings: Path):
+def test_record_writes_no_fill_and_a_plan_with_no_recording_stays_at_no_recording(
+    empty_recordings: Path, capsys: pytest.CaptureFixture[str]
+):
     models = Models()
 
     main(["demo", "record"], runner=AgentRunner(models))
 
-    fills = empty_recordings.parent / "fills"
-    states = {path.stem: json.loads(path.read_text()) for path in fills.glob("*.json")}
-    drafted = Counter(spec.name for spec in models.specs)["drafting"]
-    # All but the dropped one; the two forms that ask only a letter share their plan.
-    assert len(states) == drafted - 2
-    assert sorted(path.stem for path in fills.glob("*.png")) == sorted(states)
-    assert all((fills / f"{key}.png").read_bytes().startswith(b"\x89PNG") for key in states)
-    for fields in states.values():
-        assert not [field for field in fields if field.get("unfilled")]
-        assert {"Jeanne", "Dupont", "jeanne.dupont@example.org"} <= {f.get("value") for f in fields}
-    letters = [f["file"] for fields in states.values() for f in fields if f.get("file")]
-    assert letters and set(letters) == {"Lettre_de_motivation_Jeanne_Dupont.pdf"}
-    assert pii.main([str(path) for path in fills.glob("*.json")]) == 0
-    written = {path: path.stat().st_mtime_ns for path in fills.iterdir()}
-
-    main(["demo", "record"], runner=AgentRunner(Models()))
-
-    assert {path: path.stat().st_mtime_ns for path in fills.iterdir()} == written
-
-
-def test_a_form_not_filled_whole_is_printed_not_recorded_and_the_next_record_fills_it(
-    empty_recordings: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
-    form_html = demo_fill.form_html
-
-    def changed(fields: list[dict[str, Any]]) -> str:  # each label changed since the plan
-        return form_html([{**field, "label": f"{field['label']} (modifié)"} for field in fields])
-
-    monkeypatch.setattr(demo_fill, "form_html", changed)
-
-    main(["demo", "record"], runner=AgentRunner(Models()))
-
-    assert "fields not filled" in capsys.readouterr().out
-    fills = empty_recordings.parent / "fills"
-    assert not fills.exists() or list(fills.iterdir()) == []
-    monkeypatch.setattr(demo_fill, "form_html", form_html)
-
-    main(["demo", "record"], runner=AgentRunner(Models()))
-
-    assert len(list(fills.glob("*.json"))) == len(list(fills.glob("*.png"))) > 0
+    printed = capsys.readouterr().out
+    runs = Counter(spec.name for spec in models.specs)
+    assert not (empty_recordings.parent / "fills").exists()
+    assert printed.count(": no_recording") == runs["drafting"] - 1  # all but the dropped one
+    assert runs["review"] == 0  # no fill replayed, none reviewed
 
 
 def test_the_recordings_pass_the_privacy_checks_which_read_their_text(

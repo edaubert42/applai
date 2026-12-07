@@ -317,7 +317,7 @@ def test_an_offer_declined_as_already_applied_starts_no_capture_and_gives_the_ex
         )  # fmt: skip
     assert asked == []
     extension = {"Origin": f"chrome-extension://{extension_id}"}
-    for queue in ("fills", "sends"):
+    for queue in ("locks", "sends"):
         answer = client.get(f"/api/browser/{queue}", headers=extension)
         assert (queue, answer.status_code, answer.json()) == (queue, 200, [])
 

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 import applai
 from applai.app import create_app
-from applai.browser import FillFailed, SendReason
+from applai.browser import SendReason
 from applai.correct import NOT_JUDGED
 from applai.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILORED
 from applai.database import open_database
@@ -294,7 +294,8 @@ def test_every_agent_has_a_name_in_the_page(language: str):
 
 @pytest.mark.parametrize("language", ["fr", "en"])
 def test_every_code_the_server_records_has_a_sentence_in_the_page(language: str):
-    codes = [f"fill_{r}" for r in get_args(FillFailed.model_fields["reason"].annotation)]
+    extension = ("not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed")
+    codes = [f"fill_{r}" for r in (*extension, "no_screenshot")]  # still on older applications
     codes += [f"send_{r}" for r in get_args(SendReason.__value__)]
     codes += ["page_not_ours", "page_http", "page_not_read", "page_no_form", "required_empty"]
     codes += ["linkedin_waiting", "linkedin_no_link", "jobteaser_waiting", "jobteaser_no_link"]
@@ -359,7 +360,7 @@ def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
         # Reloaded extension hitting another extension route updates the version immediately.
         _poll(client, "/api/browser/pages", "0.2.0")
         assert _ext_row(client)["state"] == "orange"
-        _poll(client, "/api/browser/fills", "0.10.0")
+        _poll(client, "/api/browser/locks", "0.10.0")
         assert (_ext_row(client)["state"], _ext_row(client)["hint"]) == ("green", None)
 
 

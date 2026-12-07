@@ -202,7 +202,7 @@ def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whol
         plan_fill(AgentRunner(FakeBackend([result])), engine, data_dir, application_id, profile)
     failed = _get(engine, application_id)
     with _client(data_dir) as client:
-        served = client.get("/api/browser/fills", headers=EXTENSION).json()
+        served = client.get("/api/browser/locks", headers=EXTENSION).json()
     plan_fill(AgentRunner(FakeBackend([_sections(JOBS, STUDIES)])), engine, data_dir,
               application_id, profile)  # fmt: skip
 

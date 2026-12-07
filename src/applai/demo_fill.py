@@ -5,37 +5,35 @@ its questions as textareas, the cover letter as a file when the offer asks for o
 identity fields, after the questions so Drafting's recorded inputs stay the same. The demo
 serves it at /demo/forms/{application_id}, its form_url; its submit button does nothing.
 
-applai demo record fills each form once in Playwright with extension/fill.js, as the extension
-would, and writes each field's state to demo/fills/<key>.json and the screenshot to <key>.png;
-the key is the SHA-256 of the fill plan. In the demo, once a fill is planned, its recording is
-replayed: the application moves to filled and Review runs, as after the extension's fill. A
-plan with no recording keeps no_recording as its fill_error, for a retry. Nothing is sent.
+demo/fills/<key>.json holds each field's state of a recorded fill and <key>.png its screenshot;
+the key is the SHA-256 of the fill plan. applai demo record writes none: the recordings are kept
+as they are. In the demo, once a fill is planned, its recording is replayed: the application
+moves to filled and Review runs, as after the agent's fill. A plan with no recording keeps
+no_recording as its fill_error, for a retry. Nothing is sent.
 
 A search in the demo (demo_scan) goes through the mailbox, the sites its offers came from and
 Triage, as a real one would, but reaches no network and finds nothing new.
 """
 
-import base64
 import hashlib
 import json
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
-from playwright.sync_api import Browser
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
-from applai.browser import FieldFilled
-from applai.cv import run_in_chromium
-from applai.filling import file_path, plan_in_background
+from applai.browser import MAX_TEXT
+from applai.capture import MAX_LABEL
+from applai.filling import plan_in_background
 from applai.linkedin import Progress
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import Actor, ApplicationState, move
@@ -57,7 +55,20 @@ def demo_scan(_: Progress, report: ServiceReport, cancel: threading.Event) -> Fo
     return Found()
 
 
-FILL_JS = Path(__file__).resolve().parents[2] / "extension" / "fill.js"
+_Text = Annotated[str, Field(max_length=MAX_TEXT)]
+
+
+class FieldFilled(BaseModel):
+    """One field of a recorded fill: its value, the file attached, or why not filled."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: int = Field(ge=0)
+    value: _Text | list[_Text] | None = None
+    file: str | None = Field(None, max_length=MAX_LABEL)
+    unfilled: str | None = Field(None, max_length=MAX_LABEL)
+
+
 NO_RECORDING = "no_recording"  # the fill_error of a plan the demo has no fill of
 _IDENTITY = [("Prénom", "text"), ("Nom", "text"), ("E-mail", "email"), ("Téléphone", "phone")]
 _STATES = TypeAdapter(list[FieldFilled])
@@ -124,56 +135,3 @@ def replay_fill(
         (directory / SCREENSHOT).write_bytes(screenshot)
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
     review_in_background(engine, data_dir, runner, application_id, clock)
-
-
-def _files(data_dir: Path, application_id: int, plan: Plan) -> dict[str, dict[str, str]]:
-    """The files the plan attaches, as the extension hands them to fill.js."""
-    files: dict[str, dict[str, str]] = {}
-    for action in plan:
-        slot = action["value"]
-        if action["kind"] == "attach" and (found := file_path(data_dir, application_id, slot)):
-            path, name = found
-            pdf = base64.b64encode(path.read_bytes()).decode()
-            files[slot] = {"name": name, "type": "application/pdf", "base64": pdf}
-    return files
-
-
-def _recorded(plan: Plan) -> bool:
-    return all((FILLS / fill_key(plan)).with_suffix(s).exists() for s in (".json", ".png"))
-
-
-def record_fills(data_dir: Path, plans: list[tuple[int, list[dict[str, Any]], Plan]]) -> list[str]:
-    """Fill each application's form with its plan, given with its fields, and write each field's
-    state and the screenshot of each plan FILLS lacks. A form not filled whole is not written.
-    What failed, by application."""
-    missing = [(i, fields, plan) for i, fields, plan in plans if not _recorded(plan)]
-    if not missing:
-        return []
-    script = FILL_JS.read_text(encoding="utf-8").replace("\nexport ", "\n")  # every export, global
-
-    def _fill_all(browser: Browser) -> list[str]:
-        failures: list[str] = []
-        for application_id, fields, plan in missing:
-            page = browser.new_page(viewport={"width": 800, "height": 600})
-            try:
-                page.set_content(form_html(fields))
-                page.add_script_tag(content=script)
-                states = _STATES.validate_python(page.evaluate(
-                    "([plan, files]) => fillForm(plan, files)",
-                    [plan, _files(data_dir, application_id, plan)]))  # fmt: skip
-                screenshot = page.screenshot(full_page=True)
-            finally:
-                page.close()
-            planned = {action["field"] for action in plan}
-            if planned != set(range(len(fields))) or any(s.unfilled for s in states):
-                failures.append(f"application {application_id}: fields not filled")
-                continue
-            recorded = FILLS / fill_key(plan)
-            FILLS.mkdir(parents=True, exist_ok=True)
-            recorded.with_suffix(".png").write_bytes(screenshot)
-            lines = [json.dumps(state.model_dump(), ensure_ascii=False) for state in states]
-            recorded.with_suffix(".json").write_text("[\n" + ",\n".join(lines) + "\n]\n",
-                                                     encoding="utf-8")  # fmt: skip
-        return failures
-
-    return run_in_chromium(_fill_all)
