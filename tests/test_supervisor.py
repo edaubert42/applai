@@ -16,8 +16,9 @@ from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
+from test_form_filler import ADDRESS, Chrome, _filled  # type: ignore[import-not-found]
 
-from applai import supervisor
+from applai import form_filler, supervisor
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
@@ -178,12 +179,12 @@ def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_bl
     watch = _watch(backend)
     with _client(data_dir, watch) as client:
         _tick(engine, data_dir, watch)
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
-        assert [fill["application_id"] for fill in fills] == [application_id]
-        assert _row(client, application_id)["blocked"] is None
-        failure = {"reason": "no_screenshot"}
-        url = f"/api/browser/fills/{application_id}/failure"
-        assert client.post(url, json=failure, headers=EXTENSION).status_code == 204
+        replanned = _row(client, application_id)
+        assert (replanned["agent_state"], replanned["blocked"]) == ("waiting", None)
+        chrome = AgentRunner(Chrome(_filled()))  # the form_filler's run takes no screenshot
+        form_filler.fill_in_chrome(engine, data_dir, chrome, application_id, ADDRESS,
+                                   chrome.lock(form_filler.AGENT, application_id=application_id),
+                                   lambda: datetime.now(UTC))  # fmt: skip
         _tick(engine, data_dir, watch, minutes=6)
         _tick(engine, data_dir, watch, minutes=9)
         row = _row(client, application_id)
@@ -191,7 +192,8 @@ def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_bl
 
     assert [spec.name for spec in backend.specs] == ["filling"]  # planned again once
     assert row["state"] == "answers_checked"
-    assert row["blocked"] == {"stage": "filling", "error": "fill_no_screenshot", "step": "retry"}
+    assert row["blocked"] == {"stage": "filling", "error": "fill_agent_no_screenshot",
+                              "step": "retry"}  # fmt: skip
     assert _get(engine, application_id).send_authorized_at is None
     assert sends == []
 

@@ -1,8 +1,6 @@
-"""Filling: the backend plans each field, attaches the CV or a cover letter PDF, and receives
-the form the extension filled, never sent (ADR 0003)."""
+"""Filling: the backend plans each field and attaches the CV or a cover letter PDF; the
+form_filler agent fills the form, never sent (ADR 0003, test_form_filler)."""
 
-import base64
-import io
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -14,7 +12,6 @@ import httpx2
 import pytest
 from demo_profile import profile_without_cv_sources, write_profile_without_cv_sources
 from fastapi.testclient import TestClient
-from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -24,7 +21,7 @@ from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
 from applai.drafting import draft_application, drafted_fields
 from applai.filling import FILLING_MODEL, by_code, plan_fill
-from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
+from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile, ProfileError, load_profile
 from applai.scan import Watch
 
@@ -37,7 +34,6 @@ WHY = "Pourquoi Pivoine Analytics ?"
 ANSWER = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
 LETTER = "Votre suivi des prêts m'intéresse (bibliothèques, réseaux). J'ai bâti une prévision."
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)  # the app's clock: its scans end then
-PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
 
 
 def _field(label: str, kind: str, options: list[str] | None = None) -> dict[str, Any]:
@@ -386,165 +382,6 @@ def test_a_failed_replan_drops_the_old_plan_so_the_extension_is_not_offered_it(
     assert (failed.fill_plan, failed.fill_error) == (None, "agent filling failed: schema_mismatch")
 
 
-def _pdf_text(pdf: bytes) -> str:
-    """The text a PDF shows, its lines joined by one space."""
-    pages = PdfReader(io.BytesIO(pdf)).pages
-    return " ".join(" ".join(page.extract_text().split()) for page in pages)
-
-
-def test_a_cover_letter_file_field_gets_a_pdf_of_the_checked_letter_served_to_the_extension(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, [*IDENTITY, QUESTION, LETTER_FILE], state="drafted")
-
-    with _client(data_dir) as client:
-        checked = client.post(f"/api/applications/{application_id}/answers-checked")
-        letter = client.get(f"/api/browser/fills/{application_id}/files/cover_letter")
-        cv = client.get(f"/api/browser/fills/{application_id}/files/cv")
-
-    assert checked.status_code == 204
-    assert _planned(engine, application_id)[7] == ("attach", "cover_letter")
-    assert letter.status_code == 200 and letter.headers["content-type"] == "application/pdf"
-    assert letter.content.startswith(b"%PDF-") and LETTER in _pdf_text(letter.content)
-    assert (data_dir / "applications" / str(application_id) / "cover_letter.pdf").is_file()
-    assert (cv.status_code, cv.content) == (200, CV_BYTES)
-
-
-def test_a_fill_serves_each_captured_field_s_section_for_the_blocks_it_adds(
-    data_dir: Path, engine: Engine
-):
-    work = "Expérience professionnelle"
-    block = [{**_field("Intitulé du poste", "text"), "section": work},
-             {**_field("Entreprise", "text"), "section": work}]  # fmt: skip
-    _application(engine, [*IDENTITY, *block], fill_plan=PLAN)
-
-    with _client(data_dir) as client:
-        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-
-    assert [(fill["labels"][-2:], fill["sections"]) for fill in listed] == [
-        (["Intitulé du poste", "Entreprise"], [None] * len(IDENTITY) + [work, work])
-    ]
-
-
-def test_waiting_fills_are_listed_and_the_filled_form_moves_the_application_to_filled(
-    data_dir: Path, engine: Engine
-):
-    waiting = _application(engine, IDENTITY, fill_plan=PLAN)
-    _application(engine, IDENTITY)  # no plan yet
-    _application(engine, IDENTITY, state="drafted", fill_plan=PLAN)
-    _application(engine, IDENTITY, fill_plan=PLAN, fill_failed_at=datetime(2026, 11, 24))
-    fields = [{"field": 0, "value": "Jeanne"}, {"field": 5, "file": "cv.pdf"},
-              {"field": 1, "unfilled": "no value planned"}]  # fmt: skip
-    filled = {"fields": fields, "screenshot": PNG}
-
-    with _client(data_dir) as client:
-        listed = client.get("/api/browser/fills", headers=EXTENSION)
-        sent = client.post(f"/api/browser/fills/{waiting}", json=filled, headers=EXTENSION)
-
-    labels = [field["label"] for field in IDENTITY]  # as captured: the blocks to add
-    assert listed.json() == [{"application_id": waiting, "url": FORM, "actions": PLAN,
-                              "labels": labels, "sections": [None] * len(labels)}]  # fmt: skip
-    assert sent.status_code == 204
-    application = _get(engine, waiting)
-    assert application.state == "filled"
-    assert application.filled_fields == [
-        {"field": 0, "value": "Jeanne", "file": None, "unfilled": None},
-        {"field": 5, "value": None, "file": "cv.pdf", "unfilled": None},
-        {"field": 1, "value": None, "file": None, "unfilled": "no value planned"},
-    ]
-    png = data_dir / "applications" / str(waiting) / "filled.png"
-    assert png.read_bytes() == base64.b64decode(PNG)
-    with Session(engine) as session:
-        change = session.scalars(select(StateChange).order_by(StateChange.id.desc())).first()
-    assert change is not None and (change.from_state, change.to_state, change.actor) == (
-        "answers_checked", "filled", "filling",
-    )  # fmt: skip
-
-
-def test_a_fill_posted_without_a_screenshot_is_refused_shown_and_a_retry_fills_once(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-    path = f"/api/browser/fills/{application_id}"
-    fields = [{"field": 0, "value": "Jeanne"}]
-
-    with _client(data_dir) as client:
-        refused = client.post(path, json={"fields": fields}, headers=EXTENSION)
-        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
-                 if r["id"] == application_id]  # fmt: skip
-        retried = client.post(f"/api/applications/{application_id}/fill")
-        filled = client.post(path, json={"fields": fields, "screenshot": PNG}, headers=EXTENSION)
-        again = client.post(path, json={"fields": fields, "screenshot": PNG}, headers=EXTENSION)
-
-    assert (refused.status_code, listed) == (422, [])  # waits for the next scan
-    assert (row["state"], row["fill_error"]) == ("answers_checked", "fill_no_screenshot")
-    assert (retried.status_code, filled.status_code, again.status_code) == (202, 204, 409)
-    application = _get(engine, application_id)
-    assert (application.state, application.fill_error) == ("filled", None)
-    with Session(engine) as session:
-        changes = session.scalars(select(StateChange).where(
-            StateChange.application_id == application_id)).all()  # fmt: skip
-    assert [(c.from_state, c.to_state) for c in changes] == [("answers_checked", "filled")]
-
-
-@pytest.mark.parametrize(
-    ("reason", "says"),
-    [("not_filled", "aucun champ"), ("no_screenshot", "son onglet reste ouvert")],
-)  # fmt: skip
-def test_a_fill_that_entered_nothing_and_one_not_photographed_each_show_their_own_message(
-    data_dir: Path, engine: Engine, reason: str, says: str
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-    fr = json.loads((Path(__file__).parents[1] / "frontend/src/locales/fr.json").read_text("utf8"))
-
-    with _client(data_dir) as client:
-        failed = client.post(f"/api/browser/fills/{application_id}/failure",
-                             json={"reason": reason}, headers=EXTENSION)  # fmt: skip
-        waiting = client.get("/api/browser/fills", headers=EXTENSION).json()
-        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
-                 if r["id"] == application_id]  # fmt: skip
-
-    assert (failed.status_code, waiting) == (204, [])  # not filled again before the next scan
-    assert (row["state"], row["fill_error"]) == ("answers_checked", f"fill_{reason}")
-    assert says in fr[f"message.{row['fill_error']}"]
-    other = "no_screenshot" if reason == "not_filled" else "not_filled"
-    assert fr[f"message.fill_{reason}"] != fr[f"message.fill_{other}"]
-
-
-@pytest.mark.parametrize(
-    "origin", ["https://evil.example", "chrome-extension://" + "a" * 32, "http://127.0.0.1"],
-    ids=["another-site", "another-extension", "the-app-itself"],
-)  # fmt: skip
-def test_fill_routes_refuse_another_origin_and_applications_not_waiting(
-    data_dir: Path, engine: Engine, origin: str
-):
-    waiting = _application(engine, IDENTITY, fill_plan=PLAN)
-    drafted = _application(engine, IDENTITY, state="drafted", fill_plan=PLAN)
-    filled: dict[str, Any] = {"fields": []}
-    failed, foreign = {"reason": "not_loaded"}, {"Origin": origin}
-
-    with _client(data_dir) as client:
-        refused = [
-            client.get("/api/browser/fills", headers=foreign),
-            client.get(f"/api/browser/fills/{waiting}/files/cv", headers=foreign),
-            client.post(f"/api/browser/fills/{waiting}", json=filled, headers=foreign),
-            client.post(f"/api/browser/fills/{waiting}/failure", json=failed, headers=foreign),
-        ]
-        not_waiting = [
-            client.get(f"/api/browser/fills/{drafted}/files/cv"),
-            client.get(f"/api/browser/fills/{waiting}/files/cover_letter"),  # not in its plan
-            client.post(f"/api/browser/fills/{drafted}", json=filled, headers=EXTENSION),
-            client.post(f"/api/browser/fills/{drafted}/failure", json=failed, headers=EXTENSION),
-        ]
-
-    assert [response.status_code for response in refused] == [403] * 4
-    assert [response.status_code for response in not_waiting] == [409, 404, 409, 409]
-    application = _get(engine, waiting)
-    assert (application.state, application.fill_error) == ("answers_checked", None)
-    assert _get(engine, drafted).state == "drafted"
-
-
 @pytest.mark.parametrize("cv", ["../outside.pdf", "/etc/hostname", "link/outside.pdf"])
 def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv: str):
     data_dir = tmp_path / "data"
@@ -559,97 +396,6 @@ def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv:
         load_profile(data_dir)
 
     assert cv not in str(refused.value)
-
-
-def test_a_failed_fill_is_kept_on_the_application_and_shown_on_the_dashboard(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-
-    with _client(data_dir) as client:
-        failed = client.post(f"/api/browser/fills/{application_id}/failure",
-                             json={"reason": "not_loaded"}, headers=EXTENSION)  # fmt: skip
-        listed = client.get("/api/browser/fills", headers=EXTENSION)
-        board = client.get("/api/applications").json()
-
-    assert (failed.status_code, listed.json()) == (204, [])
-    assert _get(engine, application_id).state == "answers_checked"
-    [row] = [row for row in board["in_progress"] if row["id"] == application_id]
-    assert row["fill_error"] == "fill_not_loaded"
-
-
-def test_a_sign_in_page_is_kept_as_the_fill_error_and_the_retry_asks_the_extension_at_once(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-    path = f"/api/browser/fills/{application_id}"
-
-    with _client(data_dir) as client:
-        failed = client.post(f"{path}/failure", json={"reason": "sign_in_needed"},
-                             headers=EXTENSION)  # fmt: skip
-        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-        [row] = [r for r in client.get("/api/applications").json()["in_progress"]
-                 if r["id"] == application_id]  # fmt: skip
-        retried = client.post(f"/api/applications/{application_id}/fill")  # signed in
-        again = client.get("/api/browser/fills", headers=EXTENSION).json()
-
-    assert (failed.status_code, row["fill_error"]) == (204, "fill_sign_in_needed")
-    assert listed == []  # the minute's round opens no tab: a closed tab is not opened again
-    assert row["state"] == "answers_checked"
-    assert retried.status_code == 202
-    [fill] = again  # once, planned again by code: nothing filled or sent meanwhile
-    assert (fill["application_id"], fill["url"]) == (application_id, FORM)
-    application = _get(engine, application_id)
-    assert (application.state, application.fill_error, application.filled_fields) == (
-        "answers_checked", None, None,
-    )  # fmt: skip
-
-
-def test_the_extension_resumes_a_signed_in_fill_once_and_a_second_resume_changes_nothing(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-    path = f"/api/browser/fills/{application_id}"
-    signed_in = f"/api/browser/signed-in/{application_id}"
-    filled = {"fields": [{"field": 0, "value": "Jeanne"}], "screenshot": PNG}
-
-    with _client(data_dir) as client:
-        client.post(f"{path}/failure", json={"reason": "sign_in_needed"}, headers=EXTENSION)
-        foreign = client.post(signed_in, headers={"Origin": "https://evil.example"})
-        resumed = client.post(signed_in, headers=EXTENSION)  # the kept tab shows no sign-in page
-        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-        sent = client.post(path, json=filled, headers=EXTENSION)
-        resumed_again = client.post(signed_in, headers=EXTENSION)  # the tab loads once more
-        listed_again = client.get("/api/browser/fills", headers=EXTENSION).json()
-        sent_again = client.post(path, json=filled, headers=EXTENSION)
-        missing = client.post("/api/browser/signed-in/999", headers=EXTENSION)
-
-    assert foreign.status_code == 403
-    assert (resumed.status_code, [f["application_id"] for f in listed]) == (204, [application_id])
-    assert sent.status_code == 204
-    assert (resumed_again.status_code, listed_again, sent_again.status_code) == (204, [], 409)
-    assert missing.status_code == 404
-    application = _get(engine, application_id)
-    assert (application.state, application.fill_error) == ("filled", None)
-    with Session(engine) as session:
-        changes = session.scalars(select(StateChange).where(
-            StateChange.application_id == application_id)).all()  # fmt: skip
-    assert [(c.from_state, c.to_state) for c in changes] == [("answers_checked", "filled")]
-
-
-def test_a_signed_in_report_does_not_resume_a_fill_that_failed_for_another_reason(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine, IDENTITY, fill_plan=PLAN)
-
-    with _client(data_dir) as client:
-        client.post(f"/api/browser/fills/{application_id}/failure", json={"reason": "not_loaded"},
-                    headers=EXTENSION)  # fmt: skip
-        resumed = client.post(f"/api/browser/signed-in/{application_id}", headers=EXTENSION)
-        listed = client.get("/api/browser/fills", headers=EXTENSION).json()
-
-    assert (resumed.status_code, listed) == (204, [])  # it waits for the next scan
-    assert _get(engine, application_id).fill_error == "fill_not_loaded"
 
 
 def test_a_failed_plan_is_kept_and_retried_by_hand(data_dir: Path, engine: Engine):

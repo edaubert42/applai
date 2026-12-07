@@ -58,7 +58,7 @@ from applai.triage import prompt_facts
 AGENT = "filling"
 FILLING_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
 FILLING_EFFORT: Effort = "medium"
-CV = "cv"  # the file slots: CV and COVER_LETTER (GET /api/browser/fills/{id}/files/{slot})
+CV = "cv"  # the file slots: CV and COVER_LETTER (file_path, the form_filler's uploads)
 type Slot = Literal["cv", "cover_letter"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
 LETTER_PREFIX = "Lettre_de_motivation"  # the served letter's name (file_path)

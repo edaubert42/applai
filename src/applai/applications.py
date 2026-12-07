@@ -38,24 +38,24 @@ AgentState = Literal["waiting", "running", "to_validate"]
 
 
 def fill_agent_waiting(application: Application) -> bool:
-    """Whether the form_filler agent is to fill the application: read in Chrome, planned, and
-    no failure since; answers_checked, or filled once and asked to fill again (_FILLED_FORM)."""
+    """Whether the form_filler agent is to fill the application, whoever read its form (ADR
+    0013): planned, and no failure since; answers_checked, or filled once and asked to fill
+    again (_FILLED_FORM)."""
     return (
         (
             application.state == _S.ANSWERS_CHECKED
             or (application.state in _FILLED_FORM and application.fill_again_at is not None)
         )
-        and application.read_in_chrome_at is not None
         and application.fill_plan is not None
         and application.fill_error is None
     )
 
 
 def _agent_state(application: Application, running: str | None) -> AgentState | None:
-    """Where the form_filler agent stands on an application whose form was read in Chrome."""
+    """Where the form_filler agent stands on the application, which it fills (ADR 0013)."""
     if fill_agent_waiting(application):
         return "running" if running == FORM_FILLER else "waiting"
-    if application.read_in_chrome_at is not None and application.state in TO_VALIDATE:
+    if application.state in TO_VALIDATE:
         return "to_validate"
     return None
 
@@ -117,7 +117,7 @@ class Row(BaseModel):
     send_error: str | None = None  # why the extension could not send it (applai.browser)
     offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
     running: str | None = None  # the agent running on it now (AgentRunner.running)
-    agent_state: AgentState | None = None  # the form_filler agent's, read in Chrome only
+    agent_state: AgentState | None = None  # the form_filler agent's
     waiting_on: FillWait | None = None  # the cap its waiting fill stands behind (applai.browser)
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     cause: Cause | None = None  # what blocks it, the first of the Applications table's causes
