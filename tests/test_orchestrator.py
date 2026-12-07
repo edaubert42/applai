@@ -57,11 +57,13 @@ BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "fi
 OFFER_STATES = sorted({state for pair in OFFER_MOVES for state in pair})
 APPLICATION_STATES = sorted({state for pair in APPLICATION_MOVES for state in pair})
 ACTORS = ["watch", "triage", "candidate", "form_capture", "drafting", "filling", "review",
-          "supervisor", "fast_apply"]  # fmt: skip
-AGENTS = [actor for actor in ACTORS if actor not in ("candidate", "fast_apply")]
+          "supervisor", "fast_apply", "copilot"]  # fmt: skip
+AGENTS = [actor for actor in ACTORS if actor not in ("candidate", "fast_apply", "copilot")]
 # Fast apply passes the answers and form gates, never the send (#473, ADR 0012).
 FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked"),
                     ("form_checked", "validated")]  # fmt: skip
+# Copilot passes the answers gate only, of an application copilot took (#618, ADR 0014).
+COPILOT_GATES = [("drafted", "answers_checked")]
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
 TERMINAL = {"application": ["sent", "dropped"]}
 # Each pair and the set of actors allowed to make it.
@@ -73,6 +75,8 @@ for _origin in BELOW_VALIDATED:
     MOVES["application"][(_origin, "dropped")].add("supervisor")
 for _gate in FAST_APPLY_GATES:
     MOVES["application"][_gate].add("fast_apply")
+for _gate in COPILOT_GATES:
+    MOVES["application"][_gate].add("copilot")
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 
 _urls = count()
@@ -98,11 +102,14 @@ def _offer(session: Session, state: str) -> Offer:
     return offer
 
 
-def _item(session: Session, kind: str, state: str) -> Item:
-    """An offer or an application already in state, put there directly to set up a case."""
+def _item(session: Session, kind: str, state: str, copilot: bool = True) -> Item:
+    """An offer or an application already in state, put there directly to set up a case; the
+    application copilot took unless copilot is False."""
     if kind == "offer":
         return _offer(session, state)
-    application = Application(user_id=1, offer_id=_offer(session, "accepted").id, state=state)
+    taken = datetime(2026, 12, 7, 9, 0) if copilot else None
+    application = Application(user_id=1, offer_id=_offer(session, "accepted").id, state=state,
+                              copilot_at=taken)  # fmt: skip
     session.add(application)
     session.flush()
     return application
@@ -200,6 +207,21 @@ def test_no_agent_actor_can_reach_a_gate_state(engine: Engine, kind: str):
 
                     assert _stored_state(session, item) == origin
                     assert session.scalar(select(func.count()).select_from(StateChange)) == 0
+
+
+def test_copilot_cannot_pass_the_answers_gate_of_an_application_copilot_did_not_take(
+    engine: Engine,
+):
+    with Session(engine) as session:
+        item = _item(session, "application", "drafted", copilot=False)
+
+        with pytest.raises(TransitionError) as error:
+            move(session, item, "answers_checked", Actor.COPILOT)
+
+        assert not isinstance(error.value, StaleStateError)
+        assert "copilot" in str(error.value)
+        assert _stored_state(session, item) == "drafted"
+        assert _changes(session, item) == []
 
 
 @pytest.mark.parametrize("origin", ["new", "described", "triaged", "later", "screened_out",

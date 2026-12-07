@@ -12,6 +12,11 @@ taken over instead, never duplicated, and keeps its state. Either way it records
 tab and the choices. A language the profile has no CV source for is refused. The caller starts
 form capture and Drafting, or resumes them.
 
+Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), and the click on
+an application already drafted does too: the candidate
+checks the answers in their tab, so copilot passes the gate on its own, with no label, and
+filling starts. Review does not run after its fill (applai.review_form): it stays filled.
+
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
 refusal it would answer. After it, status() says where the application stands and, once its
@@ -29,13 +34,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.correct import close_gate
 from applai.cv import Lang, offer_language
 from applai.cv_tailoring import UNTAILORED
 from applai.details import PageError, describe_offer, read_page
+from applai.drafting import AnswerStatus
 from applai.filling import CV, Slot, file_path
-from applai.models import Application, Offer, OfferOrigin, StateChange
+from applai.models import Application, CvChange, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import Actor, ApplicationState
 from applai.profile import ProfileError, load_profile
 from applai.quota import QuotaFull, check_accept, check_company
 from applai.review import Decision, DecisionRequest, decide
@@ -172,6 +179,21 @@ def start(
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
+
+
+def pass_answers_gate(session: Session, application: Application) -> bool:
+    """Close a drafted application's answers gate if copilot took it, accepting its pending
+    answers and CV changes with no label; a missing answer stays missing, its field left blank
+    by Filling, and the judge's warnings are not read. Whether the gate was passed."""
+    if application.copilot_at is None:
+        return False
+    answers = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
+    changes = select(CvChange).where(CvChange.application_id == application.id)
+    for row in [*session.scalars(answers), *session.scalars(changes)]:
+        if row.status == AnswerStatus.PENDING:
+            row.status = AnswerStatus.ACCEPTED
+    close_gate(session, application, Actor.COPILOT)
+    return True
 
 
 def preview(

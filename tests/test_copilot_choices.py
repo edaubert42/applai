@@ -4,6 +4,7 @@ before the click and which files will be sent after it. In the real app on a rea
 models are mocked."""
 
 import json
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -107,12 +108,10 @@ def _draft(engine: Engine, data_dir: Path, application_id: int, *results: Any) -
 
 
 def _check_answers(engine: Engine, client: TestClient, application_id: int) -> None:
-    """The candidate accepts every answer and checks them: the fill is planned."""
-    with Session(engine) as session, session.begin():
-        for answer in session.scalars(select(DraftAnswer)):
-            answer.status = "accepted"
-    assert client.post(f"/api/applications/{application_id}/answers-checked").status_code == 204
-    assert _get(engine, application_id).fill_error is None
+    """Copilot passed the answers gate on its own when drafted (pass_answers_gate): the fill is
+    planned."""
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error) == ("answers_checked", None)
 
 
 def _get(engine: Engine, application_id: int) -> Application:
@@ -151,7 +150,8 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
     assert (cv.status_code, letter.status_code) == (200, 200)
     text = " ".join(_text(cv.content).split())
     assert "Analytics engineer" in text and "Data engineer for six years" in text  # tailored, en
-    assert "Subject:" in _text(letter.content) and "November" in _text(letter.content)
+    assert "Subject:" in _text(letter.content)
+    assert re.search(r"Lyon, \d+ [A-Z][a-z]+ \d{4}", _text(letter.content))  # an English date
 
 
 def test_drafting_receives_the_chosen_language_and_its_prompt_lets_it_win(
@@ -192,7 +192,7 @@ def test_a_photo_chosen_in_the_extension_wins_over_the_profiles_rule_and_auto_ke
 
     application = _get(engine, application_id)
     assert (application.state, application.cv_photo, application.cv_photo_reason) == (
-        "drafted", photo, reason)  # fmt: skip
+        "answers_checked", photo, reason)  # fmt: skip
 
 
 @pytest.mark.parametrize(("html", "language"), [(PAGE, "fr"), (ENGLISH_PAGE, "en")])

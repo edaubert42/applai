@@ -515,7 +515,13 @@ def copilot_start(
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)
+    passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
+        session, application
+    )  # taken over at its answers gate: the click passes it
     session.commit()
+    if passed:
+        later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
+                       s.clock)  # fmt: skip
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
@@ -837,7 +843,8 @@ def retry_review(
         and application.review_problems is None
         and application.review_error is not None
     )
-    if application.state != ApplicationState.FILLED and not failed_after_refill:
+    waiting = application.state == ApplicationState.FILLED or failed_after_refill
+    if not waiting or application.copilot_at is not None:  # copilot's is never reviewed
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     watch: Watch | None = request.app.state.watch
     if watch is None:

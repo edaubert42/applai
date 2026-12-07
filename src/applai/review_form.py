@@ -251,13 +251,16 @@ def review_form(
     or the error, are written only while the fields reviewed are still the form's: a fill again
     meanwhile is reviewed on its own. A CV source it cannot read is an error, like the model's.
     Fast apply may then pass the form gate, in the same transaction (applai.fast_apply), at the
-    time clock gives."""
+    time clock gives. An application copilot took is not reviewed (ADR 0014): it is refused with
+    nothing recorded, and stays filled."""
     from applai.fast_apply import pass_form_gate  # imported here: it imports this module
 
     with Session(database) as session:
         app = session.get_one(Application, application_id)
         if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             raise ReviewError(f"Application {application_id} is {app.state}.")
+        if app.copilot_at is not None:  # the candidate checks the filled form in their tab
+            raise ReviewError(f"Application {application_id} is copilot's: it is not reviewed.")
         reviewed = app.state, app.filled_fields
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
