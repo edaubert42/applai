@@ -76,6 +76,7 @@ class Details:
     """What a page says about its offer; logos are candidate URLs, best first, as written."""
 
     description: str
+    title: str | None = None  # the posting's, else og:title, else the page's <title>
     company: str | None = None
     location: str | None = None
     contract: str | None = None
@@ -211,14 +212,17 @@ def read_page(html: str) -> Details:
     """What an offer's page says: from its JobPosting JSON-LD, else from its main text."""
     page = _Page.of(html)
     posting = next((item for block in page.json_ld for item in _postings(_json(block))), None)
+    title = page.og_title or " ".join(page.title.split()) or None
     if posting is None:
         text = page.text()
-        return Details(text, logos=(*page.og_images, *page.icons), closed=_closed(text, None))
+        logos = (*page.og_images, *page.icons)
+        return Details(text, title=title, logos=logos, closed=_closed(text, None))
     organization = posting.get("hiringOrganization")
     logo = _at(organization, "logo")
     location_type = posting.get("jobLocationType")
     return Details(
         _description(page.text(), _Page.of(str(posting.get("description") or "")).text()),
+        title=_string(posting.get("title")) or title,
         company=_string(_at(organization, "name")) or _string(organization),
         location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
         contract=", ".join(_strings(posting.get("employmentType"))) or None,
@@ -341,17 +345,20 @@ def download_logo(
 
 
 class _Page(HTMLParser):
-    """A page's JSON-LD blocks, its og:image and icon links, and its text, main's apart."""
+    """A page's JSON-LD blocks, its og:image and icon links, its title, og:title's first, and
+    its text, main's apart."""
 
     def __init__(self) -> None:
         super().__init__()
         self.json_ld: list[str] = []
         self.og_images: list[str] = []
         self.icons: list[str] = []
+        self.og_title = ""
+        self.title = ""  # the <title> tag's text
         self._all: list[str] = []
         self._main: list[str] = []
         self._skipped = self._in_main = 0
-        self._in_json = False
+        self._in_json = self._in_title = False
 
     @classmethod
     def of(cls, html: str) -> "_Page":
@@ -373,14 +380,19 @@ class _Page(HTMLParser):
             self.json_ld.append("")
         elif tag == "meta" and "og:image" in (values.get("property"), values.get("name")):
             self.og_images += filter(None, [values.get("content")])
+        elif tag == "meta" and "og:title" in (values.get("property"), values.get("name")):
+            self.og_title = self.og_title or " ".join(values.get("content", "").split())
         elif tag == "link" and "icon" in values.get("rel", "").lower().split():
             self.icons += filter(None, [values.get("href")])
+        # The first one only: an <svg> of the page has its own titles.
+        self._in_title = self._in_title or (tag == "title" and not self.title.strip())
         self._skipped += tag in _SKIPPED
         self._in_main += tag == "main"
         self._break(tag)
 
     def handle_endtag(self, tag: str) -> None:
         self._in_json = self._in_json and tag != "script"
+        self._in_title = self._in_title and tag != "title"
         self._skipped = max(0, self._skipped - (tag in _SKIPPED))
         self._in_main = max(0, self._in_main - (tag == "main"))
         self._break(tag)
@@ -388,6 +400,8 @@ class _Page(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._in_json:
             self.json_ld[-1] += data
+        elif self._in_title:
+            self.title += data
         elif not self._skipped:
             self._all.append(data)
             if self._in_main:

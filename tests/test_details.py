@@ -12,7 +12,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.database import open_database
-from applai.details import LOGOS_DIR, describe_offers, watch_client
+from applai.details import LOGOS_DIR, describe_offers, read_page, watch_client
 from applai.models import Offer, StateChange
 from applai.profile import load_profile
 
@@ -329,3 +329,26 @@ def test_a_page_text_without_the_posting_description_keeps_the_posting_descripti
     _describe(engine, tmp_path)
 
     assert _get(engine, offer_id).description == MISSIONS
+
+
+_HEAD = "<html><head><title>Data engineer H/F - Pivoine Analytics</title>{}</head>"
+OG_TITLE = '<meta property="og:title" content="Data engineer (CDI)">'
+
+
+@pytest.mark.parametrize(
+    ("html", "title"),
+    [
+        (_HEAD.format(OG_TITLE) + POSTING_PAGE, "Data engineer"),  # the posting's first
+        (_HEAD.format(OG_TITLE) + "<body><p>Missions</p></body></html>", "Data engineer (CDI)"),
+        (_HEAD.format("") + "<body><p>Missions</p></body></html>",
+         "Data engineer H/F - Pivoine Analytics"),
+        ("<body><p>Missions</p></body>", None),
+    ],
+)  # fmt: skip
+def test_a_page_gives_its_title_from_the_posting_else_og_title_else_its_title_tag(
+    html: str, title: str | None
+):
+    details = read_page(html)
+
+    assert details.title == title
+    assert "H/F" not in details.description  # the title tag is not the offer's text
