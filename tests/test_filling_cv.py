@@ -90,7 +90,7 @@ def _served(
     with _client(data_dir) as client:
         checked = client.post(f"/api/applications/{application_id}/answers-checked")
         assert checked.status_code == 204
-        return application_id, client.get(f"/api/browser/fills/{application_id}/files/cv")
+        return application_id, client.get(f"/api/applications/{application_id}/files/cv")
 
 
 def _text(pdf: bytes) -> str:
@@ -164,7 +164,7 @@ def test_a_source_on_two_pages_fails_the_filling_and_serves_nothing(data_dir: Pa
     application = _get(engine, application_id)
     assert (application.state, application.fill_plan) == ("answers_checked", None)
     assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
-    assert response.status_code == 409  # no fill waits for the extension
+    assert response.status_code == 404  # no fill plan: nothing to attach
     assert not (data_dir / "applications" / str(application_id) / "cv.pdf").exists()
 
 
