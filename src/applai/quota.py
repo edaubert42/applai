@@ -141,12 +141,23 @@ def check_accept(
     now: datetime,
 ) -> None:
     """Raise QuotaFull when the offer's company has no place left, QuotaError on a bad file."""
-    limits = load_limits(data_dir)
     company = session.scalar(
         select(Offer.company).where(Offer.id == offer_id, Offer.user_id == user_id)
     )
-    if company is None:
-        return
+    if company is not None:
+        check_company(session, user_id, company, data_dir, applied_statuses, now)
+
+
+def check_company(
+    session: Session,
+    user_id: int,
+    company: str,
+    data_dir: Path | str,
+    applied_statuses: Collection[str],
+    now: datetime,
+) -> None:
+    """Raise QuotaFull when the company has no place left, QuotaError on a bad file."""
+    limits = load_limits(data_dir)
     quota = quotas(session, user_id, limits, applied_statuses, now, [company]).get(company)
     if quota is not None and quota.next_free is not None:
         raise QuotaFull(quota)

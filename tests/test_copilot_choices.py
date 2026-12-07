@@ -14,7 +14,7 @@ from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_copilot import NO_COMPANY, PAGE, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
+from test_copilot import NO_COMPANY, POSTING, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_cv_tailoring import _tailored  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_filling import EXTENSION_ID, FORM, IDENTITY, _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_filling_cv import (  # type: ignore[import-not-found]
@@ -34,7 +34,8 @@ from applai.profile import load_profile
 URL = "https://jobs.lever.co/brightlake/4f2a-data-engineer"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 WHY: dict[str, Any] = {
-    "label": "Pourquoi Brightlake ?", "type": "textarea", "required": True, "options": []}  # fmt: skip
+    "label": "Pourquoi Brightlake ?", "type": "textarea", "required": True, "options": [],
+}  # fmt: skip
 LETTER: dict[str, Any] = {
     "label": "Lettre de motivation", "type": "file", "required": False, "options": []}  # fmt: skip
 FIELDS = [*IDENTITY, WHY, LETTER]  # the question is field 6, the letter field 7
@@ -46,10 +47,18 @@ DRAFTED = AgentResult(
 )
 JUDGE_DOWN = AgentError("drafting_judge", FailureKind.TIMEOUT)  # never blocks
 CHOSEN = "Choisi dans l'extension"
-ENGLISH_PAGE = PAGE.replace(
-    "Pivoine Analytics aide les bibliothèques à prêter mieux.",
-    "We are looking for a data engineer to build the pipelines of our team, with you.",
-)
+ENGLISH = "We are looking for a data engineer to build the pipelines of our team, with you."
+
+
+def _page(text: str) -> str:
+    """The page of the fictional Brightlake's offer, its description text."""
+    company = {"@type": "Organization", "name": "Brightlake"}
+    posting = POSTING | {"description": f"<p>{text}</p>", "hiringOrganization": company}
+    return (f'<html><head><script type="application/ld+json">{json.dumps(posting)}</script>'
+            f"</head><body><main><p>{text}</p></main></body></html>")  # fmt: skip
+
+
+PAGE, ENGLISH_PAGE = _page(FRENCH), _page(ENGLISH)
 
 
 @pytest.fixture
@@ -200,32 +209,22 @@ def test_the_preview_answers_the_pages_language_and_the_cv_languages_and_creates
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 
 
-def _sent(engine: Engine) -> None:
-    _application(engine, IDENTITY, None, state="sent")
-
-
-def _dropped(engine: Engine) -> None:
-    _application(engine, IDENTITY, None, state="dropped")
-
-
-def _full(engine: Engine) -> None:
-    _application(engine, IDENTITY, None, url=f"{URL}-analyst", state="validated")
-
-
 @pytest.mark.parametrize(
-    ("earlier", "html", "status", "detail"),
+    ("earlier", "url", "html", "status", "detail"),
     [
-        (_sent, PAGE, 409, "duplicate"),
-        (_dropped, PAGE, 409, "Candidature abandonnée le"),
-        (_full, PAGE, 409, "used"),
-        (lambda engine: None, NO_COMPANY, 422, "entreprise"),
+        ("sent", URL, PAGE, 409, "duplicate"),
+        ("dropped", URL, PAGE, 409, "Candidature abandonnée le"),
+        ("validated", f"{URL}-analyst", PAGE, 409, "used"),  # Brightlake's one place is taken
+        (None, None, NO_COMPANY, 422, "entreprise"),
     ],
-)
+)  # fmt: skip
 def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
-    engine: Engine, data_dir: Path, earlier: Any, html: str, status: int, detail: str
-):
+    engine: Engine, data_dir: Path, earlier: str | None, url: str | None, html: str, status: int,
+    detail: str,
+):  # fmt: skip
     (data_dir / "company_limits.yaml").write_text("- company: Brightlake\n  max: 1\n  days: 90\n")
-    earlier(engine)
+    if earlier is not None and url is not None:
+        _application(engine, IDENTITY, None, url=url, state=earlier)
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
     with _client(data_dir) as client:

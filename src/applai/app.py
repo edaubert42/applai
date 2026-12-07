@@ -524,6 +524,33 @@ def copilot_start(
     return started
 
 
+@api.post("/browser/copilot/preview")
+def copilot_preview(
+    body: copilot.PageRequest, session: _Session, request: Request
+) -> copilot.Preview:
+    """What the extension's click on the page would do, before it: the offer and application it
+    takes, the page's language, the CV's languages and the refusal it would answer. Creates
+    nothing."""
+    s = request.app.state
+    statuses, now = notion.applied_statuses(s.data_dir), browser.utc(s.clock())
+    try:
+        return copilot.preview(session, LOCAL_USER_ID, body, s.data_dir, statuses, now)
+    except (ProfileError, QuotaError) as error:  # their messages quote no value
+        raise HTTPException(500, str(error)) from None
+
+
+@api.get("/browser/copilot")
+def copilot_status(url: str, session: _Session, request: Request) -> copilot.Status:
+    """Where the application of the offer at url stands, and the files its fill plan attaches,
+    each with the URL that serves it; 404 when the offer has no application."""
+    try:
+        return copilot.status(session, LOCAL_USER_ID, url, request.app.state.data_dir)
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except ProfileError as error:
+        raise HTTPException(500, str(error)) from None
+
+
 def _profile(request: Request) -> Profile:
     try:
         return load_profile(request.app.state.data_dir)
