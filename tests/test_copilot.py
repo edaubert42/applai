@@ -98,7 +98,7 @@ def _agents(backend: Chrome) -> list[str]:
 def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_by_the_candidate(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(FAILED)
+    backend = Chrome(_read(WHY))
 
     with _client(tmp_path, backend) as client:
         started = _copilot(client, language="en", photo="without")
@@ -120,9 +120,13 @@ def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_b
     assert [tuple(m) for m in moves] == [("new", "described", "watch"),
                                          ("described", "accepted", "candidate")]  # fmt: skip
     assert (label.level, label.decision, label.offer_id) == ("offer", "interested", offer.id)
-    assert "triage" not in _agents(backend)
+    assert _agents(backend) == [FORM_READER]  # no triage; Drafting fails: no profile
     assert (application.copilot_at, application.copilot_tab_id) == (NOON.replace(tzinfo=None), 812)
     assert (application.copilot_language, application.copilot_photo) == ("en", "without")
+    # Form capture as after a decision: its URL found, then read in the form_reader's own tab.
+    [sent] = [json.loads(spec.input) for spec in backend.specs]
+    assert (sent["form_url"], sent["offer_url"], sent["tab_id"]) == (URL, URL, None)
+    assert (application.form_url, application.state) == (URL, "form_captured")
 
 
 @pytest.mark.parametrize("html", [NO_COMPANY, "<html><body></body></html>"])
@@ -247,20 +251,6 @@ def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     assert (application.state, application.copilot_at) == (state, NOON.replace(tzinfo=None))
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 0]
     assert backend.specs == []  # no reading nor drafting started again
-
-
-def test_form_capture_finds_the_form_then_the_form_reader_reads_it_in_its_own_tab(
-    tmp_path: Path, engine: Engine
-):
-    backend = Chrome(_read(WHY))
-
-    with _client(tmp_path, backend) as client:
-        _copilot(client)
-
-    [sent] = [json.loads(spec.input) for spec in backend.specs if spec.name == FORM_READER]
-    application = _application(engine)
-    assert (sent["form_url"], sent["offer_url"], sent["tab_id"]) == (URL, URL, None)
-    assert (application.form_url, application.state) == (URL, "form_captured")
 
 
 def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under_its_lock(
