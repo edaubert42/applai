@@ -108,6 +108,10 @@ _Avoid_: Auto-submit, consent
 A send authorization the candidate gives in advance, on the offer, for that one application: ApplAI passes its gates on its own while it is clean, and stops at the first problem.
 _Avoid_: Express apply, one-click apply, quick apply
 
+**Copilot** (« Copilote »):
+The path where the candidate, on an offer open in Chrome, asks ApplAI to fill it there, edits it in the page and sends it themselves; what they changed is recorded as corrections.
+_Avoid_: Assistant mode, manual mode, autopilot
+
 **Autosend**:
 Sending without a send authorization, allowed only once the full-application level has autonomy.
 _Avoid_: Auto-apply
