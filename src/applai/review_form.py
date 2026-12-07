@@ -2,9 +2,9 @@
 
 review_form() compares what is sent against the offer, validated facts (ADR 0008), and checked
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
-an empty required field, a CV attached whose title line was not tailored, and the offer's
-gender marker in any text sent; the form gate refuses them (applai.validation). No tools,
-never sends (ADR 0003). A form filled again is reviewed again, from reviewed (applai.browser).
+an empty required field (a required choice the form_filler left blank too), a CV attached
+whose title line was not tailored, and the offer's gender marker in any text sent; the form
+gate refuses them (applai.validation). No tools, never sends (ADR 0003). A form filled again is reviewed again, from reviewed (applai.browser).
 """
 
 import json
@@ -102,6 +102,16 @@ class SentCorrection(BaseModel):
     sent: str | None
 
 
+class FillChoice(BaseModel):
+    """The form_filler's pick on a choice field and what it rests on, as sent; blank: none."""
+
+    field: int
+    label: str
+    options: list[str] | None
+    rests_on: str | None
+    text: str | None
+
+
 class FormReview(BaseModel):
     application_id: int
     offer_id: int
@@ -111,6 +121,7 @@ class FormReview(BaseModel):
     form_url: str | None
     state: str
     fields: list[ReviewedField]
+    choices: list[FillChoice] | None = None  # none kept by a fill before the form_filler's picks
     problems: list[ReviewProblem] | None
     review_error: str | None
     has_screenshot: bool
@@ -156,13 +167,18 @@ def merged_fields(
     ]  # fmt: skip
 
 
-def missing_required(fields: list[ReviewedField]) -> list[ReviewProblem]:
-    """Deterministic code check: any empty required field is always blocking."""
+def missing_required(
+    fields: list[ReviewedField], choices: list[dict[str, Any]] | None = None
+) -> list[ReviewProblem]:
+    """Deterministic code check: any empty required field is always blocking, and so is a
+    required choice field the form_filler left blank (fill_choices), even when the page shows
+    a value: a default no fact settles."""
+    blank = {choice["field"] for choice in choices or [] if choice["options"] is None}
     return [
         ReviewProblem(severity="blocking", field=f.label, message=REQUIRED_EMPTY)
         for f in fields
         if f.required and (
-            f.unfilled is not None or (f.type == "file" and not f.file)
+            f.field in blank or f.unfilled is not None or (f.type == "file" and not f.file)
             or (f.type != "file" and f.value in (None, "", []))
         )
     ]  # fmt: skip
@@ -193,15 +209,16 @@ def attachments(
 
 def code_problems(
     fields: list[ReviewedField], answers: list[dict[str, Any]], attached: dict[str, Any],
-    tailoring: bool,
+    tailoring: bool, choices: list[dict[str, Any]] | None = None,
 ) -> list[ReviewProblem]:  # fmt: skip
-    """Deterministic code checks, each blocking: an empty required field; with tailoring
+    """Deterministic code checks, each blocking: an empty required field, a required choice
+    left blank among choices (missing_required); with tailoring
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each names its field, never the value."""
     labels = {f.slot: f.label for f in fields if f.slot}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
-    found = missing_required(fields)
+    found = missing_required(fields, choices)
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
@@ -258,7 +275,7 @@ def review_form(
             "checked_answers": answers,
             "filled_fields": [f.model_dump() for f in fields],
         }  # fmt: skip
-        offer_id, cv_headline = offer.id, app.cv_headline
+        offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         sent_offer = (offer.company, offer.title, offer.description, offer.contract)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
 
@@ -283,7 +300,7 @@ def review_form(
 
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
-    for p in [*code_problems(fields, answers, attached, tailoring), *agent_problems]:
+    for p in [*code_problems(fields, answers, attached, tailoring, choices), *agent_problems]:
         if p not in problems:  # once each, the code's first
             problems.append(p)
 
@@ -338,7 +355,7 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         application_id=app.id, offer_id=offer.id, title=offer.title, company=offer.company,
         url=offer.url, form_url=app.form_url, state=app.state,
         fields=merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan),
-        problems=problems, review_error=app.review_error,
+        choices=app.fill_choices, problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
         send_corrections=[SentCorrection(label=c.label, filled=c.filled, sent=c.sent) for c in
