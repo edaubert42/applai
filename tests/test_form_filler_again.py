@@ -48,14 +48,15 @@ USAGE = Usage(model="claude-sonnet-5-5", duration_ms=30000, cost_usd=0.2)
 REVIEWED = AgentResult(output={"problems": []}, usage=USAGE)  # no problem in the new fields
 
 
-def _filled_in_chrome(engine: Engine, data_dir: Path, state: str) -> int:
+def _filled_in_chrome(engine: Engine, data_dir: Path, state: str, read: bool = True) -> int:
     """Jeanne Dupont's application to « Brightlake », filled in Chrome with the CV field unfilled
     and reviewed, then in state, fast apply on; validated, its send authorized and its lock
-    lifted, else its first tab locked."""
+    lifted, else its first tab locked. read: its form read in Chrome, else by the extension."""
     now = datetime.now(UTC).replace(tzinfo=None)
     validated = state == "validated"
     application_id = _application(
-        engine, state=state, form_fields=[NAME, CV], read_in_chrome_at=now, fill_plan=PLAN,
+        engine, state=state, form_fields=[NAME, CV], read_in_chrome_at=now if read else None,
+        fill_plan=PLAN,
         filled_fields=REFUSED, review_problems=CV_EMPTY, fast_apply_at=now,
         send_authorized_at=now if validated else None, lock_tab=None if validated else OLD_TAB,
         lock_set_at=None if validated else now)  # fmt: skip
@@ -137,6 +138,28 @@ def test_the_next_ask_runs_the_agent_once_in_a_new_tab_with_the_same_plan_and_mo
     assert relocking.posted == [204, 204]
     assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
     assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+
+
+def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_final_validation(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _filled_in_chrome(engine, tmp_path, "validated", read=False)
+    relocking = Relocking(application_id)
+    backend = Chrome(_filled(), REVIEWED, during=relocking)
+
+    with _client(tmp_path, backend) as client:
+        relocking.client = client
+        _again(client, application_id)
+        _fills(client)
+        locked = client.get("/api/browser/locks", headers=EXTENSION).json()
+        validated = client.post(f"/api/applications/{application_id}/validate-and-authorize",
+                                json={"state": "reviewed"}).status_code  # fmt: skip
+        lifted = client.get("/api/browser/locks", headers=EXTENSION).json()
+
+    assert relocking.posted == [204, 204]
+    assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
+    assert locked == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert (validated, lifted) == (204, [])  # the candidate's final validation lifts it
 
 
 @pytest.mark.parametrize("state", ["reviewed", "form_checked", "validated"])

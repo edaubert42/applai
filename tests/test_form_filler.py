@@ -151,18 +151,16 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     tmp_path: Path, engine: Engine, form_url: str | None, offer_url: str, host: str
 ):
     application_id = _checked(engine, offer_url, form_url=form_url)
-    by_extension = _checked(engine, read=False)
     backend = Chrome(_filled())
 
     with _client(tmp_path, backend) as client:
-        planned = [_plan(client, application_id), _plan(client, by_extension)]
+        planned = _plan(client, application_id)
         served = _fills(client)
 
     [spec] = [spec for spec in backend.specs if spec.name == "form_filler"]
     [hook] = backend.hooks
     sent, uploaded = json.loads(spec.input), hook["state"]["uploads"]
-    assert planned == [202, 202]
-    assert [fill["application_id"] for fill in served] == [by_extension]  # never the agent's
+    assert (planned, served) == (202, [])  # never served to the extension
     assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
     assert sent["offer_url"].startswith(offer_url)
     assert sent["actions"] == [
@@ -174,6 +172,45 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     assert hook["readable"] == {str(Path(uploaded[0]).parent): [CV_NAME]}
     assert (hook["state"]["hosts"], hook["state"]["tab"]) == ([host], None)  # a new tab
     assert "never click a send button" in spec.system_prompt.lower()
+
+
+def test_an_application_read_by_the_extension_is_filled_by_the_agent(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine, read=False)  # read before the agents read every form
+    backend = Chrome(_filled(), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
+
+    application = _get(engine, application_id)
+    assert (application.state, application.filled_fields) == ("filled", FILLED)
+    assert _runs(engine, application_id)[0] == "form_filler"
+    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+
+
+def test_the_extension_is_served_no_fill_its_ask_starts_the_agent_and_its_post_is_refused(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine, read=False)
+    backend = Chrome(_filled(), during=opens_its_tab(engine))
+    filled = {"fields": [{"field": 0, "value": "Jeanne Dupont"}],
+              "screenshot": base64.b64encode(PNG).decode()}  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        posted = client.post(f"/api/browser/fills/{application_id}", json=filled,
+                             headers=EXTENSION)  # fmt: skip
+        stayed = _get(engine, application_id)
+        served = _fills(client)
+
+    assert (posted.status_code, stayed.state, stayed.filled_fields) == (
+        409, "answers_checked", None)  # fmt: skip
+    assert served == []
+    assert len(backend.hooks) == 1  # the ask started the agent
+    assert _get(engine, application_id).state == "filled"
 
 
 def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without_one():
@@ -311,10 +348,11 @@ def test_a_failed_run_shows_its_code_keeps_the_state_and_is_blocked_never_run_ag
         assert f"message.{code}" in json.loads((LOCALES / f"{language}.json").read_text())
 
 
+@pytest.mark.parametrize("read", [True, False])  # in Chrome, or by the extension before
 def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, read: bool
 ):
-    application_id = _checked(engine)
+    application_id = _checked(engine, read=read)
     runs = iter([None, opens_its_tab(engine)])  # the first run reaches no browser
 
     def during(settings: Path) -> None:
@@ -557,7 +595,8 @@ def test_a_failed_write_of_the_settings_error_leaves_no_lock_and_a_retry_fills(
 def test_the_board_says_each_application_s_agent_state(tmp_path: Path, engine: Engine):
     running, waiting = _checked(engine), _checked(engine)
     to_validate = _application(engine, state="reviewed", read_in_chrome_at=_NOW)
-    by_extension = _checked(engine, read=False)
+    by_extension = _checked(engine, read=False)  # read by the extension: filled by the agent too
+    validate_too = _application(engine, state="reviewed")
     seen: list[dict[int, str | None]] = []
     client = _client(tmp_path, Chrome(_filled(), during=lambda _: seen.append(states())))
 
@@ -571,7 +610,7 @@ def test_the_board_says_each_application_s_agent_state(tmp_path: Path, engine: E
         _fills(client)
 
     assert seen == [{running: "running", waiting: "waiting", to_validate: "to_validate",
-                     by_extension: None}]  # fmt: skip
+                     by_extension: "waiting", validate_too: "to_validate"}]  # fmt: skip
 
 
 def test_one_application_never_has_two_agents_and_a_retry_after_a_crash_starts_one(
