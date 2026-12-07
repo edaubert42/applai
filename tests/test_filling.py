@@ -1,7 +1,6 @@
 """Filling: the backend plans each field and attaches the CV or a cover letter PDF; the
 form_filler agent fills the form, never sent (ADR 0003, test_form_filler)."""
 
-import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,14 +14,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usage
+from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
 from applai.drafting import draft_application, drafted_fields
-from applai.filling import FILLING_MODEL, by_code, plan_fill
+from applai.filling import by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
-from applai.profile import Profile, ProfileError, load_profile
+from applai.profile import ProfileError, load_profile
 from applai.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -113,78 +112,29 @@ def _get(engine: Engine, application_id: int) -> Application:
         return session.get_one(Application, application_id)
 
 
-def _choices(output: dict[str, list[str] | None]) -> AgentResult:
-    usage = Usage(model=FILLING_MODEL, duration_ms=3000, input_tokens=2000, output_tokens=50)
-    return AgentResult(output={"choices": output}, usage=usage)
-
-
 def _planned(engine: Engine, application_id: int) -> dict[int, tuple[str, Any]]:
     """The stored fill plan: each field's kind of action and value."""
     plan = _get(engine, application_id).fill_plan or []
     return {action["field"]: (action["kind"], action["value"]) for action in plan}
 
 
-def test_identity_and_checked_answers_are_planned_by_code_and_only_choices_ask_sonnet(
+def test_identity_and_checked_answers_are_planned_by_code_and_choices_left_to_the_form_filler(
     data_dir: Path, engine: Engine
 ):
-    profile = load_profile(data_dir)
-    plain = _application(engine, [*IDENTITY, QUESTION])
-    ambiguous = _application(engine, [*IDENTITY, QUESTION, CONTRACT, REMOTE])
-    no_run = FakeBackend([])
-    sonnet = FakeBackend([_choices({"7": ["CDI"], "8": None})])  # 8: the facts do not settle it
-    invented = FakeBackend([_choices({"7": ["Freelance"], "8": None})])  # not an option
+    application_id = _application(engine, [*IDENTITY, QUESTION, CONTRACT, REMOTE])
 
-    plan_fill(AgentRunner(no_run), engine, data_dir, plain, profile)
-    plan_fill(AgentRunner(sonnet), engine, data_dir, ambiguous, profile)
-    chosen = _planned(engine, ambiguous)
-    with pytest.raises(AgentError, match="schema_mismatch"):
-        plan_fill(AgentRunner(invented), engine, data_dir, ambiguous, profile)
+    with _client(data_dir) as client:  # no agent result: a run would fail the plan
+        planned = client.post(f"/api/applications/{application_id}/fill").status_code
 
-    assert no_run.specs == []
-    assert _planned(engine, plain) == {
+    assert (planned, _get(engine, application_id).fill_error) == (202, None)  # no agent ran
+    assert _planned(engine, application_id) == {  # none on 7 and 8: the form_filler picks them
         0: ("fill", "Jeanne"), 1: ("fill", "Dupont"), 2: ("fill", "jeanne.dupont@example.org"),
         3: ("fill", "+33 6 00 00 00 00"), 4: ("fill", "Lyon"), 5: ("attach", "cv"),
         6: ("fill", ANSWER),
     }  # fmt: skip
-    [spec] = sonnet.specs
-    assert "Contrat souhaité" in spec.input and WHY not in spec.input
-    assert chosen[7] == ("choose", ["CDI"]) and 8 not in chosen
-    assert _get(engine, ambiguous).fill_plan is None  # the invented choice dropped the old plan
-    with Session(engine) as session:
-        run, _ = session.scalars(select(AgentRun).where(AgentRun.agent == "filling"))
-        offer_id = session.get_one(Application, ambiguous).offer_id
-    assert (run.model, run.offer_id, run.application_id) == (FILLING_MODEL, offer_id, ambiguous)
 
 
-SOUGHT = _field("Quel type de contrat recherches-tu ?", "radio", ["Stage", "Alternance",
-                                                                   "CDI-CDD"])  # fmt: skip
-HOW = _field("Comment avez-vous postulé ?", "select", ["LinkedIn", "JobTeaser", "Autre"])
 INTERNSHIP = {"title": "Stage data engineer", "contract": "Stage", "source": "alert_jobteaser"}
-
-
-def _targeting(profile: Profile, *contracts: str) -> Profile:
-    return profile.model_copy(update={"targets": profile.targets.model_copy(
-        update={"contracts": contracts})})  # fmt: skip
-
-
-def _sent(backend: FakeBackend) -> list[dict[str, Any]]:
-    """The offer each filling agent run was sent."""
-    return [json.loads(spec.input)["offer"] for spec in backend.specs]
-
-
-def test_the_offer_s_contract_and_source_settle_the_contract_sought_and_how_it_was_found(
-    data_dir: Path, engine: Engine
-):
-    profile = _targeting(load_profile(data_dir), "internship", "apprenticeship")
-    application_id = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values=INTERNSHIP)
-    sonnet = FakeBackend([_choices({"6": ["Stage"], "7": ["JobTeaser"]})])
-
-    plan_fill(AgentRunner(sonnet), engine, data_dir, application_id, profile)
-
-    assert _sent(sonnet) == [{"contract_type": "internship", "source": "JobTeaser"}]
-    assert "which contract the candidate seeks" in sonnet.specs[0].system_prompt
-    planned = _planned(engine, application_id)
-    assert (planned[6], planned[7]) == (("choose", ["Stage"]), ("choose", ["JobTeaser"]))
 
 
 HEARD = [_field("How did you hear about us?", "text"),  # fields 6 and 7
@@ -204,35 +154,6 @@ def test_a_question_on_where_the_offer_was_found_is_not_drafted_and_filled_with_
     assert no_run.specs == []
     planned = _planned(engine, application_id)
     assert (planned[6], planned[7]) == (("fill", "JobTeaser"), ("fill", "JobTeaser"))
-
-
-def test_a_contract_not_among_the_targets_is_not_sent_and_an_unnamed_source_is_left_null(
-    data_dir: Path, engine: Engine
-):
-    profile = _targeting(load_profile(data_dir), "internship", "apprenticeship")
-    permanent = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values={
-        "title": "Data engineer", "contract": "CDI", "source": "alert_hellowork"})  # fmt: skip
-    via_board = _application(engine, [*IDENTITY, SOUGHT, HOW], offer_values={
-        **INTERNSHIP, "source": "alert_google", "board": "Indeed"})  # fmt: skip
-    google = _application(engine, [*IDENTITY, HOW], offer_values={
-        **INTERNSHIP, "source": "alert_google"})  # fmt: skip
-    by_hand = _application(engine, [*IDENTITY, HOW], offer_values={
-        **INTERNSHIP, "source": None})  # fmt: skip
-    sonnet = FakeBackend([_choices({"6": None, "7": None}), _choices({"6": ["Stage"], "7": None}),
-                          _choices({"6": None}), _choices({"6": None})])  # fmt: skip
-
-    for application_id in (permanent, via_board, google, by_hand):
-        plan_fill(AgentRunner(sonnet), engine, data_dir, application_id, profile)
-
-    assert _sent(sonnet) == [{"source": "HelloWork"},
-                             {"contract_type": "internship", "source": "Indeed"},
-                             {"contract_type": "internship", "source": "Google"},
-                             {"contract_type": "internship"}]  # fmt: skip
-    assert "null when no option names it" in sonnet.specs[0].system_prompt
-    assert _planned(engine, permanent).keys() == set(range(6))  # both left empty
-    assert _planned(engine, via_board)[6] == ("choose", ["Stage"])
-    assert 7 not in _planned(engine, via_board)
-    assert 6 not in _planned(engine, google) and 6 not in _planned(engine, by_hand)
 
 
 def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
@@ -320,7 +241,7 @@ def test_a_name_field_drafting_leaves_to_identity_is_filled_with_the_name(
 
 def _by_code(data_dir: Path, *labels: str) -> dict[int, str | list[str]]:
     fields = [_field(label, "text") for label in labels]
-    actions, _ = by_code(fields, {}, load_profile(data_dir), cv=False)
+    actions = by_code(fields, {}, load_profile(data_dir), cv=False)
     return {action.field: action.value for action in actions}
 
 
@@ -368,20 +289,6 @@ def test_a_month_field_is_left_empty_for_the_candidate(data_dir: Path, engine: E
     assert no_run.specs == []
 
 
-def test_a_failed_replan_drops_the_old_plan_so_the_extension_is_not_offered_it(
-    data_dir: Path, engine: Engine
-):
-    profile = load_profile(data_dir)
-    application_id = _application(engine, [*IDENTITY, CONTRACT], fill_plan=PLAN)
-    invented = _choices({"6": ["Freelance"]})
-
-    with pytest.raises(AgentError):
-        plan_fill(AgentRunner(FakeBackend([invented])), engine, data_dir, application_id, profile)
-
-    failed = _get(engine, application_id)
-    assert (failed.fill_plan, failed.fill_error) == (None, "agent filling failed: schema_mismatch")
-
-
 @pytest.mark.parametrize("cv", ["../outside.pdf", "/etc/hostname", "link/outside.pdf"])
 def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv: str):
     data_dir = tmp_path / "data"
@@ -396,20 +303,3 @@ def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv:
         load_profile(data_dir)
 
     assert cv not in str(refused.value)
-
-
-def test_a_failed_plan_is_kept_and_retried_by_hand(data_dir: Path, engine: Engine):
-    application_id = _application(engine, [*IDENTITY, CONTRACT], state="drafted")
-    invented, chosen = _choices({"6": ["Freelance"]}), _choices({"6": ["CDI"]})
-
-    with _client(data_dir, invented, chosen) as client:
-        client.post(f"/api/applications/{application_id}/answers-checked")
-        failed = _get(engine, application_id)
-        retried = client.post(f"/api/applications/{application_id}/fill")
-
-    assert (failed.fill_plan, failed.fill_error) == (
-        None, "agent filling failed: schema_mismatch",
-    )  # fmt: skip
-    assert retried.status_code == 202
-    assert _get(engine, application_id).fill_error is None
-    assert _planned(engine, application_id)[6] == ("choose", ["CDI"])

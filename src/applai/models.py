@@ -188,6 +188,8 @@ class Application(Base):
     # plan adds; none until planned (form_fields then). Answers keep form_fields' indices.
     fill_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     filled_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # The form_filler's pick on each choice field and what it rests on (applai.form_filler).
+    fill_choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     fill_error: Mapped[str | None]  # why the last plan or fill failed, until a fill succeeds
     fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
     fill_again_at: Mapped[datetime | None]  # the candidate's ask to fill again, until it ends

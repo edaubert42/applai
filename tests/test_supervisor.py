@@ -51,7 +51,6 @@ def _result(model: str, output: dict[str, Any]) -> AgentResult:
 
 ANSWER = _result("claude-opus-5-5", {"answers": {"3": [{"text": SENTENCE, "facts": ["F3"]}]}})
 SUPPORTED = _result("claude-sonnet-5-5", {"verdicts": [{"supported": True, "reason": None}]})
-CHOICE = _result("claude-sonnet-5-5", {"choices": {"3": ["CDI"]}})
 
 
 @pytest.fixture
@@ -172,10 +171,10 @@ def test_a_drafting_that_fails_again_after_its_retry_is_not_retried_but_marked_b
 def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_blocked(
     data_dir: Path, engine: Engine
 ):
-    application_id = _application(engine, "answers_checked", [*IDENTITY, CONTRACT],
+    application_id = _application(engine, "answers_checked", IDENTITY,
                                   fill_plan=PLAN, fill_error="fill_no_screenshot",
                                   fill_failed_at=datetime(2026, 12, 2, 9))  # fmt: skip
-    backend = FakeBackend([CHOICE])
+    backend = FakeBackend([])  # code plans it: no agent
     watch = _watch(backend)
     with _client(data_dir, watch) as client:
         _tick(engine, data_dir, watch)
@@ -189,8 +188,9 @@ def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_bl
         _tick(engine, data_dir, watch, minutes=9)
         row = _row(client, application_id)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+        acts = _acts(client, application_id)
 
-    assert [spec.name for spec in backend.specs] == ["filling"]  # planned again once
+    assert [act[0] for act in acts] == ["retried", "blocked"]  # planned again once
     assert row["state"] == "answers_checked"
     assert row["blocked"] == {"stage": "filling", "error": "fill_agent_no_screenshot",
                               "step": "retry"}  # fmt: skip

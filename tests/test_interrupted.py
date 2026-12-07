@@ -16,6 +16,7 @@ from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
+from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
@@ -34,6 +35,7 @@ def _field(label: str, kind: str, options: list[str] | None = None) -> dict[str,
 IDENTITY = [_field("Prénom", "text"), _field("Nom", "text"), _field("CV", "file")]
 QUESTION = _field("Pourquoi Pivoine Analytics ?", "textarea")  # field 3
 CONTRACT = _field("Contrat souhaité", "select", ["CDI", "CDD", "Stage"])  # field 3
+JOB = {**_field("Intitulé du poste", "text"), "section": "Expérience"}  # the filling agent's
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
 FILLED = [{"field": 0, "value": "Jeanne"}, {"field": 1, "value": "Dupont"},
           {"field": 2, "file": "cv-jeanne.pdf"}, {"field": 3, "value": "CDI"}]  # fmt: skip
@@ -46,7 +48,7 @@ def _result(model: str, output: dict[str, Any]) -> AgentResult:
 
 ANSWER = _result("claude-opus-5-5", {"answers": {"3": [{"text": SENTENCE, "facts": ["F3"]}]}})
 SUPPORTED = _result("claude-sonnet-5-5", {"verdicts": [{"supported": True, "reason": None}]})
-CHOICE = _result("claude-sonnet-5-5", {"choices": {"3": ["CDI"]}})
+NO_BLOCK = _result("claude-sonnet-5-5", {"sections": {"0": []}})
 NO_PROBLEM = _result("claude-sonnet-5-5", {"problems": []})
 
 # Each stage: the state it runs in, the form, its retry, its error, what the retry runs, and
@@ -54,8 +56,8 @@ NO_PROBLEM = _result("claude-sonnet-5-5", {"problems": []})
 STAGES = {
     "drafting": ("form_captured", [*IDENTITY, QUESTION], "draft", "draft_error",
                  [ANSWER, SUPPORTED], ["drafting", "drafting_judge"], "drafted"),
-    "filling": ("answers_checked", [*IDENTITY, CONTRACT], "fill", "fill_error",
-                [CHOICE], ["filling"], "answers_checked"),
+    "filling": ("answers_checked", [IDENTITY[0], JOB], "fill", "fill_error",
+                [NO_BLOCK], ["filling"], "answers_checked"),
     "review": ("filled", [*IDENTITY, CONTRACT], "review", "review_error",
                [NO_PROBLEM], ["review"], "reviewed"),
 }  # fmt: skip
@@ -137,6 +139,8 @@ def test_a_run_cut_short_by_a_stop_shows_its_error_at_the_next_start_and_its_ret
 ):
     state, fields, retry, error, results, agents, retried = STAGES[stage]
     filled = FILLED if stage == "review" else None
+    if stage == "filling":  # the filling agent plans sections from the CV source alone
+        _sources(data_dir, "fr")
     application_id = _application(engine, state, fields, fill_plan=PLAN, filled_fields=filled)
     url = f"/api/applications/{application_id}/{retry}"
 

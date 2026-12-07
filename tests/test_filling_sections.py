@@ -107,7 +107,7 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 def _sections(jobs: list[dict[str, Any]], studies: list[dict[str, Any]]) -> AgentResult:
     usage = Usage(model=FILLING_MODEL, duration_ms=3000, input_tokens=2000, output_tokens=50)
-    return AgentResult(output={"choices": {}, "sections": {"0": jobs, "1": studies}}, usage=usage)
+    return AgentResult(output={"sections": {"0": jobs, "1": studies}}, usage=usage)
 
 
 def _with(block: dict[str, Any], **values: Any) -> dict[str, Any]:
