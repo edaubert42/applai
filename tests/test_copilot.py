@@ -305,7 +305,7 @@ def test_a_failed_drafting_is_recorded_and_a_new_call_drafts_again_under_its_loc
     assert again.status_code == 202
     assert _agents(backend) == [FORM_READER, DRAFTING]  # read once, drafted again once
     application = _application(engine)
-    assert (application.state, application.draft_error) == ("form_captured", "timeout")
+    assert (application.state, application.draft_error) == ("form_captured", "agent drafting failed: timeout")
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 1]
 
 

@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import (
     browser,
+    copilot,
     correct,
     demo_fill,
     fast_apply,
@@ -443,11 +444,20 @@ def draft(application_id: int, session: _Session, request: Request, later: Backg
         raise HTTPException(404, "no such application")
     if application.state != ApplicationState.FORM_CAPTURED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Drafting.")
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
+    if request.app.state.watch is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    _start_drafting(application, session, request, later)
+
+
+def _start_drafting(
+    application: Application, session: Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Commit the session with Drafting's lock on the application held and its last error
+    forgotten, then draft it in the background, which releases the lock; 409 and nothing
+    committed while it runs."""
+    s, application_id = request.app.state, application.id
     try:
-        lock = watch.runner.lock(DRAFTING, application_id=application_id)
+        lock = s.watch.runner.lock(DRAFTING, application_id=application_id)
     except AlreadyRunning:
         raise HTTPException(409, f"Application {application_id} is being drafted.") from None
     try:
@@ -456,8 +466,62 @@ def draft(application_id: int, session: _Session, request: Request, later: Backg
     except BaseException:  # the commit failed: no background task will release the lock
         lock.release()
         raise
+    later.add_task(draft_in_background, s.engine, s.data_dir, s.watch.runner, application_id, lock)
+
+
+@api.post("/browser/copilot", status_code=202)
+def copilot_start(
+    body: copilot.CopilotRequest,
+    session: _Session,
+    min_score: _MinScore,
+    request: Request,
+    later: BackgroundTasks,
+) -> copilot.Started:
+    """Copilot's start (ADR 0014): the extension's click on the offer the candidate has open
+    accepts it, or takes over its application in progress (applai.copilot).
+
+    A new application's form is captured as after a decision: its form's URL is looked for,
+    then the form_reader agent reads it in its own tab. One taken over below filled whose
+    form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
+    that agent runs on it. Refused in the demo, and to any page but the extension's.
+    """
     s = request.app.state
-    later.add_task(draft_in_background, s.engine, s.data_dir, watch.runner, application_id, lock)
+    if s.demo:
+        raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
+    watch: Watch | None = s.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    statuses, now = notion.applied_statuses(s.data_dir), browser.utc(s.clock())
+    try:
+        application, created = copilot.start(
+            session, LOCAL_USER_ID, body, s.data_dir, watch.http, statuses, now, min_score
+        )
+    except copilot.Duplicate as duplicate:
+        raise HTTPException(409, duplicate.detail) from None
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except QuotaFull as full:
+        raise HTTPException(409, full.quota.model_dump(mode="json")) from None
+    except QuotaError as error:
+        raise HTTPException(500, str(error)) from None
+    except TransitionError as error:  # another click or decision meanwhile
+        raise HTTPException(409, str(error)) from None
+    except IntegrityError:  # the same URL created by another click meanwhile: its values unsaid
+        raise HTTPException(409, "The offer was added meanwhile: click again.") from None
+    started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
+    if application.form_agent_error is not None and form_reader.to_read(application):
+        if s.address is not None:  # as a retry: a fresh hook state, in a new tab
+            application.form_agent_error = application.form_agent_reason = None
+            _start_reader(started.application_id, session, request, later, in_kept_tab=False)
+    elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
+        _start_drafting(application, session, request, later)
+    session.commit()
+    if created:
+        later.add_task(find_form, s.engine, started.application_id, watch.http)
+        if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
+            later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
+                           started.application_id, s.address, s.clock)  # fmt: skip
+    return started
 
 
 def _profile(request: Request) -> Profile:
@@ -1063,7 +1127,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The ApplAI extension's routes (applai.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot)(/.*)?"
 )
 
 
