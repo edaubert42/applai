@@ -1,6 +1,7 @@
 # Candidate data never lives in this repository (see docs/adr/0001)
 data/
 .applai/
+*.pdf
 applai-private/
 *.sqlite
 *.sqlite3
