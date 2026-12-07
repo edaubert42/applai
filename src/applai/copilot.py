@@ -105,8 +105,8 @@ def start(
         notion_sent = offer.notion_status in applied_statuses
         if application is None and offer.origin == OfferOrigin.OLD_WORKFLOW and notion_sent:
             raise Duplicate(offer, None)
-    # the exact URL first, then an offer with an application, then the oldest
-    offer = min(same, key=lambda o: (o.url != click.url, o.id not in applications), default=None)
+    # an offer with an application first, then the exact URL, then the oldest
+    offer = min(same, key=lambda o: (o.id not in applications, o.url != click.url), default=None)
     application = applications.get(offer.id) if offer else None
     created = application is None
     if application is not None and application.state == ApplicationState.DROPPED:

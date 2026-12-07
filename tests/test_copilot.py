@@ -332,3 +332,22 @@ def test_two_rows_of_one_offer_without_the_exact_url_take_over_the_one_with_an_a
     assert started.json() == {"offer_id": started_id, "application_id": application.id}
     assert (application.state, application.copilot_at) == ("filled", NOON.replace(tzinfo=None))
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [2, 1, 0]
+
+
+@pytest.mark.parametrize(("state", "status"), [("filled", 202), ("dropped", 409)])
+def test_a_variant_row_with_an_application_wins_over_the_exact_url_row_without_one(
+    tmp_path: Path, engine: Engine, state: str, status: int
+):
+    exact = "https://www.linkedin.com/jobs/view/3999000111/"
+    _offer(engine, exact, "new")
+    started_id = _offer(engine, "https://fr.linkedin.com/jobs/view/data-engineer-3999000111",
+                        "accepted", state)  # fmt: skip
+
+    with _client(tmp_path, Chrome()) as client:
+        answer = _copilot(client, exact)
+
+    application = _application(engine, started_id)
+    assert answer.status_code == status
+    copilot_at = NOON.replace(tzinfo=None) if status == 202 else None
+    assert (application.state, application.copilot_at) == (state, copilot_at)
+    assert [_count(engine, model) for model in (Offer, Application, Label)] == [2, 1, 0]
