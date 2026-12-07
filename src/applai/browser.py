@@ -712,6 +712,22 @@ class SendDone(BaseModel):
     fields: Any = None  # read in the tab before the send (FieldShown); none: not read
 
 
+class FieldsRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fields: list[FieldShown] = Field(max_length=MAX_FIELDS)
+
+
+class CopilotSend(SendDone):
+    read_error: bool = False
+
+
+def parse_shown(raw: Any) -> list[dict[str, Any]] | None:
+    if raw is not None:
+        with suppress(ValidationError):
+            return [field.model_dump() for field in _SHOWN.validate_python(raw)]
+    return None
+
+
 @router.post("/sends/{application_id}", status_code=204)
 def send_done(
     application_id: int, request: Request, later: BackgroundTasks, body: SendDone | None = None
@@ -720,10 +736,7 @@ def send_done(
     what the candidate changed in the tab before (validation.record_send_corrections), and
     write it back to Notion, as after every send (ADR 0006). Fields that cannot be kept are
     not read: the send is recorded all the same."""
-    shown = None
-    with suppress(ValidationError):
-        if body is not None and body.fields is not None:
-            shown = [field.model_dump() for field in _SHOWN.validate_python(body.fields)]
+    shown = parse_shown(body.fields) if body is not None else None
     state = request.app.state
     with Session(state.engine) as session, session.begin():
         application = _waiting_send(session, application_id)
@@ -758,6 +771,7 @@ class Lock(BaseModel):
     application_id: int
     tab_id: int
     set: bool  # the extension reported it set
+    send: Literal["candidate"] | None = None  # copilot: the candidate sends in this tab
 
 
 class LockStatus(BaseModel):
@@ -784,7 +798,12 @@ def _locked(session: Session, application_id: int, tab_id: int | None = None) ->
     return app
 
 
-@router.get("/locks")
+def _send_mode(app: Application) -> Literal["candidate"] | None:
+    ready = app.state == ApplicationState.FILLED or app.copilot_by_hand_at is not None
+    return "candidate" if app.copilot_at and app.fill_again_at is None and ready else None
+
+
+@router.get("/locks", response_model=list[Lock], response_model_exclude_none=True)
 def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
@@ -796,10 +815,11 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
             .order_by(Application.id)
         )
         listed = [
-            Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None)
+            Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None,
+                 send=_send_mode(a))
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
-        ]
+        ]  # fmt: skip
     later.add_task(_fill_in_chrome, request.app.state)
     return listed
 

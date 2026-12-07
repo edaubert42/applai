@@ -34,18 +34,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.correct import close_gate
+from applai.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.cv import Lang, offer_language
 from applai.cv_tailoring import UNTAILORED
 from applai.details import PageError, describe_offer, read_page
 from applai.drafting import AnswerStatus
 from applai.filling import CV, Slot, file_path
-from applai.models import Application, CvChange, DraftAnswer, Offer, OfferOrigin, StateChange
+from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
-from applai.orchestrator import Actor, ApplicationState
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.quota import QuotaFull, check_accept, check_company
 from applai.review import Decision, DecisionRequest, decide
+from applai.validation import APPLICATION_LEVEL, record_send_corrections
 
 NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
@@ -116,6 +117,10 @@ class Status(BaseModel):
     application_id: int
     state: str
     files: list[File]  # none before the fill is planned
+    send_unconfirmed: bool = False
+    fill_error: str | None = None
+    by_hand: bool = False
+    send_read_error: str | None = None
 
 
 class Duplicate(Exception):
@@ -240,7 +245,119 @@ def status(session: Session, user_id: int, url: str, data_dir: Path) -> Status:
     if application is None:
         raise Refused(404, NO_APPLICATION)
     return Status(offer_id=application.offer_id, application_id=application.id,
-                  state=application.state, files=_files(data_dir, application))  # fmt: skip
+                  state=application.state, files=_files(data_dir, application),
+                  send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
+                  fill_error=application.fill_error,
+                  by_hand=application.copilot_by_hand_at is not None,
+                  send_read_error=application.send_read_error)  # fmt: skip
+
+
+def _copilot_app(session: Session, user_id: int, application_id: int) -> Application:
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise Refused(404, "no such application")
+    if app.copilot_at is None:
+        raise Refused(409, f"Application {application_id} is not a copilot application.")
+    return app
+
+
+def _send_target(session: Session, user_id: int, application_id: int) -> Application | None:
+    """The copilot application ready to send, or None when already sent (idempotent)."""
+    app = _copilot_app(session, user_id, application_id)
+    if app.state == ApplicationState.SENT:
+        return None
+    by_hand = app.state == ApplicationState.ANSWERS_CHECKED and app.copilot_by_hand_at is not None
+    if app.state != ApplicationState.FILLED and not by_hand:
+        raise Refused(409, f"Application {application_id} is not ready to send in copilot.")
+    return app
+
+
+def _merge_fields(
+    stored: list[dict[str, Any]] | None, page: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Keep each page's read; a read with the same set of labels replaces that page in place."""
+    pages, labels, entry = list(stored or []), {f["label"] for f in page}, {"fields": page}
+    for index, existing in enumerate(pages):
+        if {f["label"] for f in existing["fields"]} == labels:
+            pages[index] = entry
+            return pages
+    return [*pages, entry]
+
+
+def _answer_field(app: Application, answer: DraftAnswer) -> int | None:
+    form, to_fill = app.form_fields or [], app.fields_to_fill
+    if len(to_fill) == len(form):
+        return answer.field_index if answer.field_index < len(to_fill) else None
+    nth = sum(f["label"] == answer.label for f in form[: answer.field_index])
+    matches = [i for i, f in enumerate(to_fill) if f["label"] == answer.label]
+    return matches[nth] if nth < len(matches) else None
+
+
+def save_fields(
+    session: Session, user_id: int, application_id: int, fields: list[dict[str, Any]]
+) -> None:
+    """Store one page's fields read before « Suivant » or send on an active copilot application."""
+    app = _copilot_app(session, user_id, application_id)
+    if app.state in (ApplicationState.SENT, ApplicationState.DROPPED):
+        raise Refused(409, f"Application {application_id} is already {app.state}.")
+    app.copilot_fields = _merge_fields(app.copilot_fields, fields)
+
+
+def record_sent(
+    session: Session, user_id: int, application_id: int,
+    fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
+) -> bool:  # fmt: skip
+    """Record a candidate's copilot send, corrections and autonomy labels; idempotent if sent."""
+    if (app := _send_target(session, user_id, application_id)) is None:
+        return False
+    if fields is not None and not read_error:
+        app.copilot_fields = _merge_fields(app.copilot_fields, fields)
+    app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
+    move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
+    pages = app.copilot_fields
+    shown = None if pages is None else [f for p in pages for f in p["fields"]]
+    compared = record_send_corrections(session, app, shown)
+
+    def add(level: str, decision: str, correction: bool = False, **more: Any) -> None:
+        session.add(Label(user_id=user_id, offer_id=app.offer_id, application_id=app.id,
+                          level=level, decision=decision, reasons=[], correction=correction,
+                          **more))  # fmt: skip
+
+    add(APPLICATION_LEVEL, "sent")
+    if compared is not None:
+        by_field = {at: (filled, sent) for at, _, filled, sent in compared}
+        query = select(DraftAnswer).where(DraftAnswer.application_id == app.id)
+        for answer in session.scalars(query.order_by(DraftAnswer.field_index, DraftAnswer.id)):
+            if (at := _answer_field(app, answer)) is not None and at in by_field:
+                filled, sent = by_field[at]
+                changed = sent != filled
+                diff = word_diff(filled, sent or "") if changed else None
+                decision = AnswerStatus.EDITED if changed else AnswerStatus.ACCEPTED
+                add(ANSWERS_LEVEL, decision, changed, diff=diff, answer_id=answer.id)
+        corrected = any(s != f for _, _, f, s in compared) or app.copilot_by_hand_at is not None
+        add(APPLICATION_LEVEL, "validated", corrected)
+    session.flush()
+    return True
+
+
+def mark_unconfirmed(
+    session: Session, user_id: int, application_id: int, now: datetime,
+    fields: list[dict[str, Any]] | None = None,
+) -> None:  # fmt: skip
+    """Note that the candidate clicked send without seeing a confirmation; keeps state."""
+    if (app := _send_target(session, user_id, application_id)) is None:
+        return
+    if fields is not None:
+        app.copilot_fields = _merge_fields(app.copilot_fields, fields)
+    app.copilot_send_unconfirmed_at = now
+
+
+def finish_by_hand(session: Session, user_id: int, application_id: int, now: datetime) -> None:
+    """Allow the candidate to finish a copilot application whose fill failed in their tab."""
+    app = _copilot_app(session, user_id, application_id)
+    if app.state != ApplicationState.ANSWERS_CHECKED or app.fill_error is None:
+        raise Refused(409, f"Application {application_id} has no failed fill to finish by hand.")
+    app.copilot_by_hand_at = app.copilot_by_hand_at or now
 
 
 def cv_languages(data_dir: Path) -> list[Lang]:
