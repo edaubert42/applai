@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, DROP_REASONS, api, type FormReview, type Row } from "./api";
+import { ApiError, DROP_REASONS, api, type FillChoice, type FormReview, type Row } from "./api";
 import DeclinePanel from "./DeclinePanel";
 import { useDemo } from "./demo";
 import FastApplyMark from "./FastApplyMark";
@@ -79,6 +79,20 @@ export default function FinalValidationScreen({
     }, FILL_AGAIN_POLL_MS);
     return () => clearInterval(timer);
   }, [id, waiting, reviewing]);
+
+  /** What the form_filler's pick rests on, in the candidate's words; targets and base answers
+   * by their name only, their text is JSON. */
+  function restsOn({ rests_on: id, text }: FillChoice): string {
+    const value = text ?? "";
+    if (id === "offer.contract_type") return t("validation.choices.contract", { contract: lookup(`contract.${value}`) ?? value });
+    if (id === "offer.source") return t("validation.choices.source", { source: value });
+    if (id === "city") return t("validation.choices.city", { city: value });
+    if (id === "targets") return t("validation.choices.targets");
+    if (id === "base_answers") return t("validation.choices.base_answers");
+    return t("validation.choices.fact", { id: id ?? "", text: value });
+  }
+  const picked = review?.choices?.filter((c) => c.options !== null) ?? [];
+  const blank = review?.choices?.filter((c) => c.options === null) ?? [];
 
   const toggle = (field: number) =>
     setCorrected((old) => (old.includes(field) ? old.filter((i) => i !== field) : [...old, field]));
@@ -194,6 +208,33 @@ export default function FinalValidationScreen({
               </p>
             )}
           </section>
+          )}
+
+          {/* The form_filler's picks on the choice fields (fill_choices): none kept before it made them. */}
+          {(picked.length > 0 || blank.length > 0) && (
+            <section aria-labelledby="validation-choices" className="space-y-3">
+              <h3 id="validation-choices" className="text-lg font-semibold">{t("validation.choices.title")}</h3>
+              {picked.length > 0 && (
+                <ul className="space-y-2">
+                  {picked.map((choice) => (
+                    <li key={choice.field} className="space-y-1 rounded-block bg-surface p-4 text-sm">
+                      <strong className="block [overflow-wrap:anywhere]">{choice.label}</strong>
+                      <p className="[overflow-wrap:anywhere]">{choice.options?.join(", ")}</p>
+                      <p className="text-muted [overflow-wrap:anywhere]">{restsOn(choice)}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {blank.length > 0 && (
+                <div className="space-y-2 rounded-block border border-unknown-border bg-unknown-bg px-4 py-3 text-sm text-unknown">
+                  <h4 id="validation-choices-blank" className="font-semibold">{t("validation.choices.blank")}</h4>
+                  <ul aria-labelledby="validation-choices-blank" className="list-disc pl-5">
+                    {blank.map((choice) => <li key={choice.field} className="[overflow-wrap:anywhere]">{choice.label}</li>)}
+                  </ul>
+                  <p>{t("validation.choices.blank_hint")}</p>
+                </div>
+              )}
+            </section>
           )}
 
           {review.send_read_error && (

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
-from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, QUESTION
+from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, QUESTION, REMOTE
 from test_filling import data_dir as data_dir  # fixture
 from test_filling import engine as engine  # fixture
 from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]
@@ -39,6 +39,8 @@ FIELDS = [*IDENTITY, QUESTION]  # the question is field 6
 FILLED = [*({"field": i, "value": "Jeanne"} for i in range(5)),
           {"field": 5, "file": "CV_Jeanne_Dupont.pdf"}, {"field": 6, "value": ANSWER}]  # fmt: skip
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
+SHOWN_DEFAULT = {"field": 7, "value": "Oui"}  # Télétravail, after the question
+LEFT_BLANK = {"field": 7, "label": REMOTE["label"], "options": None, "rests_on": None, "text": None}
 
 
 def _result(output: dict[str, Any]) -> AgentResult:
@@ -246,6 +248,8 @@ def test_a_supervision_handed_over_stops_fast_apply_at_the_answers_gate(
         ([{"severity": "warning", "field": "Ville", "message": "Lyon ?"}], {}, "review_problem"),
         ([], {"filled_fields": [*FILLED[:4], {"field": 4, "value": ""}, *FILLED[5:]]},
          "required_empty"),
+        ([], {"form_fields": [*FIELDS, REMOTE], "filled_fields": [*FILLED, SHOWN_DEFAULT],
+              "fill_choices": [LEFT_BLANK]}, "required_empty"),  # the page's default is no pick
         ([], {"cv_warning": "cv_no_photo"}, "cv_warning"),
         ([], {"fill_error": "fill_lock_failed"}, "stage_error"),
     ],

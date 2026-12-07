@@ -55,7 +55,7 @@ def _problem(
         fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
         if app.cv_warning is not None:
             return "cv_warning"
-        if missing_required(fields):  # a required field empty, or a file not attached
+        if missing_required(fields, app.fill_choices):  # empty, left blank, or not attached
             return "required_empty"
         if app.review_problems != []:  # of any severity
             return "review_problem"
