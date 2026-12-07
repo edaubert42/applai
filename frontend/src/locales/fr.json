@@ -197,7 +197,7 @@
   "applications.form_url.unreachable": "URL non enregistrée : ApplAI est injoignable.",
   "applications.form_url.error": "URL non enregistrée : ApplAI a répondu par une erreur.",
   "applications.group.in_progress": "En cours · {n}",
-  "applications.group.waiting": "En attente de vous · {n}",
+  "applications.your_turn": "À vous",
   "applications.group.sent": "Envoyées · {n}",
   "applications.group.dropped": "Abandonnées · {n}",
   "applications.group.archived": "Archivées · {n}",

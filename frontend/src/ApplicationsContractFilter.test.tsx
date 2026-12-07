@@ -72,8 +72,7 @@ describe("the contract filter of the Applications dashboard", () => {
     fireEvent.click(choice("CDI (2)"));
     expect(titles()).toEqual(["Chef de quai", "Agent de transit"]);
     expect(choice("CDI (2)").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("region", { name: fill(fr["applications.group.waiting"], { n: 1 }) })).toBeTruthy();
-    expect(screen.getByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 0 }) })).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 1 }) })).toBeTruthy();
 
     fireEvent.click(choice("Alternance (0)"));
     expect(titles()).toEqual([]);
