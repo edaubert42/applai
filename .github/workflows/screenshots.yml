@@ -38,7 +38,7 @@ jobs:
       - name: Install Python and Chromium
         run: |
           uv sync --locked
-          uv run playwright install --with-deps chromium
+          uv run playwright install --only-shell chromium
           (cd .before && uv sync --locked)
       - name: Capture and post Before | After screenshots
         env:
