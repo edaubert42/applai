@@ -810,7 +810,8 @@ def retry_review(
         and application.review_problems is None
         and application.review_error is not None
     )
-    if application.state != ApplicationState.FILLED and not failed_after_refill:
+    waiting = application.state == ApplicationState.FILLED or failed_after_refill
+    if not waiting or application.copilot_at is not None:  # copilot's is never reviewed
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     watch: Watch | None = request.app.state.watch
     if watch is None:

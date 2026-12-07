@@ -376,6 +376,15 @@ def check_answers(
     pending = [c for c in _cv_changes(session, application_id) if c.status == AnswerStatus.PENDING]
     if pending:
         raise GateRefused(f"Decide every CV change first: {len(pending)} left.")
+    close_gate(session, application, actor)
+
+
+def close_gate(session: Session, application: Application, actor: Actor) -> None:
+    """Move a drafted application to answers_checked as actor, forgetting its draft's error; the
+    caller checked its answers (check_answers), or copilot needs none checked (applai.copilot).
+
+    Raises the orchestrator's TransitionError.
+    """
     move(session, application, ApplicationState.ANSWERS_CHECKED, actor)
     application.draft_error = application.rewrite_state = None
     if application.form_failed_page is not None:  # a stored page's: it can't be posted again

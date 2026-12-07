@@ -17,9 +17,10 @@ each sentence against its facts (applai.drafting_judge); its warnings are kept, 
 blocking. CV tailoring runs last (applai.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
-its answers only, and CV tailoring, decided at the first gate, does not run again. Fast apply
-may pass an answers gate, then the fill is planned (applai.fast_apply). Every run receives the
-candidate's writing rules and, as examples, their last edits (prompt_edits).
+its answers only, and CV tailoring, decided at the first gate, does not run again. Copilot or
+fast apply may pass an answers gate, then the fill is planned (applai.copilot,
+applai.fast_apply). Every run receives the candidate's writing rules and, as examples, their
+last edits (prompt_edits).
 """
 
 import json
@@ -357,10 +358,10 @@ def draft_application(
 
     Any failure, a failed run or a fact it may not cite, is raised and kept as the
     application's draft_error; nothing is stored. Given the data directory, CV tailoring
-    runs after the answers and is stored with them; it never fails Drafting. Fast apply may
-    then pass the answers gate, and with the data directory the fill is planned. No session is
-    held open while the agents run: move() refuses the application if another session moved
-    it meanwhile.
+    runs after the answers and is stored with them; it never fails Drafting. Copilot or fast
+    apply may then pass the answers gate, and with the data directory the fill is planned. No
+    session is held open while the agents run: move() refuses the application if another
+    session moved it meanwhile.
 
     While Drafting runs on the application, another draft of it raises AlreadyRunning
     without calling the agent. lock is the caller's lock of Drafting on it, released at
@@ -381,7 +382,8 @@ def _draft_application(
     profile: Profile,
     data_dir: Path | None,
 ) -> list[DraftAnswer]:
-    # Imported here: both import this module.
+    # Imported here: they import this module.
+    from applai import copilot
     from applai.fast_apply import pass_answers_gate
     from applai.filling import plan_in_background
 
@@ -418,7 +420,9 @@ def _draft_application(
             store(session, application, tailored)
         application.draft_error = None
         move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
-        passed = pass_answers_gate(session, application, profile)
+        passed = copilot.pass_answers_gate(session, application) or pass_answers_gate(
+            session, application, profile
+        )
     if passed and data_dir is not None:  # as the candidate's answers gate does (applai.app)
         plan_in_background(database, data_dir, runner, application_id, local_now)
     return rows

@@ -10,6 +10,10 @@ application: it is over. Another offer of the same company is company_limits.yam
 decision, a label at the offer level, with no triage; an application already in progress is
 taken over instead, never duplicated, and keeps its state. Either way it records the click, its
 tab and the choices. The caller starts form capture and Drafting, or resumes them.
+
+Drafting calls pass_answers_gate on reaching drafted (a later page's gate too): the candidate
+checks the answers in their tab, so copilot passes the gate on its own, with no label, and
+filling starts. Review does not run after its fill (applai.review_form): it stays filled.
 """
 
 from collections.abc import Collection
@@ -23,10 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.correct import close_gate
 from applai.details import PageError, describe_offer, read_page
-from applai.models import Application, Offer, OfferOrigin, StateChange
+from applai.drafting import AnswerStatus
+from applai.models import Application, CvChange, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import Actor, ApplicationState
 from applai.quota import check_accept
 from applai.review import Decision, DecisionRequest, decide
 
@@ -122,6 +128,21 @@ def start(
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
+
+
+def pass_answers_gate(session: Session, application: Application) -> bool:
+    """Close a drafted application's answers gate if copilot took it, accepting its pending
+    answers and CV changes with no label; a missing answer stays missing, its field left blank
+    by Filling, and the judge's warnings are not read. Whether the gate was passed."""
+    if application.copilot_at is None:
+        return False
+    answers = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
+    changes = select(CvChange).where(CvChange.application_id == application.id)
+    for row in [*session.scalars(answers), *session.scalars(changes)]:
+        if row.status == AnswerStatus.PENDING:
+            row.status = AnswerStatus.ACCEPTED
+    close_gate(session, application, Actor.COPILOT)
+    return True
 
 
 def _new_offer(

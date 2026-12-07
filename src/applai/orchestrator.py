@@ -3,9 +3,11 @@
 Each allowed transition has its set of actors, one but for a drop. Agents stay in their own
 stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
 answers_checked, form_checked, validated or sent; fast apply, authorized in advance, passes the
-answers and form gates, never the send (ADR 0012). The supervisor's only move drops an
-application below validated whose offer the site closed (applai.supervisor). sent and dropped
-are terminal; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
+answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
+application it took, whose answers the candidate checks in their tab (ADR 0014). The
+supervisor's only move drops an application below validated whose offer the site closed
+(applai.supervisor). sent and dropped are terminal; a declined offer is accepted again only by
+the candidate (copilot, ADR 0014).
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -33,6 +35,7 @@ class Actor(StrEnum):
     REVIEW = "review"
     SUPERVISOR = "supervisor"
     FAST_APPLY = "fast_apply"  # the candidate's authorization given in advance (ADR 0012)
+    COPILOT = "copilot"  # the candidate checks the answers in their own tab (ADR 0014)
 
 
 class ApplicationState(StrEnum):
@@ -88,8 +91,12 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
-_FAST_APPLY_GATES = {(_A.DRAFTED, _A.ANSWERS_CHECKED), (_A.REVIEWED, _A.FORM_CHECKED),
-                     (_A.FORM_CHECKED, _A.VALIDATED)}  # fmt: skip
+# Who else passes a gate: fast apply (ADR 0012), and copilot the answers gate (ADR 0014).
+_GATE_PASSERS: dict[tuple[str, str], set[Actor]] = {
+    (_A.DRAFTED, _A.ANSWERS_CHECKED): {Actor.FAST_APPLY, Actor.COPILOT},
+    (_A.REVIEWED, _A.FORM_CHECKED): {Actor.FAST_APPLY},
+    (_A.FORM_CHECKED, _A.VALIDATED): {Actor.FAST_APPLY},
+}
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
@@ -97,7 +104,7 @@ _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's 
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {
-        pair: frozenset({actor, Actor.FAST_APPLY} if pair in _FAST_APPLY_GATES else {actor})
+        pair: frozenset({actor, *_GATE_PASSERS.get(pair, set())})
         for pair, actor in _APPLICATION_STAGES.items()
     }
     | {
@@ -147,6 +154,8 @@ def move(session: Session, item: Offer | Application, to_state: str, actor: str)
     if actor not in allowed:
         only = " or ".join(sorted(allowed))
         raise TransitionError(item, from_state, to_state, actor, f"only {only} can")
+    if actor == Actor.COPILOT and not (isinstance(item, Application) and item.copilot_at):
+        raise TransitionError(item, from_state, to_state, actor, "copilot did not take it")
 
     lifts_lock = isinstance(item, Application) and to_state in _LOCK_LIFTED
     values: dict[str, Any] = {"state": str(to_state)}
