@@ -45,7 +45,7 @@ def _checked(client: TestClient, application_id: int) -> int:
 
 
 def _cv(client: TestClient, application_id: int) -> bytes:
-    return client.get(f"/api/browser/fills/{application_id}/files/cv").content
+    return client.get(f"/api/applications/{application_id}/files/cv").content
 
 
 def test_the_draft_lists_the_cv_changes_the_headline_and_the_photo_choice(

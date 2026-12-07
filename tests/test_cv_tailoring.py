@@ -121,7 +121,7 @@ def _filled(data_dir: Path, application_id: int, *results: AgentResult) -> tuple
             url = f"/api/applications/{application_id}/cv/changes/{change['id']}"
             assert client.post(url, json={"decision": "accept"}).status_code == 200
         assert client.post(f"/api/applications/{application_id}/answers-checked").status_code == 204
-        cv = client.get(f"/api/browser/fills/{application_id}/files/cv")
+        cv = client.get(f"/api/applications/{application_id}/files/cv")
         assert cv.status_code == 200
         return cv.content, client.get(f"/api/applications/{application_id}/review").json()
 
