@@ -4,7 +4,8 @@ review_form() compares what is sent against the offer, validated facts (ADR 0008
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
 an empty required field (a required choice the form_filler left blank too), a CV attached
 whose title line was not tailored, and the offer's gender marker in any text sent; the form
-gate refuses them (applai.validation). No tools, never sends (ADR 0003). A form filled again is reviewed again, from reviewed (applai.browser).
+gate refuses them (applai.validation). No tools, never sends (ADR 0003). A form filled again is
+reviewed again, from reviewed (applai.browser).
 """
 
 import json
@@ -355,7 +356,9 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         application_id=app.id, offer_id=offer.id, title=offer.title, company=offer.company,
         url=offer.url, form_url=app.form_url, state=app.state,
         fields=merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan),
-        choices=app.fill_choices, problems=problems, review_error=app.review_error,
+        choices=None if app.fill_choices is None else [
+            FillChoice.model_validate(choice) for choice in app.fill_choices],
+        problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
         send_corrections=[SentCorrection(label=c.label, filled=c.filled, sent=c.sent) for c in

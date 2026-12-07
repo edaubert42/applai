@@ -100,7 +100,8 @@ def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_s
 
     # The page shows « Oui », its default: still empty, as the form_filler picked nothing.
     assert blank["problems"] == [
-        {"severity": "blocking", "field": REMOTE["label"], "message": "required_empty"}]
+        {"severity": "blocking", "field": REMOTE["label"], "message": "required_empty"}
+    ]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
     assert (refused_at.state, refused_at.send_authorized_at) == ("reviewed", None)
     assert (resumed, settled_review["problems"], authorized) == (204, [], 204)
@@ -111,8 +112,9 @@ def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_s
 def test_an_application_filled_before_fill_choices_shows_no_list_and_no_new_problem(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _application(engine, state="filled", form_fields=CHOOSING, fill_plan=[],
-                                  filled_fields=SHOWN)  # its choices made by the plan, unkept
+    application_id = _application(
+        engine, state="filled", form_fields=CHOOSING, fill_plan=[], filled_fields=SHOWN
+    )  # its choices made by the plan, unkept
     backend = Chrome(REVIEWED)
 
     with _client(tmp_path, backend) as client:
