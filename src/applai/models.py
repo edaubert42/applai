@@ -217,6 +217,13 @@ class Application(Base):
     cv_photo: Mapped[str | None]
     cv_photo_reason: Mapped[str | None]
     cv_warning: Mapped[str | None]
+    # Copilot (ADR 0014, applai.copilot): when the candidate's click in the extension took the
+    # application, the tab it came from, and the language (fr, en) and photo (auto, with,
+    # without) they chose; none for an application copilot never took.
+    copilot_at: Mapped[datetime | None]
+    copilot_tab_id: Mapped[int | None]
+    copilot_language: Mapped[str | None]
+    copilot_photo: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 

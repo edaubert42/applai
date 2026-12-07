@@ -331,7 +331,9 @@ def _linkedin_job_id(url: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _same_offer(a: str, b: str) -> bool:
+def same_offer(a: str, b: str) -> bool:
+    """Whether two URLs are one offer: the same LinkedIn job id, else the same origin, path
+    and query (applai.applications.same_form_url)."""
     li_a, li_b = _linkedin_job_id(a), _linkedin_job_id(b)
     if li_a is not None or li_b is not None:
         return li_a is not None and li_a == li_b
@@ -389,7 +391,7 @@ def _find_existing(
 ) -> dict[str, Any] | None:
     n = cfg.properties
     pages = _pages(cfg, token, root)
-    matches = [p for p in pages if (row_url := _prop_text(p, n.url)) and _same_offer(row_url, url)]
+    matches = [p for p in pages if (row_url := _prop_text(p, n.url)) and same_offer(row_url, url)]
     if not matches:
         matches = [
             p

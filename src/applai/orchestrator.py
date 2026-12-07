@@ -4,8 +4,8 @@ Each allowed transition has its set of actors, one but for a drop. Agents stay i
 stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
 answers_checked, form_checked, validated or sent; fast apply, authorized in advance, passes the
 answers and form gates, never the send (ADR 0012). The supervisor's only move drops an
-application below validated whose offer the site closed (applai.supervisor). sent, declined
-and dropped are terminal.
+application below validated whose offer the site closed (applai.supervisor). sent and dropped
+are terminal; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -63,6 +63,11 @@ _OFFER_MOVES: dict[tuple[str, str], Actor] = {
     (_O.LATER, _O.ACCEPTED): Actor.CANDIDATE,
     (_O.LATER, _O.DECLINED): Actor.CANDIDATE,
     (_O.SCREENED_OUT, _O.ACCEPTED): Actor.CANDIDATE,  # the candidate rescues an offer
+    # Copilot (ADR 0014): the candidate's click on an open offer accepts it at any stage,
+    # with no triage, and wins over an earlier decline.
+    (_O.NEW, _O.ACCEPTED): Actor.CANDIDATE,
+    (_O.DESCRIBED, _O.ACCEPTED): Actor.CANDIDATE,
+    (_O.DECLINED, _O.ACCEPTED): Actor.CANDIDATE,
 }
 OFFER_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {pair: frozenset({actor}) for pair, actor in _OFFER_MOVES.items()}

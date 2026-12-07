@@ -28,6 +28,10 @@ OFFER_MOVES = {
     ("later", "accepted"): "candidate",
     ("later", "declined"): "candidate",
     ("screened_out", "accepted"): "candidate",
+    # Copilot: the candidate's click accepts an offer at any stage, an earlier decline too (#608).
+    ("new", "accepted"): "candidate",
+    ("described", "accepted"): "candidate",
+    ("declined", "accepted"): "candidate",
 }
 APPLICATION_CHAIN = [
     ("created", "form_captured", "form_capture"),
@@ -59,7 +63,7 @@ AGENTS = [actor for actor in ACTORS if actor not in ("candidate", "fast_apply")]
 FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked"),
                     ("form_checked", "validated")]  # fmt: skip
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
-TERMINAL = {"offer": ["declined"], "application": ["sent", "dropped"]}
+TERMINAL = {"application": ["sent", "dropped"]}
 # Each pair and the set of actors allowed to make it.
 MOVES = {
     kind: {pair: {actor} for pair, actor in moves.items()}
@@ -198,7 +202,8 @@ def test_no_agent_actor_can_reach_a_gate_state(engine: Engine, kind: str):
                     assert session.scalar(select(func.count()).select_from(StateChange)) == 0
 
 
-@pytest.mark.parametrize("origin", ["triaged", "later", "screened_out"])
+@pytest.mark.parametrize("origin", ["new", "described", "triaged", "later", "screened_out",
+                                    "declined"])  # fmt: skip
 def test_accepting_an_offer_creates_its_application_in_the_same_transaction(
     engine: Engine, origin: str
 ):
@@ -267,7 +272,7 @@ def test_a_second_session_moving_from_the_same_read_state_is_refused_as_stale(
     ("kind", "terminal"),
     [(kind, state) for kind, states in TERMINAL.items() for state in states],
 )
-def test_sent_declined_and_dropped_are_terminal(engine: Engine, kind: str, terminal: str):
+def test_sent_and_dropped_are_terminal(engine: Engine, kind: str, terminal: str):
     with Session(engine) as session:
         for to in STATES[kind]:
             for actor in ACTORS:

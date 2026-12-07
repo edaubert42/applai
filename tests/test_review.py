@@ -497,13 +497,11 @@ def test_an_offer_declined_as_already_applied_ends_with_its_application_sent(
     assert all(_titles(client, view) == [] for view in ("to_review", "later", "screened_out"))
 
 
-@pytest.mark.parametrize("first", ["interested", "not_interested"])
-def test_already_applied_on_an_accepted_or_declined_offer_answers_409_and_writes_nothing(
-    engine: Engine, client: TestClient, first: str
-):
+def test_already_applied_on_an_accepted_offer_answers_409_and_writes_nothing(
+    engine: Engine, client: TestClient
+):  # a declined offer is accepted again by the candidate's decision (#608)
     offer_id = _offer(engine, "data-engineer", "triaged", score=82)
-    reasons = {"reasons": ["salary"]} if first == "not_interested" else {}
-    assert _decide(client, offer_id, first, **reasons).status_code == 201
+    assert _decide(client, offer_id, "interested").status_code == 201
     apps, labels, changes = _rows(engine)
 
     assert _already_applied(client, offer_id).status_code == 409
@@ -512,7 +510,7 @@ def test_already_applied_on_an_accepted_or_declined_offer_answers_409_and_writes
     again, labels_again, changes_again = _rows(engine)
     assert [a.state for a in again] == [a.state for a in apps] == ["created"] * len(apps)
     assert (len(labels_again), len(changes_again)) == (len(labels), len(changes))
-    assert _state(engine, offer_id) == ("accepted" if first == "interested" else "declined")
+    assert _state(engine, offer_id) == "accepted"
 
 
 def test_a_failed_step_of_an_already_applied_save_writes_nothing_and_a_retry_works(
