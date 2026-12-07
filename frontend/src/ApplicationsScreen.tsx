@@ -234,9 +234,17 @@ function ApplicationRow({
   onDropEnd: (dropped: boolean) => void;
 }) {
   const { t, lookup, formatTime } = useSettings();
-  const old = row.origin === "old_workflow";
+  const notionOnly = row.id === null;
   // An application's state is translated; a Notion status stays as written.
-  const state = old ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
+  const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
+  const method =
+    notionOnly || row.sent_outside
+      ? "outside"
+      : row.copilot_at !== null
+        ? "copilot"
+        : row.fast_apply_at !== null
+          ? "fast_apply"
+          : "applai";
   const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
   // The form's URL the finder recorded, or the one the candidate pasted since.
   const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
@@ -286,7 +294,7 @@ function ApplicationRow({
           ? row.waiting_on && t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
           : cause && t(`applications.cause.${cause}`);
   // The gate the candidate is at, for an application whose next move is theirs.
-  const next = !old && row.state ? lookup(`applications.next.${row.state}`) : undefined;
+  const next = !notionOnly && row.state ? lookup(`applications.next.${row.state}`) : undefined;
   const showsNext = !hasError && !row.running && next !== undefined; // its "À vous : …" says whose turn
   // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
   const canPaste = id !== null && row.state === "created" && (cause === null || cause === "no_form" || cause === "step_failed");
@@ -427,14 +435,15 @@ function ApplicationRow({
       </div>
       {yourTurn && !showsNext && <span className={`${pill} font-semibold text-link`}>{t("applications.your_turn")}</span>}
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
-      {old && <span className={`${pill} text-muted`}>{t("applications.origin.old_workflow")}</span>}
-      {state && <span className={pill}>{state}</span>}
-      {row.fast_apply_at !== null && (
+      {method === "fast_apply" ? (
         <span className={`${pill} flex items-center gap-1.5 text-link`}>
           <FastApplyMark />
           {t("applications.fast_apply.mark")}
         </span>
+      ) : (
+        <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
+      {state && <span className={pill}>{state}</span>}
       {!hasError && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
@@ -465,7 +474,7 @@ function ApplicationRow({
       <time dateTime={row.changed_at} className="text-sm text-muted">
         {formatTime(row.changed_at)}
       </time>
-      {!old && row.state && row.state !== "sent" && <Steps state={row.state} />}
+      {!notionOnly && row.state && row.state !== "sent" && <Steps state={row.state} />}
       {row.id !== null && row.state === "drafted" && (
         <button type="button" onClick={() => onCorrect(row)} className={button}>
           {t("correct.open")}
