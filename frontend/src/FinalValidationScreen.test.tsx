@@ -451,6 +451,40 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByRole("alert").textContent).toBe(words["validation.cv_warning"].replace("{warning}", warning));
   });
 
+  it.each(["fr", "en"] as const)("lists the choices made with what each rests on, and the choice fields left blank, in %s", async (language) => {
+    expect([fr["validation.choices.title"], fr["validation.choices.blank"]]).toEqual(["Choix faits", "Laissé vide"]);
+    const review = aFormReview({
+      choices: [
+        { field: 3, label: "Contrat souhaité", options: ["CDI"], rests_on: "offer.contract_type", text: "permanent" },
+        { field: 4, label: "Où avez-vous vu l’offre ?", options: ["JobTeaser"], rests_on: "offer.source", text: "JobTeaser" },
+        { field: 5, label: "Langues", options: ["Français", "Anglais"], rests_on: "F7", text: "Parle anglais couramment." },
+        { field: 6, label: "Télétravail", options: null, rests_on: null, text: null },
+        { field: 7, label: "Région", options: ["Rhône"], rests_on: "city", text: "Lyon" },
+        { field: 8, label: "Disponibilité", options: ["Immédiate"], rests_on: "base_answers", text: "{\"availability\": {}}" },
+      ],
+    });
+    const { words } = await openValidation({}, language, review);
+
+    const made = screen.getByRole("region", { name: words["validation.choices.title"] });
+    const picks = within(within(made).getAllByRole("list")[0] as HTMLElement).getAllByRole("listitem");
+    expect(picks.map((item) => item.textContent)).toEqual([
+      `Contrat souhaitéCDI${words["validation.choices.contract"].replace("{contract}", words["contract.permanent"])}`,
+      `Où avez-vous vu l’offre ?JobTeaser${words["validation.choices.source"].replace("{source}", "JobTeaser")}`,
+      `LanguesFrançais, Anglais${words["validation.choices.fact"].replace("{id}", "F7").replace("{text}", "Parle anglais couramment.")}`,
+      `RégionRhône${words["validation.choices.city"].replace("{city}", "Lyon")}`,
+      `DisponibilitéImmédiate${words["validation.choices.base_answers"]}`, // its text, JSON, is not shown
+    ]);
+    const blank = within(made).getByRole("list", { name: words["validation.choices.blank"] });
+    expect(within(blank).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Télétravail"]);
+  });
+
+  it("shows no list of choices for an application filled before the form_filler picked them", async () => {
+    await openValidation({}, "fr", aFormReview({ choices: null }));
+
+    expect(screen.queryByRole("region", { name: fr["validation.choices.title"] })).toBeNull();
+    expect(screen.queryByText(fr["validation.choices.blank"])).toBeNull();
+  });
+
   it.each(["fr", "en"] as const)("words the code's own problem and shows free text as it is, in %s", async (language) => {
     const review = aFormReview({
       review_error: "agent review failed: timeout",

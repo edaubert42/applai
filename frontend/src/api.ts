@@ -273,6 +273,12 @@ export interface ReviewedField {
   value: string | string[] | null; file: string | null; unfilled: string | null; slot: FileSlot | null;
 }
 
+/** The form_filler's pick on a choice field, what it rests on (a fact's id, offer.contract_type,
+ * offer.source, city, targets or base_answers) and its text as sent; blank: all null. */
+export interface FillChoice {
+  field: number; label: string; options: string[] | null; rests_on: string | null; text: string | null;
+}
+
 export interface ReviewProblem {
   severity: "blocking" | "warning"; field: string; message: string;
 }
@@ -292,6 +298,8 @@ export interface SentAnswers {
 export interface FormReview {
   application_id: number; offer_id: number; title: string; company: string;
   url: string; form_url: string | null; state: string; fields: ReviewedField[];
+  /** None kept by a fill before the form_filler picked the choice fields. */
+  choices: FillChoice[] | null;
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
   /** The fields changed in Chrome before ApplAI sent the form (sent null: not read), or why
