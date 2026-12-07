@@ -654,7 +654,7 @@ def plan_again(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
     """Plan an answers_checked application's fill again, after a failure, in the background;
-    the extension is asked to fill it at once."""
+    the form_filler agent fills it at the extension's next ask (applai.form_filler)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -671,10 +671,9 @@ def plan_again(
 
 @api.post("/applications/{application_id}/fill-again", status_code=204)
 def fill_again(application_id: int, session: _Session, request: Request) -> None:
-    """Ask the extension to fill a form filled once again, in a new tab, with the same plan
-    (applai.browser), or the form_filler agent one it filled in Chrome (applai.form_filler);
-    the state stays, and a send authorization is cleared (ADR 0003), and fast apply ends:
-    the candidate may have edited the tab (ADR 0012)."""
+    """Ask the form_filler agent to fill a form filled once again, in a new tab, with the same
+    plan (applai.form_filler); the state stays, and a send authorization is cleared (ADR 0003),
+    and fast apply ends: the candidate may have edited the tab (ADR 0012)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")

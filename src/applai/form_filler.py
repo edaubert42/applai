@@ -1,24 +1,25 @@
-"""Filling in Chrome: the form_filler agent fills the forms the form_reader agent read (ADR 0011).
+"""Filling in Chrome: the form_filler agent fills every form (ADR 0011, 0013), whoever read it:
+the form_reader agent, or the extension before it read none.
 
-Such a form (read_in_chrome_at) is never served to the extension's fill: once it is planned
-(applai.filling), each ask of the extension for fills starts fill_in_chrome on the next one, in
-order, while fewer than filling_agents_max runs go on and fewer than final_validation_max
-applications wait for final validation, runs included (applai.settings, applai.browser). With
+No form is served to the extension's fill: once one is planned (applai.filling), each ask of
+the extension for fills starts fill_in_chrome on the next one, in order, while fewer than
+filling_agents_max runs go on and fewer than final_validation_max applications wait for final
+validation, runs included (applai.settings, applai.browser). With
 the hook of applai.chrome and copies of the files the plan attaches, in the one directory the
 CLI lets Claude in Chrome's file upload read (--add-dir), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
 the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
 final validation; the send path is unchanged.
 
-Its fields and the last screenshot the hook kept are stored as applai.browser.fill_sent stores
-them, only from the tab the extension reported locked: the application moves to filled, then is
+Its fields and the last screenshot the hook kept are stored (applai.browser.form_filled), only
+from the tab the extension reported locked: the application moves to filled, then is
 reviewed. A failed run moves nothing; fill_error says why, the supervisor marks it blocked, and
 only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
 agent with a fresh hook state, in a new tab: no field is entered twice in one tab.
 
 A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
 it once more with the same plan, in a new tab, whose lock replaces the first tab's, a validated
-form's included. Stored, it is reviewed again as applai.browser.fill_sent's fill again is; a
+form's included. Stored, it is reviewed again, as applai.browser.form_filled says; a
 failed run keeps the ask and its fill_error, and runs again only at the candidate's next ask.
 """
 

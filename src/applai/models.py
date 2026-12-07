@@ -177,7 +177,7 @@ class Application(Base):
     # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
     # with form_agent_error. The row shows it instead of the error's message.
     form_agent_reason: Mapped[str | None]
-    # When that agent read it: the form_filler agent fills it in Chrome (applai.form_filler).
+    # When that agent read it; none: read by the extension before (ADR 0013).
     read_in_chrome_at: Mapped[datetime | None]
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
     # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.

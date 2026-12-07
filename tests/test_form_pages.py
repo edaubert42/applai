@@ -1,8 +1,7 @@
-"""A form spread over several pages at one URL, already stored with each field's page: the
-extension fills it page by page, code plans the pages it fills alone, and a later page that asks
-open questions has its own answers gate. Real SQLite, migrations and app; the models are mocked."""
+"""A form spread over several pages at one URL, already stored with each field's page: a later
+page that asks open questions has its own answers gate. Real SQLite, migrations and app; the
+models are mocked."""
 
-import base64
 import json
 import shutil
 from collections.abc import Generator, Iterator
@@ -25,7 +24,6 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.drafting import draft_application
 from applai.drafting_judge import JUDGE
-from applai.filling import by_code
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, Scan
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import load_profile
@@ -33,9 +31,7 @@ from applai.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
-EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 LEVER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer/apply"
-WHY = "Pourquoi Pivoine Analytics ?"
 
 
 def _field(label: str, kind: str) -> dict[str, Any]:
@@ -45,20 +41,8 @@ def _field(label: str, kind: str) -> dict[str, Any]:
 PAGE_1 = [_field("Prénom", "text"), _field("Nom", "text"), _field("E-mail", "email"),
           _field("Téléphone", "phone")]  # fmt: skip
 PAGE_2 = [_field("Ville", "text"), _field("Profil LinkedIn", "text")]  # identity only
-PAGE_2_ASKS = [_field("Ville", "text"), _field(WHY, "textarea")]  # an open question: field 5
-PLAN_1 = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"},
-          {"field": 1, "label": "Nom", "kind": "fill", "value": "Dupont"},
-          {"field": 2, "label": "E-mail", "kind": "fill", "value": "jeanne.dupont@example.org"},
-          {"field": 3, "label": "Téléphone", "kind": "fill",
-           "value": "+33 6 00 00 00 00"}]  # fmt: skip
-CITY = {"label": "Ville", "kind": "fill", "value": "Lyon"}
 JUDGED = AgentResult(output={"verdicts": [{"supported": True, "reason": None}]},
                      usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
-
-
-def _captured(fields: list[dict[str, Any]]) -> dict[str, list[Any]]:
-    """What a fill serves of a page's fields as captured: none is in a section."""
-    return {"labels": [field["label"] for field in fields], "sections": [None] * len(fields)}
 
 
 def _paged(fields: list[dict[str, Any]], page: int) -> list[dict[str, Any]]:
@@ -115,44 +99,6 @@ def _get(engine: Engine, application_id: int) -> Application:
         return session.get_one(Application, application_id)
 
 
-def _store(engine: Engine, data_dir: Path, application_id: int, fields: list[dict[str, Any]],
-           page: int) -> None:  # fmt: skip
-    """A page of identity fields stored after the pages before it, planned by code, as a form
-    captured page by page was: the application is form_captured."""
-    with Session(engine) as session, session.begin():
-        application = session.get_one(Application, application_id)
-        before = application.form_fields or []
-        actions, _ = by_code(fields, {}, load_profile(data_dir), cv=False)
-        planned = [
-            {**action.model_dump(), "field": action.field + len(before)} for action in actions
-        ]
-        application.form_fields = [*before, *_paged(fields, page)]
-        application.fill_plan = [*(application.fill_plan or []), *planned]
-        if application.state == ApplicationState.CREATED:
-            move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
-
-
-def _fills(client: TestClient) -> list[dict[str, Any]]:
-    return client.get("/api/browser/fills", headers=EXTENSION).json()
-
-
-def test_an_answers_checked_paged_form_is_served_its_last_page(data_dir: Path, engine: Engine):
-    plan = [
-        *PLAN_1,
-        {"field": 4, **CITY},
-        {"field": 5, "label": WHY, "kind": "fill", "value": "J'ai construit une prévision."},
-    ]
-    fields = [*_paged(PAGE_1, 1), *_paged(PAGE_2_ASKS, 2)]
-    application_id = _application(engine, "answers_checked", form_fields=fields, fill_plan=plan)
-
-    with _client(data_dir) as (client, _):
-        fills = _fills(client)
-
-    page_2 = [{"field": 0, **CITY}, {**plan[5], "field": 1}]  # counted from the page's first field
-    assert fills == [{"application_id": application_id, "url": LEVER, "page": 2,
-                      "actions": page_2, **_captured(PAGE_2_ASKS)}]  # fmt: skip
-
-
 def test_a_stored_pages_error_clears_at_the_answers_gate(data_dir: Path, engine: Engine):
     # Page 1 read again failed at form_captured; past it, page 1 can no longer be posted.
     fields = [*_paged(PAGE_1, 1), *_paged(PAGE_2, 2)]
@@ -167,112 +113,6 @@ def test_a_stored_pages_error_clears_at_the_answers_gate(data_dir: Path, engine:
     assert (checked.status_code, again.status_code) == (204, 409)
     assert (row["state"], row["form_url_error"]) == ("answers_checked", None)
     assert _get(engine, application_id).form_fields == fields
-
-
-# A form turned page by page by the extension (#285): it reports each page it filled, and the
-# page it stops on, which shows a send button or is a review page, is the final page.
-CITY_ONLY = [_field("Ville", "text")]
-CONFIRM = [_field("Confirmez votre e-mail", "email")]
-SHOT = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()  # a PNG's signature, as ApplAI checks it
-NO_PROBLEM = AgentResult(output={"problems": []}, usage=Usage(model="claude-sonnet-5-5"))
-
-
-def _report(client: TestClient, application_id: int, page: int, **more: Any) -> int:
-    """The extension's report of a page it filled: each served action's field, filled."""
-    [fill] = [fill for fill in _fills(client) if fill["application_id"] == application_id]
-    fields = [{"field": action["field"], "value": action["value"]} for action in fill["actions"]]
-    body = {"fields": fields, "page": page, **more}
-    return client.post(f"/api/browser/fills/{application_id}", json=body,
-                       headers=EXTENSION).status_code  # fmt: skip
-
-
-def test_a_3_page_form_with_no_open_question_is_filled_page_by_page_then_reviewed(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine)
-
-    with _client(data_dir, NO_PROBLEM) as (client, model):
-        _store(engine, data_dir, application_id, PAGE_1, 1)
-        turned = [_report(client, application_id, 1)]
-        after_1 = _fills(client)
-        repeated = client.post(f"/api/browser/fills/{application_id}",
-                               json={"fields": [], "page": 1}, headers=EXTENSION)  # fmt: skip
-        _store(engine, data_dir, application_id, CITY_ONLY, 2)
-        turned.append(_report(client, application_id, 2))
-        _store(engine, data_dir, application_id, CONFIRM, 3)
-        final = _report(client, application_id, 3, final=True, screenshot=SHOT)
-        drafted = (_get(engine, application_id).state, _fills(client))
-        gate = client.post(f"/api/applications/{application_id}/answers-checked")
-        again = [fill["page"] for fill in _fills(client)]
-        filled = _report(client, application_id, 3, final=True, screenshot=SHOT)
-
-    assert (turned, final, gate.status_code, filled) == ([204, 204], 204, 204, 204)
-    assert after_1 == []  # page 1 is not filled twice
-    assert repeated.status_code == 409
-    assert drafted == ("drafted", [])  # no open question: drafted at once, filled after the gate
-    assert again == [3]  # the final page, in the tab left open
-    application = _get(engine, application_id)
-    assert application.state == "reviewed"
-    assert [spec.name for spec in model.specs] == ["review"]
-    every = range(len(PAGE_1) + len(CITY_ONLY) + len(CONFIRM))
-    filled_fields = application.filled_fields or []
-    assert [entry["field"] for entry in filled_fields] == list(every)
-    assert all(entry["value"] for entry in filled_fields)
-
-
-def test_the_final_page_without_a_screenshot_is_refused_and_filled_once_after_a_retry(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine)
-
-    with _client(data_dir, NO_PROBLEM) as (client, model):
-        _store(engine, data_dir, application_id, PAGE_1, 1)
-        _report(client, application_id, 1)
-        _store(engine, data_dir, application_id, CITY_ONLY, 2)
-        _report(client, application_id, 2)
-        _store(engine, data_dir, application_id, CONFIRM, 3)
-        _report(client, application_id, 3, final=True, screenshot=SHOT)
-        client.post(f"/api/applications/{application_id}/answers-checked")
-        refused = _report(client, application_id, 3, final=True)  # no screenshot
-        [row] = client.get("/api/applications").json()["in_progress"]
-        held = _fills(client)
-        state = _get(engine, application_id).state
-        with Session(engine) as session, session.begin():  # the next scan starts
-            later = datetime(2026, 11, 20, 13, 0)
-            session.add(Scan(user_id=1, by_hand=False, started_at=later, errors=[]))
-        filled = _report(client, application_id, 3, final=True, screenshot=SHOT)
-        body: dict[str, object] = {"fields": [], "page": 3, "final": True, "screenshot": SHOT}
-        again = client.post(f"/api/browser/fills/{application_id}", json=body, headers=EXTENSION)
-
-    assert (refused, held, state) == (422, [], "answers_checked")
-    assert row["fill_error"] == "fill_no_screenshot"
-    assert (filled, again.status_code) == (204, 409)
-    assert [spec.name for spec in model.specs] == ["review"]  # reviewed once, after the screenshot
-    assert _get(engine, application_id).state == "reviewed"
-
-
-def test_a_failed_page_turn_keeps_the_state_and_is_served_again_after_the_next_scan(
-    data_dir: Path, engine: Engine
-):
-    application_id = _application(engine)
-    failure = f"/api/browser/fills/{application_id}/failure"
-
-    with _client(data_dir) as (client, _):
-        _store(engine, data_dir, application_id, PAGE_1, 1)
-        failed = client.post(failure, json={"reason": "not_turned"}, headers=EXTENSION)
-        [row] = client.get("/api/applications").json()["in_progress"]
-        held = _fills(client)
-        with Session(engine) as session, session.begin():  # the next scan starts
-            later = datetime(2026, 11, 20, 13, 0)
-            session.add(Scan(user_id=1, by_hand=False, started_at=later, errors=[]))
-        retried = [fill["page"] for fill in _fills(client)]
-
-    assert failed.status_code == 204
-    assert (row["state"], row["fill_error"]) == ("form_captured", "fill_not_turned")
-    assert held == []  # nothing is filled again before the next scan
-    assert retried == [1]
-    application = _get(engine, application_id)
-    assert (application.state, application.filled_fields) == ("form_captured", None)
 
 
 # A form whose pages 2 and 3 both ask open questions (#291): each page has its own answers gate.

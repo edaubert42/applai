@@ -22,8 +22,8 @@ or a failure, the form is found as without the search (applai.capture).
 
 Once that answer ends the form's URL step, with a URL or none, the form_reader agent reads the
 form (applai.form_reader, ADR 0013). The extension reads no form and clicks no « Postuler »:
-a sign-in page its fill meets (extension/pages.js) keeps its tab, and once that tab shows no
-sign-in page the extension reports it (signed_in) and the fill is served at once.
+a tab it kept at a sign-in page that no longer shows one is reported (signed_in), and the
+failure it paused is cleared.
 The pages also list the triaged offers the candidate asked to read again (applai.reread); the
 page received for one is read for its text, and the offer is triaged again in the background.
 An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are listed.
@@ -33,26 +33,15 @@ does; a failure is recorded on the offer, which is asked for again 24 hours late
 page of an accepted offer (GET /apply-links) is checked too, and a closed offer is not listed
 again, nor its link used.
 
-Filling: an answers_checked application with a fill plan (applai.filling) is listed with its
-actions; the extension fetches the files they attach, fills the form without sending it,
-then sends back each field's state and a screenshot, and the application moves to filled. A
-fill that fails is kept as its fill_error, and asked for again only after the next scan; at a
-sign-in page, also once the extension reports the candidate signed in, or at Retry. A form read
-in Chrome is never listed: the form_filler agent fills it, started by that ask (applai.form_filler).
-A form read page by page is served its last page stored; the extension fills it, turns it
-(extension/pages.js) and reports it: the state stays. The page it does not turn, its final
-page, moves it to filled from answers_checked; from form_captured it is drafted, then served
-again once planned.
-Fill again, « Reprendre la candidature »: a form filled once is listed again (again: true), with
-the same plan, from the candidate's ask (POST /api/applications/{id}/fill-again) until the
-extension reports it. Its tab, if still open in the ApplAI group, is made active and nothing is
-filled (brought-forward), and the state and the problems stay; else the form is filled in a
-new tab, made active once filled. Its send authorization is cleared at the ask, and fast apply
-ends (fill_again, applai.fast_apply): the candidate authorizes that send. The form filled
+Filling: the form_filler agent fills every form, whoever read it (applai.form_filler, ADR
+0013); the extension is never served a fill. Its ask for fills (GET /fills) answers none and
+starts the agent; its fill reports (POST /fills/{id}, its failure, brought-forward) and the
+files a fill attached are refused (409). form_filled moves a form the agent filled.
+Fill again, « Reprendre la candidature »: the candidate's ask (POST /api/applications/{id}/
+fill-again) clears its send authorization and ends fast apply (fill_again, applai.fast_apply):
+the candidate authorizes that send. The agent fills it again in a new tab; the form filled
 again is reviewed again, its old problems dropped, and a form checked or validated moves back
-to reviewed: the candidate checks it again first. A fill again that fails is kept as its
-fill_error, and listed again only at the candidate's next ask, or, at a sign-in page, once the
-candidate signed in.
+to reviewed: the candidate checks it again first.
 
 Send lock (ADR 0011): a filling agent's hook (applai.chrome_hook) posts the tab its agent opened
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
@@ -105,11 +94,10 @@ from applai.details import (
     on_linkedin,
     read_by_extension,
 )
-from applai.drafting import Fields as _Fields
 from applai.drafting import draft_in_background
 from applai.drafting import last_page as _last_page
 from applai.drafting import page_range as _page_range
-from applai.filling import FillAction, Slot, by_code_only, file_path
+from applai.filling import Slot, file_path
 from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
@@ -514,21 +502,6 @@ def apply_page_failed(
     _read_in_chrome(request, later, application_id)
 
 
-# Where a form read page by page is filled and turned, before and after the answers gate.
-_PAGED_STATES = (ApplicationState.FORM_CAPTURED, ApplicationState.ANSWERS_CHECKED)
-
-
-def _turned(application: Application) -> bool:
-    """Whether the extension filled and turned the last page stored of a form read page by
-    page: it reported that page's fields, and it was not the final page."""
-    fields = application.fields_to_fill  # as filled_fields counts them
-    last = _last_page(fields)
-    if application.state not in _PAGED_STATES or last is None:
-        return False
-    on = _page_range(fields, last)
-    return any(entry["field"] in on for entry in application.filled_fields or [])
-
-
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
     """Once a route ended the form's URL step, start the form_reader agent in the background;
     not in the demo, nor without the watch, nor ApplAI's own address."""
@@ -542,27 +515,9 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
                    application_id, state.address, state.clock)  # fmt: skip
 
 
-def _last_page_by_code(fields: _Fields | None) -> bool:
-    """Whether a form is read page by page and code alone fills its last page."""
-    if not fields or (last := _last_page(fields)) is None:
-        return False
-    on = _page_range(fields, last)
-    return by_code_only(fields[on.start : on.stop])
-
-
 # The states of a form filled once, which the candidate may ask to fill again.
 FILL_AGAIN_STATES = (ApplicationState.FILLED, ApplicationState.REVIEWED,
                      ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED)  # fmt: skip
-
-
-class FillToDo(BaseModel):
-    application_id: int
-    url: str
-    page: int | None = None  # a form read page by page: its last page, its fields counted from 0
-    actions: list[FillAction]  # none sends: ADR 0003
-    labels: list[str]  # the fields captured there, in order: the add-another blocks it adds
-    sections: list[str | None]  # their sections' names, as captured: where it adds them
-    again: bool | None = None  # the candidate resumes a form filled once: its tab, else a new one
 
 
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
@@ -592,70 +547,29 @@ class FillFailed(BaseModel):
     ]
 
 
-def _fill_waiting(application: Application, last_scan: datetime | None) -> bool:
-    """With a plan and a form's URL: answers_checked, or form_captured with a last page code
-    planned and no fill_error but a failure's, not failed since the last scan started and the
-    last page not turned; or filled once and asked to fill again."""
-    failed = application.fill_failed_at
-    retry = failed is None or (last_scan is not None and last_scan > failed)
-    if application.fill_again_at is not None:
-        ready = application.state in FILL_AGAIN_STATES
-    elif application.state == ApplicationState.FORM_CAPTURED:
-        planned = application.fill_error is None or failed is not None  # a profile's error: not
-        ready = planned and retry and _last_page_by_code(application.form_fields)
-    else:
-        ready = application.state == ApplicationState.ANSWERS_CHECKED and retry
-    ready = ready and (application.fill_again_at is not None or not _turned(application))
-    return (
-        application.user_id == LOCAL_USER_ID
-        and application.fill_plan is not None
-        and application.form_url is not None
-        and application.read_in_chrome_at is None  # the form_filler agent's (_fill_in_chrome)
-        and ready
-    )
-
-
 def _waiting_fill(session: Session, application_id: int) -> Application:
+    """No application waits for the extension's fill: the form_filler agent fills every form
+    (ADR 0013); 404, else 409."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
-    if not _fill_waiting(application, _last_scan(session)):
-        raise HTTPException(409, f"Application {application_id} is not waiting to be filled.")
-    return application
+    raise HTTPException(409, f"Application {application_id} is filled by the form_filler agent.")
 
 
-@router.get("/fills", response_model_exclude_none=True)  # a form read at once: no page
-def fills(request: Request, later: BackgroundTasks) -> list[FillToDo]:
-    """The applications waiting for the extension to fill their form; a form read in Chrome is
-    filled there by the form_filler agent instead, started by this ask."""
+@router.get("/fills")
+def fills(request: Request, later: BackgroundTasks) -> list[Any]:
+    """No fill for the extension: the form_filler agent fills every form (ADR 0013), started
+    by this ask."""
     with Session(request.app.state.engine) as session:
-        last_scan = _last_scan(session)
-        checked = session.scalars(
-            select(Application)
-            .where(
-                Application.state.in_(
-                    [ApplicationState.ANSWERS_CHECKED, ApplicationState.FORM_CAPTURED]
-                )
-                | Application.fill_again_at.is_not(None)
-            )
-            .order_by(Application.id)
-        )
-        to_do = [
-            _fill_to_do(
-                a.id, a.form_url, a.fields_to_fill, a.fill_plan, a.fill_again_at is not None
-            )
-            for a in checked
-            if a.form_url is not None and a.fill_plan is not None and _fill_waiting(a, last_scan)
-        ]
         _fill_in_chrome(request, later, session)
-        return to_do
+    return []
 
 
 def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) -> None:
-    """Start the form_filler agent in the background on the first form read in Chrome whose fill
-    is planned and that no run holds, within the caps of applai.settings; one per ask, as one
-    ask's tasks run one after the other. Not in the demo, nor without the watch or ApplAI's
-    address. A cap ApplAI cannot use stops that application with its code (fill_error)."""
+    """Start the form_filler agent in the background on the first form whose fill is planned
+    and that no run holds, within the caps of applai.settings; one per ask, as one ask's tasks
+    run one after the other. Not in the demo, nor without the watch or ApplAI's address. A cap
+    ApplAI cannot use stops that application with its code (fill_error)."""
     from applai import form_filler  # imported here: it imports this module
 
     state = request.app.state
@@ -664,7 +578,7 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
     runner: AgentRunner = state.watch.runner
     read = session.scalars(
         select(Application)
-        .where(Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None))
+        .where(Application.user_id == LOCAL_USER_ID)
         .where(
             (Application.state == ApplicationState.ANSWERS_CHECKED)
             | Application.fill_again_at.is_not(None)
@@ -737,11 +651,7 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
     """The cap each application waiting for its fill in Chrome stands behind, by id; none for
     one with room, one running, or when a setting is invalid (its fill_error says so)."""
     held = sum(1 for agent in running.values() if agent == FORM_FILLER)
-    waiting = session.scalars(
-        select(Application).where(
-            Application.user_id == LOCAL_USER_ID, Application.read_in_chrome_at.is_not(None)
-        )
-    )
+    waiting = session.scalars(select(Application).where(Application.user_id == LOCAL_USER_ID))
     waits: dict[int, FillWait] = {}
     filled = _to_validate(session, None)
     for application in waiting:
@@ -755,26 +665,6 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
         if reached is not None:
             waits[application.id] = reached
     return waits
-
-
-def _fill_to_do(
-    application_id: int, url: str, fields: _Fields, plan: _Fields, again: bool
-) -> FillToDo:
-    """The fill of the whole form; of a form read page by page, its last page's alone."""
-    actions, page, on = _actions(plan), _last_page(fields), range(len(fields))
-    if page is not None:
-        on = _page_range(fields, page)
-        actions = [a.model_copy(update={"field": a.field - on.start})
-                   for a in actions if a.field in on]  # fmt: skip
-    captured = fields[on.start : on.stop]
-    return FillToDo(application_id=application_id, url=url, page=page, actions=actions,
-                    labels=[field["label"] for field in captured],
-                    sections=[field.get("section") for field in captured],
-                    again=True if again else None)  # fmt: skip
-
-
-def _actions(plan: list[dict[str, Any]]) -> list[FillAction]:
-    return [FillAction.model_validate(action) for action in plan]
 
 
 @router.get("/fills/{application_id}/files/{slot}")
@@ -1052,8 +942,8 @@ class LockStatus(BaseModel):
 
 def _lifted(app: Application) -> bool:
     """Whether final validation lifted the application's lock; a validated form the agent is
-    asked to fill again in Chrome is locked again, in its new tab (applai.form_filler)."""
-    again = app.fill_again_at is not None and app.read_in_chrome_at is not None
+    asked to fill again is locked again, in its new tab (applai.form_filler)."""
+    again = app.fill_again_at is not None
     return app.state in _LIFTED and not (app.state == ApplicationState.VALIDATED and again)
 
 

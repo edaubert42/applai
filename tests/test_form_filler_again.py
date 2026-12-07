@@ -152,6 +152,8 @@ def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_fin
         _again(client, application_id)
         _fills(client)
         locked = client.get("/api/browser/locks", headers=EXTENSION).json()
+        stale = client.post(f"/api/browser/locks/{application_id}/failure",
+                            json={"tab_id": OLD_TAB}, headers=EXTENSION).status_code  # fmt: skip
         validated = client.post(f"/api/applications/{application_id}/validate-and-authorize",
                                 json={"state": "reviewed"}).status_code  # fmt: skip
         lifted = client.get("/api/browser/locks", headers=EXTENSION).json()
@@ -159,6 +161,7 @@ def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_fin
     assert relocking.posted == [204, 204]
     assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
     assert locked == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert stale == 409  # the first tab's lifted lock is never revived
     assert (validated, lifted) == (204, [])  # the candidate's final validation lifts it
 
 

@@ -1,6 +1,5 @@
 """Filling plans the fields of add-another sections (experience, education) from the CV source:
-each block cites its entry, code checks each value and writes descriptions, and fill adds the
-blocks the plan has beyond those captured (applications.fill_fields)."""
+each block cites its entry, and code checks each value and writes descriptions."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -8,14 +7,12 @@ from typing import Any
 
 import pytest
 from demo_profile import profile_without_cv_sources
-from playwright.sync_api import Browser
 from sqlalchemy import Engine
 from test_filling import (  # type: ignore[import-not-found]
     ANSWER,
     CV_BYTES,
     EXTENSION,
     EXTENSION_ID,
-    PNG,
     QUESTION,
     _application,  # pyright: ignore[reportPrivateUsage]
     _client,  # pyright: ignore[reportPrivateUsage]
@@ -26,9 +23,7 @@ from test_filling import (  # type: ignore[import-not-found]
 from test_filling_cv import _edit, _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.cv import run_in_chromium
 from applai.database import open_database
-from applai.demo_fill import FILL_JS
 from applai.drafting import drafted_fields
 from applai.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
 from applai.profile import load_profile
@@ -186,112 +181,6 @@ def test_a_current_job_box_is_ticked_only_for_an_entry_ending_today(data_dir: Pa
     assert planned[6] == ("choose", ["Poste actuel"]) and 13 not in planned
     values = backend.specs[0].json_schema["properties"]["sections"]["properties"]["0"]
     assert values["items"]["properties"]["values"]["properties"]["5"] == {"enum": [True, None]}
-
-
-def _value(kind: str, planned: Any) -> Any:
-    """A planned value as the extension reports it filled: an option chosen, or the text."""
-    return planned[0] if kind == "choose" else planned
-
-
-def _report(plan: dict[int, tuple[str, Any]], size: int) -> list[dict[str, Any]]:
-    """Each field as the extension reports it, filled as planned."""
-    return [{"field": i, "value": _value(*plan[i]) if i in plan else ""} for i in range(size)]
-
-
-def test_planned_blocks_are_inserted_in_their_section_and_served_reported_and_reviewed(
-    data_dir: Path, engine: Engine
-):
-    application_id, _ = _plan(data_dir, engine, _sections(JOBS, STUDIES))
-    expanded = [FIELDS[0], *JOB * 3, *STUDY * 2, QUESTION]
-
-    with _client(data_dir) as client:
-        [fill] = client.get("/api/browser/fills", headers=EXTENSION).json()
-        sent = client.post(f"/api/browser/fills/{application_id}", headers=EXTENSION,
-                           json={"fields": _report(EXPECTED, len(expanded)),
-                                 "screenshot": PNG})  # fmt: skip
-        review = client.get(f"/api/applications/{application_id}/review").json()
-
-    application = _get(engine, application_id)
-    assert application.form_fields == FIELDS  # the answers keep their index there
-    assert application.fill_fields == expanded
-    assert fill["labels"] == [field["label"] for field in expanded]
-    assert fill["sections"] == [field.get("section") for field in expanded]
-    assert {a["field"]: (a["kind"], a["value"]) for a in fill["actions"]} == EXPECTED
-    assert sent.status_code == 204 and application.state == "filled"
-    reviewed = {f["field"]: (f["label"], f["value"]) for f in review["fields"]}
-    assert len(reviewed) == len(expanded)
-    assert reviewed[25] == ("École", "Université Exemple")
-    assert reviewed[28] == (QUESTION["label"], ANSWER)
-
-
-# A fictional form: one experience block and one education block, each section's « Ajouter un
-# autre » drawing a copy of its last block, its fields emptied and renamed.
-FORM_HTML = """<form action="/apply" method="post">
-  <label>Prénom <input name="first"></label>
-  <div role="group" aria-labelledby="work"><h3 id="work">Expérience professionnelle</h3>
-    <div class="block"><label>Intitulé du poste <input name="title"></label>
-      <label>Entreprise <input name="company"></label><label>Ville <input name="city"></label>
-      <div data-automation-id="dateInputWrapper"><label>De
-        <input name="from" data-automation-id="dateSectionMonth-input"></label>
-        <input name="from-year" data-automation-id="dateSectionYear-input"></div>
-      <div data-automation-id="dateInputWrapper"><label>À
-        <input name="to" data-automation-id="dateSectionMonth-input"></label>
-        <input name="to-year" data-automation-id="dateSectionYear-input"></div>
-      <label><input type="checkbox" name="current"> Poste actuel</label>
-      <label>Description <textarea name="description"></textarea></label></div>
-    <button type="button" class="add">Ajouter un autre</button></div>
-  <div role="group" aria-labelledby="school"><h3 id="school">Formation</h3>
-    <div class="block"><label>École <input name="school"></label>
-      <label>Diplôme <input name="degree"></label>
-      <label>Niveau <select name="level"><option value="">-</option>
-        <option value="l">Licence</option><option value="m">Master</option></select></label></div>
-    <button type="button" class="add">Ajouter un autre</button></div>
-  <label>Pourquoi Pivoine Analytics ? <textarea name="why"></textarea></label>
-</form>
-<script>
-  let added = 0;
-  for (const add of document.querySelectorAll("button.add")) add.addEventListener("click", () => {
-    const block = add.previousElementSibling.cloneNode(true);
-    added += 1;
-    for (const c of block.querySelectorAll("input, textarea, select")) {
-      Object.assign(c, { name: `${c.name}-${added}`, value: "", checked: false });
-    }
-    add.before(block);
-  });
-</script>"""
-
-
-def test_a_form_with_one_block_per_section_gets_every_cv_entry_added_and_filled(
-    data_dir: Path, engine: Engine
-):
-    application_id, _ = _plan(data_dir, engine, _sections(JOBS, STUDIES))
-    script = FILL_JS.read_text(encoding="utf-8").replace("export ", "")
-
-    with _client(data_dir) as client:
-        [fill] = client.get("/api/browser/fills", headers=EXTENSION).json()
-
-        def _run(browser: Browser) -> tuple[Any, int]:
-            page = browser.new_page()
-            try:
-                page.set_content(FORM_HTML)
-                page.add_script_tag(content=script)
-                res = page.evaluate(
-                    "(fill) => fillForm(fill.actions, {}, document, fill.labels, fill.sections)",
-                    fill,
-                )
-                return res, page.locator(".block").count()
-            finally:
-                page.close()
-
-        filled, blocks = run_in_chromium(_run)
-        sent = client.post(f"/api/browser/fills/{application_id}", headers=EXTENSION,
-                           json={"fields": filled, "screenshot": PNG})  # fmt: skip
-
-    assert blocks == 5  # 3 experiences, 2 degrees: 3 blocks added
-    assert sent.status_code == 204
-    assert all("unfilled" not in field for field in filled)
-    values = {f["field"]: f["value"] for f in _get(engine, application_id).filled_fields or []}
-    assert {i: values[i] for i in EXPECTED} == {i: _value(*p) for i, p in EXPECTED.items()}
 
 
 def _citing(entry: str) -> AgentResult:

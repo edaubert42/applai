@@ -149,6 +149,13 @@ def test_send_failure_clears_authorization_never_retries_blindly_and_stays_valid
     assert (review["send_authorized"], review["send_error"]) == (True, None)
 
 
+def _to_fill(client: TestClient) -> list[int]:
+    """The applications the form_filler agent is to fill, as the board shows them."""
+    board = client.get("/api/applications").json()
+    return sorted(row["id"] for rows in board.values() for row in rows
+                  if row["agent_state"] in ("waiting", "running"))  # fmt: skip
+
+
 def test_a_dropped_application_is_never_listed_for_filling_or_sending_again(
     engine: Engine, client: TestClient
 ):
@@ -157,10 +164,7 @@ def test_a_dropped_application_is_never_listed_for_filling_or_sending_again(
     with Session(engine) as session, session.begin():
         session.get_one(Application, to_fill).fill_plan = plan
     assert client.post(f"/api/applications/{to_send}/authorize-send").status_code == 204
-    listed = [
-        f["application_id"] for f in client.get("/api/browser/fills", headers=EXTENSION).json()
-    ]
-    assert listed == [to_fill]
+    assert _to_fill(client) == [to_fill]  # the form_filler agent fills it (ADR 0013)
     listed = [
         s["application_id"] for s in client.get("/api/browser/sends", headers=EXTENSION).json()
     ]
@@ -170,7 +174,7 @@ def test_a_dropped_application_is_never_listed_for_filling_or_sending_again(
         drop = {"reasons": ["offer_closed"]}
         assert client.post(f"/api/applications/{app_id}/drop", json=drop).status_code == 204
 
-    assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+    assert _to_fill(client) == []
     assert client.get("/api/browser/sends", headers=EXTENSION).json() == []
     assert client.post(f"/api/browser/sends/{to_send}", headers=EXTENSION).status_code == 409
     filled = {"fields": [{"field": 0, "value": "Jeanne Dupont"}]}
@@ -193,11 +197,10 @@ def test_sent_outside_gives_the_extension_nothing_to_read_fill_or_send(
             session.get_one(Application, app_id).fill_plan = plan
     assert client.post(f"/api/applications/{to_fill_again}/fill-again").status_code == 204
     assert client.post(f"/api/applications/{to_send}/authorize-send").status_code == 204
-    queues = ("fills", "sends")
 
     def listed() -> list[list[int]]:
-        answers = [client.get(f"/api/browser/{q}", headers=EXTENSION).json() for q in queues]
-        return [sorted(item["application_id"] for item in answer) for answer in answers]
+        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+        return [_to_fill(client), sorted(item["application_id"] for item in sends)]
 
     assert listed() == [[to_fill, to_fill_again], [to_send]]  # the form_reader reads to_read
 
