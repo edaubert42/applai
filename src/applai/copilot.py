@@ -148,6 +148,7 @@ def start(
     same, applications, offer = _known(session, user_id, click.url)
     application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
+    languages: list[Lang]
     try:
         languages = cv_languages(data_dir)
     except ProfileError:  # Drafting records it on the application, as without copilot
@@ -162,8 +163,12 @@ def start(
         application = session.scalars(
             select(Application).where(Application.offer_id == offer.id)
         ).one()
-    if not created and application.copilot_language not in (None, click.language):
-        raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[application.copilot_language]))
+    kept = application.copilot_language  # drafted without one: in the offer's (offer_language)
+    if not created and kept is None and application.state != ApplicationState.CREATED:
+        offer = session.get_one(Offer, application.offer_id)
+        kept = offer_language(offer.title, offer.description, languages)
+    if not created and kept not in (None, click.language):
+        raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
