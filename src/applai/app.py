@@ -47,6 +47,8 @@ from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.capture import find_form, landed
 from applai.control import Control, level_rates
 from applai.costs import Costs, costs
+from applai.cv import CvError, Lang
+from applai.cv_generate import Contract, TitleRefused, generate_cv
 from applai.database import open_database
 from applai.details import IMAGE_TYPES, LOGOS_DIR
 from applai.drafting import AGENT as DRAFTING
@@ -802,6 +804,22 @@ def application_file(
     path, name = found
     kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=kind, filename=name, content_disposition_type="inline")
+
+
+@api.get("/cv")
+def generated_cv(
+    title: str, contract: Contract, lang: Lang, photo: bool, profile: _Profile, request: Request
+) -> Response:
+    """Make a CV for this title, contract, language and photo choice, outside any application,
+    and return it (applai.cv_generate): nothing is stored."""
+    try:
+        pdf, name = generate_cv(request.app.state.data_dir, profile, title, contract, lang, photo)
+    except TitleRefused as error:
+        raise HTTPException(422, str(error)) from None
+    except CvError as error:  # its message holds no value of the CV source
+        raise HTTPException(500, str(error)) from None
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
 
 def _run_gate(session: Session, action: Callable[[], object]) -> None:
