@@ -254,6 +254,24 @@ def test_a_language_with_no_cv_source_is_refused_by_the_click_in_french(
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 
 
+def test_a_click_keeps_the_letters_language_on_a_taken_over_application_with_one_cv_source(
+    engine: Engine, data_dir: Path
+):
+    (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
+    _sources(data_dir, "fr")
+    application_id = _application(engine, FIELDS, None, state="drafted")
+    with Session(engine) as session, session.begin():  # its letter was drafted in English
+        session.get_one(Offer, _get(engine, application_id).offer_id).description = ENGLISH
+
+    with _client(data_dir) as client:
+        french = _copilot(client, url=URL, html=PAGE, language="fr")
+        english = _copilot(client, url=URL, html=PAGE, language="en")
+
+    assert (french.status_code, english.status_code) == (409, 422)
+    assert "en anglais" in french.json()["detail"]
+    assert _get(engine, application_id).copilot_language is None
+
+
 def test_the_status_lists_no_file_before_tailoring_then_each_attached_file_and_its_url(
     engine: Engine, data_dir: Path
 ):

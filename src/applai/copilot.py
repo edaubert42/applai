@@ -166,7 +166,7 @@ def start(
     kept = application.copilot_language  # drafted without one: in the offer's (offer_language)
     if not created and kept is None and application.state != ApplicationState.CREATED:
         offer = session.get_one(Offer, application.offer_id)
-        kept = offer_language(offer.title, offer.description, languages)
+        kept = offer_language(offer.title, offer.description, ("fr", "en"))  # as drafting's
     if not created and kept not in (None, click.language):
         raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
