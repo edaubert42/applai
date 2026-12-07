@@ -3,9 +3,10 @@
 In the Drafting job, after the answers and before the move to drafted (applai.drafting), the
 agent reads the offer, the CV source Filling attaches (applai.cv: its language and contract),
 the facts it may cite, the profile's photo rule and grammatical gender. It returns a title
-line, a photo (with, without, unknown), the contract's intro fitted to the offer citing facts,
-and changes: reorder a list of bullets or the skills and, only when the candidate turns
-cv_reword_bullets on (applai.settings), reword a bullet citing facts or drop one. Code refuses
+line, a photo (with, without, unknown; code puts the one the candidate chose in the extension
+in its place), the contract's intro fitted to the offer citing facts, and changes: reorder a
+list of bullets or the skills and, only when the candidate turns cv_reword_bullets on
+(applai.settings), reword a bullet citing facts or drop one. Code refuses
 each change that breaks a rule, an intro that puts the CV over one page among them, and keeps
 the others, pending the candidate's check (applai.correct); the run's outcome lists the
 refusals. A failed run keeps nothing and never blocks: Filling attaches the untailored CV.
@@ -55,6 +56,7 @@ OVER_ONE_PAGE = "cv_over_one_page"
 INTRO_OVER_ONE_PAGE = "cv_intro_over_one_page"
 NO_PHOTO = "cv_no_photo"
 NO_PHOTO_FILE = f"cv_no_photo_file:{CV_DIR}/{PHOTO_FILE}"
+PHOTO_CHOSEN = "Choisi dans l'extension"  # the photo's reason when copilot's choice set it
 type Chosen = tuple[Lang, Path, str]  # the source's language, its file, the offer's contract
 
 
@@ -155,11 +157,14 @@ class Tailored:
 
 
 def chosen_source(
-    data_dir: Path, profile: Profile, title: str, description: str | None, contract: str | None
-) -> Chosen:
-    """The CV source Filling attaches for an offer: its language, its file, the contract."""
+    data_dir: Path, profile: Profile, title: str, description: str | None, contract: str | None,
+    language: str | None = None,
+) -> Chosen:  # fmt: skip
+    """The CV source Filling attaches for an offer: its language, its file, the contract.
+    language is the one the candidate chose in the extension, if any (offer_language)."""
     assert profile.cv_sources is not None
-    lang = offer_language(title, description, cast(list[Lang], list(profile.cv_sources.paths())))
+    sources = cast(list[Lang], list(profile.cv_sources.paths()))
+    lang = offer_language(title, description, sources, language)
     source = cv_source_file(data_dir, profile, lang)
     if source is None:
         raise CvError(f"The CV source in {lang} is not a file inside the data directory.")
@@ -327,10 +332,12 @@ def _ask(
 ) -> Tailored:  # fmt: skip
     """Run the agent and check its output: what to keep. A failed run is raised."""
     with Session(database) as session:
-        offer = session.get_one(Offer, session.get_one(Application, application_id).offer_id)
+        application = session.get_one(Application, application_id)
+        offer = session.get_one(Offer, application.offer_id)
         title, company, description = offer.title, offer.company, offer.description
         offer_id, contract = offer.id, offer.contract
-    chosen = chosen_source(data_dir, profile, title, description, contract)
+        language, photo = application.copilot_language, application.copilot_photo
+    chosen = chosen_source(data_dir, profile, title, description, contract, language)
     lang, source, contract = chosen
     data = source_dump(data_dir, source)
     intro = contract_intro(data, contract)
@@ -354,6 +361,8 @@ def _ask(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
     tailored, refusals = checked(result.output, data, profile, company, contract, reword_bullets)
+    if photo in ("with", "without"):  # chosen in the extension: it wins over the profile's rule
+        tailored.photo, tailored.photo_reason = photo, PHOTO_CHOSEN
     adapted = [change for change in tailored.changes if change.op == "intro"]
     if adapted:  # with the kept changes pending, the CV must still hold one page
         try:

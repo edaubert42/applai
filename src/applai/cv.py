@@ -176,11 +176,16 @@ _CONTRACTS = {
 }
 
 
-def offer_language(title: str, description: str | None, sources: Collection[Lang]) -> Lang:
-    """fr or en, by the common words of the offer's text; a tie or no text gives fr.
+def offer_language(
+    title: str, description: str | None, sources: Collection[Lang], chosen: str | None = None
+) -> Lang:
+    """fr or en, by the common words of the offer's text; a tie or no text gives fr. chosen,
+    the language the candidate chose in the extension (copilot, ADR 0014), wins over the text.
 
     Only a language the profile has a source for: with one source, that one.
     """
+    if chosen in sources:
+        return cast(Lang, chosen)
     words = fold(f"{title} {description or ''}").split()
     english = sum(word in _ENGLISH_WORDS for word in words)
     french = sum(word in _FRENCH_WORDS for word in words)

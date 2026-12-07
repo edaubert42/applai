@@ -253,6 +253,40 @@ def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     assert backend.specs == []  # no reading nor drafting started again
 
 
+def test_another_language_on_an_application_in_progress_is_refused_and_changes_nothing(
+    tmp_path: Path, engine: Engine
+):
+    offer_id = _offer(engine, URL, "accepted", "filled")
+    with _client(tmp_path, Chrome()) as client:
+        first = _copilot(client, language="fr", photo="without")
+        second = _copilot(client, language="en", photo="auto")
+        retry = _copilot(client, language="fr", photo="without")
+
+    application = _application(engine, offer_id)
+    assert (first.status_code, retry.status_code) == (202, 202)
+    assert second.status_code == 409
+    assert (application.copilot_language, application.copilot_photo) == ("fr", "without")
+    assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 0]
+
+
+def test_a_click_keeps_the_language_an_application_taken_over_was_drafted_in(
+    tmp_path: Path, engine: Engine
+):
+    drafted = _offer(engine, URL, "accepted", "drafted")  # no copilot language: drafted in fr
+    created = _offer(engine, f"{URL}-2", "accepted", "created")  # nothing drafted yet
+    with _client(tmp_path, Chrome()) as client:
+        other = _copilot(client, language="en")
+        same = _copilot(client, language="fr", photo="without")
+        chosen = _copilot(client, url=f"{URL}-2", language="en")
+
+    assert (other.status_code, same.status_code, chosen.status_code) == (409, 202, 202)
+    assert "en français" in other.json()["detail"]
+    application = _application(engine, drafted)
+    assert (application.copilot_language, application.copilot_photo) == ("fr", "without")
+    assert _application(engine, created).copilot_language == "en"
+    assert [_count(engine, model) for model in (Offer, Application, Label)] == [2, 2, 0]
+
+
 def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under_its_lock(
     tmp_path: Path, engine: Engine
 ):

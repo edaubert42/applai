@@ -9,18 +9,24 @@ application: it is over. Another offer of the same company is company_limits.yam
 (applai.quota): a full quota is refused. The click then accepts the offer as the candidate's
 decision, a label at the offer level, with no triage; an application already in progress is
 taken over instead, never duplicated, and keeps its state. Either way it records the click, its
-tab and the choices. The caller starts form capture and Drafting, or resumes them.
+tab and the choices. A language the profile has no CV source for is refused. The caller starts
+form capture and Drafting, or resumes them.
 
 Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), and the click on
 an application already drafted does too: the candidate
 checks the answers in their tab, so copilot passes the gate on its own, with no label, and
 filling starts. Review does not run after its fill (applai.review_form): it stays filled.
+
+Before the click, preview() says what the click would do, creating nothing: the offer and
+application it would take, the page's language (offer_language), the CV's languages, and the
+refusal it would answer. After it, status() says where the application stands and, once its
+fill is planned, the files it attaches, each with the URL that serves it.
 """
 
 from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 import httpx2
@@ -29,28 +35,32 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.correct import close_gate
+from applai.cv import Lang, offer_language
+from applai.cv_tailoring import UNTAILORED
 from applai.details import PageError, describe_offer, read_page
 from applai.drafting import AnswerStatus
+from applai.filling import CV, Slot, file_path
 from applai.models import Application, CvChange, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
 from applai.orchestrator import Actor, ApplicationState
-from applai.quota import check_accept
+from applai.profile import ProfileError, load_profile
+from applai.quota import QuotaFull, check_accept, check_company
 from applai.review import Decision, DecisionRequest, decide
 
 NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
+NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
+LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
+LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
 
 
-class CopilotRequest(BaseModel):
-    """The extension's click: the tab's URL and page, the tab, and the candidate's choices."""
+class PageRequest(BaseModel):
+    """The tab's URL and page, as the extension's window sends them before any click."""
 
     model_config = ConfigDict(extra="forbid")
 
     url: str = Field(max_length=2000)
     html: str
-    tab_id: int = Field(ge=0)
-    language: Literal["fr", "en"]
-    photo: Literal["auto", "with", "without"]
 
     @field_validator("url")
     @classmethod
@@ -61,9 +71,51 @@ class CopilotRequest(BaseModel):
         return url.strip()
 
 
+class CopilotRequest(PageRequest):
+    """The extension's click: the tab's URL and page, the tab, and the candidate's choices."""
+
+    tab_id: int = Field(ge=0)
+    language: Literal["fr", "en"]
+    photo: Literal["auto", "with", "without"]
+
+
 class Started(BaseModel):
     offer_id: int
     application_id: int
+
+
+class Refusal(BaseModel):
+    """What the click would answer instead of starting: its HTTP status and detail."""
+
+    status: int
+    detail: Any
+
+
+class Preview(BaseModel):
+    """What a click on the page would do: the offer and application it takes, if known."""
+
+    offer_id: int | None
+    application_id: int | None
+    state: str | None  # the application's
+    offer_language: Lang  # found in the page's text
+    cv_languages: list[Lang]
+    refusal: Refusal | None
+
+
+class File(BaseModel):
+    """A file the fill plan attaches; warning is CV tailoring's code (cv_untailored...)."""
+
+    slot: Slot
+    name: str
+    url: str
+    warning: str | None
+
+
+class Status(BaseModel):
+    offer_id: int
+    application_id: int
+    state: str
+    files: list[File]  # none before the fill is planned
 
 
 class Duplicate(Exception):
@@ -100,24 +152,16 @@ def start(
     applai.quota's QuotaFull and QuotaError, or the orchestrator's TransitionError; then the
     caller rolls back and nothing is kept. Logos are downloaded with http.
     """
-    urls = session.execute(select(Offer.id, Offer.url).where(Offer.user_id == user_id))
-    ids = [offer_id for offer_id, url in urls if same_offer(url, click.url)]
-    same = session.scalars(select(Offer).where(Offer.id.in_(ids)).order_by(Offer.id)).all()
-    applications = {a.offer_id: a for a in session.scalars(
-        select(Application).where(Application.offer_id.in_(ids)))}  # fmt: skip
-    for offer in same:
-        application = applications.get(offer.id)
-        if application is not None and application.state == ApplicationState.SENT:
-            raise Duplicate(offer, application.id)
-        notion_sent = offer.notion_status in applied_statuses
-        if application is None and offer.origin == OfferOrigin.OLD_WORKFLOW and notion_sent:
-            raise Duplicate(offer, None)
-    # an offer with an application first, then the exact URL, then the oldest
-    offer = min(same, key=lambda o: (o.id not in applications, o.url != click.url), default=None)
-    application = applications.get(offer.id) if offer else None
+    same, applications, offer = _known(session, user_id, click.url)
+    application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
-    if application is not None and application.state == ApplicationState.DROPPED:
-        raise Refused(409, f"Candidature abandonnée le {_dropped_on(session, application)}.")
+    languages: list[Lang]
+    try:
+        languages = cv_languages(data_dir)
+    except ProfileError:  # Drafting records it on the application, as without copilot
+        languages = ["fr", "en"]
+    if click.language not in languages:
+        raise Refused(422, f"Pas de CV {LANGUAGES[click.language]} dans le profil.")
     if application is None:
         if offer is None:
             offer = _new_offer(session, user_id, click, data_dir, http)
@@ -126,6 +170,12 @@ def start(
         application = session.scalars(
             select(Application).where(Application.offer_id == offer.id)
         ).one()
+    kept = application.copilot_language  # drafted without one: in the offer's (offer_language)
+    if not created and kept is None and application.state != ApplicationState.CREATED:
+        offer = session.get_one(Offer, application.offer_id)
+        kept = offer_language(offer.title, offer.description, ("fr", "en"))  # as drafting's
+    if not created and kept not in (None, click.language):
+        raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
@@ -144,6 +194,116 @@ def pass_answers_gate(session: Session, application: Application) -> bool:
             row.status = AnswerStatus.ACCEPTED
     close_gate(session, application, Actor.COPILOT)
     return True
+
+
+def preview(
+    session: Session,
+    user_id: int,
+    page: PageRequest,
+    data_dir: Path,
+    applied_statuses: Collection[str],
+    now: datetime,
+) -> Preview:
+    """What a click on the page would do, creating nothing. Raises ProfileError and
+    applai.quota's QuotaError, as the click does."""
+    read = read_page(page.html)
+    same, applications, offer = _known(session, user_id, page.url)
+    application = applications.get(offer.id) if offer else None
+    refusal = None
+    try:
+        if _taken(session, same, applications, offer, applied_statuses) is None:
+            if offer is None and not read.company:
+                raise Refused(422, NO_COMPANY)
+            company = offer.company if offer else cast(str, read.company)
+            check_company(session, user_id, company, data_dir, applied_statuses, now)
+    except Duplicate as duplicate:
+        refusal = Refusal(status=409, detail=duplicate.detail)
+    except Refused as refused:
+        refusal = Refusal(status=refused.status, detail=str(refused))
+    except QuotaFull as full:  # the same detail as the click's (applai.app)
+        refusal = Refusal(status=409, detail=full.quota.model_dump(mode="json"))
+    return Preview(
+        offer_id=offer.id if offer else None,
+        application_id=application.id if application else None,
+        state=application.state if application else None,
+        offer_language=offer_language(read.title or "", read.description, ("fr", "en")),
+        cv_languages=cv_languages(data_dir),
+        refusal=refusal,
+    )
+
+
+def status(session: Session, user_id: int, url: str, data_dir: Path) -> Status:
+    """Where the application of the offer at url stands, and the files its fill plan attaches.
+    Raises Refused (404) when the offer has no application, and ProfileError."""
+    _, applications, offer = _known(session, user_id, url)
+    application = applications.get(offer.id) if offer else None
+    if application is None:
+        raise Refused(404, NO_APPLICATION)
+    return Status(offer_id=application.offer_id, application_id=application.id,
+                  state=application.state, files=_files(data_dir, application))  # fmt: skip
+
+
+def cv_languages(data_dir: Path) -> list[Lang]:
+    """The languages a CV can be sent in: those the profile has a CV source for, both with a
+    fixed CV. Raises ProfileError."""
+    sources = load_profile(data_dir).cv_sources
+    return cast(list[Lang], list(sources.paths())) if sources else ["fr", "en"]
+
+
+def _files(data_dir: Path, application: Application) -> list[File]:
+    """The files the application's fill plan attaches, served by applai.app; a CV the
+    candidate's choices did not tailor says so (applai.cv_tailoring.tailored_pdf)."""
+    plan = application.fill_plan or []
+    slots = dict.fromkeys(a["value"] for a in plan if a.get("kind") == "attach")
+    files: list[File] = []
+    for slot in cast(list[Slot], [s for s in slots if s in ("cv", "cover_letter")]):
+        found = file_path(data_dir, application.id, slot)
+        if found is None:
+            continue
+        warning = None
+        if slot == CV:
+            untailored = application.cv_photo is None and load_profile(data_dir).cv_sources
+            warning = application.cv_warning or (UNTAILORED if untailored else None)
+        url = f"/api/applications/{application.id}/files/{slot}"
+        files.append(File(slot=slot, name=found[1], url=url, warning=warning))
+    return files
+
+
+def _known(
+    session: Session, user_id: int, url: str
+) -> tuple[list[Offer], dict[int, Application], Offer | None]:
+    """The user's offers that are the offer at url (same_offer), oldest first, their
+    applications by offer, and the one a click takes: an offer with an application first, then
+    the exact URL, then the oldest; none for an unknown URL."""
+    urls = session.execute(select(Offer.id, Offer.url).where(Offer.user_id == user_id))
+    ids = [offer_id for offer_id, known in urls if same_offer(known, url)]
+    same = list(session.scalars(select(Offer).where(Offer.id.in_(ids)).order_by(Offer.id)))
+    applications = {a.offer_id: a for a in session.scalars(
+        select(Application).where(Application.offer_id.in_(ids)))}  # fmt: skip
+    offer = min(same, key=lambda o: (o.id not in applications, o.url != url), default=None)
+    return same, applications, offer
+
+
+def _taken(
+    session: Session,
+    same: list[Offer],
+    applications: dict[int, Application],
+    offer: Offer | None,
+    applied_statuses: Collection[str],
+) -> Application | None:
+    """The application a click takes over, if any. Raises Duplicate when the offer was already
+    sent, by ApplAI or in Notion, and Refused when its application was dropped."""
+    for known in same:
+        application = applications.get(known.id)
+        if application is not None and application.state == ApplicationState.SENT:
+            raise Duplicate(known, application.id)
+        notion_sent = known.notion_status in applied_statuses
+        if application is None and known.origin == OfferOrigin.OLD_WORKFLOW and notion_sent:
+            raise Duplicate(known, None)
+    application = applications.get(offer.id) if offer else None
+    if application is not None and application.state == ApplicationState.DROPPED:
+        raise Refused(409, f"Candidature abandonnée le {_dropped_on(session, application)}.")
+    return application
 
 
 def _new_offer(

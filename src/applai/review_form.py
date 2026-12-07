@@ -188,21 +188,24 @@ def missing_required(
 def attachments(
     data_dir: Path, profile: Profile, fields: list[ReviewedField],
     offer: tuple[str, str, str | None, str | None], cv_headline: str | None, letter: str | None,
+    language: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """What Filling attached, as sent. The CV's title line is the tailored one, else its
     source's for the offer's contract (applai.cv_tailoring.chosen_source); a fixed CV, with no
-    cv_sources, has none. The letter's subject and text are those it renders (applai.letter)."""
+    cv_sources, has none. The letter's subject and text are those it renders (applai.letter).
+    language is the one the candidate chose in the extension, if any."""
     company, title, description, contract = offer
     files = {f.slot: f.file for f in fields if f.slot}
     sent: dict[str, Any] = {}
     if CV in files:
         line = cv_headline
         if line is None and profile.cv_sources:
-            _, source, chosen = chosen_source(data_dir, profile, title, description, contract)
+            _, source, chosen = chosen_source(data_dir, profile, title, description, contract,
+                                              language)  # fmt: skip
             line = source_dump(data_dir, source)["headlines"][chosen]
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
-        lang = offer_language(title, description, ("fr", "en"))
+        lang = offer_language(title, description, ("fr", "en"), language)
         sent[COVER_LETTER] = {"company": company, "subject": letter_subject(title, lang),
                               "text": letter, "file": files[COVER_LETTER]}  # fmt: skip
     return sent
@@ -282,9 +285,11 @@ def review_form(
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         sent_offer = (offer.company, offer.title, offer.description, offer.contract)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
+        language = app.copilot_language
 
     try:
-        attached = attachments(data_dir, profile, fields, sent_offer, cv_headline, letter)
+        attached = attachments(data_dir, profile, fields, sent_offer, cv_headline, letter,
+                               language)  # fmt: skip
         payload["attachments"] = attached
         spec = AgentSpec(
             name=AGENT, model=REVIEW_MODEL, effort=REVIEW_EFFORT, system_prompt=SYSTEM_PROMPT,
