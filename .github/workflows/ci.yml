@@ -21,8 +21,9 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pyright
       - run: python3 tools/glossary.py
-      # The CV renderer prints its PDF with Chromium (applai.cv).
-      - run: uv run playwright install --with-deps chromium
+      # The CV renderer prints its PDF with headless Chromium (applai.cv); ubuntu-latest already
+      # has its shared libs, so skipping --with-deps avoids slow apt-get fetches on Azure mirrors.
+      - run: uv run playwright install --only-shell chromium
       # tests/test_secret_scan.py runs the real gitleaks.
       - run: python3 tools/secret_scan.py install
       - run: uv run pytest -n auto --dist load --maxschedchunk=4
