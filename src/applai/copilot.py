@@ -43,6 +43,7 @@ from applai.review import Decision, DecisionRequest, decide
 NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
 NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
+LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
 
 
@@ -161,6 +162,8 @@ def start(
         application = session.scalars(
             select(Application).where(Application.offer_id == offer.id)
         ).one()
+    if not created and application.copilot_language not in (None, click.language):
+        raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[application.copilot_language]))
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created

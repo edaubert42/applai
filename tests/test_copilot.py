@@ -253,6 +253,22 @@ def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     assert backend.specs == []  # no reading nor drafting started again
 
 
+def test_another_language_on_an_application_in_progress_is_refused_and_changes_nothing(
+    tmp_path: Path, engine: Engine
+):
+    offer_id = _offer(engine, URL, "accepted", "filled")
+    with _client(tmp_path, Chrome()) as client:
+        first = _copilot(client, language="fr", photo="without")
+        second = _copilot(client, language="en", photo="auto")
+        retry = _copilot(client, language="fr", photo="without")
+
+    application = _application(engine, offer_id)
+    assert (first.status_code, retry.status_code) == (202, 202)
+    assert second.status_code == 409
+    assert (application.copilot_language, application.copilot_photo) == ("fr", "without")
+    assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 0]
+
+
 def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under_its_lock(
     tmp_path: Path, engine: Engine
 ):
