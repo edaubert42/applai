@@ -106,7 +106,9 @@ export default function ApplicationsScreen({ landing = false, onLanded }: { land
   return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
-/** Every application in four groups, the latest change first. */
+const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
+
+/** Every application in five groups, the latest change first. */
 function Board({
   onCorrect,
   onValidate,
@@ -166,33 +168,37 @@ function Board({
       )}
       {groups &&
         GROUPS.map((group) => (
-          <section key={group} aria-labelledby={`group-${group}`} className="space-y-3">
-            <h2 id={`group-${group}`} className="text-xl font-semibold">
-              {t(`applications.group.${group}`, { n: shown(group).length })}
-            </h2>
-            {shown(group).length === 0 ? (
-              <p className="text-muted">{t("applications.none")}</p>
-            ) : (
-              <ul className="space-y-3">
-                {shown(group).map((row) => (
-                  <ApplicationRow
-                    key={row.offer_id}
-                    row={row}
-                    extensionConnected={extensionConnected || demo}
-                    onCorrect={onCorrect}
-                    onValidate={onValidate}
-                    onTrace={onTrace}
-                    onStale={reload}
-                    dropping={row.id !== null && row.id === dropping}
-                    onDrop={() => setDropping(row.id)}
-                    onDropEnd={(dropped) => {
-                      setDropping(null);
-                      if (dropped) reload();
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
+          <section key={group} aria-labelledby={`group-${group}`}>
+            <details open={!FOLDED.includes(group)} className="space-y-3">
+              <summary className="cursor-pointer">
+                <h2 id={`group-${group}`} className="inline text-xl font-semibold">
+                  {t(`applications.group.${group}`, { n: shown(group).length })}
+                </h2>
+              </summary>
+              {shown(group).length === 0 ? (
+                <p className="text-muted">{t("applications.none")}</p>
+              ) : (
+                <ul className="space-y-3">
+                  {shown(group).map((row) => (
+                    <ApplicationRow
+                      key={row.offer_id}
+                      row={row}
+                      extensionConnected={extensionConnected || demo}
+                      onCorrect={onCorrect}
+                      onValidate={onValidate}
+                      onTrace={onTrace}
+                      onStale={reload}
+                      dropping={row.id !== null && row.id === dropping}
+                      onDrop={() => setDropping(row.id)}
+                      onDropEnd={(dropped) => {
+                        setDropping(null);
+                        if (dropped) reload();
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
+            </details>
           </section>
         ))}
     </div>

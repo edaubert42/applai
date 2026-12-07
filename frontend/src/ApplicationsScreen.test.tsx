@@ -22,6 +22,7 @@ const groups = {
   ],
   sent: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent" })],
   dropped: [],
+  archived: [],
 };
 
 async function openScreen(
@@ -47,10 +48,10 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("lists the four groups with their rows, in %s", async (language, words) => {
+  ] as const)("lists the five groups with their rows, in %s", async (language, words) => {
     await openScreen(undefined, language);
 
-    for (const [group, count] of [["in_progress", 1], ["waiting", 2], ["sent", 1], ["dropped", 0]] as const) {
+    for (const [group, count] of [["in_progress", 1], ["waiting", 2], ["sent", 1], ["dropped", 0], ["archived", 0]] as const) {
       expect(screen.getByRole("region", { name: fill(words[`applications.group.${group}`], { n: count }) })).toBeTruthy();
     }
     const waiting = groupNamed(fill(words["applications.group.waiting"], { n: 2 }));
@@ -77,7 +78,7 @@ describe("the Applications dashboard", () => {
     await openScreen(undefined, language);
     const waiting = groupNamed(fill(words["applications.group.waiting"], { n: 2 }));
     const [drafted, checked] = waiting.getAllByRole("listitem").map((row) => within(row as HTMLElement));
-    const inMenu = (element: HTMLElement) => element.closest("details");
+    const inMenu = (element: HTMLElement) => element.closest("li details");
 
     expect(inMenu(drafted!.getByRole("button", { name: words["correct.open"] }))).toBeNull();
     expect(inMenu(checked!.getByRole("button", { name: words["validation.open"] }))).toBeNull();
@@ -119,6 +120,17 @@ describe("the Applications dashboard", () => {
       .map((heading) => heading.textContent);
 
     expect(titles).toEqual(["Chef de quai", "Analyste logistique"]);
+  });
+
+  it("keeps in progress, waiting and sent open, and folds dropped and archived", async () => {
+    await openScreen();
+
+    const open = Object.fromEntries(
+      screen.getAllByRole("region").map((region) => [region.getAttribute("aria-labelledby"), region.querySelector("details")?.open]),
+    );
+    expect(open).toEqual({
+      "group-in_progress": true, "group-waiting": true, "group-sent": true, "group-dropped": false, "group-archived": false,
+    });
   });
 
   it.each([
@@ -518,9 +530,9 @@ describe("the Applications dashboard", () => {
     expect(formLink.getAttribute("target")).toBe("_blank");
     expect(formLink.getAttribute("rel")).toContain("noopener");
     expect(formLink.getAttribute("rel")).toContain("noreferrer");
-    expect(formLink.closest("details")).toBeNull();
+    expect(formLink.closest("li details")).toBeNull();
     const sentButton = row.getByRole("button", { name: words["applications.sent_outside.open"] });
-    expect(sentButton.closest("details")).toBeNull();
+    expect(sentButton.closest("li details")).toBeNull();
 
     // Pasting a new form URL clears the error; the paste form stays, a created card's form may fail again.
     fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });

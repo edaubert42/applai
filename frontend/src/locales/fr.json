@@ -200,6 +200,7 @@
   "applications.group.waiting": "En attente de vous · {n}",
   "applications.group.sent": "Envoyées · {n}",
   "applications.group.dropped": "Abandonnées · {n}",
+  "applications.group.archived": "Archivées · {n}",
   "applications.origin.old_workflow": "Ancienne méthode",
   "applications.state.created": "Créée",
   "applications.state.form_captured": "Formulaire relevé",

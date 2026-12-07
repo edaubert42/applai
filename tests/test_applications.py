@@ -25,7 +25,7 @@ from applai.models import Application, DraftAnswer, Offer, OfferOrigin, StateCha
 from applai.orchestrator import ApplicationState
 from applai.scan import Watch
 
-GROUPS = ["in_progress", "waiting", "sent", "dropped"]
+GROUPS = ["in_progress", "waiting", "sent", "dropped", "archived"]
 
 
 @pytest.fixture
@@ -294,7 +294,7 @@ def test_applications_changed_together_are_ordered_by_id_newest_first(
     assert _titles(_board(client), "waiting") == ["Assistant douane", "Chef de quai"]
 
 
-def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_status(
+def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_status(
     engine: Engine, client: TestClient
 ):
     offer_id = _old_workflow_offer(engine, "agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8))
@@ -302,40 +302,52 @@ def test_an_old_workflow_offer_is_a_row_in_progress_with_its_origin_and_notion_s
 
     board = _board(client)
 
-    assert _titles(board, "in_progress") == ["Agent de transit", "Chef de quai"]
-    assert board["in_progress"][0] == {
-        "id": None,
-        "offer_id": offer_id,
-        "url": "https://jobs.example.org/brindille-logistique/agent-de-transit",
-        "title": "Agent de transit",
-        "company": "Brindille Logistique",
-        "state": "Envoyée",
-        "origin": "old_workflow",
-        "changed_at": "2026-11-09T08:00:00Z",
-        "form_url": None,
-        "form_url_error": None,
-        "form_agent_error": None,
-        "form_agent_reason": None,
-        "fill_error": None,
-        "draft_error": None,
-        "review_error": None,
-        "send_error": None,
-        "offer_closed": False,
-        "running": None,
-        "agent_state": None,
-        "waiting_on": None,
-        "blocked": None,
-        "cause": None,
-        "reasons": [],
-        "tab_open": None,
-        "contract_type": None,
-        "logo": None,
-        "fast_apply_at": None,
-        "fast_apply_stopped": None,
-        "send_authorized": False,
-    }
-    assert board["in_progress"][1]["origin"] == "applai"
+    assert _titles(board, "in_progress") == ["Chef de quai"]
+    assert board["archived"] == [
+        {
+            "id": None,
+            "offer_id": offer_id,
+            "url": "https://jobs.example.org/brindille-logistique/agent-de-transit",
+            "title": "Agent de transit",
+            "company": "Brindille Logistique",
+            "state": "Envoyée",
+            "origin": "old_workflow",
+            "changed_at": "2026-11-09T08:00:00Z",
+            "form_url": None,
+            "form_url_error": None,
+            "form_agent_error": None,
+            "form_agent_reason": None,
+            "fill_error": None,
+            "draft_error": None,
+            "review_error": None,
+            "send_error": None,
+            "offer_closed": False,
+            "running": None,
+            "agent_state": None,
+            "waiting_on": None,
+            "blocked": None,
+            "cause": None,
+            "reasons": [],
+            "tab_open": None,
+            "contract_type": None,
+            "logo": None,
+            "fast_apply_at": None,
+            "fast_apply_stopped": None,
+            "send_authorized": False,
+        }
+    ]
     assert board["sent"] == []
+
+
+def test_an_old_workflow_offer_sent_in_notion_is_sent(engine: Engine, client: TestClient):
+    _old_workflow_offer(engine, "agent-de-transit", "Candidature envoyée", datetime(2026, 11, 9, 8))
+    _old_workflow_offer(engine, "chef-de-quai", "A postuler ASAP", datetime(2026, 11, 8, 8))
+
+    board = _board(client)
+
+    assert _titles(board, "sent") == ["Agent de transit"]
+    assert _titles(board, "archived") == ["Chef de quai"]
+    assert board["in_progress"] == []
 
 
 def test_an_old_workflow_offer_without_a_notion_status_has_no_state(
@@ -343,7 +355,7 @@ def test_an_old_workflow_offer_without_a_notion_status_has_no_state(
 ):
     _old_workflow_offer(engine, "agent-de-transit", None, datetime(2026, 11, 9, 8, 0))
 
-    [row] = _board(client)["in_progress"]
+    [row] = _board(client)["archived"]
 
     assert row["state"] is None
     assert row["origin"] == "old_workflow"

@@ -200,6 +200,7 @@
   "applications.group.waiting": "Waiting for you · {n}",
   "applications.group.sent": "Sent · {n}",
   "applications.group.dropped": "Dropped · {n}",
+  "applications.group.archived": "Archived · {n}",
   "applications.origin.old_workflow": "Old workflow",
   "applications.state.created": "Created",
   "applications.state.form_captured": "Form captured",
