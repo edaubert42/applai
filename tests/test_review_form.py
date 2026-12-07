@@ -1,6 +1,5 @@
 """Review (« Relecture »): fresh-context Sonnet checks filled forms; code flags empty required."""
 
-import base64
 import json
 import shutil
 from collections import deque
@@ -16,6 +15,7 @@ from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
+from test_form_filler import LAST, filled_in_chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
@@ -30,8 +30,6 @@ EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 FORM = "https://jobs.lever.co/pivoine/1/apply"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
-PNG_B64 = base64.b64encode(PNG_BYTES).decode()
 FIELDS: list[dict[str, Any]] = [
     {"label": "Nom complet", "type": "text", "required": True, "options": []},
     {"label": "CV", "type": "file", "required": True, "options": []},
@@ -158,31 +156,26 @@ def test_fill_post_triggers_review_and_exposes_review_and_screenshot_routes(
     engine: Engine, data_dir: Path
 ):
     app_id = _application(engine, state="answers_checked", fill_plan=PLAN)
-    with _client(data_dir, _ok([])) as client:
+    with _client(data_dir) as client:
         assert client.get(f"/api/applications/{app_id}/screenshot").status_code == 404
-        posted = client.post(
-            f"/api/browser/fills/{app_id}", headers=EXTENSION,
-            json={"fields": CLEAN_FILLED, "screenshot": PNG_B64},
-        )  # fmt: skip
-        assert posted.status_code == 204
+        filled_in_chrome(engine, data_dir, app_id, CLEAN_FILLED, _ok([]))
         body = client.get(f"/api/applications/{app_id}/review").json()
         assert (body["state"], body["problems"], body["has_screenshot"]) == ("reviewed", [], True)
         assert (body["fields"][0]["value"], body["fields"][1]["file"]) == (
             "Jeanne Dupont", "cv-jeanne.pdf",
         )  # fmt: skip
         shot = client.get(f"/api/applications/{app_id}/screenshot")
-        assert shot.status_code == 200 and shot.headers["content-type"] == "image/png"
-        assert shot.content == PNG_BYTES
+        assert shot.status_code == 200 and shot.headers["content-type"] == "image/jpeg"
+        assert shot.content == LAST  # the last screenshot the agent took
 
 
 def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
     engine: Engine, data_dir: Path
 ):
     app_id = _application(engine, state="answers_checked", fill_plan=PLAN)
-    with _client(data_dir, AgentError("review", FailureKind.TIMEOUT), _ok([])) as client:
-        r = client.post(f"/api/browser/fills/{app_id}", headers=EXTENSION,
-                        json={"fields": CLEAN_FILLED, "screenshot": PNG_B64})  # fmt: skip
-        assert r.status_code == 204
+    with _client(data_dir, _ok([])) as client:  # the retry's review
+        filled_in_chrome(engine, data_dir, app_id, CLEAN_FILLED,
+                         AgentError("review", FailureKind.TIMEOUT))  # fmt: skip
         first = client.get(f"/api/applications/{app_id}/review").json()
         assert first["state"] == "filled" and first["problems"] is None
         assert first["review_error"] and "timeout" in first["review_error"]

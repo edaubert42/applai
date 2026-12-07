@@ -31,7 +31,7 @@ from test_form_reader import (  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai import form_filler, supervisor
-from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
 from applai.chrome import STATE
 from applai.models import AgentRun, Application, StateChange, Supervision
 from applai.orchestrator import Actor, move
@@ -108,6 +108,26 @@ def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
         take_screenshots(settings)
 
     return during
+
+
+def filled_in_chrome(
+    engine: Engine, data_dir: Path, application_id: int, fields: list[dict[str, Any]],
+    *reviews: AgentResult | Exception,
+) -> Chrome:  # fmt: skip
+    """The form_filler fills the planned application in a tab it opens, as the extension's ask
+    starts it, and returns its models; each of reviews answers one Review run after it."""
+    with Session(engine) as session, session.begin():
+        session.get_one(Application, application_id).read_in_chrome_at = datetime.now(UTC).replace(
+            tzinfo=None)  # fmt: skip
+    usage = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
+    complete = [{"value": None, "file": None, "unfilled": None, **f} for f in fields]
+    filled = AgentResult(output={"fields": complete, "error": None}, usage=usage)
+    backend = Chrome(filled, *reviews, during=opens_its_tab(engine))
+    runner = AgentRunner(backend)
+    form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
+                               runner.lock(form_filler.AGENT, application_id=application_id),
+                               lambda: datetime.now(UTC))  # fmt: skip
+    return backend
 
 
 def _client(tmp_path: Path, backend: Chrome, address: str | None = ADDRESS) -> TestClient:

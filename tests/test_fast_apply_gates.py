@@ -16,10 +16,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
-from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, PNG, QUESTION
+from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, QUESTION
 from test_filling import data_dir as data_dir  # fixture
 from test_filling import engine as engine  # fixture
 from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]
+from test_form_filler import filled_in_chrome  # type: ignore[import-not-found]
 from test_notion import NOTION_YAML, TOKEN, FakeNotion
 from test_notion import notion as notion  # fixture
 
@@ -138,13 +139,9 @@ def test_a_clean_fast_apply_application_passes_its_gates_and_the_extension_sends
     runner = AgentRunner(FakeBackend([DRAFTED, SUPPORTED]))
     draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
 
-    with _client(data_dir, CLEAN) as client:
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
-        assert [fill["application_id"] for fill in fills] == [application_id]
-        filled = {"fields": FILLED, "screenshot": PNG}
-        assert client.post(f"/api/browser/fills/{application_id}", json=filled,
-                           headers=EXTENSION).status_code == 204  # fmt: skip
-        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+    filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
+    with _client(data_dir) as client:
+        sends =client.get("/api/browser/sends", headers=EXTENSION).json()
         assert sends == [{"application_id": application_id, "url": FORM}]
         assert client.post(f"/api/browser/sends/{application_id}",
                            headers=EXTENSION).status_code == 204  # fmt: skip
@@ -375,7 +372,7 @@ def test_a_fill_again_ends_fast_apply_and_the_send_is_the_candidates_again(
     data_dir: Path, engine: Engine, ask: str
 ):
     application_id = _reviewed(engine, data_dir)  # validated, its send queued
-    with _client(data_dir, CLEAN) as client:
+    with _client(data_dir) as client:
         if ask == "fill_again":
             asked = client.post(f"/api/applications/{application_id}/fill-again")
         else:
@@ -385,8 +382,6 @@ def test_a_fill_again_ends_fast_apply_and_the_send_is_the_candidates_again(
                 )
             asked = client.post(f"/api/browser/signed-in/{application_id}", headers=EXTENSION)
         assert asked.status_code == 204
-        filled = {"fields": FILLED, "screenshot": PNG}
-        assert client.post(f"/api/browser/fills/{application_id}", json=filled,
-                           headers=EXTENSION).status_code == 204  # fmt: skip
+        filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
 
     assert _stopped_at(data_dir, engine, application_id, "reviewed") == "fill_again"
