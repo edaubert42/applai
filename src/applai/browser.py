@@ -34,9 +34,8 @@ page of an accepted offer (GET /apply-links) is checked too, and a closed offer 
 again, nor its link used.
 
 Filling: the form_filler agent fills every form, whoever read it (applai.form_filler, ADR
-0013); the extension is never served a fill. Its ask for fills (GET /fills) answers none and
-starts the agent; its fill reports (POST /fills/{id}, its failure, brought-forward) and the
-files a fill attached are refused (409). form_filled moves a form the agent filled.
+0013); the extension fills none. Its ask for the locks (GET /locks), each minute and before
+each send, starts the agent once answered. form_filled moves a form the agent filled.
 Fill again, « Reprendre la candidature »: the candidate's ask (POST /api/applications/{id}/
 fill-again) clears its send authorization and ends fast apply (fill_again, applai.fast_apply):
 the candidate authorizes that send. The agent fills it again in a new tab; the form filled
@@ -56,9 +55,7 @@ post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is i
 it shows open while its lock stands, closed once the extension reports the lock failed.
 """
 
-import base64
 import json
-import mimetypes
 import re
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -67,10 +64,10 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from applai import closed, details, fast_apply, form_reader, notion, reread, validation
 from applai.agents import AgentRunner, AlreadyRunning
@@ -94,15 +91,10 @@ from applai.details import (
     on_linkedin,
     read_by_extension,
 )
-from applai.drafting import draft_in_background
-from applai.drafting import last_page as _last_page
-from applai.drafting import page_range as _page_range
-from applai.filling import Slot, file_path
 from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
-from applai.review_form import review_in_background
 from applai.scan import Clock, Watch
 from applai.screening import screen_offer
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
@@ -112,8 +104,6 @@ CONNECTED_FOR = timedelta(minutes=5)  # after the extension's last ask
 MAX_TEXT = 20_000  # characters of a field's value
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
-MAX_SCREENSHOT = 20_000_000  # characters of base64: a full page's PNG
-# Why a form was not filled, as the extension reports it, in the error the dashboard shows.
 EXTENSION_HEADER = "X-ApplAI-Extension"
 EXTENSION_MANIFEST = Path(__file__).resolve().parents[2] / "extension" / "manifest.json"
 _VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -523,69 +513,29 @@ FILL_AGAIN_STATES = (ApplicationState.FILLED, ApplicationState.REVIEWED,
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
 
 
-class FieldFilled(BaseModel):
-    """One field as the extension left it: its value, the file attached, or why not filled."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    field: int = Field(ge=0)
-    value: _Text | list[_Text] | None = None
-    file: str | None = Field(None, max_length=MAX_LABEL)
-    unfilled: str | None = Field(None, max_length=MAX_LABEL)
-
-
-class FormFilled(BaseModel):
-    fields: list[FieldFilled] = Field(max_length=MAX_FIELDS)
-    screenshot: str | None = Field(None, max_length=MAX_SCREENSHOT)  # a PNG, in base64
-    page: int | None = Field(None, ge=1, le=MAX_FIELDS)  # page by page: the page served
-    final: bool = False  # that page shows a send button or is a review page: it is not turned
-
-
-class FillFailed(BaseModel):
-    reason: Literal[
-        "not_allowed", "not_loaded", "not_filled", "not_turned", "sign_in_needed", "no_screenshot"
-    ]
-
-
-def _waiting_fill(session: Session, application_id: int) -> Application:
-    """No application waits for the extension's fill: the form_filler agent fills every form
-    (ADR 0013); 404, else 409."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    raise HTTPException(409, f"Application {application_id} is filled by the form_filler agent.")
-
-
-@router.get("/fills")
-def fills(request: Request, later: BackgroundTasks) -> list[Any]:
-    """No fill for the extension: the form_filler agent fills every form (ADR 0013), started
-    by this ask."""
-    with Session(request.app.state.engine) as session:
-        _fill_in_chrome(request, later, session)
-    return []
-
-
-def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) -> None:
-    """Start the form_filler agent in the background on the first form whose fill is planned
-    and that no run holds, within the caps of applai.settings; one per ask, as one ask's tasks
-    run one after the other. Not in the demo, nor without the watch or ApplAI's address. A cap
-    ApplAI cannot use stops that application with its code (fill_error)."""
+def _fill_in_chrome(state: State) -> None:
+    """Run the form_filler agent, in the background of an ask for the locks, on the first form
+    whose fill is planned and that no run holds, within the caps of applai.settings; one per
+    ask. Not in the demo, nor without the watch or ApplAI's address. A cap ApplAI cannot use
+    stops that application with its code (fill_error); a form another run holds waits for the
+    next ask."""
     from applai import form_filler  # imported here: it imports this module
 
-    state = request.app.state
     if state.watch is None or state.address is None:
         return
     runner: AgentRunner = state.watch.runner
-    read = session.scalars(
-        select(Application)
-        .where(Application.user_id == LOCAL_USER_ID)
-        .where(
-            (Application.state == ApplicationState.ANSWERS_CHECKED)
-            | Application.fill_again_at.is_not(None)
+    with Session(state.engine) as session:
+        read = session.scalars(
+            select(Application)
+            .where(Application.user_id == LOCAL_USER_ID)
+            .where(
+                (Application.state == ApplicationState.ANSWERS_CHECKED)
+                | Application.fill_again_at.is_not(None)
+            )
+            .order_by(Application.id)
         )
-        .order_by(Application.id)
-    )
-    for application_id in [a.id for a in read if fill_agent_waiting(a)]:
+        waiting = [a.id for a in read if fill_agent_waiting(a)]
+    for application_id in waiting:
         try:
             lock = runner.lock(FORM_FILLER, application_id=application_id)
         except AlreadyRunning:
@@ -601,9 +551,9 @@ def _fill_in_chrome(request: Request, later: BackgroundTasks, session: Session) 
                         application.fill_error = form_filler.SETTINGS
                 room = False
             if room:
-                later.add_task(form_filler.fill_in_chrome, state.engine, state.data_dir, runner,
-                               application_id, state.address, lock, state.clock)  # fmt: skip
-                started = True
+                started = True  # the run holds the lock now, and releases it
+                form_filler.fill_in_chrome(state.engine, state.data_dir, runner, application_id,
+                                           state.address, lock, state.clock)  # fmt: skip
         finally:
             if not started:
                 lock.release()  # whatever raised: no lock leaks, the next ask retries
@@ -667,90 +617,6 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
     return waits
 
 
-@router.get("/fills/{application_id}/files/{slot}")
-def fill_file(application_id: int, slot: Slot, request: Request) -> FileResponse:
-    """The CV or the cover letter PDF a waiting application's plan attaches; else a 404."""
-    data_dir: Path = request.app.state.data_dir
-    with Session(request.app.state.engine) as session:
-        plan = _waiting_fill(session, application_id).fill_plan or []
-    if not any(a["kind"] == "attach" and a["value"] == slot for a in plan):
-        raise HTTPException(404, f"The fill plan attaches no {slot}.")
-    try:
-        found = file_path(data_dir, application_id, slot)
-    except ProfileError as error:  # its message holds no value of the profile
-        raise HTTPException(500, str(error)) from None
-    if found is None:
-        raise HTTPException(404, f"No {slot} file.")
-    path, name = found
-    kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=kind, filename=name)
-
-
-@router.post("/fills/{application_id}", status_code=204)
-def fill_sent(
-    application_id: int, body: FormFilled, request: Request, later: BackgroundTasks
-) -> None:
-    """Store the form as the extension filled it, and its screenshot; move it to filled,
-    then review it in the background with the watch's runner (applai.review_form). A fill
-    again replaces the fields and the screenshot, drops the old problems and any send
-    authorization, moves a form checked or validated back to reviewed, and is reviewed again.
-    Page by page, each page served is reported, its fields stored among the others'. A page
-    turned keeps the state: its next page is read (forms). The final page before the answers
-    gate is drafted, then served again once planned, and filled from there. A fill without
-    its screenshot (the page of the filled fields) is refused with a 422: kept as the
-    fill_error fill_no_screenshot, the state, the fields and the old image stay."""
-    screenshot = _png(body.screenshot) if body.screenshot else None
-    state = request.app.state
-    with Session(state.engine) as session:
-        application = _waiting_fill(session, application_id)
-        again = application.fill_again_at is not None
-        fields, filled = application.fields_to_fill, [f.model_dump() for f in body.fields]
-        if body.page != _last_page(fields):
-            raise HTTPException(409, f"Application {application_id} waits for another page.")
-        if body.page is not None:  # the page's own fields, counted from the form's first
-            on = _page_range(fields, body.page)
-            kept = [f for f in application.filled_fields or [] if f["field"] not in on]
-            ours = [{**f, "field": f["field"] + on.start} for f in filled if f["field"] < len(on)]
-            filled = sorted([*kept, *ours], key=lambda f: f["field"])
-        turned = body.page is not None and not body.final and not again
-        drafting = application.state == ApplicationState.FORM_CAPTURED
-        if screenshot is None and not turned and not drafting:  # the form shown is not checked
-            _fill_failed(application, "no_screenshot", utc(state.clock()))
-            session.commit()
-            raise HTTPException(422, "A filled form needs the screenshot of its filled fields.")
-        application.fill_error = None
-        if turned:
-            application.filled_fields = filled
-            session.commit()
-            return
-        if drafting:
-            application.fill_plan = None  # not served until planned after the answers gate
-            session.commit()
-            if state.watch is not None:
-                later.add_task(draft_in_background, state.engine, state.data_dir,
-                               state.watch.runner, application_id)  # fmt: skip
-            return
-        assert screenshot is not None
-        application.filled_fields = filled
-        try:
-            form_filled(session, application)
-        except TransitionError as error:  # another post moved it meanwhile
-            raise HTTPException(409, str(error)) from None
-        directory = state.data_dir / "applications" / str(application_id)
-        directory.mkdir(parents=True, exist_ok=True)
-        (directory / "filled.png").write_bytes(screenshot)
-        session.commit()
-    if state.watch is not None:
-        later.add_task(
-            review_in_background,
-            state.engine,
-            state.data_dir,
-            state.watch.runner,
-            application_id,
-            state.clock,
-        )
-
-
 def form_filled(session: Session, application: Application) -> None:
     """Move an application whose form was just filled, in the caller's session: to filled; or,
     filled again, a form checked or validated back to reviewed, its ask ended and its old
@@ -764,47 +630,6 @@ def form_filled(session: Session, application: Application) -> None:
         move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
     application.review_problems = application.review_error = None
     application.send_authorized_at = None
-
-
-def _png(screenshot: str) -> bytes:
-    try:
-        png = base64.b64decode(screenshot, validate=True)
-    except ValueError:
-        png = b""
-    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise HTTPException(422, "The screenshot is not a PNG in base64.")
-    return png
-
-
-@router.post("/fills/{application_id}/failure", status_code=204)
-def fill_failed(application_id: int, body: FillFailed, request: Request) -> None:
-    """Record a form the extension could not fill; asked for again after the next scan, or,
-    for a fill again, at the candidate's next ask."""
-    with Session(request.app.state.engine) as session:
-        application = _waiting_fill(session, application_id)
-        _fill_failed(application, body.reason, utc(request.app.state.clock()))
-        session.commit()
-
-
-def _fill_failed(application: Application, reason: str, now: datetime) -> None:
-    again = "again_" if application.fill_again_at is not None else ""
-    application.fill_error = f"fill_{again}{reason}"
-    application.fill_failed_at = now
-    application.fill_again_at = None
-
-
-@router.post("/fills/{application_id}/brought-forward", status_code=204)
-def brought_forward(application_id: int, request: Request) -> None:
-    """The form's tab was still open in the group: the extension made it active, and filled
-    nothing, so the candidate's edits stay. It ends the ask to fill again; the state, the
-    fields and the screenshot stay as they are."""
-    with Session(request.app.state.engine) as session:
-        application = _waiting_fill(session, application_id)
-        if application.fill_again_at is None:
-            raise HTTPException(409, f"Application {application_id} was not asked to be resumed.")
-        application.fill_again_at = None
-        application.fill_error = None
-        session.commit()
 
 
 @router.post("/signed-in/{application_id}", status_code=204)
@@ -960,19 +785,23 @@ def _locked(session: Session, application_id: int, tab_id: int | None = None) ->
 
 
 @router.get("/locks")
-def locks(request: Request) -> list[Lock]:
-    """The filling agents' tabs the extension locks against sending, below final validation."""
+def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
+    """The filling agents' tabs the extension locks against sending, below final validation.
+    This ask, each minute and before each send, then starts the form_filler agent: after the
+    answer, which a start that fails never changes (_fill_in_chrome)."""
     with Session(request.app.state.engine) as session:
         rows = session.scalars(
             select(Application)
             .where(Application.user_id == LOCAL_USER_ID, Application.lock_tab.is_not(None))
             .order_by(Application.id)
         )
-        return [
+        listed = [
             Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None)
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
         ]
+    later.add_task(_fill_in_chrome, request.app.state)
+    return listed
 
 
 @router.get("/locks/{application_id}")

@@ -107,7 +107,9 @@ def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     application = _get(engine, application_id)
-    assert (asked, served) == (204, [])  # never served to the extension's fill
+    first = [] if state == "validated" else [  # its first tab stays locked until a new one
+        {"application_id": application_id, "tab_id": OLD_TAB, "set": True}]  # fmt: skip
+    assert (asked, served) == (204, first)
     assert (application.state, application.send_authorized_at) == (state, None)
     assert (application.fill_again_at is not None, application.fast_apply_stopped) == (
         True, "fill_again")  # fmt: skip

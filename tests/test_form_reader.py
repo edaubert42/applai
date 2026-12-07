@@ -235,10 +235,10 @@ def test_a_form_the_agent_read_is_filled_by_the_form_filler_never_by_the_extensi
             move(session, session.get_one(Application, application_id), "answers_checked",
                  Actor.CANDIDATE)  # fmt: skip
         planned = client.post(f"/api/applications/{application_id}/fill").status_code
-        fills = _extension(client, "fills")
+        locks = _extension(client, "locks")
 
     assert _get(engine, application_id).read_in_chrome_at == NOON.replace(tzinfo=None)
-    assert (planned, fills) == (202, [])
+    assert (planned, locks) == (202, [])
     assert [spec.name for spec in backend.specs if "form_" in spec.name] == [
         "form_reader", "form_filler"]  # fmt: skip
 
@@ -317,13 +317,13 @@ def test_a_page_with_no_form_the_agent_finds_no_form_in_either_stays_created_and
                     headers=EXTENSION)  # fmt: skip
         [row] = client.get("/api/applications").json()["in_progress"]
         retried = _retry(client, application_id)
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
         after = _get(engine, application_id)
         paste = client.put(f"/api/applications/{application_id}/form-url", json={"url": pasted})
 
     assert (row["form_agent_error"], row["form_url_error"], retried) == (
         "form_agent_failed", "linkedin_no_link", 202)  # fmt: skip
-    assert (after.state, after.form_fields, after.form_agent_error, fills) == (
+    assert (after.state, after.form_fields, after.form_agent_error, locks) == (
         "created", None, "form_agent_failed", [])  # fmt: skip
     assert [run.outcome for run in trace(engine, after.offer_id).runs][:3] == [
         "no_form", "no_form", "ok"]  # fmt: skip
@@ -388,12 +388,12 @@ def test_a_failed_run_keeps_the_state_shows_its_error_and_is_never_retried_by_th
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
         [row] = client.get("/api/applications").json()["in_progress"]
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
 
     application = _get(engine, application_id)
     assert (application.state, application.form_fields, application.fill_plan) == (
         "created", None, None)  # fmt: skip
-    assert (row["form_agent_error"], row["blocked"], fills) == (
+    assert (row["form_agent_error"], row["blocked"], locks) == (
         application.form_agent_error, None, [])  # fmt: skip
     assert application.form_agent_error is not None  # the owner sees why
     with Session(engine) as session:
@@ -608,13 +608,13 @@ def test_a_retry_that_fails_again_records_the_new_code_keeps_the_state_and_is_sa
         for _ in range(2):
             assert _retry(client, application_id) == 202
             codes.append(_get(engine, application_id).form_agent_error)
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
 
     application = _get(engine, application_id)
     assert codes == ["form_agent_timeout", "form_agent_failed"]
     assert (application.state, application.form_fields, application.fill_plan) == (
         "created", None, None)  # fmt: skip
-    assert (application.form_url, application.form_url_error, fills) == (
+    assert (application.form_url, application.form_url_error, locks) == (
         FORM, None, [])  # fmt: skip
     assert len(backend.hooks) == 3  # one run per ask, none by itself
 
@@ -744,10 +744,10 @@ def test_a_refused_reason_keeps_the_state_and_retry_runs_the_agent_again_without
         retried = _retry(client, application_id)
         refused = _get(engine, application_id)
         again = _retry(client, application_id)
-        fills = client.get("/api/browser/fills", headers=EXTENSION).json()
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
 
     assert (first.form_agent_error, first.form_agent_reason) == ("form_agent_failed", ACCOUNT)
-    assert (retried, refused.state, refused.form_fields, fills) == (202, "created", None, [])
+    assert (retried, refused.state, refused.form_fields, locks) == (202, "created", None, [])
     assert (refused.form_agent_error, refused.form_agent_reason) == ("form_agent_unreadable", None)
     application = _get(engine, application_id)
     assert (again, application.state, application.form_fields) == (202, "form_captured", [NAME])

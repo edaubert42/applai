@@ -274,7 +274,7 @@ def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_sa
     with _client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
         shown = client.get(f"/api/applications/{app_id}/review").json()
-        assert client.get("/api/browser/fills", headers=EXTENSION).json() == []
+        assert client.get("/api/browser/locks", headers=EXTENSION).json() == []
         assert client.get("/api/browser/sends", headers=EXTENSION).json() == []
         assert (shown["state"], shown["problems"]) == ("reviewed", None)
         assert shown["review_error"] and "timeout" in shown["review_error"]

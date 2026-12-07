@@ -177,9 +177,6 @@ def test_a_dropped_application_is_never_listed_for_filling_or_sending_again(
     assert _to_fill(client) == []
     assert client.get("/api/browser/sends", headers=EXTENSION).json() == []
     assert client.post(f"/api/browser/sends/{to_send}", headers=EXTENSION).status_code == 409
-    filled = {"fields": [{"field": 0, "value": "Jeanne Dupont"}]}
-    resp = client.post(f"/api/browser/fills/{to_fill}", json=filled, headers=EXTENSION)
-    assert resp.status_code == 409
     with Session(engine) as session:
         apps = [session.get_one(Application, i) for i in (to_fill, to_send)]
         assert [a.state for a in apps] == ["dropped", "dropped"]
