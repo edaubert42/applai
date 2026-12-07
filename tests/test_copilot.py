@@ -314,3 +314,21 @@ def test_the_demo_refuses_the_route_and_a_web_page_cannot_reach_it(tmp_path: Pat
     assert "demo" in demo.json()["detail"]
     assert "extension" in page.json()["detail"]
     assert _count(engine, Offer) == 0
+
+
+def test_two_rows_of_one_offer_without_the_exact_url_take_over_the_one_with_an_application(
+    tmp_path: Path, engine: Engine
+):
+    _offer(engine, "https://www.linkedin.com/jobs/view/3999000111", "new")
+    started_id = _offer(engine, "https://fr.linkedin.com/jobs/view/data-engineer-3999000111",
+                        "accepted", "filled")  # fmt: skip
+    backend = Chrome()
+
+    with _client(tmp_path, backend) as client:
+        started = _copilot(client, "https://www.linkedin.com/jobs/view/3999000111/?trk=x")
+
+    application = _application(engine, started_id)
+    assert started.status_code == 202
+    assert started.json() == {"offer_id": started_id, "application_id": application.id}
+    assert (application.state, application.copilot_at) == ("filled", NOON.replace(tzinfo=None))
+    assert [_count(engine, model) for model in (Offer, Application, Label)] == [2, 1, 0]
