@@ -405,12 +405,12 @@ def _checked_value(
 
 def write_cv(
     database: Engine, data_dir: Path, application_id: int, profile: Profile,
-    offer: tuple[str, str | None, str | None],
+    offer: tuple[str, str | None, str | None], language: str | None = None,
 ) -> None:  # fmt: skip
-    """Render the CV of the offer's language and contract to the application's cv.pdf: the
-    one the candidate's choices tailored, else the source's, no photo. A CV that fails its
-    checks is a failure, never a fallback to another CV."""
-    chosen = chosen_source(data_dir, profile, *offer)
+    """Render the CV of the offer's language, or of the one chosen in the extension, and of its
+    contract to the application's cv.pdf: the one the candidate's choices tailored, else the
+    source's, no photo. A CV that fails its checks is a failure, never a fallback to another CV."""
+    chosen = chosen_source(data_dir, profile, *offer, language)
     pdf = tailored_pdf(database, data_dir, application_id, chosen)
     if pdf is None:
         lang, source, contract = chosen
@@ -425,13 +425,14 @@ def write_cv(
 
 
 def _render_letter(
-    data_dir: Path, application_id: int, profile: Profile, offer: tuple[str, str, str | None],
-    text: str, day: date,
+    data_dir: Path, application_id: int, profile: Profile,
+    offer: tuple[str, str, str | None, str | None], text: str, day: date,
 ) -> None:  # fmt: skip
-    """Render the checked letter to the application's cover_letter.pdf, in the offer's language,
-    dated day. A letter over one page is a failure: no PDF is kept."""
-    company, title, description = offer
-    lang = offer_language(title, description, ("fr", "en"))
+    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
+    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
+    is kept."""
+    company, title, description, chosen = offer
+    lang = offer_language(title, description, ("fr", "en"), chosen)
     rendered = render_letter(profile.identity, company, title, text, lang, day)
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
@@ -457,7 +458,8 @@ def plan_fill(
         fields, offer_id = application.form_fields or [], application.offer_id
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
-        letter_offer = (offer.company, offer.title, offer.description)
+        language = application.copilot_language  # chosen in the extension, if any
+        letter_offer = (offer.company, offer.title, offer.description, language)
         known = offer_known(offer, profile.targets)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -472,12 +474,12 @@ def plan_fill(
         actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared)
         found, entries = (_sections(fields) if profile.cv_sources else []), {}
         if found:
-            source = chosen_source(data_dir, profile, *offer_text)[1]
+            source = chosen_source(data_dir, profile, *offer_text, language)[1]
             entries = _cv_entries(source_dump(data_dir, source))
         if profile.cv_sources:
             (data_dir / "applications" / str(application_id) / CV_PDF).unlink(missing_ok=True)
             if any(a.kind == "attach" and a.value == CV for a in actions):
-                write_cv(database, data_dir, application_id, profile, offer_text)
+                write_cv(database, data_dir, application_id, profile, offer_text, language)
         planned: list[list[Block]] = []
         if found:
             planned = _asked(runner, database, offer_id, application_id, fields, found, entries)
