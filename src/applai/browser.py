@@ -506,6 +506,7 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
                 Application.state == ApplicationState.CREATED,
                 Application.form_url.is_(None),
                 Application.form_url_error.in_(WAITING),
+                Application.by_hand_at.is_(None),  # no agent reads its form (applai.by_hand)
                 Offer.closed_at.is_(None),  # the site closed it: its page has no link to use
             )
             .order_by(Application.id)

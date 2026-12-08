@@ -85,6 +85,7 @@ class Details:
     years_required: int | None = None
     logos: tuple[str, ...] = ()
     closed: bool = False  # the posting ended (validThrough) or the page says it is closed
+    sign_in: bool = False  # no posting, and a password field outside header, nav and footer
 
 
 @dataclass
@@ -160,7 +161,7 @@ def describe_from_alert(session: Session, offer: Offer) -> None:
 
 def describe_offer(
     session: Session, offer: Offer, data_dir: Path, http: httpx2.Client,
-    html: str | None = None, url: str | None = None,
+    html: str | None = None, url: str | None = None, refuse_sign_in: bool = False,
 ) -> None:  # fmt: skip
     """Read the offer's page (or url, or html when given) and move it to described.
 
@@ -170,6 +171,8 @@ def describe_offer(
     target = url or offer.url
     try:
         base, details = _read(http, target) if html is None else _parse(target, html)
+        if refuse_sign_in and details.sign_in:  # only a by-hand URL: a scan's pages stay as read
+            raise PageError("a sign-in page, not the offer")
     except PageError as error:
         offer.detail_error = str(error)
         offer.detail_failed_at = datetime.now(UTC).replace(tzinfo=None)
@@ -218,7 +221,9 @@ def read_page(html: str) -> Details:
     if posting is None:
         text = page.text()
         logos = (*page.og_images, *page.icons)
-        return Details(text, title=title, logos=logos, closed=_closed(text, None))
+        return Details(
+            text, title=title, logos=logos, closed=_closed(text, None), sign_in=page.password
+        )
     organization = posting.get("hiringOrganization")
     logo = _at(organization, "logo")
     location_type = posting.get("jobLocationType")
@@ -357,6 +362,7 @@ class _Page(HTMLParser):
         self.icons: list[str] = []
         self.og_title = ""
         self.title = ""  # the <title> tag's text
+        self.password = False  # a password field outside the skipped tags: a sign-in page
         self._all: list[str] = []
         self._main: list[str] = []
         self._skipped = self._in_main = 0
@@ -386,6 +392,8 @@ class _Page(HTMLParser):
             self.og_title = self.og_title or " ".join(values.get("content", "").split())
         elif tag == "link" and "icon" in values.get("rel", "").lower().split():
             self.icons += filter(None, [values.get("href")])
+        elif tag == "input" and values.get("type", "").lower() == "password":
+            self.password = self.password or not self._skipped
         # The first one only: an <svg> of the page has its own titles.
         self._in_title = self._in_title or (tag == "title" and not self.title.strip())
         self._skipped += tag in _SKIPPED

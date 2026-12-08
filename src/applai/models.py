@@ -230,6 +230,8 @@ class Application(Base):
     copilot_by_hand_at: Mapped[datetime | None]
     # Saved from the candidate's tab, for « Réessayer ». Never a correction.
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # By hand (applai.by_hand): when the candidate added it to apply themselves; no agent runs.
+    by_hand_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 

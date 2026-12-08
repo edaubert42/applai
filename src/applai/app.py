@@ -22,7 +22,7 @@ from fastapi.datastructures import Headers
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import CursorResult, and_, not_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import (
     browser,
+    by_hand,
     copilot,
     correct,
     demo_fill,
@@ -186,6 +187,43 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
     return OfferAdded(id=offer.id, url=offer.url, state=OfferState(offer.state), added=added)
 
 
+class ByHandRequest(NewOffer):
+    """An offer's URL, with its title, company and text when its page cannot be read."""
+
+    title: str | None = Field(None, min_length=1, max_length=300)
+    company: str | None = Field(None, min_length=1, max_length=200)
+    text: str | None = Field(None, min_length=1, max_length=100_000)
+
+    @model_validator(mode="after")
+    def _all_or_none(self) -> "ByHandRequest":
+        if len({self.title is None, self.company is None, self.text is None}) > 1:
+            raise ValueError("title, company and text go together")
+        return self
+
+
+@api.post("/by-hand", status_code=201)
+def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_hand.Added:
+    """Add a by-hand application (applai.by_hand): its offer read at once and accepted, no agent
+    run on it. 422 in French when the page cannot be read: the candidate pastes its text; 409
+    when the offer already has an application, naming it."""
+    s = request.app.state
+    watch: Watch | None = s.watch
+    pasted = (body.title or "", body.company or "", body.text) if body.text else None
+    try:
+        added = by_hand.add(session, LOCAL_USER_ID, body.url, pasted, s.data_dir,
+                            watch and watch.http, browser.utc(s.clock()))  # fmt: skip
+        session.commit()
+    except by_hand.Unreadable:
+        raise HTTPException(422, by_hand.UNREADABLE) from None
+    except by_hand.Taken as taken:
+        raise HTTPException(409, taken.detail) from None
+    except TransitionError as error:  # another click or decision meanwhile
+        raise HTTPException(409, str(error)) from None
+    except IntegrityError:  # the same URL added by another click meanwhile
+        raise HTTPException(409, "L'offre a été ajoutée entre-temps : réessaie.") from None
+    return added
+
+
 @api.get("/applications")
 def applications(session: _Session, request: Request) -> Board:
     """The candidate's applications: in progress, waiting for them, sent, dropped and archived."""
@@ -339,16 +377,24 @@ class FormUrlRecorded(BaseModel):
     form_url_error: None = None
 
 
+def _for_agents(session: Session, application_id: int) -> Application:
+    """The candidate's application an agent is to run on: 404, and 409 when it is by hand."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if application.by_hand_at is not None:
+        raise HTTPException(409, by_hand.BY_HAND)
+    return application
+
+
 @api.put("/applications/{application_id}/form-url")
 def paste_form_url(
     application_id: int, body: FormUrl, session: _Session, request: Request, later: BackgroundTasks
 ) -> FormUrlRecorded:
     """Record the form's URL the candidate pasted on an application still created, the failures
     of the form before forgotten; the form_reader agent reads it at once, in the background
-    (applai.form_reader). Refused while the agent reads the application's form."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
+    (applai.form_reader). Refused while the agent reads the application's form, and by hand."""
+    application = _for_agents(session, application_id)
     if application.state != ApplicationState.CREATED:
         raise HTTPException(409, f"Application {application_id} is past form capture.")
     s = request.app.state
@@ -443,9 +489,7 @@ def draft(application_id: int, session: _Session, request: Request, later: Backg
 
     Refused while Drafting runs on it: its lock is taken here and released by the
     background task, however it ends."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
+    application = _for_agents(session, application_id)
     if application.state != ApplicationState.FORM_CAPTURED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Drafting.")
     if request.app.state.watch is None:
@@ -837,9 +881,7 @@ def plan_again(
 ) -> None:
     """Plan an answers_checked application's fill again, after a failure, in the background;
     the form_filler agent fills it at the extension's next ask (applai.form_filler)."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
+    application = _for_agents(session, application_id)
     if application.state != ApplicationState.ANSWERS_CHECKED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Filling.")
     if copilot.tab_closed(application):
@@ -923,9 +965,7 @@ def retry_review(
 ) -> None:
     """Run Review again in the background on a filled application, or on a form filled again
     whose review failed (reviewed, no problems, an error)."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
+    application = _for_agents(session, application_id)
     failed_after_refill = (
         application.state == ApplicationState.REVIEWED
         and application.review_problems is None

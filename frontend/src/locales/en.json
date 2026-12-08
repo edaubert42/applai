@@ -202,6 +202,7 @@
   "applications.group.dropped": "Dropped · {n}",
   "applications.group.archived": "Archived · {n}",
   "applications.method.outside": "Outside ApplAI",
+  "applications.method.by_hand": "By hand",
   "applications.method.copilot": "Copilot",
   "applications.method.applai": "ApplAI",
   "applications.state.created": "Created",

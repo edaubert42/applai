@@ -118,8 +118,8 @@ def _flagged(answer: DraftAnswer) -> bool:
 
 def _failures(a: Application, closed: bool, answers: Sequence[DraftAnswer] = ()) -> list[_Failure]:
     """The failed stages of an application, none once it is sent or dropped; closed: the site
-    closed its offer; answers: its drafted answers."""
-    if a.state in (_S.SENT, _S.DROPPED):
+    closed its offer; answers: its drafted answers. None by hand: no agent runs on it."""
+    if a.state in (_S.SENT, _S.DROPPED) or a.by_hand_at is not None:
         return []
     found: list[_Failure] = []
     form = a.form_url_error

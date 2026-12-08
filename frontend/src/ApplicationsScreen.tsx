@@ -238,7 +238,9 @@ function ApplicationRow({
   // An application's state is translated; a Notion status stays as written.
   const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
   const method =
-    notionOnly || row.sent_outside
+    row.by_hand_at !== null
+      ? "by_hand"
+      : notionOnly || row.sent_outside
       ? "outside"
       : row.copilot_at !== null
         ? "copilot"
