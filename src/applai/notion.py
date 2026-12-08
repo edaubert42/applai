@@ -45,7 +45,7 @@ from sqlalchemy.orm import Session
 
 from applai.applications import same_form_url
 from applai.cv_tailoring import without_gender_marker
-from applai.details import IMAGE_TYPES, LOGOS_DIR, on_linkedin
+from applai.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_linkedin
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
 from applai.profile import DATA_DIR_VARIABLE
 from applai.review_form import merged_fields
@@ -287,7 +287,8 @@ def write_sent_in_background(
                 .order_by(StateChange.id.desc())
                 .limit(1)
             )
-            title, company, url, logo = offer.title, offer.company, offer.url, offer.logo
+            title, company, url = offer.title, offer.company, offer.url
+            logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
             fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
             letter = any(field.slot == "cover_letter" and field.file for field in fields)
         sent_on = (

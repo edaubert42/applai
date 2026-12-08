@@ -708,6 +708,27 @@ def test_offer_with_logo_sets_page_icon_and_without_logo_writes_none(
     assert "icon" not in notion.rows[1] and len(notion.rows) == 2
 
 
+def test_offer_without_logo_takes_its_companys_logo_file(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    (data_dir / "logos").mkdir()
+    logo_bytes = b"\x89PNG\r\n\x1a\nfictional-logo"
+    (data_dir / "logos" / "verger-numerique.png").write_bytes(logo_bytes)
+    with Session(engine) as s:
+        offer = Offer(user_id=1, url=ML_ENGINEER, title="ML engineer", company="Verger Numérique")
+        s.add(offer)
+        s.flush()
+        app = Application(user_id=1, offer_id=offer.id, state=ApplicationState.SENT)
+        s.add(app)
+        s.commit()
+        app_id = app.id
+
+    write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+    assert notion.rows[0]["icon"] == {"type": "file_upload", "file_upload": {"id": "fu-1"}}
+    assert logo_bytes in notion.uploads["fu-1"]
+
+
 def test_linkedin_alert_url_updates_existing_row_with_canonical_url(
     data_dir: Path, notion: FakeNotion
 ):
