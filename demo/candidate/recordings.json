@@ -1,50 +1,4 @@
 {
-  "cv_tailoring:f84be34e1e538e130a87e9dce57c85e3c0b72d9c021d1b360acca776e597e363": {
-    "output": {
-      "changes": [
-        {
-          "facts": [],
-          "op": "reorder",
-          "order": [
-            1,
-            0,
-            2
-          ],
-          "path": "skills",
-          "text": null
-        }
-      ],
-      "headline": "Data engineer",
-      "intro": null,
-      "intro_facts": [],
-      "photo": "with",
-      "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
-    },
-    "usage": {
-      "cost_usd": 0.10558,
-      "duration_ms": 9759,
-      "input_tokens": 11081,
-      "model": "claude-opus-5-5",
-      "output_tokens": 847
-    }
-  },
-  "cv_tailoring:89979e2d948ac726256fada1cf2bffca7a61d47537a825c1d2f4aaa855f5ea34": {
-    "output": {
-      "changes": [],
-      "headline": "Data engineer plateforme",
-      "intro": null,
-      "intro_facts": [],
-      "photo": "with",
-      "photo_reason": "Glycine Réseaux est une entreprise française (réseaux de chaleur autour de Lyon, CDI à Villeurbanne), donc la règle demande une photo."
-    },
-    "usage": {
-      "cost_usd": 0.084915,
-      "duration_ms": 9821,
-      "input_tokens": 10055,
-      "model": "claude-opus-5-5",
-      "output_tokens": 705
-    }
-  },
   "cv_tailoring:0f84b09ab8dda8b13db0c897e86b515d60db271e1201848ea398c3876470066f": {
     "output": {
       "changes": [
@@ -91,6 +45,23 @@
       "output_tokens": 697
     }
   },
+  "cv_tailoring:89979e2d948ac726256fada1cf2bffca7a61d47537a825c1d2f4aaa855f5ea34": {
+    "output": {
+      "changes": [],
+      "headline": "Data engineer plateforme",
+      "intro": null,
+      "intro_facts": [],
+      "photo": "with",
+      "photo_reason": "Glycine Réseaux est une entreprise française (réseaux de chaleur autour de Lyon, CDI à Villeurbanne), donc la règle demande une photo."
+    },
+    "usage": {
+      "cost_usd": 0.084915,
+      "duration_ms": 9821,
+      "input_tokens": 10055,
+      "model": "claude-opus-5-5",
+      "output_tokens": 705
+    }
+  },
   "cv_tailoring:9a96b436868ef2ace6ab8efb7745404cfb5cc30fbdea7c4d0767d89281a4d9a7": {
     "output": {
       "changes": [
@@ -131,52 +102,119 @@
       "output_tokens": 1158
     }
   },
-  "drafting:5bde645c38a6b03291d2a8cd7be6e53bf2eccfd098a08a675de4c83e498efaff": {
+  "cv_tailoring:f84be34e1e538e130a87e9dce57c85e3c0b72d9c021d1b360acca776e597e363": {
+    "output": {
+      "changes": [
+        {
+          "facts": [],
+          "op": "reorder",
+          "order": [
+            1,
+            0,
+            2
+          ],
+          "path": "skills",
+          "text": null
+        }
+      ],
+      "headline": "Data engineer",
+      "intro": null,
+      "intro_facts": [],
+      "photo": "with",
+      "photo_reason": "Myrtille Commerce looks like a French company: the offer is in French and the company has twenty shops and an on-site role in Lyon, so the rule calls for a photo."
+    },
+    "usage": {
+      "cost_usd": 0.10558,
+      "duration_ms": 9759,
+      "input_tokens": 11081,
+      "model": "claude-opus-5-5",
+      "output_tokens": 847
+    }
+  },
+  "drafting:2abb5c2fb03123e3ec782d7f9a6b594d7a72037da78b65380ecc11de147bfc66": {
     "output": {
       "answers": {
-        "0": [
+        "0": {
+          "missing": "Les faits ne disent pas ce que la candidate attend de son prochain poste."
+        }
+      },
+      "cover_letter": [
+        [
           {
             "facts": [
               "F1"
             ],
-            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique puis chez Ventolune Énergie, et la logistique est un domaine que je connais de l'intérieur."
+            "text": "Après six ans de data engineering dans la logistique puis l'énergie, ce qui m'attire chez Sureau Mobilité, c'est de mettre les données au service des équipes d'exploitation d'une flotte de vélos électriques."
           },
           {
             "facts": [
               "F3"
             ],
-            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison utilisée par 120 entrepôts, un travail proche des prévisions de charge que vous voulez mettre en place pour vos entrepôts."
+            "text": "J'aime les métiers où une prévision juste change concrètement l'organisation d'une journée, pour les équipes sur le terrain comme pour celles qui planifient."
           },
           {
             "facts": [
-              "F1",
-              "F3"
+              "F1"
             ],
-            "text": "Construire vos pipelines de données de livraison me permettrait de remettre cette expérience au service d'un logisticien."
+            "text": "Vos données de flotte, dans dix villes, seraient nouvelles pour moi, et c'est ce qui me donne envie de vous écrire."
           }
         ],
-        "1": [
+        [
           {
             "facts": [
-              "F2"
+              "F1"
             ],
-            "text": "Chez Ventolune Énergie, j'ai repris le pipeline nocturne, qui prenait 6 heures."
+            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique, puis chez Ventolune Énergie."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison qu'utilisent aujourd'hui 120 entrepôts."
           },
           {
             "facts": [
               "F2"
             ],
-            "text": "En passant à des chargements incrémentaux, je l'ai ramené à 40 minutes."
+            "text": "Chez Ventolune Énergie, j'ai repris le pipeline de nuit, qui tournait en six heures, et je l'ai ramené à 40 minutes grâce à des chargements incrémentaux."
+          },
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "Dans les deux cas, j'ai mesuré le résultat : l'usage dans les entrepôts, puis la durée du traitement."
+          }
+        ],
+        [
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "J'apporterais à Sureau Mobilité cette habitude : partir d'un besoin précis, livrer un pipeline que l'on peut maintenir, et mesurer ce qu'il change."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Modéliser vos données de flotte et construire les tableaux de bord de vos équipes d'exploitation me permettrait de l'appliquer à la mobilité, et c'est ce qui me motive."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Je souhaite vous rencontrer pour en parler lors d'un échange, à votre convenance."
           }
         ]
-      }
+      ]
     },
     "usage": {
-      "cost_usd": 0.09424,
-      "duration_ms": 9977,
-      "input_tokens": 9606,
+      "cost_usd": 0.175936,
+      "duration_ms": 43708,
+      "input_tokens": 8948,
       "model": "claude-opus-5-5",
-      "output_tokens": 870
+      "output_tokens": 5218
     }
   },
   "drafting:4236b8ce5843d28436378e352f01fa89bbfad69cff041f05677624b2d00767ef": {
@@ -244,7 +282,40 @@
       "output_tokens": 1119
     }
   },
-  "drafting:c67c675546305605cb870c766c695a67db2375b95fc019c15c49ae21d4aa6123": {
+  "drafting:5701a430db4ebdada4a7f40ffe24701a420ae42e033510033c2709f16fca7af0": {
+    "output": {
+      "answers": {
+        "0": [
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Chez Ventolune Énergie, le pipeline nocturne prenait 6 heures."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Je l'ai ramené à 40 minutes en passant à des chargements incrémentaux."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "C'est une expérience que je peux mettre au service de la réduction du temps de vos traitements nocturnes."
+          }
+        ]
+      }
+    },
+    "usage": {
+      "cost_usd": 0.084868,
+      "duration_ms": 7797,
+      "input_tokens": 9417,
+      "model": "claude-opus-5-5",
+      "output_tokens": 477
+    }
+  },
+  "drafting:5bde645c38a6b03291d2a8cd7be6e53bf2eccfd098a08a675de4c83e498efaff": {
     "output": {
       "answers": {
         "0": [
@@ -252,44 +323,44 @@
             "facts": [
               "F1"
             ],
-            "text": "I have been a data engineer for six years, first in logistics at Brindille Logistique, then in energy at Ventolune Énergie."
+            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique puis chez Ventolune Énergie, et la logistique est un domaine que je connais de l'intérieur."
           },
           {
             "facts": [
               "F3"
             ],
-            "text": "At Brindille Logistique, I built the delivery-time forecast used by 120 warehouses, which is close to the pipelines behind your delivery-time estimates."
+            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison utilisée par 120 entrepôts, un travail proche des prévisions de charge que vous voulez mettre en place pour vos entrepôts."
           },
-          {
-            "facts": [
-              "F2"
-            ],
-            "text": "At Ventolune Énergie, I cut the nightly pipeline from 6 hours to 40 minutes with incremental loads, and I want to bring that work on reliable pipelines to Lavande Freight."
-          }
-        ],
-        "1": [
           {
             "facts": [
               "F1",
               "F3"
             ],
-            "text": "At Brindille Logistique, where I worked as a data engineer, I built the delivery-time forecast."
+            "text": "Construire vos pipelines de données de livraison me permettrait de remettre cette expérience au service d'un logisticien."
+          }
+        ],
+        "1": [
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Chez Ventolune Énergie, j'ai repris le pipeline nocturne, qui prenait 6 heures."
           },
           {
             "facts": [
-              "F3"
+              "F2"
             ],
-            "text": "This forecast was used by 120 warehouses."
+            "text": "En passant à des chargements incrémentaux, je l'ai ramené à 40 minutes."
           }
         ]
       }
     },
     "usage": {
-      "cost_usd": 0.08111,
-      "duration_ms": 10144,
-      "input_tokens": 9553,
+      "cost_usd": 0.09424,
+      "duration_ms": 9977,
+      "input_tokens": 9606,
       "model": "claude-opus-5-5",
-      "output_tokens": 707
+      "output_tokens": 870
     }
   },
   "drafting:b5231c8c04af586e6ce4736c25190f9c582b0b0c46958ef35bc0a1d7b2b7e7d9": {
@@ -377,37 +448,134 @@
       "output_tokens": 2108
     }
   },
-  "drafting:5701a430db4ebdada4a7f40ffe24701a420ae42e033510033c2709f16fca7af0": {
+  "drafting:c67c675546305605cb870c766c695a67db2375b95fc019c15c49ae21d4aa6123": {
     "output": {
       "answers": {
         "0": [
           {
             "facts": [
-              "F2"
+              "F1"
             ],
-            "text": "Chez Ventolune Énergie, le pipeline nocturne prenait 6 heures."
+            "text": "I have been a data engineer for six years, first in logistics at Brindille Logistique, then in energy at Ventolune Énergie."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "At Brindille Logistique, I built the delivery-time forecast used by 120 warehouses, which is close to the pipelines behind your delivery-time estimates."
           },
           {
             "facts": [
               "F2"
             ],
-            "text": "Je l'ai ramené à 40 minutes en passant à des chargements incrémentaux."
+            "text": "At Ventolune Énergie, I cut the nightly pipeline from 6 hours to 40 minutes with incremental loads, and I want to bring that work on reliable pipelines to Lavande Freight."
+          }
+        ],
+        "1": [
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "At Brindille Logistique, where I worked as a data engineer, I built the delivery-time forecast."
           },
           {
             "facts": [
-              "F2"
+              "F3"
             ],
-            "text": "C'est une expérience que je peux mettre au service de la réduction du temps de vos traitements nocturnes."
+            "text": "This forecast was used by 120 warehouses."
           }
         ]
       }
     },
     "usage": {
-      "cost_usd": 0.084868,
-      "duration_ms": 7797,
-      "input_tokens": 9417,
+      "cost_usd": 0.08111,
+      "duration_ms": 10144,
+      "input_tokens": 9553,
       "model": "claude-opus-5-5",
-      "output_tokens": 477
+      "output_tokens": 707
+    }
+  },
+  "drafting:fccef4314f6f32d765a17a988e8aff9d36abbb5308e104a9f1842e927b85a4e8": {
+    "output": {
+      "answers": {},
+      "cover_letter": [
+        [
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Ce qui m'attire chez Myrtille Commerce, c'est une activité où les données servent chaque jour, en ligne comme dans vos magasins, un terrain proche de la logistique où j'ai commencé."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "J'aime les métiers où des données fiables changent concrètement l'organisation d'une journée, pour les équipes sur le terrain comme pour celles qui planifient."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Votre projet de passer aux traitements incrémentaux rejoint un chantier que j'ai déjà mené, et c'est pourquoi j'ai voulu vous écrire."
+          }
+        ],
+        [
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique, puis chez Ventolune Énergie."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison qu'utilisent aujourd'hui 120 entrepôts."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Chez Ventolune Énergie, j'ai repris le pipeline de nuit, qui tournait en six heures, et je l'ai ramené à 40 minutes grâce à des chargements incrémentaux."
+          },
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "Dans les deux cas, j'ai mesuré le résultat avant de passer à la suite."
+          }
+        ],
+        [
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "J'apporterais à Myrtille Commerce cette habitude : partir d'un besoin précis, livrer un pipeline que l'on peut maintenir, et mesurer ce qu'il change."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Cette mission me donnerait l'occasion de le faire sur des données de commerce, nouvelles pour moi après la logistique et l'énergie."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Je souhaite en parler avec vous lors d'un échange, à votre convenance, pour voir comment mon expérience des chargements incrémentaux peut servir votre migration."
+          }
+        ]
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.16176,
+      "duration_ms": 38321,
+      "input_tokens": 8686,
+      "model": "claude-opus-5-5",
+      "output_tokens": 4614
     }
   },
   "drafting_judge:21654de3d5343a082f83913fcc6a0075440e5cce46f0fbf6074361a442af38f1": {
@@ -449,6 +617,59 @@
       "input_tokens": 9458,
       "model": "claude-sonnet-5-5",
       "output_tokens": 685
+    }
+  },
+  "drafting_judge:592c18451061e358fed9e90bbb963e673e32ab6e98448b55c4ef6688adbe9305": {
+    "output": {
+      "verdicts": [
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": "Les faits ne disent pas que le candidat a mesuré le résultat avant de passer à la suite.",
+          "supported": false
+        },
+        {
+          "reason": "Les faits ne parlent ni d'une habitude de partir d'un besoin précis, ni de pipelines maintenables, ni de la mesure de leur effet.",
+          "supported": false
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.035151,
+      "duration_ms": 6624,
+      "input_tokens": 7583,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 820
     }
   },
   "drafting_judge:78cc106b601cba35aa47cbbd3f91ea793121e3a9c197a57edf75f17551196874": {
@@ -507,6 +728,59 @@
       "input_tokens": 8844,
       "model": "claude-sonnet-5-5",
       "output_tokens": 253
+    }
+  },
+  "drafting_judge:d4e5963ac96a7d40b9a808ee7041c794907ef82d2c1231b1a53c075ee1d81efb": {
+    "output": {
+      "verdicts": [
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": "Les faits donnent des résultats, mais ne disent pas que le candidat a lui-même mesuré l'usage ou la durée.",
+          "supported": false
+        },
+        {
+          "reason": "Les faits ne disent pas que le candidat part d'un besoin précis, livre des pipelines maintenables ni qu'il mesure leur effet par habitude.",
+          "supported": false
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.0388,
+      "duration_ms": 6873,
+      "input_tokens": 7561,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 856
     }
   },
   "drafting_judge:d92b7ca54687f5bd3f8a25347472e3622cbd2a2b8a77c2ae0f14013b83203d6d": {
@@ -593,6 +867,24 @@
       "input_tokens": 9188,
       "model": "claude-sonnet-5-5",
       "output_tokens": 475
+    }
+  },
+  "review:7bd6737f3ec4607c0435d6464239896c6dbc62cff13040921904853fbccd1186": {
+    "output": {
+      "problems": [
+        {
+          "field": "Qu'attendez-vous de votre prochain poste ?",
+          "message": "Ce champ facultatif est vide. Une réponse courte sur l'analytics engineering avec dbt et les tableaux de bord d'exploitation renforcerait la candidature.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.039584,
+      "duration_ms": 4259,
+      "input_tokens": 8742,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 462
     }
   },
   "review:8e7015eb4cbfd4cec6e0757a555f5882ae44920d025907a08656c588299cb3e8": {
