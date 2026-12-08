@@ -228,8 +228,6 @@ export async function copilotFields(tabId, fields, fetch = globalThis.fetch, bro
 // take stays in memory and chrome.storage.local (Chrome stops idle workers), posted again each minute.
 const COPILOT_SAVED_PREFIX = "copilot-saved:";
 const pendingCopilotSaves = new Map();
-
-// The pages not yet taken, oldest first, per application: a failed page is never replaced by a later one.
 const pagesOf = (value) => (Array.isArray(value) ? (value.every(Array.isArray) ? value : [value]) : []);
 
 async function postCopilotSaved(id, page, fetch, browser, pending) {

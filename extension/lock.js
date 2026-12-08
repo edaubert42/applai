@@ -8,8 +8,7 @@
 // off when final validation lifts the lock. One exception: on LinkedIn, a control in no form
 // whose only send words are « Postuler » or « Apply » opens Easy Apply's dialog, and passes.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
-// cancels events, preloads forms.js, and reads fields on next-page controls and sends with 0 delay,
-// and when the page is left (pagehide).
+// cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
 (() => {
   const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false });
