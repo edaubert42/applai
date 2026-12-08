@@ -7,24 +7,34 @@
 // locked. Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
 // off when final validation lifts the lock. One exception: on LinkedIn, a control in no form
 // whose only send words are « Postuler » or « Apply » opens Easy Apply's dialog, and passes.
+// On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
+// cancels events, preloads forms.js, and reads fields on next-page controls and sends with 0 delay.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
 (() => {
-  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false });
+  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false });
+  const loadForms = () => {
+    if (lock.readForm || lock.loading) return;
+    lock.loading = true;
+    try {
+      const url = chrome?.runtime?.getURL?.("forms.js");
+      if (url) import(url).then((mod) => { lock.readForm = mod.readForm ?? null; }, () => {});
+    } catch { /* forms.js unavailable */ }
+  };
   const ask = () => {
     const asked = ++lock.asks;
-    lock.state = "unknown";
+    if (lock.state === "free") lock.state = "unknown";
     try {
       chrome.runtime.sendMessage({ type: "applai-lock" }).then((answer) => {
-        if (lock.asks === asked) lock.state = answer?.locked === false ? "free" : "locked";
-      }, () => { /* no service worker: it stays on */ });
-    } catch { /* orphaned by an extension reload: it stays on until the page reloads */ }
+        if (lock.asks !== asked) return;
+        lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
+        if (lock.state === "reads") loadForms();
+      }, () => { if (lock.asks === asked) lock.state = "locked"; });
+    } catch { if (lock.asks === asked) lock.state = "locked"; }
   };
-  if (lock.installed) {
-    if (lock.state !== "locked") ask();
-    return;
-  }
+  if (lock.installed) { ask(); return; }
   lock.installed = true;
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/g;
+  const NEXT = /\b(suivant|next|continuer|continue)\b/;
   const OPENS = ["postuler", "apply"];
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
   const fold = (text) =>
@@ -33,21 +43,69 @@
     [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
       .map(fold).filter(Boolean);
   const onLinkedIn = () => location.hostname === "linkedin.com" || location.hostname.endsWith(".linkedin.com");
-  const sends = (event) => {
+  const controlOf = (event) => {
     const target = event.composedPath?.()[0] ?? event.target; // inside an open shadow root too
-    const control = typeof target?.closest === "function" ? target.closest(CONTROL) : null;
+    return typeof target?.closest === "function" ? target.closest(CONTROL) : null;
+  };
+  const controlSends = (control) => {
     if (!control) return false;
     const words = labels(control).flatMap((label) => label.match(SEND) ?? []);
     if (!words.length) return false;
     return !(onLinkedIn() && !control.closest("form") && words.every((word) => OPENS.includes(word)));
   };
+  const controlNexts = (control) =>
+    Boolean(control) && !controlSends(control) && labels(control).some((label) => NEXT.test(label));
+  const pick = ({ label, value, file }) => ({
+    label, ...(value !== undefined ? { value } : {}), ...(file !== undefined ? { file } : {}),
+  });
+  const readFields = () => {
+    if (typeof lock.readForm !== "function") return Promise.reject(new Error("forms_not_loaded"));
+    try {
+      return Promise.resolve(lock.readForm(document, false, true)).then((raw) => {
+        if (!Array.isArray(raw)) throw new Error("invalid_fields");
+        return raw.map(pick);
+      });
+    } catch (error) { return Promise.reject(error); }
+  };
+  const notify = (message) => {
+    try { chrome.runtime.sendMessage(message)?.catch?.(() => {}); } catch { /* orphaned */ }
+  };
+  let lastSendAt = 0, lastNextAt = 0;
+  const emitNext = () => {
+    const now = Date.now();
+    if (now - lastNextAt < 500) return;
+    lastNextAt = now;
+    readFields().then((fields) => notify({ type: "applai-copilot-fields", fields }), () => {});
+  };
+  const emitSend = () => {
+    const now = Date.now();
+    if (now - lastSendAt < 500) return;
+    lastSendAt = now;
+    const url = location.href, beforeText = (document.body?.textContent ?? "").replace(/\s+/g, " ");
+    readFields().then(
+      (fields) => notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
+      () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
+    );
+  };
   const guard = (event) => {
     if (lock.state === "free") return;
-    if (event.type.startsWith("key") && event.key !== "Enter") return;
-    if (event.type === "submit" || sends(event)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    if (lock.state !== "reads") {
+      if (event.type.startsWith("key") && event.key !== "Enter") return;
+      if (event.type === "submit" || controlSends(controlOf(event))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
     }
+    if (event.type === "submit") {
+      if (controlNexts(event.submitter)) emitNext();
+      else if (controlSends(event.submitter) && Date.now() - lastNextAt >= 500) emitSend();
+      return;
+    }
+    if (event.type !== "click" && !(event.type === "keydown" && event.key === "Enter")) return;
+    const control = controlOf(event);
+    if (controlSends(control)) emitSend();
+    else if (controlNexts(control)) emitNext();
   };
   const EVENTS = ["submit", "click", "dblclick", "auxclick", "mousedown", "mouseup", "pointerdown", "pointerup",
     "touchstart", "touchend", "keydown", "keypress", "keyup"];

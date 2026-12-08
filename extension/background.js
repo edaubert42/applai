@@ -199,10 +199,76 @@ async function shownFields(tab, browser, wait) {
 const LOCKS_KEY = "send-locks";
 const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 const LOCK = "applai-lock"; // the type of lock.js's question
-const lastLocks = { tabs: null }; // {tabId: applicationId}, none until listed since the worker started
+const COPILOT_FIELDS = "applai-copilot-fields", COPILOT_SEND = "applai-copilot-send", COPILOT_SEND_PREFIX = "copilot-send:";
+const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
+const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
+const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
+const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
+  : raw && typeof raw.applicationId === "number" ? { applicationId: raw.applicationId, reads: Boolean(raw.reads) } : null);
 
 async function lockedTabs(browser, known) {
   return known.tabs ?? (await browser.storage.local.get(LOCKS_KEY))[LOCKS_KEY] ?? {};
+}
+
+async function readingEntry(tabId, browser, known = lastLocks) {
+  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+  return entry?.reads ? entry : null;
+}
+
+export async function copilotFields(tabId, fields, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  const entry = Array.isArray(fields) ? await readingEntry(tabId, browser, known) : null;
+  if (entry) await send(fetch, browser, `/api/browser/copilot/${entry.applicationId}/fields`, { fields });
+}
+
+async function postCopilotSend(id, report, fetch, browser, pending) {
+  const posted = await send(fetch, browser, `/api/browser/copilot/${id}${report.path}`, report.body);
+  if (posted && (posted.ok || posted.status === 404 || posted.status === 409)) {
+    pending.delete(id);
+    await browser.storage.local.remove(copilotSendKey(id)).catch(() => {});
+  }
+}
+
+export async function copilotSend(
+  tabId, { fields = null, readError = false, url = "", beforeText = "" } = {},
+  fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep,
+  known = lastLocks, pending = pendingCopilotSends, watching = watchingCopilotSends,
+) {
+  const entry = await readingEntry(tabId, browser, known);
+  if (!entry) return;
+  const { applicationId } = entry, run = {};
+  latestCopilotSend.set(applicationId, run); // a later click supersedes this watch: its fields are fresher
+  watching.add(applicationId);
+  try {
+    const valid = !readError && Array.isArray(fields) ? fields : null;
+    if (valid) await send(fetch, browser, `/api/browser/copilot/${applicationId}/fields`, { fields: valid });
+    const confirmed = await confirmedIn(tabId, url, beforeText, browser, wait);
+    if (latestCopilotSend.get(applicationId) !== run) return;
+    const report = {
+      path: confirmed ? "/sent" : "/unconfirmed",
+      body: readError ? { read_error: true } : valid ? { fields: valid } : {},
+    };
+    pending.set(applicationId, report);
+    await browser.storage.local.set({ [copilotSendKey(applicationId)]: report }).catch(() => {});
+    await postCopilotSend(applicationId, report, fetch, browser, pending);
+  } finally {
+    if (latestCopilotSend.get(applicationId) === run) { latestCopilotSend.delete(applicationId); watching.delete(applicationId); }
+  }
+}
+
+export async function flushCopilotSends(
+  fetch = globalThis.fetch, browser = globalThis.chrome, pending = pendingCopilotSends, watching = watchingCopilotSends,
+) {
+  let stored = {};
+  try { stored = (await browser.storage.local.get(null)) ?? {}; } catch { /* retry memory entries */ }
+  const reports = new Map(pending);
+  for (const [key, report] of Object.entries(stored)) {
+    if (!key.startsWith(COPILOT_SEND_PREFIX) || !["/sent", "/unconfirmed"].includes(report?.path)) continue;
+    const id = Number(key.slice(COPILOT_SEND_PREFIX.length));
+    if (Number.isInteger(id) && !reports.has(id)) reports.set(id, report);
+  }
+  for (const [id, report] of reports) {
+    if (!watching.has(id)) await postCopilotSend(id, report, fetch, browser, pending);
+  }
 }
 
 // Ask ApplAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
@@ -226,17 +292,25 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
-  for (const { application_id, tab_id, set } of listed) {
+  for (const { application_id, tab_id, set, send: sendMode } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
-    else { locked[tab_id] = application_id; shown.push([tab, application_id, set]); }
+    else {
+      locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate" };
+      shown.push([tab, application_id, set]);
+    }
   }
-  const lifted = [];
-  for (const [tabId, applicationId] of Object.entries(before).filter(([id]) => !(id in locked))) {
-    const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${applicationId}`)
+  const lifted = [], relock = [];
+  for (const [tabId, raw] of Object.entries(before).filter(([id]) => !(id in locked))) {
+    const entry = lockEntry(raw);
+    if (!entry) continue;
+    const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${entry.applicationId}`)
       .then((asked) => (asked.ok ? asked.json() : null)).catch(() => null);
     if (lock?.status === "lifted") lifted.push(Number(tabId));
-    else if (await browser.tabs.get(Number(tabId)).catch(() => null)) locked[tabId] = applicationId;
+    else if (await browser.tabs.get(Number(tabId)).catch(() => null)) {
+      locked[tabId] = lock ? { applicationId: entry.applicationId, reads: false } : entry;
+      if (lock && entry.reads) relock.push(Number(tabId));
+    }
   }
   if (run < (known.written ?? 0)) return; // a later run listed and wrote the locks
   known.written = run;
@@ -252,6 +326,9 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     }
     if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id });
   }
+  for (const tabId of relock) {
+    await browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["lock.js"] }).catch(() => {});
+  }
   for (const tabId of lifted) {
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: unlockPage })
       .catch(() => {}); // the tab is gone, or shows a page lock.js never ran in
@@ -265,10 +342,12 @@ export function unlockPage() {
   if (lock) [lock.asks, lock.state] = [lock.asks + 1, "free"];
 }
 
-// lock.js's question: whether the sender's tab is locked; locked when the locks cannot be read.
+// lock.js's question: whether the sender's tab is locked (and reads for copilot); locked on error.
 async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
-    return { locked: String(tabId) in (await lockedTabs(browser, known)) };
+    const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
+    if (!entry) return { locked: false };
+    return entry.reads ? { locked: true, reads: true } : { locked: true };
   } catch {
     return { locked: true };
   }
@@ -276,8 +355,8 @@ async function lockAnswer(tabId, browser, known = lastLocks) {
 
 // A locked tab closed: ApplAI records the failure, and the agent's next call stops it.
 async function lockLost(tabId, fetch, browser, known = lastLocks) {
-  const applicationId = (await lockedTabs(browser, known).catch(() => ({})))[tabId];
-  if (applicationId !== undefined) await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
+  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[tabId]);
+  if (entry) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId });
 }
 
 // Report locks lost to a Chrome restart before any sync can match a reused tab id; keep unreported ones.
@@ -286,9 +365,11 @@ async function flushLostLocks(fetch, browser) {
   const entries = Object.entries(lost);
   if (!entries.length) return true;
   const left = {};
-  for (const [tabId, applicationId] of entries) {
-    const res = await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: Number(tabId) });
-    if (!res || res.status >= 500) left[tabId] = applicationId;
+  for (const [tabId, raw] of entries) {
+    const entry = lockEntry(raw);
+    if (!entry) continue;
+    const res = await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: Number(tabId) });
+    if (!res || res.status >= 500) left[tabId] = raw;
   }
   await browser.storage.local.set({ [LOST_LOCKS_KEY]: left }).catch(() => {});
   return Object.keys(left).length === 0;
@@ -449,18 +530,36 @@ if (globalThis.chrome?.alarms) {
       if (reading === mine) reading = null; // a stuck round ending does not unlock a newer one
     }
   };
-  // The locks just before the sends: a tab final validation unlocked can send in the same round.
-  const ALL = [readPages, readApplyPages, syncLocks, sendForms, reportTabs];
+  // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
+  const ALL = [readPages, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake asks for the send lock's tabs, which starts the
   // form_filler at once (#598), and never a send; the reload
   // reloads the extension from its folder (Relancer, on ApplAI's services), which sends nothing.
-  // lock.js's question, from this extension's own content script in a tab, is answered apart.
+  // lock.js's messages (applai-lock, applai-copilot-fields, applai-copilot-send) come from this
+  // extension's own content script in a tab.
   chrome.runtime.onMessage.addListener((message, sender, answer) => {
-    if (Object.keys(message ?? {}).join() !== "type") return;
+    if (!message || typeof message !== "object") return;
+    const ownTab = sender?.id === chrome.runtime.id && sender.tab?.id !== undefined;
+    if (message.type === COPILOT_FIELDS) {
+      if (ownTab) copilotFields(sender.tab.id, message.fields, globalThis.fetch, chrome);
+      return;
+    }
+    if (message.type === COPILOT_SEND) {
+      if (!ownTab) return;
+      const url = sender.frameId ? (sender.tab?.url || message.url) : (message.url || sender.tab?.url);
+      copilotSend(sender.tab.id, {
+        fields: message.fields ?? null,
+        readError: Boolean(message.readError),
+        url: typeof url === "string" ? url : "",
+        beforeText: typeof message.beforeText === "string" ? message.beforeText : "",
+      }, globalThis.fetch, chrome);
+      return;
+    }
+    if (Object.keys(message).join() !== "type") return;
     if (message.type === LOCK) {
-      if (sender?.id !== chrome.runtime.id || sender.tab?.id === undefined) return;
+      if (!ownTab) return;
       lockAnswer(sender.tab.id, chrome).then(answer);
       return true; // answered once the locks are read
     }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, readApplyPages, readPages, reportTabs, sendForms, syncLocks, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSend, flushCopilotSends, readApplyPages, readPages, reportTabs, sendForms, syncLocks, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -778,10 +778,13 @@ test("an orphaned page script after a reload throws nothing: a reload reloads th
   } finally { page.done(); }
 });
 
-test("the manifest runs the wake relay on ApplAI's page only, and the send lock in every page and frame at once", () => {
+test("the manifest runs the wake relay on ApplAI's page only, the send lock in every frame, and exposes forms.js dynamically", () => {
   assert.deepEqual(manifest.content_scripts, [
     { matches: ["http://127.0.0.1/*"], js: ["wake.js"] },
     { matches: ["<all_urls>"], js: ["lock.js"], all_frames: true, match_about_blank: true, run_at: "document_start" },
+  ]);
+  assert.deepEqual(manifest.web_accessible_resources, [
+    { resources: ["forms.js"], matches: ["<all_urls>"], use_dynamic_url: true },
   ]);
 });
 
@@ -835,12 +838,14 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
 
 const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
 
+const LOCKED = (applicationId, reads = false) => ({ applicationId, reads });
+
 test("a filling agent's tab on a web page gets the send lock in every frame, reported set once", async () => {
   const listed = [{ application_id: 3, tab_id: 7, set: false }, { application_id: 4, tab_id: 8, set: true }];
   const locks = locksWith(listed, [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }]);
   await locks.sync();
   assert.deepEqual([locks.ran, locks.posted, locks.stored["send-locks"]], [
-    [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]], [["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: 3, 8: 4 },
+    [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]], [["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: LOCKED(3), 8: LOCKED(4) },
   ]);
 });
 
@@ -849,7 +854,7 @@ test("a sync that hangs never holds back a later one: the later sync locks the a
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: true }], [{ id: 7, url: LEVER, status: "complete" }], { known });
   syncLocks(() => new Promise(() => {}), locks.browser, known);
   await locks.sync();
-  assert.deepEqual([known.tabs, locks.ran], [{ 7: 3 }, [[EVERY_FRAME(7), "lock.js"]]]);
+  assert.deepEqual([known.tabs, locks.ran], [{ 7: LOCKED(3) }, [[EVERY_FRAME(7), "lock.js"]]]);
 });
 
 test("two overlapping syncs: a stale run that ends last never drops the tab the later one locked", async () => {
@@ -862,13 +867,13 @@ test("two overlapping syncs: a stale run that ends last never drops the tab the 
   const origGet = locks.browser.storage.local.get;
   locks.browser.storage.local.get = async (k) => (k === "send-locks" && reads++ === 0 ? new Promise((d) => setTimeout(() => d({}), 20)) : origGet(k));
   await Promise.all([syncLocks(fetch, locks.browser, known), syncLocks(fetch, locks.browser, known)]);
-  assert.deepEqual([known.tabs, locks.stored["send-locks"]], [{ 7: 3 }, { 7: 3 }]);
+  assert.deepEqual([known.tabs, locks.stored["send-locks"]], [{ 7: LOCKED(3) }, { 7: LOCKED(3) }]);
 });
 
 test("a new tab's blank page is locked once it loads a page: nothing runs nor is reported before", async () => {
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: "chrome://newtab/", status: "complete" }]);
   await locks.sync();
-  assert.deepEqual([locks.ran, locks.posted, locks.stored["send-locks"]], [[], [], { 7: 3 }]);
+  assert.deepEqual([locks.ran, locks.posted, locks.stored["send-locks"]], [[], [], { 7: LOCKED(3) }]);
 });
 
 test("a locked tab gone, or whose loaded page cannot run the lock, is reported failed; a page still loading waits", async () => {
@@ -894,7 +899,7 @@ test("a tab whose lock failed, or was replaced by a later agent's, stays locked 
   const tabs = [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
   const locks = locksWith([{ application_id: 4, tab_id: 8, set: true }], tabs, { known: { tabs: { 6: 2, 7: 4 } }, statuses: { 2: "failed", 4: "set" } });
   await locks.sync();
-  assert.deepEqual([locks.ran, locks.stored["send-locks"], locks.posted], [[[EVERY_FRAME(8), "lock.js"]], { 7: 4, 8: 4 }, []]);
+  assert.deepEqual([locks.ran, locks.stored["send-locks"], locks.posted], [[[EVERY_FRAME(8), "lock.js"]], { 7: LOCKED(4), 8: LOCKED(4) }, []]);
 });
 
 test("while ApplAI is stopped, or storage cannot be read, locks stay untouched (fail closed)", async () => {
@@ -960,5 +965,147 @@ test("a Chrome restart reports every stored lock failed before any sync, even if
     await worker.settle();
     assert.deepEqual(stored["send-locks-lost"], {});
     assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure", "/api/browser/locks/4/failure", "/api/browser/locks"]);
+  } finally { worker.done(); }
+});
+
+test("syncLocks propagates send: candidate as reads mode and re-runs lock.js on mode transitions", async () => {
+  const known = { tabs: null }, tabs = [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
+  const filled = locksWith([{ application_id: 3, tab_id: 7, set: true, send: "candidate" }, { application_id: 4, tab_id: 8, set: true }], tabs, { known });
+  await filled.sync();
+  assert.deepEqual([filled.stored["send-locks"], filled.ran], [
+    { 7: LOCKED(3, true), 8: LOCKED(4, false) }, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]],
+  ]);
+  const retry = locksWith([{ application_id: 3, tab_id: 7, set: true }], tabs, { known, statuses: { 4: "lifted" } });
+  await retry.sync();
+  assert.deepEqual([retry.stored["send-locks"], retry.ran], [
+    { 7: LOCKED(3, false) }, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "unlockPage"]],
+  ]);
+});
+
+test("lockAnswer returns reads: true only for copilot candidate-send tabs and handles legacy numeric entries", async () => {
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: LOCKED(3, true), 8: LOCKED(4, false), 9: 5 } });
+    const answers = [];
+    for (const id of [7, 8, 9, 10]) {
+      worker.listeners.message({ type: "applai-lock" }, { id: "applai-extension", tab: { id } }, (a) => answers.push([id, a]));
+    }
+    await worker.settle();
+    assert.deepEqual(answers, [[7, { locked: true, reads: true }], [8, { locked: true }], [9, { locked: true }], [10, { locked: false }]]);
+  } finally { worker.done(); }
+});
+
+const COPILOT_PAGE = [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Jeanne_Dupont.pdf" }];
+
+function copilotEnv({ locks = { 7: LOCKED(42, true) }, confirmedAfter = true, postStatus = 204, stored = {}, pending = new Map(), watching = new Set(), waitImpl } = {}) {
+  const calls = [];
+  const chrome = {
+    runtime: { getManifest: () => manifest },
+    tabs: { get: async (id) => ({ id, status: "complete", url: LEVER }) },
+    storage: { local: {
+      get: async (k) => (k === null ? structuredClone(stored) : k in stored ? { [k]: structuredClone(stored[k]) } : {}),
+      set: async (v) => calls.push(["store", Object.keys(v)]) && Object.assign(stored, structuredClone(v)),
+      remove: async (k) => { delete stored[k]; },
+    } },
+    scripting: { executeScript: async ({ target, func }) => calls.push(["run", target, func.name]) && [{ result: func === isConfirmed ? confirmedAfter : null }] },
+  };
+  const fetch = async (url, init) => {
+    calls.push([url, init]);
+    if (postStatus === null) throw new TypeError("fetch failed");
+    return new Response(null, { status: postStatus });
+  };
+  const wait = waitImpl ?? (async (ms) => { calls.push(["wait", ms]); });
+  const known = { tabs: locks };
+  const posts = () => calls.filter(([k]) => typeof k === "string" && k.startsWith(APPLAI));
+  const runSend = (msg) => copilotSend(7, { url: LEVER, beforeText: "Form", ...msg }, fetch, chrome, wait, known, pending, watching);
+  return { calls, posts, runSend, chrome, fetch, known, stored, pending, watching };
+}
+
+test("copilotFields posts page fields for a reads tab and ignores non-reads tabs or offline ApplAI", async () => {
+  const ok = copilotEnv();
+  await copilotFields(7, COPILOT_PAGE, ok.fetch, ok.chrome, ok.known);
+  assert.deepEqual(ok.posts(), [[`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
+  const locked = copilotEnv({ locks: { 7: LOCKED(42, false) } });
+  await copilotFields(7, COPILOT_PAGE, locked.fetch, locked.chrome, locked.known);
+  assert.deepEqual(locked.calls, []);
+  const down = copilotEnv({ postStatus: null });
+  await copilotFields(7, COPILOT_PAGE, down.fetch, down.chrome, down.known);
+});
+
+test("copilotSend posts fields then /sent on confirmation, read_error on read failure, and /unconfirmed otherwise", async () => {
+  const ok = copilotEnv({ confirmedAfter: true });
+  await ok.runSend({ fields: COPILOT_PAGE, readError: false });
+  assert.deepEqual(ok.posts(), [
+    [`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
+    [`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
+  ]);
+  assert.deepEqual(ok.stored, {});
+  const err = copilotEnv({ confirmedAfter: true });
+  await err.runSend({ fields: null, readError: true });
+  assert.deepEqual(err.posts(), [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ read_error: true }) }]]);
+  const unconf = copilotEnv({ confirmedAfter: false });
+  await unconf.runSend({ fields: COPILOT_PAGE, readError: false });
+  assert.deepEqual(unconf.posts(), [
+    [`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
+    [`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
+  ]);
+  const unconfErr = copilotEnv({ confirmedAfter: false });
+  await unconfErr.runSend({ fields: null, readError: true });
+  assert.deepEqual(unconfErr.posts(), [[`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: JSON.stringify({ read_error: true }) }]]);
+});
+
+test("copilotSend: a second click during the watch supersedes the first, which posts nothing stale", async () => {
+  const stale = [{ label: "Ville", value: "Lyon" }];
+  let release;
+  const paused = new Promise((r) => { release = r; });
+  const env = copilotEnv({ confirmedAfter: true, waitImpl: () => paused, locks: { 7: LOCKED(42, true) } });
+  const first = env.runSend({ fields: stale });
+  const second = env.runSend({ fields: COPILOT_PAGE });
+  release();
+  await Promise.all([first, second]);
+  const sent = env.posts().filter(([u]) => u.endsWith("/sent"));
+  assert.deepEqual(sent, [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
+  assert.equal(env.watching.size, 0);
+});
+
+test("copilotSend persists pending reports across restarts, flushes on retry, clears on 204/404/409, and deduplicates", async () => {
+  for (const status of [204, 404, 409]) {
+    const stored = {}, down = copilotEnv({ postStatus: null, stored });
+    await down.runSend({ fields: COPILOT_PAGE, readError: false });
+    assert.deepEqual(stored["copilot-send:42"], { path: "/sent", body: { fields: COPILOT_PAGE } });
+    const up = copilotEnv({ postStatus: status, stored, pending: new Map() });
+    await flushCopilotSends(up.fetch, up.chrome, up.pending, up.watching);
+    assert.deepEqual(up.posts(), [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
+    assert.deepEqual(stored, {}, `cleared after ${status}`);
+  }
+  let release;
+  const paused = new Promise((r) => { release = r; }), dup = copilotEnv({ confirmedAfter: false, waitImpl: () => paused });
+  const runs = [dup.runSend({ fields: COPILOT_PAGE }), dup.runSend({ fields: COPILOT_PAGE })];
+  release();
+  await Promise.all(runs);
+  assert.equal(dup.posts().filter(([u]) => u.endsWith("/unconfirmed")).length, 1);
+});
+
+test("worker rejects copilot messages from foreign senders or non-reads tabs and flushes pending reports on alarm", async () => {
+  const worker = await startWorker();
+  try {
+    const stored = { "send-locks": { 7: LOCKED(42, true), 8: LOCKED(43, false) }, "copilot-send:99": { path: "/sent", body: { fields: COPILOT_PAGE } } };
+    globalThis.chrome.storage.local.get = async (k) => (k === null ? structuredClone(stored) : { [k]: structuredClone(stored[k]) });
+    globalThis.chrome.storage.local.remove = async (k) => { delete stored[k]; };
+    const fieldsMsg = { type: "applai-copilot-fields", fields: COPILOT_PAGE };
+    const sendMsg = { type: "applai-copilot-send", fields: COPILOT_PAGE, readError: false, url: LEVER, beforeText: "Form" };
+    for (const sender of [{ id: "another-extension", tab: { id: 7 } }, { id: "applai-extension" }, { id: "applai-extension", tab: { id: 8 } }, { id: "applai-extension", tab: { id: 99 } }]) {
+      worker.listeners.message(fieldsMsg, sender);
+      worker.listeners.message(sendMsg, sender);
+    }
+    await worker.settle();
+    assert.deepEqual(worker.asked, []);
+    worker.listeners.message(fieldsMsg, { id: "applai-extension", tab: { id: 7 } });
+    await worker.settle();
+    assert.deepEqual(worker.asked, ["/api/browser/copilot/42/fields"]);
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    assert.ok(worker.asked.includes("/api/browser/copilot/99/sent"));
+    assert.equal("copilot-send:99" in stored, false);
   } finally { worker.done(); }
 });

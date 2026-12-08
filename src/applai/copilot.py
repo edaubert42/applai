@@ -46,7 +46,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.quota import QuotaFull, check_accept, check_company
 from applai.review import Decision, DecisionRequest, decide
-from applai.validation import APPLICATION_LEVEL, record_send_corrections
+from applai.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
 
 NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
@@ -317,11 +317,12 @@ def record_sent(
     if (app := _send_target(session, user_id, application_id)) is None:
         return False
     if fields is not None and not read_error:
-        app.copilot_fields = _merge_fields(app.copilot_fields, fields)
+        app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
+    unread = read_error or app.send_read_error is not None  # this read, or an earlier click's
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
-    shown = None if pages is None else [f for p in pages for f in p["fields"]]
+    shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
     compared = record_send_corrections(session, app, shown)
 
     def add(level: str, decision: str, correction: bool = False, **more: Any) -> None:
@@ -348,13 +349,17 @@ def record_sent(
 
 def mark_unconfirmed(
     session: Session, user_id: int, application_id: int, now: datetime,
-    fields: list[dict[str, Any]] | None = None,
+    fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
 ) -> None:  # fmt: skip
-    """Note that the candidate clicked send without seeing a confirmation; keeps state."""
+    """Note that the candidate clicked send without seeing a confirmation; keeps state. A failed
+    read keeps the pages read so far but marks them incomplete (send_read_error) until a later
+    send click reads the last page."""
     if (app := _send_target(session, user_id, application_id)) is None:
         return
-    if fields is not None:
-        app.copilot_fields = _merge_fields(app.copilot_fields, fields)
+    if read_error:
+        app.send_read_error = SEND_NOT_READ
+    elif fields is not None:
+        app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     app.copilot_send_unconfirmed_at = now
 
 

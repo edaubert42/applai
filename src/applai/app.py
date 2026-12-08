@@ -607,12 +607,16 @@ def copilot_sent(
 
 @api.post("/browser/copilot/{application_id}/unconfirmed", status_code=204)
 def copilot_unconfirmed(
-    application_id: int, session: _Session, request: Request, body: browser.SendDone | None = None
-) -> None:
+    application_id: int, session: _Session, request: Request,
+    body: browser.CopilotSend | None = None,
+) -> None:  # fmt: skip
     """Record an unconfirmed send click on a copilot application; keeps state."""
-    fields = browser.parse_shown(body.fields) if body is not None else None
+    read_error = body.read_error if body is not None else False
+    fields = None if body is None or read_error else browser.parse_shown(body.fields)
     now = browser.utc(request.app.state.clock())
-    _run_copilot(session, copilot.mark_unconfirmed, application_id, now, fields)
+    _run_copilot(
+        session, copilot.mark_unconfirmed, application_id, now, fields, read_error=read_error
+    )
 
 
 @api.post("/browser/copilot/{application_id}/by-hand", status_code=204)
