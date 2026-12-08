@@ -593,3 +593,24 @@ def test_an_english_page_is_detected_as_english(data_dir: Path):
 
     with _client(data_dir) as client:
         assert _window(client, act, html=ENGLISH_PAGE) == (True, False)
+
+
+def test_the_popup_header_shows_the_applai_icon(engine: Engine, data_dir: Path):
+    def act(page: Page, seen: Seen) -> int:
+        mark = page.locator("header img.mark")
+        mark.wait_for()
+        return mark.evaluate("img => img.decode().then(() => img.naturalWidth)")
+
+    with _client(data_dir) as client:
+        assert _window(client, act) > 0
+
+
+def test_every_icon_the_manifest_names_is_a_png_of_its_declared_size():
+    manifest = json.loads((EXTENSION / "manifest.json").read_text())
+    declared = [*manifest["icons"].items(), *manifest["action"]["default_icon"].items()]
+    assert declared
+    for size, name in declared:
+        head = (EXTENSION / name).read_bytes()[:24]
+        assert head[:8] == b"\x89PNG\r\n\x1a\n", name
+        width, height = int.from_bytes(head[16:20]), int.from_bytes(head[20:24])
+        assert (width, height) == (int(size), int(size)), name
