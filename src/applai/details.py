@@ -334,9 +334,8 @@ def download_logo(
     stem = slugify(company)
     if not stem:
         return None
-    cached = sorted(logos.glob(f"{stem}.*"))
-    if cached:
-        return cached[0].name
+    if cached := cached_logo(company, logos):
+        return cached
     for url in dict.fromkeys(candidates):
         try:
             response = http.get(url)
@@ -349,6 +348,13 @@ def download_logo(
             (logos / f"{stem}{IMAGE_TYPES[kind]}").write_bytes(response.content)
             return f"{stem}{IMAGE_TYPES[kind]}"
     return None
+
+
+def cached_logo(company: str, logos: Path) -> str | None:
+    """The company's logo file already in logos, if any."""
+    stem = slugify(company)
+    cached = sorted(logos.glob(f"{stem}.*")) if stem else []
+    return cached[0].name if cached else None
 
 
 class _Page(HTMLParser):
