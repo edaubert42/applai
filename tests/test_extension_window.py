@@ -506,6 +506,28 @@ def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_ta
     )
 
 
+def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_says_so(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "en")
+    folder = data_dir / "applications" / str(application_id)
+    folder.mkdir(parents=True)
+    (folder / "cv.pdf").write_bytes(b"%PDF-1.7 rendered for the offer")  # no plan: nothing attached
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_text("CV d'ApplAI").wait_for()
+        return {"headings": page.locator("h2").all_text_contents(),  # the style capitalises
+                "kind": page.locator(".file .kind").all_inner_texts(),
+                "voir": page.get_by_role("link", name="Voir").get_attribute("href")}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["headings"] == ["CV d'ApplAI"]
+    assert done["kind"] == ["CV non joint : le site garde le sien"]
+    assert done["voir"] == f"{APPLAI}/api/applications/{application_id}/files/cv"
+
+
 def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
     engine: Engine, data_dir: Path
 ):
