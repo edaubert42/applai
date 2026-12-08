@@ -893,6 +893,20 @@ test("two overlapping syncs: the frame an earlier run showed is hidden by the la
   assert.deepEqual([known.tabs, frames], [{ 7: LOCKED(3) }, ["showOverlay", "hideOverlay"]]);
 });
 
+test("two overlapping syncs: the frame an earlier run showed is hidden by the later run that no longer lists the tab", async () => {
+  const known = { tabs: null };
+  const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known });
+  let lists = 0, reads = 0;
+  const fetch = async (url) => (url === `${APPLAI}/api/browser/locks`
+    ? Response.json(lists++ === 0 ? [{ application_id: 3, tab_id: 7, set: true, working: true }] : [])
+    : new Response(null, { status: 204 }));
+  const origGet = locks.browser.storage.local.get;
+  locks.browser.storage.local.get = async (k) => (k === "send-locks" && reads++ === 1 ? new Promise((d) => setTimeout(() => d({}), 20)) : origGet(k));
+  await Promise.all([syncLocks(fetch, locks.browser, known), syncLocks(fetch, locks.browser, known)]);
+  const frames = locks.ran.filter(([, script]) => script.endsWith("Overlay")).map(([target, script]) => [target, script]);
+  assert.deepEqual(frames, [[{ tabId: 7 }, "showOverlay"], [{ tabId: 7 }, "hideOverlay"]]);
+});
+
 test("a new tab's blank page is locked once it loads a page: nothing runs nor is reported before", async () => {
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: "chrome://newtab/", status: "complete" }]);
   await locks.sync();
