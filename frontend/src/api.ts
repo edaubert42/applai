@@ -140,6 +140,8 @@ export interface Row {
   fast_apply_stopped: string | null;
   /** When copilot started on the open tab in Chrome (ADR 0014). */
   copilot_at: string | null;
+  /** When the candidate added it by hand: they apply themselves, no agent runs on it. */
+  by_hand_at: string | null;
   /** Sent outside ApplAI (« J’ai postulé » or « Déjà postulé »). */
   sent_outside: boolean;
   /** A send authorized: validated with it, the send is queued. */

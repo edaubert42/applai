@@ -45,7 +45,7 @@ SIGN_IN = (
     "<button>Connexion</button></form></main></body></html>"
 )
 PASTED = {
-    "title": "Stage – Data engineer (H/F)",
+    "title": "Stage - Data engineer (H/F)",
     "company": "Pivoine Analytics",
     "text": "You will build the data pipelines of our libraries, with your team and for them.",
 }
@@ -94,8 +94,9 @@ def _count(engine: Engine, model: type[Any]) -> int:
 def _offer(engine: Engine, url: str, state: str, application: str | None = None) -> list[int]:
     """The fictional Pivoine Analytics' offer at url, described, and its application's id."""
     with Session(engine) as session, session.begin():
+        about = "Pivoine Analytics aide les bibliothèques."
         offer = Offer(user_id=1, url=url, title="Data engineer", company="Pivoine Analytics",
-                      description="Pivoine Analytics aide les bibliothèques.", state=state)  # fmt: skip
+                      description=about, state=state)  # fmt: skip
         session.add(offer)
         session.flush()
         if application is None:

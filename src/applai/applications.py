@@ -135,7 +135,8 @@ class Row(BaseModel):
     fast_apply_stopped: str | None = None
     # Copilot (ADR 0014): when the candidate clicked in Chrome, in UTC.
     copilot_at: datetime | None = None
-    by_hand_at: datetime | None = None  # added by hand, in UTC: no agent runs on it (applai.by_hand)
+    # By hand (applai.by_hand): when the candidate added it, in UTC; no agent runs on it.
+    by_hand_at: datetime | None = None
     # Sent outside ApplAI (« J'ai postulé » or « Déjà postulé »).
     sent_outside: bool = False
     # A send authorized and not yet done or failed: validated with it, the send is queued.

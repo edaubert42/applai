@@ -112,6 +112,10 @@ _Avoid_: Express apply, one-click apply, quick apply
 The path where the candidate, on an offer open in Chrome, asks ApplAI to fill it there, edits it in the page and sends it themselves; what they changed is recorded as corrections.
 _Avoid_: Assistant mode, manual mode, autopilot
 
+**By hand** (« À la main »):
+The path where the candidate adds an offer by its URL to apply to it themselves, outside ApplAI, which only generates the texts; no agent runs on the application. Distinct from copilot, which fills the candidate's tab.
+_Avoid_: Self-apply, offline application
+
 **Autosend**:
 Sending without a send authorization, allowed only once the full-application level has autonomy.
 _Avoid_: Auto-apply

@@ -158,11 +158,19 @@ describe("the Applications dashboard", () => {
     const copilot = aRow({ id: 11, offer_id: 11, title: "Magasinier", state: "filled", copilot_at: "2026-12-04T09:30:00Z" });
     const express = aRow({ id: 12, offer_id: 12, title: "Agent de transit", state: "drafted", fast_apply_at: "2026-12-03T09:30:00Z" });
     const standard = aRow({ id: 13, offer_id: 13, title: "Chef de quai", state: "drafted" });
-    await openScreen(applicationsRoutes({ in_progress: [copilot, express, standard], sent: [notion, outside] }), language);
+    const byHand = aRow({
+      id: 14, offer_id: 14, title: "Préparateur de commandes", state: "sent", sent_outside: true,
+      by_hand_at: "2026-12-05T09:30:00Z",
+    });
+    await openScreen(
+      applicationsRoutes({ in_progress: [copilot, express, standard], sent: [notion, outside, byHand] }),
+      language,
+    );
 
     const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
     const pills = [
       words["applications.method.outside"],
+      words["applications.method.by_hand"],
       words["applications.method.copilot"],
       words["applications.fast_apply.mark"],
       words["applications.method.applai"],
@@ -175,6 +183,7 @@ describe("the Applications dashboard", () => {
     expect(shown("Magasinier")).toEqual([words["applications.method.copilot"]]);
     expect(shown("Agent de transit")).toEqual([words["applications.fast_apply.mark"]]);
     expect(shown("Chef de quai")).toEqual([words["applications.method.applai"]]);
+    expect(shown("Préparateur de commandes")).toEqual([words["applications.method.by_hand"]]);
   });
 
   it.each([

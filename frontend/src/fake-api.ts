@@ -105,6 +105,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     fast_apply_at: null,
     fast_apply_stopped: null,
     copilot_at: null,
+    by_hand_at: null,
     sent_outside: false,
     send_authorized: false,
     ...overrides,
