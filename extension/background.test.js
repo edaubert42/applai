@@ -141,6 +141,11 @@ test("a page redirected outside the offer's host or path is a failure, never its
   assert.equal(elsewhere[2][0], `${APPLAI}/api/browser/pages/7/failure`);
 });
 
+test("a page redirected to its own path with a slug added is the offer's HTML", async () => {
+  const slugged = await readRedirected(`${OFFER}-paris-stage`);
+  assert.equal(slugged[2][0], `${APPLAI}/api/browser/pages/7`);
+});
+
 const GOOGLE = "https://www.google.fr/search?q=data+engineer&ibp=htl%3Bjobs";
 const DRAWN = "<html>Postuler sur Lever</html>"; // the jobs Google's script draws, a fetch never sees
 
