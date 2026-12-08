@@ -1,0 +1,548 @@
+"""The extension's window (extension/popup.html, ADR 0014): on an offer page it shows the offer,
+the language and the photo, and starts copilot; after the click it shows where the application
+stands and the files that will be sent. The real popup runs in Chromium beside the real app on a
+real database (the fixtures of test_copilot_choices); only chrome.* is stubbed."""
+
+import json
+import mimetypes
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+from demo_profile import profile_without_cv_sources
+from fastapi.testclient import TestClient
+from playwright.sync_api import Page, Route
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
+from test_copilot import NO_COMPANY  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
+from test_copilot_choices import (  # type: ignore[import-not-found]
+    DRAFTED,
+    ENGLISH_PAGE,
+    FIELDS,
+    IDENTITY,
+    JUDGE_DOWN,
+    PAGE,
+    URL,
+    _application,  # pyright: ignore[reportPrivateUsage]
+    _client,  # pyright: ignore[reportPrivateUsage]
+    _draft,  # pyright: ignore[reportPrivateUsage]
+    _get,  # pyright: ignore[reportPrivateUsage]
+    _sources,  # pyright: ignore[reportPrivateUsage]
+    _tailored,  # pyright: ignore[reportPrivateUsage]
+)
+from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
+
+from applai.applications import FORM_FILLER
+from applai.cv import run_in_chromium
+from applai.database import open_database
+from applai.models import Application, Label, Offer
+
+EXTENSION = Path(__file__).parents[1] / "extension"
+APPLAI = "http://127.0.0.1:8000"
+TAB = 812
+START = "Remplir avec ApplAI"
+FORM_PAGE = "https://jobs.lever.co/brightlake/4f2a-data-engineer/apply"
+# chrome.* as the window uses it: the active tab (the test may move it), its page, session storage.
+STUB = """
+const kept = (key) => sessionStorage.getItem("s:" + key);
+globalThis.chrome = {
+  runtime: {getManifest: () => ({version: "9.9.9"})},
+  tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}]},
+  scripting: {executeScript: async () => [{result: sessionStorage.getItem("tabHtml") || %(html)s}]},
+  storage: {session: {
+    get: async (key) => (kept(key) === null ? {} : {[key]: JSON.parse(kept(key))}),
+    set: async (items) => Object.entries(items).forEach(
+      ([key, value]) => sessionStorage.setItem("s:" + key, JSON.stringify(value))),
+    remove: async (key) => sessionStorage.removeItem("s:" + key),
+  }},
+};
+"""
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    """The demo profile with its French and English CV sources, and the extension's id."""
+    rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
+    (tmp_path / "profile.yaml").write_text(f"{profile_without_cv_sources()}\n{rule}")
+    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    _sources(tmp_path, "fr", "en")
+    return tmp_path
+
+
+@pytest.fixture
+def engine(data_dir: Path) -> Iterator[Engine]:
+    engine = open_database(data_dir)
+    yield engine
+    engine.dispose()
+
+
+@dataclass
+class Seen:
+    """What the window asked ApplAI, in order, and the hosts it reached."""
+
+    calls: list[tuple[str, str, Any, int]] = field(default_factory=list[tuple[str, str, Any, int]])
+    hosts: set[str] = field(default_factory=set[str])
+
+    def posts(self, path: str) -> list[Any]:
+        return [body for method, p, body, _ in self.calls if (method, p) == ("POST", path)]
+
+
+def _window[T](
+    client: TestClient, act: Callable[[Page, Seen], T], url: str = URL, html: str = PAGE,
+    offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
+) -> T:  # fmt: skip
+    """Open the window on the tab at url showing html, as Chrome does: served at ApplAI's own
+    origin, its calls answered by the real app with the extension's Origin."""
+    seen = Seen()
+
+    def serve(route: Route) -> None:
+        request, parts = route.request, urlsplit(route.request.url)
+        seen.hosts.add(parts.netloc)
+        if parts.path.startswith("/__popup/"):
+            file = EXTENSION / parts.path.removeprefix("/__popup/")
+            kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            route.fulfill(body=file.read_bytes(), content_type=kind)
+        elif offline:
+            route.abort()
+        else:
+            headers = {"Origin": f"chrome-extension://{EXTENSION_ID}",
+                       "Content-Type": request.headers.get("content-type", "")}  # fmt: skip
+            answer = client.request(request.method, f"{parts.path}?{parts.query}",
+                                    content=request.post_data_buffer, headers=headers)  # fmt: skip
+            body = request.post_data
+            sent = json.loads(body) if body else None
+            seen.calls.append((request.method, parts.path, sent, answer.status_code))
+            content = edit(parts.path, answer.content) if edit else answer.content
+            route.fulfill(status=answer.status_code, body=content,
+                          content_type=answer.headers.get("content-type"))  # fmt: skip
+
+    def run(browser: Any) -> T:
+        context = browser.new_context(viewport={"width": 400, "height": 700})
+        try:
+            context.add_init_script(
+                script=STUB % {"tab": TAB, "url": json.dumps(url), "html": json.dumps(html)}
+            )
+            context.route(f"{APPLAI}/**", serve)
+            page = context.new_page()
+            page.goto(f"{APPLAI}/__popup/popup.html")
+            return act(page, seen)
+        finally:
+            context.close()
+
+    return run_in_chromium(run)
+
+
+def _steps(page: Page) -> list[tuple[str, str | None]]:
+    page.locator("ol.steps").wait_for()
+    return [(li.inner_text(), li.get_attribute("data-state"))
+            for li in page.locator("ol.steps li").all()]  # fmt: skip
+
+
+def _start(page: Page) -> None:
+    page.get_by_role("button", name=START).click()
+
+
+def _counts(engine: Engine) -> list[int]:
+    with Session(engine) as session:
+        return [session.scalar(select(func.count()).select_from(m)) or 0
+                for m in (Offer, Application, Label)]  # fmt: skip
+
+
+def _set(engine: Engine, application_id: int, **values: Any) -> None:
+    with Session(engine) as session, session.begin():
+        for name, value in values.items():
+            setattr(session.get_one(Application, application_id), name, value)
+
+
+def test_french_detected_english_chosen_the_click_sends_the_choices_the_tab_and_its_page(
+    engine: Engine, data_dir: Path
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name=START).wait_for()
+        before = {"french": page.get_by_label("Français").is_checked(),
+                  "english": page.get_by_label("English").is_checked(),
+                  "auto": page.get_by_label("Auto", exact=True).is_checked(),
+                  "note": page.get_by_text("Détectée dans l'offre").is_visible(),
+                  "card": page.locator(".offer").inner_text()}  # fmt: skip
+        calls_before = list(seen.calls)
+        page.get_by_label("English").check()
+        page.get_by_label("Avec").check()
+        _start(page)
+        page.locator("ol.steps").wait_for()
+        return {"before": before, "previewed": calls_before, "seen": seen}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    seen: Seen = done["seen"]
+    assert done["before"]["french"] and not done["before"]["english"]
+    assert done["before"]["auto"] and done["before"]["note"]
+    assert "Data engineer" in done["before"]["card"] and "Brightlake" in done["before"]["card"]
+    # The preview went first, with the page; nothing was created before the click.
+    assert [(m, p) for m, p, _, _ in done["previewed"]] == [
+        ("POST", "/api/browser/copilot/preview")
+    ]
+    assert seen.posts("/api/browser/copilot/preview")[0] == {"url": URL, "html": PAGE}
+    assert seen.posts("/api/browser/copilot") == [
+        {"url": URL, "html": PAGE, "tab_id": TAB, "language": "en", "photo": "with"}]  # fmt: skip
+    with Session(engine) as session:
+        application = session.scalars(select(Application)).one()
+    chosen = (application.copilot_language, application.copilot_photo, application.copilot_tab_id)
+    assert chosen == ("en", "with", TAB)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "url", "html", "title", "detail"),
+    [
+        ("sent", URL, PAGE, "Déjà envoyée", "Data engineer"),
+        ("validated", f"{URL}-analyst", PAGE, "Plus de place chez Brightlake",
+         "1 candidature sur 1 en 90 jours"),
+        ("dropped", URL, PAGE, "Remplissage impossible", "Candidature abandonnée le"),
+        (None, None, NO_COMPANY, "Remplissage impossible", "n'a pas trouvé l'entreprise"),
+    ],
+)  # fmt: skip
+def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
+    engine: Engine, data_dir: Path, earlier: str | None, url: str | None, html: str,
+    title: str, detail: str,
+):  # fmt: skip
+    (data_dir / "company_limits.yaml").write_text("- company: Brightlake\n  max: 1\n  days: 90\n")
+    if earlier is not None and url is not None:
+        _application(engine, IDENTITY, None, url=url, state=earlier)
+    before = _counts(engine)
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.locator(".refusal").wait_for()
+        return {"blocks": page.locator(".refusal").all_inner_texts(), "seen": seen,
+                "button": page.get_by_role("button", name=START).count()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act, html=html)
+
+    [block] = done["blocks"]
+    assert title in block and detail in block
+    assert done["button"] == 0
+    assert done["seen"].posts("/api/browser/copilot") == []  # no click, no way to click
+    assert _counts(engine) == before
+
+
+def test_a_click_refused_after_the_preview_shows_the_refusal_and_creates_nothing(
+    engine: Engine, data_dir: Path
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name=START).wait_for()
+        _application(engine, IDENTITY, None, url=URL, state="sent")  # sent meanwhile, elsewhere
+        before = _counts(engine)
+        _start(page)
+        page.locator(".refusal").wait_for()
+        return {"before": before, "block": page.locator(".refusal").inner_text(), "seen": seen,
+                "button": page.get_by_role("button", name=START).count()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert "Déjà envoyée" in done["block"] and done["button"] == 0
+    assert [c[3] for c in done["seen"].calls if c[1] == "/api/browser/copilot"] == [409]
+    assert _counts(engine) == done["before"]  # no second application, no label
+
+
+@pytest.mark.parametrize(
+    ("kept", "page", "greyed", "note", "chosen"),
+    [("fr", PAGE, "English", "Pas de CV en anglais", "Français"),
+     ("en", PAGE, "Français", "Pas de CV en français", "English")],
+)  # fmt: skip
+def test_a_language_with_no_cv_source_is_greyed_with_the_reason_and_cannot_be_chosen(
+    data_dir: Path, kept: str, page: str, greyed: str, note: str, chosen: str
+):
+    (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
+    _sources(data_dir, kept)
+
+    def act(window: Page, seen: Seen) -> dict[str, Any]:
+        window.get_by_role("button", name=START).wait_for()
+        return {"disabled": window.get_by_label(greyed).is_disabled(),
+                "note": window.get_by_text(note).is_visible(),
+                "checked": window.get_by_label(chosen).is_checked()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act, html=page)
+
+    assert done == {"disabled": True, "note": True, "checked": True}
+
+
+@pytest.mark.parametrize(
+    ("state", "values", "steps", "buttons"),
+    [
+        ("created", {}, ["running", "waiting", "waiting", "waiting"], []),
+        ("form_captured", {}, ["done", "running", "waiting", "waiting"], []),
+        ("answers_checked", {}, ["done", "done", "running", "waiting"], []),
+        ("filled", {}, ["done", "done", "done", "done"], []),
+        ("created", {"form_agent_error": "timeout"}, ["error", "waiting", "waiting", "waiting"],
+         ["Réessayer"]),
+        ("form_captured", {"draft_error": "no profile"}, ["done", "error", "waiting", "waiting"],
+         ["Réessayer"]),
+        ("answers_checked", {"fill_error": "timeout"}, ["done", "done", "error", "waiting"],
+         ["Réessayer", "Je finis à la main"]),
+    ],
+)  # fmt: skip
+def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_buttons(
+    engine: Engine, data_dir: Path, state: str, values: dict[str, Any], steps: list[str],
+    buttons: list[str],
+):  # fmt: skip
+    application_id = _application(engine, FIELDS, "fr", "auto", state=state)
+    _set(engine, application_id, **values)
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        shown = _steps(page)
+        return {"steps": shown, "buttons": page.locator("button").all_inner_texts(),
+                "sub": page.locator(".offer").inner_text()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert [text for text, _ in done["steps"]] == [
+        "Lecture du formulaire", "Rédaction", "Remplissage",
+        "Prêt : vérifie et envoie"]  # fmt: skip
+    assert [s for _, s in done["steps"]] == steps
+    assert done["buttons"] == buttons
+    assert "Français · Photo auto" in done["sub"]
+
+
+@pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
+def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
+    engine: Engine, data_dir: Path, action: str
+):
+    application_id = _application(engine, FIELDS, "fr", "auto", state="answers_checked")
+    _set(engine, application_id, fill_error="timeout")
+    before = _counts(engine)
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        _steps(page)
+        page.get_by_role("button", name=action).click()
+        page.get_by_text("Réessaie dans un instant").wait_for()
+        return {"steps": _steps(page), "seen": seen}
+
+    with (
+        _client(data_dir) as client,
+        client.app.state.watch.runner.lock(  # type: ignore[attr-defined]
+            FORM_FILLER, application_id=application_id
+        ),
+    ):
+        done = _window(client, act)
+
+    assert [s for _, s in done["steps"]] == ["done", "done", "error", "waiting"]
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error, application.copilot_by_hand_at) == (
+        "answers_checked", "timeout", None)  # fmt: skip
+    assert _counts(engine) == before
+
+
+def test_reessayer_starts_the_same_application_again_with_the_choices_it_was_started_with(
+    engine: Engine, data_dir: Path
+):
+    # No CV source, no letter field: the plan renders no PDF (Chromium is busy serving the window).
+    (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
+    application_id = _application(engine, IDENTITY, "en", "without", state="answers_checked")
+    _set(engine, application_id, fill_error="timeout")
+    before = _counts(engine)
+
+    def act(page: Page, seen: Seen) -> Any:
+        _steps(page)
+        page.get_by_role("button", name="Réessayer").click()
+        page.wait_for_timeout(500)
+        return seen.posts("/api/browser/copilot")
+
+    with _client(data_dir) as client:
+        [retry] = _window(client, act)
+
+    assert retry == {"url": URL, "html": PAGE, "tab_id": TAB, "language": "en", "photo": "without"}
+    assert _counts(engine) == before  # the same offer and application, nothing new
+
+
+def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishes(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "fr", "auto", state="answers_checked")
+    _set(engine, application_id, fill_error="timeout")
+
+    def act(page: Page, seen: Seen) -> list[str]:
+        _steps(page)
+        page.get_by_role("button", name="Je finis à la main").click()
+        page.get_by_text("Tu finis à la main").wait_for()
+        return page.locator("button").all_inner_texts()
+
+    with _client(data_dir) as client:
+        buttons = _window(client, act)
+
+    assert buttons == ["Réessayer"]
+    assert _get(engine, application_id).copilot_by_hand_at is not None
+
+
+def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    _set(engine, application_id, send_read_error="not_read",
+         copilot_send_unconfirmed_at=_get(engine, application_id).updated_at)  # fmt: skip
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        _steps(page)
+        shown = page.locator(".unconfirmed").inner_text()
+        page.get_by_role("button", name="Je l'ai envoyée").click()
+        page.get_by_text("Envoyée", exact=True).wait_for()
+        return {"shown": shown, "buttons": page.locator("button").all_inner_texts()}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert (
+        "Envoi non confirmé" in done["shown"] and "corrections n'ont pas été lues" in done["shown"]
+    )
+    assert done["buttons"] == []
+    application = _get(engine, application_id)
+    assert (application.state, application.copilot_send_unconfirmed_at) == ("sent", None)
+
+
+def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_tab(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "en")
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_text("Fichiers transmis").wait_for()
+        names = page.locator(".file .name").all_inner_texts()
+        with page.context.expect_page():
+            page.get_by_role("link", name="Voir").first.click()
+        for _ in range(20):  # the new tab asks for the PDF, which headless Chromium then downloads
+            if any(call[1].endswith("/files/cv") for call in seen.calls):
+                break
+            page.wait_for_timeout(100)
+        return {"names": names, "tabs": len(page.context.pages), "seen": seen}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["names"] == ["CV_Jeanne_Dupont.pdf", "Lettre_de_motivation_Jeanne_Dupont.pdf"]
+    assert done["tabs"] == 2  # the window's page and the new tab
+    [file] = [c for c in done["seen"].calls if c[1].endswith("/files/cv")]
+    assert (file[0], file[1], file[3]) == (
+        "GET",
+        f"/api/applications/{application_id}/files/cv",
+        200,
+    )
+
+
+def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "en")
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+
+    def longer(path: str, body: bytes) -> bytes:
+        if path != "/api/browser/copilot":
+            return body
+        status = json.loads(body)
+        for file in status["files"]:
+            file["name"] = "Lettre_de_motivation_" + "Jeanne_Dupont_" * 20 + ".pdf"
+        return json.dumps(status).encode()
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_text("Fichiers transmis").wait_for()
+        row = page.locator(".file").first
+        return {"row": row.bounding_box(), "voir": row.get_by_role("link").bounding_box(),
+                "cut": row.locator(".name").evaluate(
+                    "(e) => [getComputedStyle(e).textOverflow, e.scrollWidth > e.clientWidth]"),
+                "page": page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+                }  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act, edit=longer)
+
+    row, voir = done["row"], done["voir"]
+    assert voir["x"] + voir["width"] <= row["x"] + row["width"]
+    assert done["cut"] == ["ellipsis", True] and done["page"]
+
+
+def test_the_window_reopened_on_the_form_page_still_shows_the_application(
+    engine: Engine, data_dir: Path
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name=START).wait_for()
+        _start(page)
+        _steps(page)
+        # The filler took the tab to the form: another URL and page.
+        page.evaluate("(url) => sessionStorage.setItem('tabUrl', url)", FORM_PAGE)
+        page.evaluate("sessionStorage.setItem('tabHtml', '<form></form>')")
+        before = len(seen.calls)
+        page.reload()
+        return {"steps": _steps(page), "calls": seen.calls[before:],
+                "button": page.get_by_role("button", name=START).count()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert [s for _, s in done["steps"]] == ["running", "waiting", "waiting", "waiting"]
+    assert done["button"] == 0
+    assert [(m, p) for m, p, _, _ in done["calls"]] == [("GET", "/api/browser/copilot")]
+
+
+def test_applai_not_running_says_so_in_one_line_in_place_of_connecte(data_dir: Path):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_text("ApplAI ne tourne pas").wait_for()
+        return {"line": page.locator("header .state").inner_text(),
+                "button": page.get_by_role("button", name=START).count(),
+                "connected": page.get_by_text("Connecté").count()}  # fmt: skip
+
+    with _client(data_dir) as client:
+        done = _window(client, act, offline=True)
+
+    assert done == {"line": "ApplAI ne tourne pas", "button": 0, "connected": 0}
+
+
+def test_a_tab_that_is_not_a_web_page_says_to_open_an_offer_and_asks_nothing(data_dir: Path):
+    def act(page: Page, seen: Seen) -> list[str]:
+        page.get_by_text("Ouvre une offre").wait_for()
+        return [p for _, p, _, _ in seen.calls]
+
+    with _client(data_dir) as client:
+        assert _window(client, act, url="chrome://extensions") == []
+
+
+def test_the_window_uses_the_design_tokens_and_the_bundled_font_and_reaches_only_applai(
+    data_dir: Path,
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name=START).wait_for()
+        style = page.evaluate("""async () => {
+            await document.fonts.load('600 16px Figtree');
+            const of = (selector, name) => getComputedStyle(document.querySelector(selector))[name];
+            return {font: of('body', 'fontFamily'), body: of('body', 'backgroundColor'),
+                    card: of('.offer', 'backgroundColor'),
+                    main: of('button.start', 'backgroundColor'),
+                    loaded: document.fonts.check('600 16px Figtree'),
+                    faces: [...document.fonts].map((f) => f.status)};
+        }""")
+        return {"style": style, "hosts": seen.hosts}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    style = done["style"]
+    assert style["font"].startswith("Figtree") and style["loaded"] and style["faces"] == ["loaded"]
+    assert (style["body"], style["card"], style["main"]) == (
+        "rgb(28, 29, 34)",
+        "rgb(38, 40, 47)",
+        "rgb(26, 115, 232)",
+    )  # background, surface, primary
+    assert done["hosts"] == {"127.0.0.1:8000"}  # no CDN, no other site
+
+
+def test_an_english_page_is_detected_as_english(data_dir: Path):
+    def act(page: Page, seen: Seen) -> tuple[bool, bool]:
+        page.get_by_role("button", name=START).wait_for()
+        return page.get_by_label("English").is_checked(), page.get_by_label("Français").is_checked()
+
+    with _client(data_dir) as client:
+        assert _window(client, act, html=ENGLISH_PAGE) == (True, False)

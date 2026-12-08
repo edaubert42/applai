@@ -1,6 +1,7 @@
 """The extension's own tests, in JavaScript, run by Node's test runner: no npm package needed."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,3 +39,17 @@ def test_the_extension_may_read_a_form_a_board_hosts_itself():
         host = urlsplit(form).hostname or ""
         assert any(f".{host}".endswith(f".{allowed}") for allowed in hosts), form
         assert any(host == board or host.endswith(f".{board}") for board in BOARD_HOSTS), form
+
+
+def test_the_extensions_window_is_declared_and_reaches_no_site_but_applai():
+    extension = Path(__file__).parents[1] / "extension"
+    manifest = json.loads((extension / "manifest.json").read_text())
+    window = manifest["action"]["default_popup"]
+
+    sources = [
+        (extension / name).read_text() for name in (window, "popup.js", "popup.css", "figtree.css")
+    ]
+    assert window == "popup.html"
+    assert 'src="popup.js"' in sources[0] and 'href="figtree.css"' in sources[0]
+    urls = {url for text in sources for url in re.findall(r"https?://[^\s\"'`)<>]+", text)}
+    assert urls <= {"http://127.0.0.1:8000"}, urls  # no CDN, no font from the web
