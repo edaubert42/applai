@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -252,6 +252,70 @@ test("a matches page that does not load is reported, and none is read after it, 
   ]);
   assert.deepEqual(await readMatchesWith(() => 10, { url: null }), [[MATCHES_URL, ASKED]]);
   assert.deepEqual(await readMatchesWith(() => 10, { url: "https://www.google.com/search?q=x" }), [[MATCHES_URL, ASKED]]);
+});
+
+const GLASSDOOR = `${APPLAI}/api/browser/glassdoor`;
+const SEARCH = "https://www.glassdoor.fr/Search/results.htm?keyword=";
+
+// ApplAI asks for the companies in order, and answers each page posted with the next one.
+async function readGlassdoorWith(companies, { status } = {}) {
+  const calls = [];
+  const chrome = chromeWith(calls, { status });
+  chrome.scripting.executeScript = async ({ target, func }) =>
+    func === readHtml ? calls.push(["run", target]) && [{ result: "<html>results</html>" }] : [];
+  const next = () => {
+    const company = companies.shift() ?? null;
+    return Response.json({ company, url: company && SEARCH + company });
+  };
+  const fetch = async (address, init) => {
+    calls.push([address, init]);
+    return next();
+  };
+  await readGlassdoor(fetch, chrome, async () => {});
+  return plain(calls);
+}
+
+test("each company ApplAI asks for is read in an inactive tab, and its page is posted", async () => {
+  const calls = await readGlassdoorWith(["Acme", "Brume"]);
+
+  assert.deepEqual(calls.slice(0, 5), [
+    [GLASSDOOR, ASKED],
+    ["open", { url: `${SEARCH}Acme`, active: false }],
+    ["run", { tabId: 3 }],
+    ["close", 3],
+    [GLASSDOOR, { ...SENT, body: JSON.stringify({ company: "Acme", html: "<html>results</html>" }) }],
+  ]);
+  assert.deepEqual(opened(calls), [`${SEARCH}Acme`, `${SEARCH}Brume`]);
+});
+
+test("a Glassdoor tab that does not load is reported, and the page after it is the one ApplAI gives", async () => {
+  const calls = await readGlassdoorWith(["Acme"], { status: "loading" });
+
+  assert.deepEqual(calls.slice(-2), [
+    ["close", 3],
+    [GLASSDOOR, { ...SENT, body: JSON.stringify({ company: "Acme" }) }],
+  ]);
+});
+
+test("a search off Glassdoor is never opened, and ApplAI not running reads nothing", async () => {
+  const calls = [];
+  const chrome = chromeWith(calls);
+  const elsewhere = async () => Response.json({ company: "Acme", url: "https://www.google.com/search?q=Acme" });
+  await readGlassdoor(elsewhere, chrome, async () => {});
+  await readGlassdoor(async () => { throw new Error("down"); }, chrome, async () => {});
+
+  assert.deepEqual(opened(plain(calls)), []);
+});
+
+test("no more than 20 Glassdoor pages are read in a round, whatever ApplAI answers", async () => {
+  const calls = await readGlassdoorWith(Array.from({ length: 30 }, (_, n) => `Société${n}`));
+
+  assert.equal(opened(calls).length, 20);
+});
+
+test("the extension may read Glassdoor, and nothing else is new in its manifest", () => {
+  assert.ok(manifest.host_permissions.includes("https://*.glassdoor.fr/*"));
+  assert.deepEqual(manifest.permissions, ["alarms", "scripting", "storage", "tabGroups"]);
 });
 
 test("a page answering 200 without a redirect, or redirected within the offer's path, posts its HTML", async () => {
@@ -665,7 +729,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/apply-links",
+      "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/glassdoor", "/api/browser/apply-links",
       "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
   } finally { worker.done(); }

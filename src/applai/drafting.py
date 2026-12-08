@@ -10,9 +10,10 @@ with its draft_error. Only those facts reach the agent. A question no fact answe
 the facts do not say in place of sentences: it is stored with no text, missing, for the
 candidate to write (applai.correct). A short field (type text) is asked for its value
 alone; a message (a textarea labeled message) for a note to the company. The cover letter's
-body comes in 3 or 4 paragraphs of cited sentences, 300 words at most or refused the same
-way; code adds its greeting and sign-off, and a message's, which cite no fact, in the offer's
-language, or the one the candidate chose in the extension (copilot): that one Drafting
+body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words, or is
+refused the same way; it follows the candidate's base letter in its language, when the profile
+has one. Code adds its greeting and sign-off, and a message's, which cite no fact, in the
+offer's language, or the one the candidate chose in the extension (copilot): that one Drafting
 receives as an input, and writes in. Then the judge checks
 each sentence against its facts (applai.drafting_judge); its warnings are kept, never
 blocking. CV tailoring runs last (applai.cv_tailoring). An answer the candidate rejects is
@@ -62,10 +63,13 @@ DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
 DRAFTING_EFFORT: Effort = "high"
 QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
-LETTER_TOO_LONG = "letter_too_long"  # the outcome of a run whose letter code refused
+# The outcome of a run whose letter code refused for its structure; past runs have
+# letter_too_long, when a letter was refused only over 300 words.
+LETTER_STRUCTURE = "letter_structure"
 ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its field's max_chars
-LETTER_WORDS = 300  # at most, in the letter's body
-SHORT_LETTER_WORDS = 200  # at most, in a short cover letter's body
+LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
+LETTER_WORDS = (200, 250)  # from and to, in the letter's body
+SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
@@ -115,7 +119,9 @@ _FACT_ID: dict[str, Any] = {"type": "string", "pattern": r"^F[1-9][0-9]*$"}
 _SENTENCE = _object({"text": {"type": "string", "minLength": 1},
                      "facts": {"type": "array", "items": _FACT_ID, "minItems": 1}})  # fmt: skip
 _SENTENCES: dict[str, Any] = {"type": "array", "items": _SENTENCE, "minItems": 1}
-_PARAGRAPHS: dict[str, Any] = {"type": "array", "items": _SENTENCES, "minItems": 3, "maxItems": 4}
+# Their count is checked by code (letter_problem): a letter in other than LETTER_PARAGRAPHS is
+# refused as one of the wrong length, with its count, not as a run that failed its schema.
+_PARAGRAPHS: dict[str, Any] = {"type": "array", "items": _SENTENCES, "minItems": 1}
 _ANSWER: dict[str, Any] = {  # its sentences, or what the facts do not say
     "anyOf": [_SENTENCES, _object({"missing": {"type": "string", "minLength": 1}})]
 }
@@ -136,14 +142,24 @@ about the candidate you may rely on.
 - A question with "message": true is a note to the company: name the company, say in one or
   two sentences why this offer, cite at most 3 facts, 110 words at most in all, with no
   greeting and no closing line: they are added for you.
-- cover_letter, when asked: the letter's body as 3 to 4 paragraphs, each a list of
-  sentences, 300 words at most in all, that name the company at least once, with no
+- cover_letter, when asked: the letter's body as exactly 3 paragraphs, each a list of
+  sentences, 200 to 250 words in all, that name the company at least once, with no
   address, no greeting and no sign-off: they are added for you.
+  1. Vous: what draws the candidate to the company and its mission, in their own words,
+     without copying the offer.
+  2. Moi: one or two concrete projects and what was measured, not a list of tools.
+  3. Nous: what the candidate brings to the role, their interest restated, their
+     availability when a fact states it, and an invitation to talk.
+- base_letter, when given: the candidate's own cover letter, in the letter's language. Keep
+  its paragraphs where they fit the three parts above and adapt mostly the opening and the
+  end to this offer; where it does not fit them, the three parts win. It is not a fact:
+  each sentence taken from it still cites the facts it states, and a sentence no valid fact
+  from the fact list backs is not written.
 - rejected, when given: the candidate rejected your earlier text for that field, for the
   reason they give, or left remarks on passages and/or an instruction. Write it again,
   following every remark and instruction.
 - short, when given: write the cover_letter again as a shorter version, 150 to 200 words in
-  all, keeping 3 to 4 paragraphs, cited sentences, and no address, greeting or sign-off.
+  all, keeping its 3 paragraphs, cited sentences, and no address, greeting or sign-off.
 - writing_rules, when given: the candidate's writing rules, each with its passage and text.
   A rule from a past remark names the passage it was about; a rule with no passage holds for
   every text. Follow every rule, but a rule never allows a sentence without a valid fact
@@ -327,6 +343,7 @@ def drafting_spec(
     language: str | None = None,
 ) -> AgentSpec:
     """What the Drafting agent is sent: the offer, the fields to draft, the profile's parts,
+    the base letter in the letter's language when a letter is asked and the profile has one,
     any writing rules and recent edits, the text the candidate rejected, with their reason,
     when one field is drafted again, and the language the candidate chose, if any."""
     sent: dict[str, Any] = {
@@ -340,6 +357,11 @@ def drafting_spec(
     if letter is not None:
         sent["cover_letter"] = {"field": letter, "label": fields[letter]["label"]}
         output["cover_letter"] = _PARAGRAPHS
+        lang = offer_language(offer.get("title") or "", offer.get("description"), ("fr", "en"),
+                              language)  # as answer_text picks the letter's  # fmt: skip
+        base_letters = profile.base_letters
+        if base_letter := base_letters.fr if lang == "fr" else base_letters.en:
+            sent["base_letter"] = base_letter
     if rejected is not None:
         sent["rejected"] = rejected
     if short is not None:
@@ -489,7 +511,7 @@ def draft_items(
         drafted.append((letter, COVER_LETTER, paragraphed(result.output["cover_letter"])))
     _check_citations(database, run_id, [sentences for _, _, sentences in drafted], profile)
     if letter is not None:
-        _check_length(database, run_id, drafted[-1][2])
+        _check_structure(database, run_id, drafted[-1][2], LETTER_WORDS)
     texts = {i: (kind, sentences) for i, kind, sentences in drafted}
     rows: list[DraftAnswer] = []
     for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
@@ -542,13 +564,25 @@ def _check_citations(
             _refuse(database, run_id, INVALID_CITATION, problem)
 
 
-def _check_length(
-    database: Engine, run_id: int, letter: list[dict[str, Any]], max_words: int = LETTER_WORDS
+def letter_problem(
+    letter: list[dict[str, Any]], words: tuple[int, int] = LETTER_WORDS
+) -> str | None:
+    """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
+    paragraphs, of words words in all, from and to."""
+    if (paragraphs := len({s.get("paragraph", 0) for s in letter})) != LETTER_PARAGRAPHS:
+        return f"the cover letter has {paragraphs} paragraphs, not {LETTER_PARAGRAPHS}"
+    low, high = words
+    if not low <= (count := len(rendered(letter).split())) <= high:
+        return f"the cover letter has {count} words, not {low} to {high}"
+    return None
+
+
+def _check_structure(
+    database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
 ) -> None:
-    """Refuse the run if its letter's body is over max_words words."""
-    if (words := len(rendered(letter).split())) > max_words:
-        problem = f"the cover letter has {words} words, more than {max_words}"
-        _refuse(database, run_id, LETTER_TOO_LONG, problem)
+    """Refuse the run if its letter's body misses its structure (letter_problem)."""
+    if problem := letter_problem(letter, words):
+        _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
 def _check_chars(database: Engine, run_id: int, field: dict[str, Any], text: str) -> None:
@@ -657,7 +691,7 @@ def redraft_answer(
     )
     _check_citations(database, run_id, [sentences], profile)
     if is_letter:
-        _check_length(database, run_id, sentences)
+        _check_structure(database, run_id, sentences, LETTER_WORDS)
     kind = COVER_LETTER if is_letter else QUESTION
     text = answer_text(kind, fields[index], sentences, sent, profile, language)
     _check_chars(database, run_id, fields[index], text)  # a missing answer's is empty
@@ -688,11 +722,12 @@ def redraft_answer(
 def redraft_short_letter(
     runner: AgentRunner, database: Engine, answer_id: int, profile: Profile
 ) -> DraftAnswer:
-    """Draft a cover letter again in 150 to 200 words, and replace it, pending.
+    """Draft a cover letter again in 3 paragraphs of 150 to 200 words, and replace it, pending.
 
-    Refuses a short letter over SHORT_LETTER_WORDS words or with invalid citations; on any
-    failure the earlier letter, its status and its edited_text stay unchanged and no label is
-    recorded. Only the drafted text is sent to the agent (ADR 0008); the label keeps it.
+    Refuses a short letter of other than LETTER_PARAGRAPHS paragraphs, or outside
+    SHORT_LETTER_WORDS words, or with invalid citations; on any failure the earlier letter, its
+    status and its edited_text stay unchanged and no label is recorded. Only the drafted text is
+    sent to the agent (ADR 0008); the label keeps it.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)
@@ -719,7 +754,7 @@ def redraft_short_letter(
     run_id = _run_id(result.run_id)
     sentences = paragraphed(result.output["cover_letter"])
     _check_citations(database, run_id, [sentences], profile)
-    _check_length(database, run_id, sentences, SHORT_LETTER_WORDS)
+    _check_structure(database, run_id, sentences, SHORT_LETTER_WORDS)
     judged = DraftAnswer(sentences=sentences, kind=COVER_LETTER, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
                   sent["company"] or "")  # fmt: skip

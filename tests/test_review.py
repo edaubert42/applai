@@ -151,6 +151,7 @@ def test_a_card_has_the_triage_result_and_the_logo(engine: Engine, client: TestC
         "seen_at": "2026-11-01T08:30:00Z",
         "earlier_application": None,
         "quota": None,
+        "glassdoor": None,
         **CARD,
     }
 

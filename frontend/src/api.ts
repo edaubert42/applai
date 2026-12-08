@@ -72,6 +72,8 @@ export interface Card {
   earlier_application: { company: string; title: string; status: string; count: number } | null;
   /** The company's application quota (company_limits.yaml), none when it has no limit. */
   quota: Quota | null;
+  /** The company's Glassdoor rating and page, none when none was read. */
+  glassdoor: { rating: number; url: string } | null;
 }
 
 /** The places a limited company has left; next_free (a date, YYYY-MM-DD) is set when none is. */

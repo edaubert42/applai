@@ -10,6 +10,7 @@ import denylist
 import pii
 import pytest
 from conftest import build_once  # type: ignore[import-not-found]
+from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -52,7 +53,7 @@ def _draft(sent: dict[str, Any]) -> dict[str, Any]:
     sentence = _sentence(sent["offer"]["company"])  # so each application's judge input differs
     output: dict[str, Any] = {"answers": {str(q["field"]): [sentence] for q in sent["questions"]}}
     if "cover_letter" in sent:
-        output["cover_letter"] = [[sentence], [sentence], [sentence]]
+        output["cover_letter"] = padded([[sentence], [sentence], [sentence]])
     return output
 
 

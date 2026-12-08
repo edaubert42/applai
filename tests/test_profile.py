@@ -321,6 +321,22 @@ def test_the_demo_profile_names_its_cv_sources_and_its_photo_rule():
     assert profile.cv_photo_rule
 
 
+def test_a_base_letter_is_read_from_its_file_never_from_the_profile_and_refused_unreadable(
+    tmp_path: Path,
+):
+    _write(tmp_path, _edited(("base_letters",), {"fr": SECRET}))
+    assert "base_letters: read from letter/cover_letter_{lang}.md" in _refusal(tmp_path)
+    assert SECRET not in _refusal(tmp_path)
+    _write(tmp_path, profile_without_cv_sources())
+    (tmp_path / "letter").mkdir()
+    (tmp_path / "letter" / "cover_letter_en.md").write_bytes(SECRET.encode() + b"\xff")
+
+    refusal = _refusal(tmp_path)
+
+    assert "cover_letter_en.md: profile refused\n  cannot be read as UTF-8 text" in refusal
+    assert SECRET not in refusal
+
+
 def test_a_profile_that_cannot_be_read_is_refused_naming_the_file(tmp_path: Path):
     (tmp_path / "profile.yaml").mkdir()
 

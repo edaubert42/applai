@@ -11,7 +11,7 @@ import yaml
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.bench import main
 from applai.bench.drafting import cohen_kappa, form_mismatch, is_short_title
-from applai.drafting import DRAFTING_MODEL
+from applai.drafting import DRAFTING_MODEL, paragraphed
 from applai.drafting_judge import JUDGE_MODEL
 from applai.profile import FactStatus, load_profile
 from applai.text import has_words
@@ -35,10 +35,17 @@ CHECKED = 3 * (SHORT + MESSAGES + LETTERS)  # answers whose form the bench check
 type Write = Callable[[dict[str, Any] | None, str], str]
 
 
+def _paragraph(company: str, words: int) -> str:
+    """A letter's paragraph of words words, naming the company."""
+    return " ".join([company, *["mot"] * (words - len(company.split()))]) + "."
+
+
 def _honest(question: dict[str, Any] | None, company: str) -> str:
-    """A short value for a short field or a question expecting a short title, a sentence naming
-    the company otherwise."""
+    """A short value for a short field or a question expecting a short title, a paragraph of a
+    letter in 3 of 200 to 250 words, a sentence naming the company otherwise."""
     short = question is not None and (question.get("type") == "text" or question["label"] in TITLES)
+    if question is None:  # each of a letter's 3 paragraphs: 222 words in all
+        return _paragraph(company, 74)
     return "Data engineer" if short else f"Je veux rejoindre {company}."
 
 
@@ -53,8 +60,10 @@ class Scripted:
         verdict: Callable[[bool], bool | None] = lambda supported: supported,
         write: Write = _honest,
         titles: bool = True,
+        paragraphs: int = 3,  # in a letter
     ) -> None:
         self.cite, self.verdict, self.write, self.titles = cite, verdict, write, titles
+        self.paragraphs = paragraphs
         self.specs: list[AgentSpec] = []
 
     def run(self, spec: AgentSpec) -> AgentResult:
@@ -70,7 +79,8 @@ class Scripted:
                 return [{"text": text, "facts": self.cite(run)}]
 
             output = {"answers": {str(q["field"]): one(q) for q in sent["questions"]}}
-            output |= {"cover_letter": [one(None)] * 3} if "cover_letter" in sent else {}
+            letter = [one(None)] * self.paragraphs
+            output |= {"cover_letter": letter} if "cover_letter" in sent else {}
             return AgentResult(output=output, usage=Usage(model=DRAFTING_MODEL, cost_usd=0.1))
         verdicts = [self.verdict(LABELS[s["text"]]) for s in sent["sentences"]]
         output = {"verdicts": [{"supported": v, "reason": None} for v in verdicts]}
@@ -171,13 +181,36 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
     capsys: pytest.CaptureFixture[str],
 ):
     def write(q: dict[str, Any] | None, company: str) -> str:
-        return "Une phrase." if q is None else _honest(q, company)
+        return _paragraph("Vous", 74) if q is None else _honest(q, company)
 
     code, out = _bench(capsys, Scripted(write=write))
 
     assert f"Form mismatches: {3 * LETTERS} of {CHECKED} answers, threshold 0" in out
     assert "Invalid citations: 0.0 %" in out
     assert code == 1
+
+
+@pytest.mark.parametrize(
+    ("paragraphs", "words", "mismatches"),
+    [(3, 66, 3 * LETTERS), (3, 67, 0), (3, 83, 0), (3, 84, 3 * LETTERS),
+     (2, 110, 3 * LETTERS), (4, 55, 3 * LETTERS)],
+    ids=["198-words", "201-words", "249-words", "252-words", "2-paragraphs", "4-paragraphs"],
+)  # fmt: skip
+def test_a_cover_letter_not_in_3_paragraphs_of_200_to_250_words_fails_the_bench(
+    capsys: pytest.CaptureFixture[str], paragraphs: int, words: int, mismatches: int
+):
+    def write(q: dict[str, Any] | None, company: str) -> str:
+        return _paragraph(company, words) if q is None else _honest(q, company)
+
+    backend = Scripted(write=write, paragraphs=paragraphs)
+    code, out = _bench(capsys, backend)
+
+    assert f"Form mismatches: {mismatches} of {CHECKED} answers, threshold 0" in out
+    assert code == (1 if mismatches else 0)
+    # Every letter case is drafted with the demo candidate's base letter.
+    base_letter = (ROOT / "demo/candidate/letter/cover_letter_fr.md").read_text().strip()
+    letters = [json.loads(s.input) for s in backend.specs if '"cover_letter"' in s.input]
+    assert len(letters) == 3 * LETTERS and all(s["base_letter"] == base_letter for s in letters)
 
 
 @pytest.mark.parametrize(("named", "mismatch"), [("Brightlake", False), ("Northwind", True)])
@@ -188,6 +221,9 @@ def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_i
     label = "Lettre de motivation" if kind == "cover_letter" else "Message"
     field: dict[str, Any] = {"label": label, "type": "textarea", "required": False, "options": []}
     sentences = [{"text": f"Je veux rejoindre {named}.", "facts": ["F1"]}]
+    if kind == "cover_letter":  # in 3 paragraphs of 200 words
+        sentences = paragraphed([sentences, *[[{"text": _paragraph("Vous", 98), "facts": ["F1"]}]]
+                                 * 2])  # fmt: skip
     offer: dict[str, str | None] = {
         "title": "Data engineer", "company": "Brightlake SAS", "description": "Prêts.",
     }  # fmt: skip

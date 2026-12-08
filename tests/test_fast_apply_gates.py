@@ -13,6 +13,7 @@ import httpx2
 import pytest
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from letters import padded
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
@@ -202,9 +203,9 @@ def test_a_letter_naming_the_company_without_its_legal_form_passes_the_answers_g
     application_id = _fast_applying(engine, "form_captured", form_fields=[*IDENTITY, letter])
     with Session(engine) as session, session.begin():
         session.execute(update(Offer).values(company="Brightlake SAS"))
-    body = [[{"text": f"Le suivi des prêts chez {named} m'intéresse.", "facts": ["F1"]}],
+    body = padded([[{"text": f"Le suivi des prêts chez {named} m'intéresse.", "facts": ["F1"]}],
             [{"text": ANSWER, "facts": ["F3"]}],
-            [{"text": "Parlons-en.", "facts": ["F1"]}]]  # fmt: skip
+            [{"text": "Parlons-en.", "facts": ["F1"]}]])  # fmt: skip
     verdicts = _result({"verdicts": [{"supported": True, "reason": None}] * 3})
     runner = AgentRunner(FakeBackend([_result({"answers": {}, "cover_letter": body}), verdicts]))
 

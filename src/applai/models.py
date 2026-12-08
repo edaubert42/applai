@@ -125,6 +125,25 @@ class MailRead(Base):
     read_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 
+class CompanyRating(Base):
+    """A company's Glassdoor rating, kept once per company (applai.glassdoor).
+
+    names are the folded names the company goes by (applai.notion.company_names). The rating and
+    its page are none when Glassdoor has no such company; due_at is when it is read again.
+    """
+
+    __tablename__ = "company_ratings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    company: Mapped[str]  # as the first offer wrote it
+    names: Mapped[list[str]] = mapped_column(JSON)
+    rating: Mapped[float | None]
+    url: Mapped[str | None]
+    read_at: Mapped[datetime]  # the last time it was asked, read or not
+    due_at: Mapped[datetime]
+
+
 class LinkedInRead(Base):
     """One call to get_job_details on the candidate's LinkedIn MCP server (applai.linkedin).
 
