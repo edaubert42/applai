@@ -36,8 +36,8 @@ from applai.details import PageError, describe_offer, on_linkedin, read_by_exten
 from applai.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
 from applai.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState, Scan
-from applai.orchestrator import TransitionError
-from applai.profile import ProfileError, load_profile
+from applai.orchestrator import StaleStateError, TransitionError
+from applai.profile import Profile, ProfileError, load_profile
 from applai.screening import rescreen_waiting, screen_offer
 from applai.triage import TriageError, triage_offer
 
@@ -144,25 +144,8 @@ def run_scan(
     for offer_id in _offers(engine, OfferState.NEW, user_id):
         if stopped():
             return found
-        with Session(engine) as session:
-            offer = session.get_one(Offer, offer_id)
-            try:
-                url = offer.url  # LinkedIn's and the extension's have their own readers
-                if screen_offer(session, offer, profile) is None and not (
-                    on_linkedin(url) or read_by_extension(url)
-                ):
-                    if offer.source:
-                        report(offer.source)
-                    describe_offer(session, offer, data_dir, watch.http)
-            except PageError as error:  # recorded on the offer too: committed below
-                found.errors.append(f"Offer {offer_id}: its page was not read: {error}.")
-            except Exception as error:
-                session.rollback()
-                found.errors.append(f"Offer {offer_id} was not screened nor read: {_plain(error)}.")
-            session.commit()
-            read = offer.state == OfferState.DESCRIBED
-        if read:  # triaged at once, so a stop keeps the triage of every offer read
-            triage(offer_id)
+        if read_new_offer(engine, data_dir, watch, profile, offer_id, found.errors, report):
+            triage(offer_id)  # at once, so a stop keeps the triage of every offer read
     if stopped():
         return found
     sleep = _cancellable_sleep(watch.sleep, cancel)
@@ -179,6 +162,41 @@ def run_scan(
 
 def _ignore_service(_service: str) -> None:
     pass
+
+
+def read_new_offer(
+    engine: Engine,
+    data_dir: Path,
+    watch: Watch,
+    profile: Profile,
+    offer_id: int,
+    errors: list[str],
+    report: ServiceReport = _ignore_service,
+) -> bool:
+    """Screen a new offer and read its page, except LinkedIn's and the extension's, which have
+    their own readers; whether it is now described. A failure goes to errors, the offer staying
+    new for the next scan; an offer another reader took meanwhile (applai.browser) is left to it."""
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        if offer.state != OfferState.NEW:
+            return False
+        try:
+            url = offer.url
+            if screen_offer(session, offer, profile) is None and not (
+                on_linkedin(url) or read_by_extension(url)
+            ):
+                if offer.source:
+                    report(offer.source)
+                describe_offer(session, offer, data_dir, watch.http)
+        except StaleStateError:
+            return False  # rolled back as the session closes
+        except PageError as error:  # recorded on the offer too: committed below
+            errors.append(f"Offer {offer_id}: its page was not read: {error}.")
+        except Exception as error:
+            session.rollback()
+            errors.append(f"Offer {offer_id} was not screened nor read: {_plain(error)}.")
+        session.commit()
+        return offer.state == OfferState.DESCRIBED
 
 
 def _never_stop() -> bool:
@@ -446,7 +464,8 @@ class Scanner:
             with Session(self._engine) as session:
                 scan = session.get_one(Scan, scan_id)
                 scan.finished_at = _utc(self._clock())
-                scan.new_offers, scan.errors = found.new_offers, found.errors
+                scan.new_offers = found.new_offers  # and the errors written meanwhile stay
+                scan.errors = [*scan.errors, *found.errors]  # (applai.browser)
                 session.commit()
         finally:
             self._linkedin = None

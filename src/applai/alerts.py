@@ -32,7 +32,7 @@ SITE_NAMES = {
 # Sources whose links are click-tracking redirects: the offer is where they lead.
 REDIRECTED = {"alert_wttj", "alert_hellowork", "alert_jobteaser", "alert_google"}
 
-_VOID = {
+VOID_TAGS = {  # elements with no end tag
     "area",
     "base",
     "br",
@@ -93,7 +93,7 @@ class _Cards(HTMLParser):
             self.cards.append(_Card())
         elif not self._open:
             return
-        elif tag in _VOID:
+        elif tag in VOID_TAGS:
             if tag == "img" and attributes.get("src"):
                 self.cards[-1].images.append(attributes["src"])
             return
