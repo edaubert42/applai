@@ -19,6 +19,7 @@ from test_form_filler import profile as profile  # type: ignore[import-not-found
 
 from applai import form_reader
 from applai.applications import FORM_FILLER
+from applai.chrome import STATE
 
 TAB, TAB2, NOON = ct.TAB, ct.TAB2, ct.NOON
 LOCKS = "/api/browser/locks"
@@ -51,7 +52,7 @@ def _row(url: str, aid: int) -> dict[str, Any]:
 
 
 def _leaves_in_run(seen: dict[str, Any], url: str, settings: Path) -> None:
-    aid = int(json.loads((settings.parent / "chrome-hook-state.json").read_text())["application_id"])
+    aid = int(json.loads((settings.parent / STATE).read_text())["application_id"])
     seen["lock"] = _lock_of(url, aid)
     seen["left"], seen["again"] = _left(url, aid), _left(url, aid)
     seen["stopped"] = _stopped(settings)
@@ -129,10 +130,10 @@ def test_copilot_tab_leaving_the_site_during_capture_stops_it_and_retry_reads_th
 def test_a_left_site_report_counts_only_while_an_agent_works_in_a_copilot_tab(
     tmp_path: Path, engine: Engine
 ) -> None:
-    locked = {"state": "answers_checked", "lock_set_at": NOON.replace(tzinfo=None)}
-    copilot = fr._application(engine, copilot_at=NOON.replace(tzinfo=None), copilot_tab_id=TAB,
-                              lock_tab=TAB, **locked)  # fmt: skip
-    plain = fr._application(engine, lock_tab=TAB2, **locked)
+    noon = NOON.replace(tzinfo=None)
+    copilot = fr._application(engine, state="answers_checked", lock_set_at=noon, lock_tab=TAB,
+                              copilot_at=noon, copilot_tab_id=TAB)  # fmt: skip
+    plain = fr._application(engine, state="answers_checked", lock_set_at=noon, lock_tab=TAB2)
     with TestClient(fr._app(tmp_path, fr.Chrome()), base_url="http://127.0.0.1") as client:
         listed = client.get(LOCKS, headers=fr.EXTENSION).json()
 

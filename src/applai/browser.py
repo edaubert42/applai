@@ -49,8 +49,9 @@ state, and the hook stops the agent. While form_reader or form_filler works in a
 application's tab, GET /locks gives its hosts (applai.chrome.allowed_hosts); the extension
 reports the tab leaving them as a failure with reason left_site, which ends the lock as one
 failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
-the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed, and sends as any other;
-a validated form the agent is asked to fill again is locked again, in its new tab.
+the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
+and sends as any other; a validated form the agent is asked to fill again is locked again, in
+its new tab.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -75,7 +76,6 @@ from starlette.datastructures import State
 from applai import closed, details, fast_apply, filling, form_reader, notion, reread, validation
 from applai.agents import AgentRunner, AlreadyRunning
 from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
-from applai.chrome import allowed_hosts
 from applai.capture import (
     GOOGLE_WAITING,
     MAX_FIELDS,
@@ -87,6 +87,7 @@ from applai.capture import (
     landed,
     linkedin_apply_url,
 )
+from applai.chrome import allowed_hosts
 from applai.details import (
     MAX_PAGE_FAILURES,
     PageError,
