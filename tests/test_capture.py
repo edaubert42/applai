@@ -782,6 +782,46 @@ def test_a_linkedin_apply_link_that_redirects_is_stored_as_the_final_url(
     assert _form_url(engine, application_id) == (GREENHOUSE, None)
 
 
+WTTJ_JOB = "https://www.welcometothejungle.com/fr/companies/brindille-logistique/jobs/chef-de-quai"
+
+
+def test_a_linkedin_apply_link_landing_on_a_welcome_to_the_jungle_offer_is_stored_as_its_apply_page(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    application_id = _linkedin(engine, client, tmp_path)
+    redirects[GO], pages[WTTJ_JOB] = WTTJ_JOB, "<html></html>"
+
+    assert _post(client, application_id, _apply(GO)) == 204
+
+    assert _form_url(engine, application_id) == (f"{WTTJ_JOB}/apply", None)
+
+
+@pytest.mark.parametrize("landing", [f"{WTTJ_JOB}/apply", f"{WTTJ_JOB}/apply/"])
+def test_a_pasted_url_landing_on_a_welcome_to_the_jungle_apply_page_is_kept(
+    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str],
+    landing: str,
+):  # fmt: skip
+    application_id = _accept(engine, client, BOARD)
+    redirects[GO], pages[landing] = landing, "<html></html>"
+
+    assert _paste(client, application_id, GO).status_code == 200
+
+    assert _form_url(engine, application_id) == (landing, None)
+
+
+def test_a_pasted_url_landing_on_another_site_s_form_from_welcome_to_the_jungle_keeps_it(
+    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str]
+):
+    application_id = _accept(engine, client, BOARD)
+    redirects[GO], pages[BRIGHTLAKE] = BRIGHTLAKE, "<html></html>"
+    pages[WTTJ_JOB] = f'<a href="{BRIGHTLAKE}">Postuler</a>'
+
+    assert _paste(client, application_id, GO).status_code == 200
+
+    assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
+
+
 def test_a_jobteaser_apply_link_that_redirects_is_stored_as_the_final_url(
     engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
     redirects: dict[str, str],

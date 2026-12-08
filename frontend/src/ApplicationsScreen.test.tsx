@@ -1267,6 +1267,35 @@ describe("the form read in Chrome that failed or stopped", () => {
     expect(rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] })).toBeTruthy(); // it can go on
   });
 
+  it("shows the field to paste a form URL on a row whose form the reader did not find, and a paste reads again", async () => {
+    const reason = "Postuler n'ouvre aucun formulaire";
+    const lever = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
+    const page = "https://www.welcometothejungle.com/fr/companies/brindille-logistique/jobs/chef-de-quai";
+    const row = failed({ form_url: page, form_url_error: null, form_agent_error: "form_agent_failed", form_agent_reason: reason, cause: { code: "closed", count: null } });
+    const calls = await openBoard({
+      ...applicationsRoutes({ in_progress: [row] }),
+      "PUT /api/applications/4/form-url": { form_url: lever, form_url_error: null },
+    });
+    const card = rowOf("Agent de quai");
+
+    expect(card.getByText(reason)).toBeTruthy();
+    fireEvent.change(card.getByLabelText(fr["applications.form_url.label"]), { target: { value: lever } });
+    fireEvent.click(card.getByRole("button", { name: fr["applications.form_url.save"] }));
+
+    expect((await card.findByRole("link", { name: fr["applications.form"] })).getAttribute("href")).toBe(lever);
+    expect(card.queryByText(reason)).toBeNull(); // the line goes once the URL is saved
+    expect(calls.filter((call) => call.method === "PUT")).toEqual([
+      { method: "PUT", path: "/api/applications/4/form-url", body: { url: lever } },
+    ]);
+  });
+
+  it("offers no field to paste a form URL on a row whose offer the site closed", async () => {
+    const row = failed({ form_agent_error: "form_agent_failed", form_agent_reason: "La page dit que l'offre est fermée", offer_closed: true, cause: { code: "closed", count: null } });
+    await openBoard(applicationsRoutes({ in_progress: [row] }));
+
+    expect(rowOf("Agent de quai").queryByLabelText(fr["applications.form_url.label"])).toBeNull();
+  });
+
   it("offers no Retry on a row whose offer the site closed", async () => {
     const row = failed({ form_agent_error: "form_agent_failed", form_agent_reason: "La page dit que l'offre est fermée", offer_closed: true, cause: { code: "closed", count: null } });
     await openBoard(applicationsRoutes({ in_progress: [row] }));

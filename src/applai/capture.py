@@ -65,6 +65,8 @@ WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING, GOOGLE_WAITING)
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
 WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
 _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
+WTTJ_HOSTS = ("welcometothejungle.com", "www.welcometothejungle.com")
+_WTTJ_JOB = re.compile(r"/[a-z]{2}/companies/[^/]+/jobs/[^/]+/?")  # a job's page, not its /apply
 
 
 MAX_LABEL, MAX_OPTIONS, MAX_FIELDS = 1000, 500, 500  # as extension/forms.js keeps them
@@ -329,7 +331,8 @@ def landed(url: str, http: httpx2.Client | None) -> str:
     """The URL a form's url lands on after its HTTP redirects, followed with a GET, as form_url
     does; url itself when it is on an ATS (a Workday or other ATS page may redirect to its
     sign-in), when it did not redirect, when the GET fails, or without http. Redirects done by
-    JavaScript are not followed. The extension judges the URL stored, not the one given."""
+    JavaScript are not followed. The extension judges the URL stored, not the one given. A
+    redirect that ends on a Welcome to the Jungle job page lands on its apply page (_wttj_apply)."""
     if http is None or on_ats(url):
         return url
     try:
@@ -340,7 +343,16 @@ def landed(url: str, http: httpx2.Client | None) -> str:
     if not response.history:
         return url
     final = str(response.url)
-    return _manually(final) if urlsplit(final).scheme in ("http", "https") else url
+    return _wttj_apply(_manually(final)) if urlsplit(final).scheme in ("http", "https") else url
+
+
+def _wttj_apply(url: str) -> str:
+    """A Welcome to the Jungle job page's apply page (the page's URL followed by /apply), where
+    its form is; any other URL, the apply page itself among them, as given."""
+    parts = urlsplit(url)
+    if (parts.hostname or "") not in WTTJ_HOSTS or not _WTTJ_JOB.fullmatch(parts.path):
+        return url
+    return urlunsplit(parts._replace(path=f"{parts.path.rstrip('/')}/apply"))
 
 
 def _manually(url: str) -> str:

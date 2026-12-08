@@ -305,7 +305,11 @@ function ApplicationRow({
   const next = !notionOnly && row.state ? lookup(`applications.next.${row.state}`) : undefined;
   const showsNext = !hasError && !row.running && next !== undefined; // its "À vous : …" says whose turn
   // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
-  const canPaste = id !== null && row.state === "created" && (cause === null || cause === "no_form" || cause === "step_failed");
+  // The reader's reason closes a row too (no form behind « Postuler »): only an offer the site closed is final.
+  const canPaste =
+    id !== null &&
+    row.state === "created" &&
+    (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
