@@ -85,6 +85,7 @@ class Details:
     years_required: int | None = None
     logos: tuple[str, ...] = ()
     closed: bool = False  # the posting ended (validThrough) or the page says it is closed
+    sign_in: bool = False  # no posting, and a password field outside header, nav and footer
 
 
 @dataclass
@@ -218,7 +219,9 @@ def read_page(html: str) -> Details:
     if posting is None:
         text = page.text()
         logos = (*page.og_images, *page.icons)
-        return Details(text, title=title, logos=logos, closed=_closed(text, None))
+        return Details(
+            text, title=title, logos=logos, closed=_closed(text, None), sign_in=page.password
+        )
     organization = posting.get("hiringOrganization")
     logo = _at(organization, "logo")
     location_type = posting.get("jobLocationType")
@@ -313,6 +316,8 @@ def _parse(url: str, html: str) -> tuple[str, Details]:
         raise PageError("the page has no text")
     if is_consent_wall(details.description):
         raise PageError("Google's consent page, not the offer")
+    if details.sign_in:
+        raise PageError("a sign-in page, not the offer")
     return url, details
 
 
@@ -357,6 +362,7 @@ class _Page(HTMLParser):
         self.icons: list[str] = []
         self.og_title = ""
         self.title = ""  # the <title> tag's text
+        self.password = False  # a password field outside the skipped tags: a sign-in page
         self._all: list[str] = []
         self._main: list[str] = []
         self._skipped = self._in_main = 0
@@ -386,6 +392,8 @@ class _Page(HTMLParser):
             self.og_title = self.og_title or " ".join(values.get("content", "").split())
         elif tag == "link" and "icon" in values.get("rel", "").lower().split():
             self.icons += filter(None, [values.get("href")])
+        elif tag == "input" and values.get("type", "").lower() == "password":
+            self.password = self.password or not self._skipped
         # The first one only: an <svg> of the page has its own titles.
         self._in_title = self._in_title or (tag == "title" and not self.title.strip())
         self._skipped += tag in _SKIPPED

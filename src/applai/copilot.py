@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.by_hand import BY_HAND
 from applai.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.cv import Lang, offer_language
 from applai.cv_tailoring import UNTAILORED
@@ -473,6 +474,8 @@ def _taken(
     application = applications.get(offer.id) if offer else None
     if application is not None and application.state == ApplicationState.DROPPED:
         raise Refused(409, f"Candidature abandonnée le {_dropped_on(session, application)}.")
+    if application is not None and application.by_hand_at is not None:
+        raise Refused(409, BY_HAND)  # the candidate applies to it themselves (applai.by_hand)
     return application
 
 

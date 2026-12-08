@@ -135,12 +135,13 @@ class Row(BaseModel):
     fast_apply_stopped: str | None = None
     # Copilot (ADR 0014): when the candidate clicked in Chrome, in UTC.
     copilot_at: datetime | None = None
+    by_hand_at: datetime | None = None  # added by hand, in UTC: no agent runs on it (applai.by_hand)
     # Sent outside ApplAI (« J'ai postulé » or « Déjà postulé »).
     sent_outside: bool = False
     # A send authorized and not yet done or failed: validated with it, the send is queued.
     send_authorized: bool = False
 
-    @field_serializer("changed_at", "fast_apply_at", "copilot_at")
+    @field_serializer("changed_at", "fast_apply_at", "copilot_at", "by_hand_at")
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -320,6 +321,7 @@ def board(
                 fast_apply_at=application.fast_apply_at,
                 fast_apply_stopped=application.fast_apply_stopped,
                 copilot_at=application.copilot_at,
+                by_hand_at=application.by_hand_at,
                 sent_outside=application.id in sent_outside,
                 send_authorized=application.send_authorized_at is not None,
             ),
