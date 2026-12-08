@@ -47,7 +47,7 @@ from applai.bench.triage import DEMO_DIR, BenchError
 from applai.correct import AnswerDecision, AnswerRequest
 from applai.cv import CvError
 from applai.database import open_database
-from applai.drafting import DraftingError, draft_application
+from applai.drafting import AnswerStatus, DraftingError, draft_application
 from applai.filling import CV_PDF, LETTER_PDF, FillingError, Slot, write_cv
 from applai.models import LOCAL_USER_ID, Application, CvChange, DraftAnswer, Offer, OfferState
 from applai.orchestrator import Actor, ApplicationState, move
@@ -170,7 +170,9 @@ def _send_first(database: Engine, data_dir: Path, checked: list[int]) -> list[st
 
 def _check_answers(session: Session, application_id: int) -> None:
     accept = AnswerRequest(decision=AnswerDecision.ACCEPT)
-    answers = select(DraftAnswer.id).where(DraftAnswer.application_id == application_id)
+    # an optional answer Drafting cleared is already resolved, and accepting it is refused
+    answers = select(DraftAnswer.id).where(DraftAnswer.application_id == application_id,
+                                           DraftAnswer.status != AnswerStatus.CLEARED)  # fmt: skip
     for answer_id in session.scalars(answers).all():
         correct.decide(session, LOCAL_USER_ID, application_id, answer_id, accept)
     changes = select(CvChange.id).where(CvChange.application_id == application_id)
