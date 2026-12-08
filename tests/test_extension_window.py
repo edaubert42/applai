@@ -248,6 +248,30 @@ def test_a_click_refused_after_the_preview_shows_the_refusal_and_creates_nothing
     assert _counts(engine) == done["before"]  # no second application, no label
 
 
+def test_a_start_that_cannot_reach_applai_says_so_and_the_button_starts_it_again(
+    engine: Engine, data_dir: Path
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        button = page.get_by_role("button", name=START)
+        button.wait_for()
+        before = _counts(engine)
+        page.route(f"{APPLAI}/api/browser/copilot", lambda route: route.abort())  # ApplAI went away
+        _start(page)
+        page.get_by_text("ApplAI ne tourne pas").wait_for()
+        failed = {"enabled": button.is_enabled(), "counts": _counts(engine)}
+        page.unroute(f"{APPLAI}/api/browser/copilot")
+        _start(page)
+        return {"before": before, "failed": failed, "steps": _steps(page), "seen": seen}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["failed"] == {"enabled": True, "counts": done["before"]}
+    assert len(done["seen"].posts("/api/browser/copilot")) == 1  # the retry, sent once
+    assert done["steps"][0][1] in ("running", "done")
+    assert _counts(engine)[1] == done["before"][1] + 1  # one application, not two
+
+
 @pytest.mark.parametrize(
     ("kept", "page", "greyed", "note", "chosen"),
     [("fr", PAGE, "English", "Pas de CV en anglais", "Français"),

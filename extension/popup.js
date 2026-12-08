@@ -107,7 +107,10 @@ function form(tab, card, preview, key) {
     start.disabled = true;
     const body = { url: tab.url, html: tab.html, tab_id: tab.id, language, photo };
     const started = await call("/api/browser/copilot", body).catch(() => null);
-    if (!started) return lamp(false);
+    if (!started) {
+      start.disabled = false; // ApplAI unreachable: nothing started, the click can be tried again
+      return lamp(false);
+    }
     if (!started.ok) return refusal(card, started.data?.detail);
     await chrome.storage.session.set({ [key]: { url: tab.url, card } });
     const status = await call(statusPath(tab.url));
