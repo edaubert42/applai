@@ -101,6 +101,8 @@ _IDENTITY = re.compile(
 )
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
+# A file field that names another document: it never takes the cover letter.
+_OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
@@ -200,7 +202,9 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
     With no field asking for a letter, the first message (is_message) whose label asks no
-    question takes the letter, as a field asking for one would.
+    question takes the letter, as a field asking for one would; failing that, with no
+    question, the first file field that is not the CV nor another named document (a
+    portfolio, a diploma).
     A field of an add-another section is none: Filling plans it from the CV source. Nor is a
     question on where the candidate found the offer: Filling answers it from its source.
     """
@@ -225,6 +229,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     if questions:
         return questions, None
     others = [i for i in files if not _CV.search(fold(fields[i]["label"]))] or files[1:]
+    others = [i for i in others if not _OTHER_DOCUMENT.search(fold(fields[i]["label"]))]
     return questions, others[0] if others else None
 
 
