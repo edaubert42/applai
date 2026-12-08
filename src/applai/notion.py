@@ -45,7 +45,8 @@ from sqlalchemy.orm import Session
 
 from applai.applications import same_form_url
 from applai.cv_tailoring import without_gender_marker
-from applai.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_linkedin
+from applai.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
+from applai.mail import same_offer as same_company_and_title
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
 from applai.profile import DATA_DIR_VARIABLE
 from applai.review_form import merged_fields
@@ -59,6 +60,9 @@ TIMEOUT_SECONDS = 30
 _FOUND_BY_APPLAI = "an offer ApplAI found itself; only its title and company follow Notion"
 _PAGE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
 _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
+_JOBTEASER_OFFER = re.compile(
+    r"/job-offers/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE
+)
 _LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())}
 _LEGAL_SUFFIXES = frozenset({"sas", "sa", "sarl", "inc", "ltd", "gmbh"})
 _PAREN = re.compile(r"\(([^)]*)\)")
@@ -139,17 +143,14 @@ def sync_notion(
     config = load_config(data_dir)
     rows, errors = _rows(_pages(config, token, base_url), config.properties)
 
-    known = {
-        offer.url: offer
-        for offer in session.scalars(
-            select(Offer).where(
-                Offer.user_id == LOCAL_USER_ID, Offer.url.in_([row.url for row in rows])
-            )
-        )
-    }
+    offers = list(session.scalars(select(Offer).where(Offer.user_id == LOCAL_USER_ID)))
     created = updated = unchanged = 0
     for row in rows:
-        offer = known.get(row.url)
+        matches = _matches(row, offers)
+        if len(matches) > 1:
+            errors.append((row.position, _AMBIGUOUS_MATCH))
+            continue
+        offer = matches[0] if matches else None
         if offer is None:
             session.add(
                 Offer(
@@ -175,6 +176,24 @@ def sync_notion(
     session.flush()
     report = tuple(f"row {position}: {problem}" for position, problem in sorted(errors))
     return SyncReport(created, updated, unchanged, report)
+
+
+def _matches(row: _Row, offers: list[Offer]) -> list[Offer]:
+    """The offers a row stands for: its exact URL, else the same offer by URL, else the same
+    company and title. Only offers already there: two rows never merge into one new offer."""
+    for found in (
+        [o for o in offers if o.url == row.url],
+        [o for o in offers if same_offer(o.url, row.url)],
+        [o for o in offers if _same_title(o, row)],
+    ):
+        if found:
+            return found
+    return []
+
+
+def _same_title(offer: Offer, row: _Row) -> bool:
+    key = same_company_and_title(row.company, row.title)
+    return key is not None and key == same_company_and_title(offer.company, offer.title)
 
 
 def load_config(data_dir: Path | str | None = None) -> NotionConfig:
@@ -332,12 +351,20 @@ def _linkedin_job_id(url: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _jobteaser_offer(url: str) -> str | None:
+    match = _JOBTEASER_OFFER.search(urlsplit(url).path) if on_jobteaser(url) else None
+    return match.group(1).lower() if match else None
+
+
 def same_offer(a: str, b: str) -> bool:
-    """Whether two URLs are one offer: the same LinkedIn job id, else the same origin, path
-    and query (applai.applications.same_form_url)."""
+    """Whether two URLs are one offer: the same LinkedIn job id, the same JobTeaser offer uuid
+    on any subdomain, else the same origin, path and query (applai.applications.same_form_url)."""
     li_a, li_b = _linkedin_job_id(a), _linkedin_job_id(b)
     if li_a is not None or li_b is not None:
         return li_a is not None and li_a == li_b
+    jt_a, jt_b = _jobteaser_offer(a), _jobteaser_offer(b)
+    if jt_a is not None and jt_b is not None:
+        return jt_a == jt_b
     return same_form_url(a, b)
 
 
