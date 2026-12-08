@@ -518,7 +518,7 @@ function ApplicationRow({
         {/* An action chosen closes the menu. */}
         <div
           onClick={() => menu.current?.removeAttribute("open")}
-          className={`absolute right-0 z-10 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
+          className={`absolute left-0 z-10 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
         >
           <a href={row.url} target="_blank" rel="noreferrer" className={button}>
             {t("applications.offer")}
