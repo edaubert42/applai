@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 import applai
 from applai.app import create_app
-from applai.browser import SendReason
+from applai.browser import SendReason, shipped_extension_version
+from applai.closed import failed_in_browser, read_in_browser
 from applai.correct import NOT_JUDGED
 from applai.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILORED
 from applai.database import open_database
@@ -180,6 +181,29 @@ def test_offer_the_site_removed_leaves_its_site_and_the_extension_green(
     assert sites["alert_jobteaser"]["state"] == "green"
     assert sites["alert_jobteaser"]["hint"] is None
     assert sites["extension"]["last_error"] is None
+
+
+def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_orange(
+    data_dir: Path,
+):
+    """A closed check that reads the page is a read: the light stops being red."""
+    (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    engine = open_database(data_dir)
+    url = "https://ecole.jobteaser.com/offers/3"
+    with Session(engine) as s:
+        offer = _offer("jt-3", "alert_jobteaser", OfferState.TRIAGED, url=url)
+        s.add(offer)
+        s.flush()
+        failed_in_browser(s, offer, page_answered(200), _utc(NOON - timedelta(hours=3)))
+        read_in_browser(s, offer, "<main><p>Missions.</p></main>", _utc(NOON - timedelta(hours=1)))
+        s.commit()
+    engine.dispose()
+
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _poll(client, "/api/browser/pages", ".".join(map(str, shipped_extension_version())))
+        sites = {row["id"]: row for row in client.get("/api/services").json()["sites"]}
+    assert (sites["alert_jobteaser"]["state"], sites["extension"]["state"]) == ("orange", "orange")
 
 
 def test_drafting_refused_for_its_citations_is_not_told_to_check_the_claude_login(data_dir: Path):
