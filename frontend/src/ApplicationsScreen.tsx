@@ -284,7 +284,9 @@ function ApplicationRow({
   // A sign-in page: « Ouvrir l'onglet » takes the candidate to the site, then « Reprendre » goes on.
   const [tabOpened, setTabOpened] = useState(false);
   const openTab = cause === "sign_in" && (retry === null || !tabOpened);
-  const canRetry = retry !== null && (cause === "step_failed" || cause === "captcha" || (cause === "sign_in" && tabOpened));
+  // A copilot tab that left its site: « Réessayer » runs the agent again in that tab.
+  const retried = cause === "step_failed" || cause === "tab_left";
+  const canRetry = retry !== null && (retried || cause === "captcha" || (cause === "sign_in" && tabOpened));
   const causeLine =
     cause === "questions_missing" || cause === "sentences_flagged"
       ? t(`applications.cause.${cause}.${row.cause?.count === 1 ? "one" : "other"}`, { n: row.cause?.count ?? 0 })
@@ -618,7 +620,7 @@ function ApplicationRow({
           )}
           {id !== null && retry && canRetry && (
             <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
-              {t(cause === "step_failed" && retry !== "resume" ? "applications.retry" : "applications.resume")}
+              {t(retried && retry !== "resume" ? "applications.retry" : "applications.resume")}
             </button>
           )}
           {cause === "closed" && canDrop && !dropping && (

@@ -1085,6 +1085,20 @@ describe("retrying a stage that failed", () => {
     ]);
   });
 
+  it.each([
+    ["fill", "answers_checked", { fill_error: "fill_tab_left" }],
+    ["retry-capture", "created", { fill_error: "fill_tab_left", form_agent_error: "form_agent_failed" }],
+  ] as const)("says the tab left its site during the %s, and Retry calls it once", async (stage, state, error) => {
+    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state, ...error, cause: { code: "tab_left", count: null } });
+    const calls = await openBoard(applicationsRoutes({ in_progress: [row] }));
+
+    expect(rowOf("Agent de quai").getByRole("alert").textContent).toBe("Onglet quitté pendant le remplissage");
+    fireEvent.click(rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] }));
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", path: `/api/applications/4/${stage}`, body: undefined },
+    ]));
+  });
+
   it("loads the board again on a 409, and shows where the row stands", async () => {
     const row = aRow({ id: 4, offer_id: 4, state: "form_captured", draft_error: "drafting_failed", cause: stepFailed });
     let board = boardOf({ in_progress: [row] });
