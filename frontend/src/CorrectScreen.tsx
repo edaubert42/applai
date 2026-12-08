@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AnswerHighlights, { type LocalRemark } from "./AnswerHighlights";
-import { api, type Answer, type CitedFact, type Draft, type RewriteRequest, type Row } from "./api";
+import { api, type Answer, type CitedFact, type Draft, type Row } from "./api";
 import CvBlock from "./CvBlock";
+import { RewritePanel, useRewrite } from "./Rewrite";
 import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
 import { button } from "./styles";
@@ -29,11 +30,8 @@ export default function CorrectScreen({
   const [failed, setFailed] = useState(id === null);
   const [refused, setRefused] = useState(false);
   const [validating, setValidating] = useState(false);
-  const [remarks, setRemarks] = useState<LocalRemark[]>([]);
-  const [instruction, setInstruction] = useState("");
-  const [rewriting, setRewriting] = useState(false);
-  const [rewriteFailed, setRewriteFailed] = useState(false);
-  const nextRemarkId = useRef(1);
+  const rewrite = useRewrite(id, setDraft);
+  const { remarks, rewriting } = rewrite;
 
   useEffect(() => {
     if (id === null) return;
@@ -53,45 +51,8 @@ export default function CorrectScreen({
     const previous = draft?.answers.find((a) => a.id === answer.id);
     const oldText = previous ? (previous.edited_text ?? previous.text) : null;
     const newText = answer.edited_text ?? answer.text;
-    if (oldText !== newText) {
-      setRemarks((current) => current.filter((r) => r.answer_id !== answer.id));
-    }
+    if (oldText !== newText) rewrite.dropRemarks([answer.id]);
     setDraft((old) => old && { ...old, answers: old.answers.map((a) => (a.id === answer.id ? answer : a)) });
-  }
-
-  function addRemark(remark: Omit<LocalRemark, "id">) {
-    const remarkId = nextRemarkId.current++;
-    setRewriteFailed(false);
-    setRemarks((current) => [...current, { ...remark, id: remarkId }]);
-  }
-
-  function removeRemark(remarkId: number) {
-    setRewriteFailed(false);
-    setRemarks((current) => current.filter((r) => r.id !== remarkId));
-  }
-
-  function rewrite() {
-    const trimmed = instruction.trim();
-    if (id === null || rewriting || (remarks.length === 0 && !trimmed)) return;
-    setRewriting(true);
-    setRewriteFailed(false);
-    const body: RewriteRequest = {};
-    if (remarks.length > 0) {
-      body.remarks = remarks.map(({ answer_id, passage, text, keep }) => ({ answer_id, passage, text, keep }));
-    }
-    if (trimmed) body.instruction = trimmed;
-    api.rewriteAnswers(id, body).then(
-      (updated) => {
-        setDraft(updated);
-        setRemarks([]);
-        setInstruction("");
-        setRewriting(false);
-      },
-      () => {
-        setRewriting(false);
-        setRewriteFailed(true);
-      },
-    );
   }
 
   function validate() {
@@ -108,8 +69,6 @@ export default function CorrectScreen({
     draft !== null &&
     draft.answers.every((a) => RESOLVED.includes(a.status)) &&
     draft.cv_changes.every((c) => c.status !== "pending");
-  const canRewrite = remarks.length > 0 || instruction.trim().length > 0;
-  const field = "min-h-11 w-full rounded-block border border-outline bg-raised px-4 py-2";
 
   return (
     <div className="mx-auto max-w-215 space-y-6">
@@ -133,32 +92,7 @@ export default function CorrectScreen({
             <p className="text-muted">{t("correct.none")}</p>
           ) : (
             <>
-              <section aria-label={t("correct.rewrite")} className="space-y-3 rounded-block bg-surface p-4">
-                <label className="block space-y-1">
-                  <span className="text-sm text-muted">{t("correct.instruction_label")}</span>
-                  <input
-                    value={instruction}
-                    disabled={rewriting}
-                    placeholder={t("correct.instruction_placeholder")}
-                    onChange={(event) => {
-                      setInstruction(event.target.value);
-                      setRewriteFailed(false);
-                    }}
-                    className={field}
-                  />
-                </label>
-                <p className="text-sm text-muted">{t("correct.highlight_hint")}</p>
-                <button
-                  type="button"
-                  disabled={rewriting || !canRewrite}
-                  aria-busy={rewriting}
-                  onClick={rewrite}
-                  className={button}
-                >
-                  {rewriting ? t("correct.rewriting") : t("correct.rewrite")}
-                </button>
-                {rewriteFailed && <p role="alert" className="text-sm text-minus">{t("correct.rewrite_failed")}</p>}
-              </section>
+              <RewritePanel rewrite={rewrite} />
               <ul className="space-y-4">
                 {draft.answers.map((answer) => (
                   <li key={answer.id}>
@@ -167,8 +101,8 @@ export default function CorrectScreen({
                       answer={answer}
                       remarks={remarks.filter((r) => r.answer_id === answer.id)}
                       rewriting={rewriting}
-                      onAddRemark={addRemark}
-                      onRemoveRemark={removeRemark}
+                      onAddRemark={rewrite.addRemark}
+                      onRemoveRemark={rewrite.removeRemark}
                       onChange={replace}
                     />
                   </li>

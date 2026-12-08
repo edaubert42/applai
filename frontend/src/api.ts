@@ -508,6 +508,11 @@ export interface CvParams {
   photo: boolean;
 }
 
+/** POST /api/applications/{id}/generate: a by-hand application's letter, or one question's answer. */
+export type GenerateItem =
+  | { kind: "cover_letter"; language: "fr" | "en" }
+  | { kind: "question"; language: "fr" | "en"; label: string; max_chars?: number };
+
 export const api = {
   health: () => request<Health>("GET", "/api/health"),
   cards: (view: View) => request<Card[]>("GET", `/api/review?view=${view}`),
@@ -528,6 +533,9 @@ export const api = {
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}`, decision),
   shortCoverLetter: (id: number, answer: number) =>
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}/short`),
+  /** Generate (again) the item of a by-hand application: the whole draft, with its new text. */
+  generateText: (id: number, item: GenerateItem) =>
+    request<Draft>("POST", `/api/applications/${id}/generate`, item),
   rewriteAnswers: (id: number, body: RewriteRequest) =>
     request<Draft>("POST", `/api/applications/${id}/rewrite`, body),
   decideCvChange: (id: number, change: number, decision: AnswerDecision) =>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, api, type Row } from "./api";
 import CvGenerate from "./CvGenerate";
+import GenerateTexts from "./GenerateTexts";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
@@ -154,7 +155,7 @@ function AddByHand({ onAdded }: { onAdded: () => void }) {
   );
 }
 
-/** A by-hand application's page: its offer, the language of its texts, and its CV. Room under the CV for the letter and answers. */
+/** A by-hand application's page: its offer, the language of its texts, its CV, then its letter and answers. */
 function OfferPage({ row, onBack }: { row: Row; onBack: () => void }) {
   const { t } = useSettings();
   const [lang, setLang] = useState<"fr" | "en">(row.language ?? "fr");
@@ -179,6 +180,7 @@ function OfferPage({ row, onBack }: { row: Row; onBack: () => void }) {
         </select>
       </label>
       <CvGenerate title={row.cv_title ?? ""} chosenLang={lang} />
+      {row.id !== null && <GenerateTexts applicationId={row.id} lang={lang} />}
     </div>
   );
 }
