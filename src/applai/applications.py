@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from applai.capture import WAITING
 from applai.cv import offer_contract_type
 from applai.drafting import AnswerStatus
+from applai.filling import TAB_LEFT
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 
@@ -82,7 +83,7 @@ class Blocked(BaseModel):
 
 Code = Literal[
     "questions_missing", "sentences_flagged", "sign_in", "captcha", "closed", "no_form", "cap",
-    "step_failed",
+    "tab_left", "step_failed",
 ]  # fmt: skip
 
 
@@ -185,7 +186,8 @@ def _cause(
 ) -> Cause | None:
     """The first cause that blocks an application, in the order of the Applications table: its
     drafted answers (answers), a sign-in page or a captcha, an offer or site closed (closed: the
-    offer's page), no form, a cap its fill waits behind (wait), then any other failed stage.
+    offer's page), no form, a cap its fill waits behind (wait), a copilot tab that left its
+    hosts while an agent worked in it (tab_left), then any other failed stage.
     A stage failure the page does not word names one line: step_failed. reading: the form_reader
     agent runs on it, so no form is not yet a cause."""
     if a.state in (_S.SENT, _S.DROPPED):
@@ -214,6 +216,8 @@ def _cause(
         return Cause(code="no_form")
     if wait is not None:
         return Cause(code="cap")
+    if a.fill_error == TAB_LEFT:
+        return Cause(code="tab_left")
     failed = (
         (created and a.form_agent_error)
         or a.draft_error

@@ -203,8 +203,11 @@ const COPILOT_FIELDS = "applai-copilot-fields", COPILOT_SEND = "applai-copilot-s
 const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
 const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
+// A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them.
+const hostsOf = (hosts) => (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { hosts } : {});
 const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
-  : raw && typeof raw.applicationId === "number" ? { applicationId: raw.applicationId, reads: Boolean(raw.reads) } : null);
+  : raw && typeof raw.applicationId === "number"
+    ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts) } : null);
 
 async function lockedTabs(browser, known) {
   return known.tabs ?? (await browser.storage.local.get(LOCKS_KEY))[LOCKS_KEY] ?? {};
@@ -292,11 +295,11 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
-  for (const { application_id, tab_id, set, send: sendMode } of listed) {
+  for (const { application_id, tab_id, set, send: sendMode, hosts } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
     else {
-      locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate" };
+      locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts) };
       shown.push([tab, application_id, set]);
     }
   }
@@ -316,6 +319,10 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   known.written = run;
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
   await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
+  for (const [tab] of shown) {
+    // Already off its hosts, or an earlier report failed: reported again each sync until it lands.
+    if (tab.url && tab.url !== "about:blank") await tabLeft(tab.id, tab.url, fetch, browser, known);
+  }
   for (const [tab, applicationId, set] of shown) {
     if (!/^https?:/.test(tab.url ?? "")) continue;
     let report = set ? null : "/set";
@@ -357,6 +364,19 @@ async function lockAnswer(tabId, browser, known = lastLocks) {
 async function lockLost(tabId, fetch, browser, known = lastLocks) {
   const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[tabId]);
   if (entry) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId });
+}
+
+// A copilot tab an agent works in went to a URL off its lock's hosts: ApplAI records it, ends the
+// lock, and the agent's next call stops it. A tab without hosts is not checked.
+export async function tabLeft(tabId, url, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+  if (!entry?.hosts) return;
+  let on = false;
+  try {
+    const { protocol, hostname } = new URL(url);
+    on = /^https?:$/.test(protocol) && entry.hosts.includes(hostname);
+  } catch { /* not a URL: off the hosts */ }
+  if (!on) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId, reason: "left_site" });
 }
 
 // Report locks lost to a Chrome restart before any sync can match a reused tab id; keep unreported ones.
@@ -573,6 +593,9 @@ if (globalThis.chrome?.alarms) {
   chrome.runtime.onInstalled.addListener(() => round([readPages]));
   chrome.runtime.onStartup?.addListener(() => clearLocksOnStartup());
   // A tab that loads may be a filling agent's: its lock is set at once, not at the next round.
-  chrome.tabs.onUpdated.addListener((tabId, info) => info?.status && syncLocks());
+  chrome.tabs.onUpdated.addListener((tabId, info) => {
+    if (info?.url) tabLeft(tabId, info.url, globalThis.fetch, chrome);
+    if (info?.status) syncLocks();
+  });
   chrome.tabs.onRemoved.addListener((tabId) => lockLost(tabId, globalThis.fetch, chrome));
 }

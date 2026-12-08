@@ -45,9 +45,13 @@ to reviewed: the candidate checks it again first.
 Send lock (ADR 0011): a filling agent's hook (applai.chrome_hook) posts the tab its agent opened
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
 reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
-state, and the hook stops the agent. The next agent's tab replaces the lock and clears the
-failure. Final validation lifts the lock: the tab is no longer listed, and sends as any other;
-a validated form the agent is asked to fill again is locked again, in its new tab.
+state, and the hook stops the agent. While form_reader or form_filler works in a copilot
+application's tab, GET /locks gives its hosts (applai.chrome.allowed_hosts); the extension
+reports the tab leaving them as a failure with reason left_site, which ends the lock as one
+failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
+the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
+and sends as any other; a validated form the agent is asked to fill again is locked again, in
+its new tab.
 
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -83,6 +87,7 @@ from applai.capture import (
     landed,
     linkedin_apply_url,
 )
+from applai.chrome import allowed_hosts
 from applai.details import (
     MAX_PAGE_FAILURES,
     PageError,
@@ -759,7 +764,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
 _LIFTED = (ApplicationState.VALIDATED, ApplicationState.SENT, ApplicationState.DROPPED)
-LOCK_FAILED = filling.LOCK_FAILED
+LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, filling.TAB_LEFT
 
 
 class LockedTab(BaseModel):
@@ -773,6 +778,11 @@ class Lock(BaseModel):
     set: bool  # the extension reported it set
     send: Literal["candidate"] | None = None  # copilot: the candidate sends in this tab
     group_tab_id: int | None = None  # blank tab of a copilot agent's group
+    hosts: list[str] | None = None  # copilot, while an agent works in the tab: its allowed hosts
+
+
+class LockFailure(LockedTab):
+    reason: Literal["left_site"] | None = None  # copilot: the tab left the lock's hosts
 
 
 class LockStatus(BaseModel):
@@ -804,12 +814,37 @@ def _send_mode(app: Application) -> Literal["candidate"] | None:
     return "candidate" if app.copilot_at and app.fill_again_at is None and ready else None
 
 
+_IN_TAB = (form_reader.AGENT, FORM_FILLER)  # the agents that work in a copilot tab
+
+
+def _running(request: Request) -> dict[int, str]:
+    watch: Watch | None = request.app.state.watch
+    return watch.runner.running() if watch is not None else {}
+
+
+def _working(app: Application, running: Mapping[int, str]) -> bool:
+    """Whether form_reader or form_filler works in the copilot application's locked tab."""
+    in_tab = app.copilot_tab_id is not None and app.lock_tab == app.copilot_tab_id
+    return in_tab and running.get(app.id) in _IN_TAB
+
+
+def _hosts(session: Session, app: Application, running: Mapping[int, str]) -> list[str] | None:
+    """The hosts the agent working in a copilot application's tab may be on, else None."""
+    if not _working(app, running):
+        return None
+    try:
+        return allowed_hosts(app.form_url, session.get_one(Offer, app.offer_id).url, True)
+    except ValueError:  # no hook ran with them either
+        return None
+
+
 @router.get("/locks", response_model=list[Lock], response_model_exclude_none=True)
 def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
     answer, which a start that fails never changes (_fill_in_chrome)."""
     group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
+    running = _running(request)
     with Session(request.app.state.engine) as session:
         rows = session.scalars(
             select(Application)
@@ -823,6 +858,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
                 set=a.lock_set_at is not None,
                 send=_send_mode(a),
                 group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
+                hosts=_hosts(session, a, running),
             )
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
@@ -841,7 +877,7 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
             raise HTTPException(404, "no such application")
         if _lifted(app):
             return LockStatus(status="lifted", tab_id=None)
-        if app.fill_error == LOCK_FAILED:
+        if app.fill_error in (LOCK_FAILED, TAB_LEFT):
             return LockStatus(status="failed", tab_id=None)
         status = "set" if app.lock_set_at is not None else "pending"
         return LockStatus(status=status, tab_id=app.lock_tab)
@@ -859,7 +895,7 @@ def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
             )
         if app.lock_tab != body.tab_id:
             app.lock_tab, app.lock_set_at = body.tab_id, None
-        if app.fill_error == LOCK_FAILED:
+        if app.fill_error in (LOCK_FAILED, TAB_LEFT):
             app.fill_error = None
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
@@ -884,18 +920,24 @@ def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
 
 
 @router.post("/locks/{application_id}/failure", status_code=204)
-def lock_failed(application_id: int, body: LockedTab, request: Request) -> None:
+def lock_failed(application_id: int, body: LockFailure, request: Request) -> None:
     """The extension could not lock the tab (gone, or its page not scriptable): the lock ends,
     the failure shows on the application and its agent is stopped (applai.chrome_hook); the
-    state stays. Only the next agent's tab clears it (lock_tab)."""
+    state stays. Only the next agent's tab clears it (lock_tab). left_site: a copilot tab an
+    agent works in left its hosts (409 otherwise); it ends the same, and the tab is kept."""
+    running = _running(request)
     with Session(request.app.state.engine) as session, session.begin():
         app = _locked(session, application_id, body.tab_id)
+        left = body.reason == "left_site"
+        if left and not _working(app, running):
+            raise HTTPException(409, f"No agent works in application {application_id}'s tab.")
         app.lock_tab = app.lock_set_at = None
-        app.fill_error = LOCK_FAILED
-        if app.copilot_at is not None and app.copilot_tab_id == body.tab_id:
+        app.fill_error = TAB_LEFT if left else LOCK_FAILED
+        closed = not left and app.copilot_at is not None and app.copilot_tab_id == body.tab_id
+        if closed:
             app.copilot_tab_id = None
-            if app.state == ApplicationState.CREATED and app.form_agent_error is None:
-                app.form_agent_error = "form_agent_failed"
+        if (left or closed) and app.state == ApplicationState.CREATED:
+            app.form_agent_error = app.form_agent_error or "form_agent_failed"
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
 

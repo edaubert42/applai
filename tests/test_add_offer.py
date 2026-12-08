@@ -29,6 +29,7 @@ JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-en
 POSTING = {
     "@context": "https://schema.org",
     "@type": "JobPosting",
+    "title": "Data engineer",
     "description": "<p>Givre Énergie mesure ses réseaux de chaleur. Python et SQL.</p>",
     "hiringOrganization": {"@type": "Organization", "name": "Givre Énergie"},
 }
@@ -126,6 +127,7 @@ def test_a_manual_offer_is_read_triaged_and_shown_in_to_review(data_dir: Path, a
         cards = client.get("/api/review?view=to_review").json()
 
     assert [card["url"] for card in cards] == [URL]
+    assert (cards[0]["title"], cards[0]["company"]) == ("Data engineer", "Givre Énergie")
     assert _offers(data_dir)[0].state == "triaged"
 
 

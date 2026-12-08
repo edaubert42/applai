@@ -48,6 +48,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Ef
 from applai.capture import FIELDS_SCHEMA, MAX_FIELDS, WAITING, FormField, without_captcha
 from applai.chrome import STATE, hook_settings
 from applai.drafting import draft_in_background
+from applai.filling import TAB_LEFT
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.scan import Clock
@@ -283,11 +284,13 @@ def _keep(kept: Path, state: str | None) -> None:
 
 
 def _still(application: Application, stopped_at: tuple[str | None, str | None]) -> bool:
-    """Whether the application still waits as it did when the run started."""
+    """Whether the application still waits as it did when the run started, its copilot tab
+    neither closed nor gone off its hosts meanwhile."""
     return (
         to_read(application)
         and (application.form_url_error, application.form_url) == stopped_at
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
+        and application.fill_error != TAB_LEFT
     )
 
 

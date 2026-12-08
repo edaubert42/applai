@@ -257,8 +257,31 @@ def _describe(
     except TransitionError:  # moved by the rest of ApplAI during the call: it keeps its state
         return True
     offer.description, offer.detail_error = description, None
+    _fill_header(offer, description)
     into.described += 1
     return True
+
+
+def _fill_header(offer: Offer, description: str) -> None:
+    """Fill missing title, company and location from LinkedIn's opening header, when present."""
+    company, title, location = _header(description)
+    if title and offer.title in ("", offer.url):
+        offer.title = title
+    if company and not offer.company:
+        offer.company = company
+    if location and not offer.location:
+        offer.location = location
+
+
+def _header(description: str) -> tuple[str | None, str | None, str | None]:
+    """Company, title and location from LinkedIn's job_posting text: company, title, then a
+    third line holding "<location> · <age> · <applicants>". Without that middle-dot line
+    (an error page or plain text), returns all None."""
+    lines = [" ".join(line.split()) for line in description.splitlines() if line.strip()]
+    if len(lines) < 3 or "·" not in lines[2]:
+        return None, None, None
+    location = lines[2].split("·", 1)[0].strip() or None
+    return lines[0], lines[1], location
 
 
 def _new_offers(session: Session, user_id: int) -> Sequence[Offer]:

@@ -34,6 +34,16 @@ def _host(url: str) -> str:
     return parts.hostname
 
 
+def allowed_hosts(form_url: str | None, offer_url: str, copilot: bool) -> list[str]:
+    """The hosts a run may navigate to: its form's, and its offer page's for a copilot run, a
+    LinkedIn or JobTeaser offer, or a form without URL. Raises ValueError for a URL that is not
+    a web page's."""
+    urls = [form_url] if form_url is not None else []
+    if form_url is None or copilot or on_linkedin(offer_url) or on_jobteaser(offer_url):
+        urls.append(offer_url)
+    return sorted({_host(url) for url in urls})
+
+
 def hook_settings(
     directory: Path,
     form_url: str | None,
@@ -49,10 +59,7 @@ def hook_settings(
     absolute path is the one the agent is given for it. That directory holds nothing else: the
     run may let the CLI read it (applai.agents.AgentRunner.run_in_chrome)."""
     _host(applai)
-    urls = [form_url] if form_url is not None else []
-    keep_offer = copilot_tab_id is not None or on_linkedin(offer_url) or on_jobteaser(offer_url)
-    if form_url is None or keep_offer:
-        urls.append(offer_url)
+    hosts = allowed_hosts(form_url, offer_url, copilot_tab_id is not None)
     directory.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
     for source, name in uploads:
@@ -63,7 +70,6 @@ def hook_settings(
         shutil.copyfile(source, target)
         paths.append(str(target))
     state = directory / STATE
-    hosts = sorted({_host(url) for url in urls})
     data = new_state(hosts, application_id, applai.rstrip("/"), paths, copilot_tab_id)
     state.write_text(json.dumps(data))
     command = shlex.join([sys.executable, "-I", "-m", "applai.chrome_hook", str(state)])

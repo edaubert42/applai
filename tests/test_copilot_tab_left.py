@@ -1,0 +1,153 @@
+# pyright: reportPrivateUsage=false
+"""Copilot: the candidate's tab leaving the form's site stops the agent working in it (#610)."""
+
+import json
+import shlex
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import test_chrome_hook as ch  # type: ignore[import-not-found]
+import test_copilot_tab as ct  # type: ignore[import-not-found]
+import test_form_filler as ff  # type: ignore[import-not-found]
+import test_form_reader as fr  # type: ignore[import-not-found]
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from test_form_filler import engine as engine  # type: ignore[import-not-found]
+from test_form_filler import profile as profile  # type: ignore[import-not-found]
+
+from applai import form_reader
+from applai.applications import FORM_FILLER
+from applai.chrome import STATE
+
+TAB, TAB2, NOON = ct.TAB, ct.TAB2, ct.NOON
+LOCKS = "/api/browser/locks"
+
+
+def _left(url: str, aid: int, tab: int = TAB) -> int:
+    """The extension's report that the tab left the lock's hosts."""
+    body = {"tab_id": tab, "reason": "left_site"}
+    return httpx2.post(f"{url}{LOCKS}/{aid}/failure", json=body, headers=fr.EXTENSION).status_code
+
+
+def _lock_of(url: str, aid: int) -> dict[str, Any] | None:
+    listed = httpx2.get(f"{url}{LOCKS}", headers=fr.EXTENSION).json()
+    return next((lock for lock in listed if lock["application_id"] == aid), None)
+
+
+def _stopped(settings: Path) -> bool:
+    """Whether the hook stops the agent on its next call in its tab."""
+    hooks = json.loads(settings.read_text())["hooks"]["PreToolUse"][0]["hooks"]
+    call = {"hook_event_name": "PreToolUse", "tool_name": "mcp__claude-in-chrome__find",
+            "tool_input": {"query": "Nom", "tabId": TAB}}  # fmt: skip
+    done = subprocess.run(shlex.split(hooks[0]["command"]), input=json.dumps(call), text=True,
+                          capture_output=True)  # fmt: skip
+    return done.returncode == 0 and json.loads(done.stdout or "{}").get("continue") is False
+
+
+def _row(url: str, aid: int) -> dict[str, Any]:
+    rows = httpx2.get(f"{url}/api/applications").json()["in_progress"]
+    return next(r for r in rows if r["id"] == aid)
+
+
+def _leaves_in_run(seen: dict[str, Any], url: str, settings: Path) -> None:
+    aid = int(json.loads((settings.parent / STATE).read_text())["application_id"])
+    seen["lock"] = _lock_of(url, aid)
+    seen["left"], seen["again"] = _left(url, aid), _left(url, aid)
+    seen["stopped"] = _stopped(settings)
+
+
+def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_the_same_tab(
+    tmp_path: Path, engine: Engine
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def during(settings: Path) -> None:
+        run = len(backend.hooks)
+        ct._hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111, shot=run == 3)
+        if run == 2:
+            _leaves_in_run(seen, url, settings)
+
+    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), ff._filled(), ff._filled(), during=during)
+    app = fr._app(tmp_path, backend, clock=lambda: NOON)
+    with fr._served(app) as url:
+        aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
+        got = lambda: fr._get(engine, aid)  # noqa: E731
+        fr._until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
+        httpx2.get(f"{url}{LOCKS}", headers=fr.EXTENSION)
+        fr._until(lambda: got().fill_error is not None and ct._idle(app, FORM_FILLER, aid))
+        stopped, row, lock_after = got(), _row(url, aid), _lock_of(url, aid)
+        retry = ct._post(url, f"/api/applications/{aid}/fill")
+        fr._until(lambda: _lock_of(url, aid) is None and got().state == "filled")
+
+    hosts = backend.hooks[1]["state"]["hosts"]
+    assert seen["lock"]["tab_id"] == TAB and seen["lock"]["hosts"] == hosts == ["jobs.lever.co"]
+    assert (seen["left"], seen["again"], seen["stopped"]) == (204, 409, True)
+    assert (stopped.state, stopped.fill_error, stopped.filled_fields) == (
+        "answers_checked", "fill_tab_left", None)  # fmt: skip
+    assert (stopped.copilot_tab_id, stopped.lock_tab, lock_after) == (TAB, None, None)
+    assert row["cause"] == {"code": "tab_left", "count": None}
+    assert retry.status_code == 202 and len(backend.specs) == 3  # nothing filled twice
+    inputs = [json.loads(spec.input) for spec in backend.specs[1:]]
+    assert [i["tab_id"] for i in inputs] == [TAB, TAB]
+    texts = [[a for a in i["actions"] if a["kind"] == "fill"] for i in inputs]
+    assert texts[0] and texts[0] == texts[1]  # the drafted answers, again
+    assert (got().state, got().fill_error, got().copilot_tab_id) == ("filled", None, TAB)
+
+
+def test_copilot_tab_leaving_the_site_during_capture_stops_it_and_retry_reads_the_same_tab(
+    tmp_path: Path, engine: Engine
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def during(settings: Path) -> None:
+        run = len(backend.hooks)
+        ct._hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111)
+        if run == 1:
+            _leaves_in_run(seen, url, settings)
+
+    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), fr._read(ff.NAME, ff.CV), during=during)
+    app = fr._app(tmp_path, backend, clock=lambda: NOON)
+    with fr._served(app) as url:
+        aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
+        got = lambda: fr._get(engine, aid)  # noqa: E731
+        fr._until(lambda: got().fill_error is not None and ct._idle(app, form_reader.AGENT, aid))
+        stopped, row = got(), _row(url, aid)
+        retry = ct._post(url, f"/api/applications/{aid}/retry-capture")
+        fr._until(lambda: got().form_fields is not None)
+
+    assert seen["lock"]["hosts"] == ["jobs.lever.co"]
+    assert (seen["left"], seen["again"], seen["stopped"]) == (204, 409, True)
+    assert (stopped.state, stopped.form_fields, stopped.copilot_tab_id) == ("created", None, TAB)
+    assert (stopped.fill_error, stopped.form_agent_error) == ("fill_tab_left", "form_agent_failed")
+    assert row["cause"] == {"code": "tab_left", "count": None}
+    assert retry.status_code == 202 and len(backend.specs) == 2
+    assert [json.loads(spec.input)["tab_id"] for spec in backend.specs] == [TAB, TAB]
+    assert (got().fill_error, got().form_agent_error) == (None, None)
+
+
+def test_a_left_site_report_counts_only_while_an_agent_works_in_a_copilot_tab(
+    tmp_path: Path, engine: Engine
+) -> None:
+    noon = NOON.replace(tzinfo=None)
+    copilot = fr._application(engine, state="answers_checked", lock_set_at=noon, lock_tab=TAB,
+                              copilot_at=noon, copilot_tab_id=TAB)  # fmt: skip
+    plain = fr._application(engine, state="answers_checked", lock_set_at=noon, lock_tab=TAB2)
+    with TestClient(fr._app(tmp_path, fr.Chrome()), base_url="http://127.0.0.1") as client:
+        listed = client.get(LOCKS, headers=fr.EXTENSION).json()
+
+        def left(aid: int, tab: int, reason: str = "left_site") -> int:
+            body = {"tab_id": tab, "reason": reason}
+            url = f"{LOCKS}/{aid}/failure"
+            return client.post(url, json=body, headers=fr.EXTENSION).status_code
+
+        codes = [left(copilot, TAB), left(plain, TAB2), left(copilot, TAB2),
+                 left(copilot, TAB, "elsewhere")]  # fmt: skip
+
+    assert [sorted(lock) for lock in listed] == [["application_id", "set", "tab_id"]] * 2
+    assert codes == [409, 409, 409, 422]
+    for aid, tab in ((copilot, TAB), (plain, TAB2)):
+        kept = fr._get(engine, aid)
+        assert (kept.lock_tab, kept.fill_error, kept.form_agent_error) == (tab, None, None)
+    assert fr._get(engine, copilot).copilot_tab_id == TAB
