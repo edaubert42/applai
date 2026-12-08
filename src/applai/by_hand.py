@@ -84,7 +84,7 @@ def add(
             raise Unreadable(url)
         else:
             try:
-                describe_offer(session, offer, data_dir, http)
+                describe_offer(session, offer, data_dir, http, refuse_sign_in=True)
             except PageError:
                 raise Unreadable(url) from None
     move(session, offer, OfferState.ACCEPTED, Actor.CANDIDATE)

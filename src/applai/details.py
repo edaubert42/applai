@@ -161,7 +161,7 @@ def describe_from_alert(session: Session, offer: Offer) -> None:
 
 def describe_offer(
     session: Session, offer: Offer, data_dir: Path, http: httpx2.Client,
-    html: str | None = None, url: str | None = None,
+    html: str | None = None, url: str | None = None, refuse_sign_in: bool = False,
 ) -> None:  # fmt: skip
     """Read the offer's page (or url, or html when given) and move it to described.
 
@@ -171,6 +171,8 @@ def describe_offer(
     target = url or offer.url
     try:
         base, details = _read(http, target) if html is None else _parse(target, html)
+        if refuse_sign_in and details.sign_in:  # only a by-hand URL: a scan's pages stay as read
+            raise PageError("a sign-in page, not the offer")
     except PageError as error:
         offer.detail_error = str(error)
         offer.detail_failed_at = datetime.now(UTC).replace(tzinfo=None)
@@ -316,8 +318,6 @@ def _parse(url: str, html: str) -> tuple[str, Details]:
         raise PageError("the page has no text")
     if is_consent_wall(details.description):
         raise PageError("Google's consent page, not the offer")
-    if details.sign_in:
-        raise PageError("a sign-in page, not the offer")
     return url, details
 
 

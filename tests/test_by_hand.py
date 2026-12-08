@@ -188,7 +188,6 @@ def test_a_by_hand_application_is_never_picked_up(tmp_path: Path, engine: Engine
         with Session(engine) as session, session.begin():  # as if a form step had run
             application = session.get_one(Application, application_id)
             application.form_url_error = JOBTEASER_WAITING
-            session.get_one(Offer, application.offer_id).closed_at = NOON.replace(tzinfo=None)
         links = client.get("/api/browser/apply-links", headers=EXTENSION)
         refusals = [
             client.post(f"/api/applications/{application_id}/{route}")
