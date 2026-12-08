@@ -338,6 +338,19 @@ def save_fields(
     app.copilot_fields = _merge_fields(app.copilot_fields, fields)
 
 
+def save_edits(
+    session: Session, user_id: int, application_id: int, fields: list[dict[str, Any]]
+) -> None:
+    """Keep the form's own fields saved from the candidate's tab, for « Réessayer »
+    (applai.filling.with_saved). Never read as corrections: only the send reads those."""
+    if (app := _send_target(session, user_id, application_id)) is None:
+        return
+    labels = {f["label"] for f in app.fields_to_fill}
+    page = [f for f in fields if f["label"] in labels]
+    if page:
+        app.copilot_saved = _merge_fields(app.copilot_saved, page)
+
+
 def record_sent(
     session: Session, user_id: int, application_id: int,
     fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,

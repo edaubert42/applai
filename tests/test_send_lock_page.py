@@ -2,6 +2,7 @@
 every submit and every click or Enter on a send control in a locked tab, clicked in Chromium as
 Claude in Chrome clicks, on a fictional form at example.org."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -48,14 +49,17 @@ def _in_chromium(
         f"globalThis.__applaiAnswer = () => ({answer});\n"
         f"globalThis.chrome = {{runtime: {{{get_url} sendMessage: async (msg) => "
         "(msg?.type === 'applai-lock' ? globalThis.__applaiAnswer()"
-        " : globalThis.__applaiRecord?.(msg))}};\n"
+        " : globalThis.__applaiRecord(msg))}};\n"
+        # kept in the tab's session storage, which a page left on the way survives
+        "globalThis.__applaiRecord = (msg) => { const key = 'applai-messages';"
+        " const all = JSON.parse(sessionStorage.getItem(key) ?? '[]'); all.push(msg);"
+        " sessionStorage.setItem(key, JSON.stringify(all)); };\n"
     )
     script = worker + lock_src
 
     def _run(browser: Browser) -> dict[str, Any]:
         posted: list[str] = []
         loaded: list[str] = []
-        messages: list[dict[str, Any]] = []
 
         def serve(route: Route) -> None:
             path = route.request.url.removeprefix(origin).split("?")[0]
@@ -68,15 +72,11 @@ def _in_chromium(
                 loaded.append(path)
                 route.fulfill(status=200, content_type="text/html", body=pages.get(path, "Merci"))
 
-        def record(msg: dict[str, Any]) -> None:
-            messages.append(msg)
-
         context = browser.new_context()
         try:
             context.add_init_script(script=script)
             context.route(f"{origin}/**", serve)
             page = context.new_page()
-            page.expose_function("__applaiRecord", record)  # pyright: ignore[reportUnknownMemberType]
             page.goto(f"{origin}{start}")
             for step in steps.split(";"):
                 kind, _, target = step.strip().partition(" ")
@@ -96,6 +96,9 @@ def _in_chromium(
                 page.wait_for_timeout(150)
             opened = page.evaluate("() => document.getElementById('ville')?.dataset.opened ?? null")
             url = page.url.removeprefix(origin)
+            messages = json.loads(
+                page.evaluate("() => sessionStorage.getItem('applai-messages')") or "[]"
+            )
             return {"title": page.title(), "opened": opened, "url": url,
                     "posted": posted, "loaded": loaded, "messages": messages}  # fmt: skip
         finally:
@@ -197,6 +200,41 @@ def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hi
     done = _in_chromium(
         "{locked: true, reads: true}", "click form button; click #go", html={"/apply": page}
     )
-    assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
-    assert "Merci" in done["messages"][0]["beforeText"]
+    assert [m["type"] for m in done["messages"]] == ["applai-copilot-send", "applai-copilot-saved"]
+    assert "Merci" in done["messages"][0]["beforeText"]  # the send's page was saved as it went
     assert done["posted"] == ["/apply/send"]
+
+
+LEAVE = (
+    "<!doctype html><title>Brindille Logistique</title><label>Nom <input name='nom'></label>"
+    "<a id='leave' href='/apply/2'>Retour à l'accueil</a>"
+)
+BROKEN = "export function readForm() { throw new Error('broken'); }"
+
+
+def _left(answer: str, steps: str, forms_js: str | None = "") -> dict[str, Any]:
+    pages = {"/apply": LEAVE, "/apply/2": PAGE_2}
+    return _in_chromium(answer, steps, html=pages, forms_js=forms_js)
+
+
+def _saved(done: dict[str, Any]) -> list[dict[str, Any]]:
+    return [m for m in done["messages"] if m["type"] == "applai-copilot-saved"]
+
+
+def test_reads_mode_saves_the_fields_as_the_page_is_left_and_never_delays_the_navigation():
+    done = _left(
+        "{locked: true, reads: true}", "fill input[name=nom]=>Jeanne Dupont-Martin; click #leave"
+    )
+    fields = [{"label": "Nom", "value": "Jeanne Dupont-Martin"}]
+    assert _saved(done) == [{"type": "applai-copilot-saved", "fields": fields}]
+    assert (done["loaded"], done["url"]) == (["/apply", "/apply/2"], "/apply/2")
+
+
+def test_a_tab_that_is_not_in_reads_mode_saves_nothing_when_left():
+    done = _left("{locked: true}", "fill input[name=nom]=>Jeanne Dupont-Martin; click #leave")
+    assert (_saved(done), done["url"]) == ([], "/apply/2")
+
+
+def test_a_read_that_fails_as_the_page_is_left_saves_nothing_and_the_page_still_goes():
+    done = _left("{locked: true, reads: true}", "click #leave", BROKEN)
+    assert (_saved(done), done["loaded"], done["url"]) == ([], ["/apply", "/apply/2"], "/apply/2")

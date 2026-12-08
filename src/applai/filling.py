@@ -176,6 +176,34 @@ def by_code(
     return actions
 
 
+def with_saved(
+    fields: list[dict[str, Any]], plan: list[dict[str, Any]], saved: list[dict[str, Any]] | None
+) -> tuple[list[dict[str, Any]], dict[int, tuple[str, str]]]:
+    """The plan a copilot retry sends: each saved text (applai.copilot.save_edits) wins over the
+    drafted one, matched as the n-th of its label; unsaved or empty keeps its action. With the
+    plan, the overridden fields: index -> (drafted, saved)."""
+    values: dict[str, list[Any]] = {}
+    for page in saved or []:  # a later page's read of a label is fresher
+        read: dict[str, list[Any]] = {}
+        for field in page["fields"]:
+            read.setdefault(field["label"], []).append(field.get("value"))
+        values |= read
+    overridden: dict[int, tuple[str, str]] = {}
+    sent: list[dict[str, Any]] = []
+    for action in plan:
+        at: int = action["field"]
+        label = fields[at]["label"]
+        found = values.get(label, [])
+        nth = sum(f["label"] == label for f in fields[:at])
+        value = found[nth] if nth < len(found) else None
+        if action["kind"] == "fill" and isinstance(value, str) and value.strip():
+            if value != action["value"]:
+                overridden[at] = (action["value"], value)
+            action = {**action, "value": value}
+        sent.append(action)
+    return sent, overridden
+
+
 def choice_fields(fields: list[dict[str, Any]]) -> list[int]:
     """The form's own choice fields with options, which the form_filler agent picks: those of
     an add-another section are planned from the CV source."""

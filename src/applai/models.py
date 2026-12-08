@@ -228,6 +228,8 @@ class Application(Base):
     copilot_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     copilot_send_unconfirmed_at: Mapped[datetime | None]
     copilot_by_hand_at: Mapped[datetime | None]
+    # Saved from the candidate's tab, for « Réessayer ». Never a correction.
+    copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 
