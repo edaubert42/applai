@@ -443,6 +443,7 @@ def _render_letter(
 
 
 LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.browser)
+TAB_LEFT = "fill_tab_left"  # copilot: the candidate's tab left its hosts while an agent worked
 
 
 def plan_fill(

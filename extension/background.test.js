@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSend, flushCopilotSends, readApplyPages, readPages, reportTabs, sendForms, syncLocks, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSend, flushCopilotSends, readApplyPages, readPages, reportTabs, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -980,6 +980,46 @@ test("syncLocks propagates send: candidate as reads mode and re-runs lock.js on 
   assert.deepEqual([retry.stored["send-locks"], retry.ran], [
     { 7: LOCKED(3, false) }, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "unlockPage"]],
   ]);
+});
+
+test("a copilot tab an agent works in keeps its hosts, and leaving them is reported once per change, never within them", async () => {
+  const hosts = ["jobs.lever.co"], tabs = [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: true, hosts }, { application_id: 4, tab_id: 8, set: true }], tabs);
+  await locks.sync();
+  assert.deepEqual(locks.stored["send-locks"], { 7: { ...LOCKED(3), hosts }, 8: LOCKED(4) });
+  for (const [tabId, url] of [[7, `${LEVER}?page=2`], [8, "https://other.example.org/"], [9, "https://other.example.org/"],
+    [7, "https://other.example.org/jobs"], [7, "chrome://newtab/"]]) {
+    await tabLeft(tabId, url, locks.fetch, locks.browser, locks.known);
+  }
+  const left = ["/api/browser/locks/3/failure", { tab_id: 7, reason: "left_site" }];
+  assert.deepEqual(locks.posted, [left, left]);
+});
+
+test("a tab already off its hosts when they arrive is reported, and again at the next sync when the report failed", async () => {
+  const hosts = ["jobs.lever.co"], known = { tabs: null };
+  const tabs = [{ id: 7, url: "https://other.example.org/", status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: true, hosts }, { application_id: 4, tab_id: 8, set: true, hosts }], tabs, { known });
+  let down = true;
+  const fetch = async (url, options) => {
+    if (down && url.endsWith("/failure")) { locks.posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]); throw new Error("down"); }
+    return locks.fetch(url, options);
+  };
+  await syncLocks(fetch, locks.browser, known);
+  down = false;
+  await syncLocks(fetch, locks.browser, known);
+  const left = ["/api/browser/locks/3/failure", { tab_id: 7, reason: "left_site" }];
+  assert.deepEqual(locks.posted, [left, left]);
+});
+
+test("a tab whose URL changes is checked against its lock's hosts; its loading still asks for the locks", async () => {
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: { ...LOCKED(3), hosts: ["jobs.lever.co"] } } });
+    worker.listeners.updated(7, { url: LEVER });
+    worker.listeners.updated(7, { url: "https://other.example.org/" });
+    await worker.settle();
+    assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure"]);
+  } finally { worker.done(); }
 });
 
 test("lockAnswer returns reads: true only for copilot candidate-send tabs and handles legacy numeric entries", async () => {
