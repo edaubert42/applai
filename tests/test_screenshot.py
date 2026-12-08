@@ -53,7 +53,7 @@ def test_capture_screen_and_html_write_1280px_pngs_and_fail_safely(
     page, broken = tmp_path / "page.html", tmp_path / "broken.html"
     page.write_text(
         "<!doctype html><html><body style='margin:0;height:1600px'>"
-        "<nav><button>Candidatures</button></nav><h2>En attente de vous · 1</h2></body></html>",
+        "<nav><button>Candidatures</button></nav><h2>En cours · 1</h2></body></html>",
         encoding="utf-8",
     )
     broken.write_text("<!doctype html><html><body>broken</body></html>", encoding="utf-8")
@@ -153,7 +153,7 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     show = "document.body.insertAdjacentHTML('beforeend', '<h3>{}</h3>')"
     page.write_text(
         "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
-        "<h2>En attente de vous · 1</h2>"
+        "<h2>En cours · 1</h2>"
         f'<button onclick="{show.format("Fichiers envoyés")}">Voir l&rsquo;envoi</button>'
         f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></body></html>',
         encoding="utf-8",
