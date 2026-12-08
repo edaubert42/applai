@@ -177,9 +177,7 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
         read = set(session.scalars(select(MailRead.message_id).where(
             MailRead.user_id == user_id, MailRead.received_at >= since
         )))  # fmt: skip
-        known = set(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
-        rows = session.execute(select(Offer.company, Offer.title).where(Offer.user_id == user_id))
-        known |= {same_offer(company, title) for company, title in rows} - {None}
+        known = known_offers(session, user_id)
         for alert in mailbox.alerts(since):
             if alert.message_id in read:
                 continue
@@ -221,6 +219,14 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
             read.add(alert.message_id)
             reading.alerts += 1
     return reading
+
+
+def known_offers(session: Session, user_id: int) -> set[str]:
+    """The URLs and the same_offer identities of the candidate's offers, whatever their site."""
+    known = set(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
+    rows = session.execute(select(Offer.company, Offer.title).where(Offer.user_id == user_id))
+    identities = (same_offer(company, title) for company, title in rows)
+    return known | {identity for identity in identities if identity}
 
 
 def same_offer(company: str, title: str) -> str | None:

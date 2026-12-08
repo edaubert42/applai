@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -203,6 +203,55 @@ test("a Google tab that does not load is reported as a page that was not fetched
     ["close", 3],
     [`${APPLAI}/api/browser/pages/7/failure`, { ...SENT, body: JSON.stringify({}) }],
   ]);
+});
+
+const MATCHES = "https://www.welcometothejungle.com/fr/jobs-matches";
+const MATCHES_URL = `${APPLAI}/api/browser/wttj-matches`;
+
+// ApplAI asks for the matches with url, and answers each page posted with newOffers(page) new offers.
+async function readMatchesWith(newOffers, { url = `${MATCHES}?page=1`, status, next = (n) => `${MATCHES}?page=${n + 1}` } = {}) {
+  const calls = [];
+  const chrome = chromeWith(calls, { status });
+  chrome.scripting.executeScript = async ({ target, func }) =>
+    func === readHtml ? calls.push(["run", target]) && [{ result: "<html>matches</html>" }] : [];
+  const fetch = async (address, init) => {
+    calls.push([address, init]);
+    if (!init?.method) return Response.json({ url });
+    const { page } = JSON.parse(init.body);
+    return Response.json({ new_offers: newOffers(page), next_page: next(page) });
+  };
+  await readMatches(fetch, chrome, async () => {});
+  return plain(calls);
+}
+
+const opened = (calls) => calls.filter(([kind]) => kind === "open").map(([, { url }]) => url);
+
+test("WTTJ's matches are read page after page in an inactive tab, 20 pages at most", async () => {
+  const calls = await readMatchesWith(() => 10, { next: (n) => (n < 30 ? `${MATCHES}?page=${n + 1}` : null) });
+
+  assert.deepEqual(calls.slice(0, 5), [
+    [MATCHES_URL, ASKED],
+    ["open", { url: `${MATCHES}?page=1`, active: false }],
+    ["run", { tabId: 3 }],
+    ["close", 3],
+    [MATCHES_URL, { ...SENT, body: JSON.stringify({ page: 1, html: "<html>matches</html>" }) }],
+  ]);
+  assert.equal(opened(calls).length, 20);
+  assert.equal(opened(calls).at(-1), `${MATCHES}?page=20`);
+});
+
+test("the matches stop at the first page with no new offer, or with no next page", async () => {
+  assert.deepEqual(opened(await readMatchesWith((page) => (page < 3 ? 10 : 0))), [1, 2, 3].map((n) => `${MATCHES}?page=${n}`));
+  assert.deepEqual(opened(await readMatchesWith(() => 10, { next: () => null })), [`${MATCHES}?page=1`]);
+});
+
+test("a matches page that does not load is reported, and none is read after it, nor any off WTTJ", async () => {
+  assert.deepEqual((await readMatchesWith(() => 10, { status: "loading" })).slice(-2), [
+    ["close", 3],
+    [`${MATCHES_URL}/failure`, { ...SENT, body: JSON.stringify({}) }],
+  ]);
+  assert.deepEqual(await readMatchesWith(() => 10, { url: null }), [[MATCHES_URL, ASKED]]);
+  assert.deepEqual(await readMatchesWith(() => 10, { url: "https://www.google.com/search?q=x" }), [[MATCHES_URL, ASKED]]);
 });
 
 test("a page answering 200 without a redirect, or redirected within the offer's path, posts its HTML", async () => {
@@ -616,7 +665,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/pages", "/api/browser/apply-links",
+      "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/apply-links",
       "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
   } finally { worker.done(); }

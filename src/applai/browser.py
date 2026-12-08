@@ -54,6 +54,11 @@ the lock and clears the failure. Final validation lifts the lock: the tab is no 
 and sends as any other; a validated form the agent is asked to fill again is locked again, in
 its new tab.
 
+Welcome to the Jungle's matches (applai.wttj): while a scan runs, GET /wttj-matches gives their
+first page until the extension answers, with a page's HTML or a failure; each page posted gives
+its new offers and the next page's URL, and a failure or a page with no card is recorded on the
+last scan. The extension reads them again at the next scan.
+
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:
@@ -74,7 +79,17 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from applai import closed, details, fast_apply, filling, form_reader, notion, reread, validation
+from applai import (
+    closed,
+    details,
+    fast_apply,
+    filling,
+    form_reader,
+    notion,
+    reread,
+    validation,
+    wttj,
+)
 from applai.agents import AgentRunner, AlreadyRunning
 from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.capture import (
@@ -101,7 +116,7 @@ from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
-from applai.scan import Clock, Watch
+from applai.scan import SCAN_ERRORS_LOCK, Clock, Scanner, Watch, read_new_offer
 from applai.screening import screen_offer
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
 from applai.triage import retriage_offer, triage_offer
@@ -372,6 +387,91 @@ def _triage(engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int) 
     An offer a scan is triaging already is left to it (AlreadyRunning)."""
     with suppress(Exception):
         triage_offer(runner, engine, offer_id, load_profile(data_dir))
+
+
+class MatchesToRead(BaseModel):
+    url: str | None  # the first matches page, while the running scan waits for it
+
+
+class MatchesSent(BaseModel):
+    page: int = Field(ge=1, le=wttj.MAX_PAGES)
+    html: str
+
+
+class MatchesRead(BaseModel):
+    new_offers: int
+    next_page: str | None  # none: the extension stops
+
+
+def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
+    """Add errors to the last scan, running or not, where the owner sees them; its id."""
+    scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
+                          .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
+    if scan is not None and errors:
+        scan.errors = [*scan.errors, *errors]  # the scan's end keeps them (applai.scan)
+    return scan and scan.id
+
+
+def _matches_answered(request: Request, errors: list[str]) -> None:
+    """The extension answered for the matches (offers or a failure): it reads them again only at
+    the next scan."""
+    with SCAN_ERRORS_LOCK, Session(request.app.state.engine) as session, session.begin():
+        request.app.state.wttj_answered = _last_scan_errors(session, errors)
+
+
+@router.get("/wttj-matches")
+def wttj_matches(request: Request) -> MatchesToRead:
+    """Welcome to the Jungle's matches page (applai.wttj), to read while a scan runs and the
+    extension has not answered for it yet."""
+    state = request.app.state
+    scanner: Scanner | None = state.scanner
+    with Session(state.engine) as session:
+        last = _last_scan_errors(session, [])
+    due = state.watch is not None and scanner is not None and scanner.status().running
+    due = due and last is not None and last != state.wttj_answered
+    return MatchesToRead(url=wttj.page_url(1) if due else None)
+
+
+@router.post("/wttj-matches")
+def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTasks) -> MatchesRead:
+    """Make each card not known yet a new offer, screened, read and triaged in the background as
+    the scan does; a page with no card records why on the last scan. next_page: the pager's."""
+    state = request.app.state
+    watch: Watch | None = state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    page = wttj.read_matches(body.html)
+    with Session(state.engine) as session, session.begin():
+        added = wttj.add_matches(session, page.matches, utc(state.clock()))
+    why = [] if page.matches else [wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD]
+    _matches_answered(request, why)
+    later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
+    more = page.has_next and body.page < wttj.MAX_PAGES
+    return MatchesRead(
+        new_offers=len(added), next_page=wttj.page_url(body.page + 1) if more else None
+    )
+
+
+@router.post("/wttj-matches/failure", status_code=204)
+def wttj_matches_failed(request: Request) -> None:
+    """The extension could not read the matches page: recorded on the last scan."""
+    _matches_answered(request, [wttj.NOT_READ])
+
+
+def _take_matches(engine: Engine, data_dir: Path, watch: Watch, offer_ids: list[int]) -> None:
+    """Screen, read and triage the matches' new offers, as the scan does (read_new_offer); a
+    failure goes to the last scan's errors, and the next scan takes the offer again."""
+    try:
+        profile = load_profile(data_dir)
+    except ProfileError:  # nothing is read unscreened: the scan says why
+        return
+    errors: list[str] = []
+    for offer_id in offer_ids:
+        if read_new_offer(engine, data_dir, watch, profile, offer_id, errors):
+            _triage(engine, data_dir, watch.runner, offer_id)
+    if errors:
+        with SCAN_ERRORS_LOCK, Session(engine) as session, session.begin():
+            _last_scan_errors(session, errors)
 
 
 class ApplyPageToRead(BaseModel):
