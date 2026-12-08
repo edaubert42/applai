@@ -70,6 +70,7 @@ export function aCard(overrides: Partial<Card> = {}): Card {
     seen_at: "2026-11-22T09:00:00Z",
     earlier_application: null,
     quota: null,
+    glassdoor: null,
     ...overrides,
   };
 }

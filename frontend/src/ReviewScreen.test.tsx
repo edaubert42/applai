@@ -975,6 +975,34 @@ describe("accepting an offer and loading counts", () => {
   });
 });
 
+describe("an offer whose company has a Glassdoor rating", () => {
+  const glassdoor = {
+    rating: 3.9,
+    url: "https://www.glassdoor.fr/Pr%C3%A9sentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm",
+  };
+
+  it("shows the rating next to the company, a link to the company's page opening in a new tab", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ glassdoor })] }));
+
+    const link = screen.getByRole("link", { name: "Glassdoor 3,9" });
+    expect(link.getAttribute("href")).toBe(glassdoor.url);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("shows a whole rating with its decimal", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ glassdoor: { ...glassdoor, rating: 4 } })] }));
+
+    expect(screen.getByRole("link", { name: "Glassdoor 4,0" })).toBeTruthy();
+  });
+
+  it("shows nothing when no rating was read", async () => {
+    await openScreen();
+
+    expect(screen.queryByText(/Glassdoor/)).toBeNull();
+  });
+});
+
 describe("an offer from a company with an application quota", () => {
   const quota = { company: "Norvane", used: 1, max: 3, days: 90, next_free: null };
   const full = { ...quota, used: 3, next_free: "2027-03-01" };

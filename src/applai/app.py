@@ -36,6 +36,7 @@ from applai import (
     demo_fill,
     fast_apply,
     form_reader,
+    glassdoor,
     notion,
     reread,
     review_form,
@@ -270,8 +271,10 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
     places = quotas(
         session, LOCAL_USER_ID, limits, statuses, browser.utc(s.clock()), [c.company for c in found]
     )
+    rated = glassdoor.ratings(session, LOCAL_USER_ID, [c.company for c in found])
     for card in found:
         card.quota = places.get(card.company)
+        card.glassdoor = rated.get(card.company)
     return found
 
 
@@ -1332,7 +1335,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The ApplAI extension's routes (applai.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches|glassdoor)(/.*)?"
 )
 
 

@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from applai.cv import offer_contract_type
 from applai.details import ALERT_ONLY, MAX_PAGE_FAILURES
+from applai.glassdoor import Rating
 from applai.models import Application, Label, Offer, OfferOrigin, OfferState, StateChange, Triage
 from applai.notion import SENT_STATUS, company_names
 from applai.orchestrator import Actor, ApplicationState, move
@@ -147,6 +148,8 @@ class Card(BaseModel):
     earlier_application: EarlierApplication | None = None
     # The company's application quota, when company_limits.yaml sets one (applai.quota).
     quota: Quota | None = None
+    # The company's Glassdoor rating and page, none when none was read (applai.glassdoor).
+    glassdoor: Rating | None = None
 
     @field_serializer("seen_at")
     def _utc(self, value: datetime | None) -> str | None:
