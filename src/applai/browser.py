@@ -116,7 +116,7 @@ from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
-from applai.scan import Clock, Scanner, Watch, read_new_offer
+from applai.scan import SCAN_ERRORS_LOCK, Clock, Scanner, Watch, read_new_offer
 from applai.screening import screen_offer
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
 from applai.triage import retriage_offer, triage_offer
@@ -415,7 +415,7 @@ def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
 def _matches_answered(request: Request, errors: list[str]) -> None:
     """The extension answered for the matches (offers or a failure): it reads them again only at
     the next scan."""
-    with Session(request.app.state.engine) as session, session.begin():
+    with SCAN_ERRORS_LOCK, Session(request.app.state.engine) as session, session.begin():
         request.app.state.wttj_answered = _last_scan_errors(session, errors)
 
 
@@ -470,7 +470,7 @@ def _take_matches(engine: Engine, data_dir: Path, watch: Watch, offer_ids: list[
         if read_new_offer(engine, data_dir, watch, profile, offer_id, errors):
             _triage(engine, data_dir, watch.runner, offer_id)
     if errors:
-        with Session(engine) as session, session.begin():
+        with SCAN_ERRORS_LOCK, Session(engine) as session, session.begin():
             _last_scan_errors(session, errors)
 
 

@@ -43,6 +43,9 @@ from applai.triage import TriageError, triage_offer
 
 SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
 COOLDOWN = timedelta(minutes=30)
+# Held while errors are added to a scan's list (read, then written): the scan's end and the
+# extension's answers run in other threads, and each would lose the other's errors.
+SCAN_ERRORS_LOCK = threading.Lock()
 CHECK_EVERY_S = 300.0  # after the machine slept, a missed slot runs this late at most
 # Errors whose message is written for the candidate; another one is named by its type only.
 _CAUSES = {  # what the candidate reads of an agent's failure
@@ -461,7 +464,7 @@ class Scanner:
                 found = self._scan(self._report_linkedin, self._report_service, self._cancel)
             except Exception as error:
                 found = Found(errors=[f"The scan stopped: {_plain(error)}."])
-            with Session(self._engine) as session:
+            with SCAN_ERRORS_LOCK, Session(self._engine) as session:
                 scan = session.get_one(Scan, scan_id)
                 scan.finished_at = _utc(self._clock())
                 scan.new_offers = found.new_offers  # and the errors written meanwhile stay
