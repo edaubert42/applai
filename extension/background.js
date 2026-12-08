@@ -319,6 +319,10 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   known.written = run;
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
   await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
+  for (const [tab] of shown) {
+    // Already off its hosts, or an earlier report failed: reported again each sync until it lands.
+    if (tab.url && tab.url !== "about:blank") await tabLeft(tab.id, tab.url, fetch, browser, known);
+  }
   for (const [tab, applicationId, set] of shown) {
     if (!/^https?:/.test(tab.url ?? "")) continue;
     let report = set ? null : "/set";

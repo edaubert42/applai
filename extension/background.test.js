@@ -995,6 +995,22 @@ test("a copilot tab an agent works in keeps its hosts, and leaving them is repor
   assert.deepEqual(locks.posted, [left, left]);
 });
 
+test("a tab already off its hosts when they arrive is reported, and again at the next sync when the report failed", async () => {
+  const hosts = ["jobs.lever.co"], known = { tabs: null };
+  const tabs = [{ id: 7, url: "https://other.example.org/", status: "complete" }, { id: 8, url: LEVER, status: "complete" }];
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: true, hosts }, { application_id: 4, tab_id: 8, set: true, hosts }], tabs, { known });
+  let down = true;
+  const fetch = async (url, options) => {
+    if (down && url.endsWith("/failure")) { locks.posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]); throw new Error("down"); }
+    return locks.fetch(url, options);
+  };
+  await syncLocks(fetch, locks.browser, known);
+  down = false;
+  await syncLocks(fetch, locks.browser, known);
+  const left = ["/api/browser/locks/3/failure", { tab_id: 7, reason: "left_site" }];
+  assert.deepEqual(locks.posted, [left, left]);
+});
+
 test("a tab whose URL changes is checked against its lock's hosts; its loading still asks for the locks", async () => {
   const worker = await startWorker();
   try {
