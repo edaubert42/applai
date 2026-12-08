@@ -15,29 +15,33 @@ const services = {
   applai: [aService({ id: "scan" })],
 };
 
-async function openPage(language: "fr" | "en" = "fr", routes: Parameters<typeof fakeApi>[0] = servicesRoutes(services)) {
+type Section = "general" | "writing" | "sources" | "agents" | "applai";
+
+const sidebar = (words: typeof fr | typeof en = fr) => within(screen.getByRole("navigation", { name: words["settings.sections"] }));
+
+/** Réglages in `language`, opened on the sidebar entry `section` (Sources by default, where most services are). */
+async function openPage(language: "fr" | "en" = "fr", routes: Parameters<typeof fakeApi>[0] = servicesRoutes(services), section: Section = "sources") {
   const calls = fakeApi({ ...reviewRoutes(), ...routes });
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
   if (language === "en") fireEvent.click(screen.getByRole("button", { name: fr["language.en"] }));
   const words = language === "en" ? en : fr;
-  await screen.findAllByRole("region");
+  await openSection(section, words);
   return { calls, words };
+}
+
+/** Clicks a sidebar entry, and waits for the services when that section lists some. */
+async function openSection(section: Section, words: typeof fr | typeof en = fr) {
+  fireEvent.click(sidebar(words).getByRole("button", { name: words[`settings.section.${section}`] }));
+  if (section === "sources" || section === "agents" || section === "applai") await screen.findAllByRole("region");
 }
 
 describe("the Settings page", () => {
   it.each(["fr", "en"] as const)(
-    "shows the four categories in order, each service with its state as a light and, when not green, its sentence, in %s",
+    "shows each service with its state as a light and, when not green, its sentence, in %s",
     async (language) => {
       const { words } = await openPage(language);
 
-      const names = screen.getAllByRole("region").map((region) => region.querySelector("h2")?.textContent);
-      expect(names).toEqual([
-        words["settings.category.sites"],
-        words["settings.category.agents"],
-        words["settings.category.mailbox"],
-        words["settings.category.applai"],
-      ]);
       const rowOf = (category: string) => within(within(screen.getByRole("region", { name: category })).getByRole("listitem"));
       // The state is a light named by its words, in the state's color; the words are nowhere on screen.
       const light = (row: ReturnType<typeof rowOf>, state: "green" | "orange" | "red") => {
@@ -53,33 +57,92 @@ describe("the Settings page", () => {
       light(site, "green");
       expect(site.queryByText(/\./)).toBeNull();
 
-      const agent = rowOf(words["settings.category.agents"]);
-      expect(agent.getByText(words["settings.service.triage"])).toBeTruthy();
-      light(agent, "orange");
-      expect(agent.getByText(`Haiku 5.5 · ${words["settings.hint.claude_login"]}`)).toBeTruthy();
-
       const mail = rowOf(words["settings.category.mailbox"]);
       expect(mail.getByText(words["settings.service.mailbox"])).toBeTruthy();
       light(mail, "red");
       expect(mail.getByText(words["settings.hint.mail_login"])).toBeTruthy();
 
+      await openSection("agents", words);
+      const agent = rowOf(words["settings.category.agents"]);
+      expect(agent.getByText(words["settings.service.triage"])).toBeTruthy();
+      light(agent, "orange");
+      expect(agent.getByText(`Haiku 5.5 · ${words["settings.hint.claude_login"]}`)).toBeTruthy();
+
+      await openSection("applai", words);
       const applai = rowOf(words["settings.category.applai"]);
       expect(applai.getByText(words["settings.service.scan"])).toBeTruthy();
       light(applai, "green");
     },
   );
 
+  it.each(["fr", "en"] as const)("opens on Général, and shows the writing rules only once Rédaction is clicked, in %s", async (language) => {
+    const rule = aWritingRule({ text: "style direct" });
+    const { words } = await openPage(language, servicesRoutes(services, [rule]), "general");
+    const main = within(screen.getByRole("main"));
+
+    expect(main.getByRole("heading", { level: 2, name: words["settings.appearance"] })).toBeTruthy();
+    expect(main.getByRole("heading", { level: 2, name: words["settings.language"] })).toBeTruthy();
+    expect(main.getByRole("combobox", { name: words["settings.cv.title"] })).toBeTruthy();
+    expect(main.queryByRole("heading", { level: 2, name: words["settings.rules"] })).toBeNull();
+    expect(main.queryByText("style direct")).toBeNull();
+
+    await openSection("writing", words);
+
+    expect(await main.findByText("style direct")).toBeTruthy();
+    expect(main.getByRole("heading", { level: 2, name: words["settings.rules"] })).toBeTruthy();
+  });
+
+  it.each(["fr", "en"] as const)("lists the five entries and marks the shown one as current, showing only its section, in %s", async (language) => {
+    const { words } = await openPage(language, servicesRoutes(services, [aWritingRule()]), "general");
+    const main = within(screen.getByRole("main"));
+    const headings = () => main.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    const entries = sidebar(words).getAllByRole("button");
+    const sections: Section[] = ["general", "writing", "sources", "agents", "applai"];
+    const shown: Record<Section, string[]> = {
+      general: [words["settings.appearance"], words["settings.language"], words["settings.cv"]],
+      writing: [words["settings.rules"]],
+      sources: [words["settings.category.sites"], words["settings.category.mailbox"]],
+      agents: [words["settings.category.agents"]],
+      applai: [words["settings.category.applai"]],
+    };
+
+    expect(entries.map((entry) => entry.textContent)).toEqual(sections.map((id) => words[`settings.section.${id}`]));
+    for (const id of sections) {
+      await openSection(id, words);
+      expect(entries.map((entry) => entry.getAttribute("aria-current"))).toEqual(sections.map((other) => (other === id ? "true" : null)));
+      expect(headings()).toEqual(shown[id]);
+    }
+  });
+
+  it("lists the sites and the mailbox in Sources, the agents in Agents, the ApplAI service then the extension and its reload in ApplAI", async () => {
+    const lost = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
+    await openPage("fr", servicesRoutes({ ...services, sites: [lost, aService({ id: "alert_wttj" })] }));
+    const names = (category: string) =>
+      within(screen.getByRole("region", { name: category })).getAllByRole("listitem").map((row) => row.querySelector("h3")?.textContent);
+
+    expect(names(fr["settings.category.sites"])).toEqual([fr["settings.service.alert_wttj"]]);
+    expect(names(fr["settings.category.mailbox"])).toEqual([fr["settings.service.mailbox"]]);
+    expect(screen.queryByRole("button", { name: fr["services.reload"] })).toBeNull();
+
+    await openSection("agents");
+    expect(names(fr["settings.category.agents"])).toEqual([fr["settings.service.triage"]]);
+
+    await openSection("applai");
+    expect(names(fr["settings.category.applai"])).toEqual([fr["settings.service.scan"], fr["settings.service.extension"]]);
+    expect(screen.getAllByRole("button", { name: fr["services.reload"] })).toHaveLength(1);
+  });
+
   it("shows every row of a category in the API's order, and an id with no name as written", async () => {
-    const sites = [aService({ id: "extension" }), aService({ id: "alert_custom", state: "red", hint: "Wait for the next scan." })];
+    const sites = [aService({ id: "alert_wttj" }), aService({ id: "alert_custom", state: "red", hint: "Wait for the next scan." })];
     await openPage("fr", servicesRoutes({ ...services, sites }));
 
     const rows = within(screen.getByRole("region", { name: fr["settings.category.sites"] })).getAllByRole("listitem");
 
-    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual([fr["settings.service.extension"], "alert_custom"]);
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual([fr["settings.service.alert_wttj"], "alert_custom"]);
   });
 
   it("gives each service its own block", async () => {
-    const sites = [aService({ id: "extension" }), aService({ id: "alert_wttj" })];
+    const sites = [aService({ id: "alert_custom" }), aService({ id: "alert_wttj" })];
     await openPage("fr", servicesRoutes({ ...services, sites }));
 
     const region = within(screen.getByRole("region", { name: fr["settings.category.sites"] }));
@@ -93,28 +156,29 @@ describe("the Settings page", () => {
     const applai = [aService({ id: "scan" }), aService({ id: "backup" })];
     await openPage("fr", servicesRoutes({ ...services, sites, agents, applai }));
 
-    const logoOf = (name: string) => {
-      const row = screen.getByRole("heading", { name, level: 3 }).closest("li") as HTMLElement;
-      return row.querySelector("[data-logo]")?.getAttribute("data-logo");
+    const logosIn = async (section: Section, names: string[]) => {
+      await openSection(section);
+      return names.map((name) => {
+        const row = screen.getByRole("heading", { name, level: 3 }).closest("li") as HTMLElement;
+        return row.querySelector("[data-logo]")?.getAttribute("data-logo");
+      });
     };
     const logos = [
-      fr["settings.service.extension"],
-      fr["settings.service.alert_wttj"],
-      fr["settings.service.mailbox"],
-      fr["settings.service.scan"],
-      fr["settings.service.backup"],
-    ].map(logoOf);
+      ...(await logosIn("sources", [fr["settings.service.alert_wttj"], fr["settings.service.mailbox"]])),
+      ...(await logosIn("applai", [fr["settings.service.scan"], fr["settings.service.backup"], fr["settings.service.extension"]])),
+    ];
 
     expect(logos.every(Boolean)).toBe(true);
     expect(new Set(logos).size).toBe(logos.length);
-    expect(logoOf(fr["settings.service.triage"])).toBe(logoOf(fr["settings.service.drafting"]));
-    expect(logoOf("alert_custom")).toBeTruthy();
+    const [triage, drafting] = await logosIn("agents", [fr["settings.service.triage"], fr["settings.service.drafting"]]);
+    expect(triage).toBe(drafting);
+    expect(await logosIn("sources", ["alert_custom"])).toEqual([expect.any(String)]);
   });
 
   it("opens from Réglages, the last item of the navigation", async () => {
     fakeApi({ ...reviewRoutes(), ...servicesRoutes(services) });
     render(<App />);
-    const items = within(screen.getByRole("navigation")).getAllByRole("button");
+    const items = within(screen.getByRole("navigation", { name: fr["nav.label"] })).getAllByRole("button");
     const last = items[items.length - 1] as HTMLElement;
 
     expect(last.textContent).toBe(fr["nav.settings"]);
@@ -122,12 +186,12 @@ describe("the Settings page", () => {
 
     expect(last.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.settings"]);
-    expect(await screen.findAllByRole("region")).toHaveLength(4);
+    expect(sidebar().getByRole("button", { name: fr["settings.section.general"] }).getAttribute("aria-current")).toBe("true");
   });
 
   it.each(["fr", "en"] as const)("names every agent of the pipeline in %s", async (language) => {
     const ids = ["triage", "form_capture", "drafting", "cv_tailoring", "filling", "review"] as const;
-    const { words } = await openPage(language, servicesRoutes({ ...services, agents: ids.map((id) => aService({ id })) }));
+    const { words } = await openPage(language, servicesRoutes({ ...services, agents: ids.map((id) => aService({ id })) }), "agents");
 
     const rows = within(screen.getByRole("region", { name: words["settings.category.agents"] })).getAllByRole("listitem");
 
@@ -135,14 +199,11 @@ describe("the Settings page", () => {
   });
 
   it("has a sun and a moon for the theme, the language apart, and nothing that signs in or sends", async () => {
-    const hint = "extension_id must be 32 letters.";
-    const sites = [aService({ id: "extension", state: "red", hint })];
-    const { calls } = await openPage("fr", servicesRoutes({ ...services, sites }));
+    const { calls } = await openPage("fr", servicesRoutes(services), "general");
     const main = within(screen.getByRole("main"));
     const group = (name: string) => within(main.getByRole("group", { name })).getAllByRole("button");
     const pressed = (button: HTMLElement) => button.getAttribute("aria-pressed");
 
-    expect(main.getByText(hint)).toBeTruthy(); // a sentence that is no code is shown as sent
     const theme = group(fr["settings.appearance"]);
     expect(theme.map((button) => button.textContent)).toEqual([fr["theme.light"], fr["theme.dark"]]);
     expect(theme.map((button) => button.querySelector("svg")?.getAttribute("data-icon"))).toEqual(["sun", "moon"]);
@@ -151,18 +212,34 @@ describe("the Settings page", () => {
     expect(language.map((button) => button.textContent)).toEqual([fr["language.fr"], fr["language.en"]]);
     expect(language.map(pressed)).toEqual(["true", "false"]);
     expect(main.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.rules.add"], fr["settings.cv.download"],
+      ...(["general", "writing", "sources", "agents", "applai"] as const).map((id) => fr[`settings.section.${id}`]),
+      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.cv.download"],
     ]);
     expect(main.queryAllByRole("link")).toEqual([]);
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
-  it("tells the candidate when the services could not be loaded", async () => {
+  it("shows a hint that is no code as sent", async () => {
+    const hint = "extension_id must be 32 letters.";
+    await openPage("fr", servicesRoutes({ ...services, sites: [aService({ id: "extension", state: "red", hint })] }), "applai");
+
+    expect(within(screen.getByRole("main")).getByText(hint)).toBeTruthy();
+  });
+
+  it("tells the candidate when the services could not be loaded, in the sections that list services only", async () => {
     fakeApi(reviewRoutes());
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.error"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const section of ["sources", "agents", "applai"] as const) {
+      fireEvent.click(sidebar().getByRole("button", { name: fr[`settings.section.${section}`] }));
+      expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.error"]);
+    }
+    for (const section of ["general", "writing"] as const) {
+      fireEvent.click(sidebar().getByRole("button", { name: fr[`settings.section.${section}`] }));
+      expect(screen.queryByText(fr["settings.error"])).toBeNull();
+    }
   });
 
   describe("the extension's Relancer button", () => {
@@ -177,11 +254,15 @@ describe("the Settings page", () => {
     async function openWith(first: Service) {
       const shown: { current: Service | null } = { current: first };
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const opened = await openPage("fr", {
-        ...servicesRoutes(services),
-        "GET /api/services": () =>
-          shown.current ? { ...services, sites: [shown.current], agents: [], mailbox: [] } : new Response("err", { status: 500 }),
-      });
+      const opened = await openPage(
+        "fr",
+        {
+          ...servicesRoutes(services),
+          "GET /api/services": () =>
+            shown.current ? { ...services, sites: [shown.current], agents: [], mailbox: [] } : new Response("err", { status: 500 }),
+        },
+        "applai",
+      );
       await main().findByText(fr["settings.service.extension"]);
       return { ...opened, shown };
     }
@@ -264,11 +345,15 @@ describe("the Settings page", () => {
   it.each(["fr", "en"] as const)("lists writing rules newest first, edits and deletes them in %s", async (language) => {
     const newer = aWritingRule({ id: 2, passage: "très motivé", text: "rester factuel", company: "Pivoine Analytics" });
     const older = aWritingRule({ id: 1, passage: "passionné par", text: "jamais ce genre de formule" });
-    const { calls, words } = await openPage(language, {
-      ...servicesRoutes(services, [newer, older]),
-      "PATCH /api/writing-rules/2": { ...newer, text: "éviter les formules vagues" },
-      "DELETE /api/writing-rules/1": new Response(null, { status: 204 }),
-    });
+    const { calls, words } = await openPage(
+      language,
+      {
+        ...servicesRoutes(services, [newer, older]),
+        "PATCH /api/writing-rules/2": { ...newer, text: "éviter les formules vagues" },
+        "DELETE /api/writing-rules/1": new Response(null, { status: 204 }),
+      },
+      "writing",
+    );
 
     const section = within((await screen.findByRole("heading", { level: 2, name: words["settings.rules"] })).closest("section") as HTMLElement);
     const items = section.getAllByRole("listitem");
@@ -295,10 +380,7 @@ describe("the Settings page", () => {
     const fromRemark = aWritingRule({ id: 1 });
     const general = aWritingRule({ id: 2, passage: "", text: "partir de la lettre de base", application_id: null, title: null, company: null });
     const added = aWritingRule({ id: 3, passage: "", text: "écrire « Cordialement, »", application_id: null, title: null, company: null });
-    const { calls, words } = await openPage(language, {
-      ...servicesRoutes(services, [general, fromRemark]),
-      "POST /api/writing-rules": added,
-    });
+    const { calls, words } = await openPage(language, { ...servicesRoutes(services, [general, fromRemark]), "POST /api/writing-rules": added }, "writing");
 
     const section = within((await screen.findByRole("heading", { level: 2, name: words["settings.rules"] })).closest("section") as HTMLElement);
     const items = section.getAllByRole("listitem");
@@ -322,10 +404,11 @@ describe("the Settings page", () => {
   it("keeps the new rule's text and adds it once when adding fails then is retried", async () => {
     const added = aWritingRule({ id: 3, passage: "", text: "style direct", application_id: null, title: null, company: null });
     let fail = true;
-    const { calls } = await openPage("fr", {
-      ...servicesRoutes(services, []),
-      "POST /api/writing-rules": () => (fail ? new Response("err", { status: 500 }) : added),
-    });
+    const { calls } = await openPage(
+      "fr",
+      { ...servicesRoutes(services, []), "POST /api/writing-rules": () => (fail ? new Response("err", { status: 500 }) : added) },
+      "writing",
+    );
     const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
     await section.findByText(fr["settings.rules.none"]);
 
@@ -349,11 +432,15 @@ describe("the Settings page", () => {
     const older = aWritingRule({ id: 1 });
     const added = aWritingRule({ id: 3, passage: "", text: "style direct", application_id: null, title: null, company: null });
     let answerLoad: (rules: unknown) => void = () => {};
-    await openPage("fr", {
-      "GET /api/services": services,
-      "GET /api/writing-rules": () => new Promise((resolve) => { answerLoad = resolve; }),
-      "POST /api/writing-rules": added,
-    });
+    await openPage(
+      "fr",
+      {
+        "GET /api/services": services,
+        "GET /api/writing-rules": () => new Promise((resolve) => { answerLoad = resolve; }),
+        "POST /api/writing-rules": added,
+      },
+      "writing",
+    );
     const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
 
     fireEvent.change(section.getByLabelText(fr["settings.rules.new"]), { target: { value: "style direct" } });
@@ -367,18 +454,22 @@ describe("the Settings page", () => {
   });
 
   it("shows an error when writing rules fail to load, edit or delete, and keeps state for retry", async () => {
-    await openPage("fr", { "GET /api/services": services, "GET /api/writing-rules": new Response("err", { status: 500 }) });
+    await openPage("fr", { "GET /api/services": services, "GET /api/writing-rules": new Response("err", { status: 500 }) }, "writing");
     expect((await screen.findByRole("alert")).textContent).toBe(fr["settings.rules.error"]);
     cleanup();
 
     const rule = aWritingRule();
     let failPatch = true;
     let failDelete = true;
-    await openPage("fr", {
-      ...servicesRoutes(services, [rule]),
-      "PATCH /api/writing-rules/1": () => (failPatch ? new Response("err", { status: 500 }) : { ...rule, text: "style direct" }),
-      "DELETE /api/writing-rules/1": () => (failDelete ? new Response("err", { status: 500 }) : new Response(null, { status: 204 })),
-    });
+    await openPage(
+      "fr",
+      {
+        ...servicesRoutes(services, [rule]),
+        "PATCH /api/writing-rules/1": () => (failPatch ? new Response("err", { status: 500 }) : { ...rule, text: "style direct" }),
+        "DELETE /api/writing-rules/1": () => (failDelete ? new Response("err", { status: 500 }) : new Response(null, { status: 204 })),
+      },
+      "writing",
+    );
     const section = within((await screen.findByRole("heading", { level: 2, name: fr["settings.rules"] })).closest("section") as HTMLElement);
     await section.findByText(rule.text);
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CATEGORIES, api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
+import { api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
 import CvGenerate from "./CvGenerate";
 import ReloadExtension from "./ReloadExtension";
 import { ServiceLogo } from "./ServiceLogo";
@@ -7,16 +7,37 @@ import { modelName, serviceHint, serviceName } from "./service-state";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
+const SECTIONS = ["general", "writing", "sources", "agents", "applai"] as const;
+type Section = (typeof SECTIONS)[number];
+
+/** The categories of /api/services each services section lists; general and writing list none. */
+const SECTION_CATEGORIES: Partial<Record<Section, Category[]>> = {
+  sources: ["sites", "mailbox"],
+  agents: ["agents"],
+  applai: ["applai"],
+};
+
+const isExtension = (service: Service) => service.id === "extension";
+
+/** The rows of a category; the extension's, which the API keeps in `sites`, come last in ApplAI instead. */
+function rowsOf(services: Services, category: Category): { service: Service; category: Category }[] {
+  const own = services[category].filter((service) => category !== "sites" || !isExtension(service));
+  const extension = category === "applai" ? services.sites.filter(isExtension) : [];
+  return [...own.map((service) => ({ service, category })), ...extension.map((service) => ({ service, category: "sites" as const }))];
+}
+
 /**
- * The Réglages page: the theme and the language, each in its own block, the candidate's
- * writing rules (listed newest first, editable and deletable, general ones added here), then every service in its own
- * block, by category, its state as a light, as /api/services computes it.
+ * The Réglages page: a sidebar of five sections, of which only the one clicked is shown (it opens on Général, the choice
+ * is the component's state). Général: the theme and the language, each in its own block, and the CV block.
+ * Rédaction: the candidate's writing rules (listed newest first, editable and deletable, general ones added here).
+ * Sources, Agents and ApplAI: every service in its own block, by category, its state as a light, as /api/services computes it.
  * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends;
  * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only.
  * (settings.tsx is the theme and language context, not this page.)
  */
 export default function SettingsScreen() {
   const { t } = useSettings();
+  const [section, setSection] = useState<Section>("general");
   const [services, setServices] = useState<Services | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -31,25 +52,49 @@ export default function SettingsScreen() {
     };
   }, []);
 
+  const categories = SECTION_CATEGORIES[section];
+
   return (
-    <div className="mx-auto max-w-215 space-y-7">
-      <Preferences />
-      <WritingRules hideLoadError={failed} />
-      <CvGenerate />
-      {failed && <p role="alert" className="text-minus">{t("settings.error")}</p>}
-      {services &&
-        CATEGORIES.map((category) => (
-          <section key={category} aria-labelledby={`category-${category}`} className="space-y-3">
-            <h2 id={`category-${category}`} className="text-xl font-semibold">
-              {t(`settings.category.${category}`)}
-            </h2>
-            <ul className="space-y-3">
-              {services[category].map((service) => (
-                <ServiceRow key={service.id} service={service} category={category} onServices={setServices} />
-              ))}
-            </ul>
-          </section>
+    <div className="mx-auto flex max-w-5xl gap-7">
+      <nav aria-label={t("settings.sections")} className="flex w-40 shrink-0 flex-col gap-1 self-start">
+        {SECTIONS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-current={name === section ? "true" : undefined}
+            onClick={() => setSection(name)}
+            className={`min-h-11 cursor-pointer rounded-block px-4 text-left font-medium focus-visible:outline-2 focus-visible:outline-link ${
+              name === section ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+            }`}
+          >
+            {t(`settings.section.${name}`)}
+          </button>
         ))}
+      </nav>
+      <div className="min-w-0 max-w-215 flex-1 space-y-7">
+        {section === "general" && (
+          <>
+            <Preferences />
+            <CvGenerate />
+          </>
+        )}
+        {section === "writing" && <WritingRules />}
+        {categories && failed && <p role="alert" className="text-minus">{t("settings.error")}</p>}
+        {categories &&
+          services &&
+          categories.map((category) => (
+            <section key={category} aria-labelledby={`category-${category}`} className="space-y-3">
+              <h2 id={`category-${category}`} className="text-xl font-semibold">
+                {t(`settings.category.${category}`)}
+              </h2>
+              <ul className="space-y-3">
+                {rowsOf(services, category).map((row) => (
+                  <ServiceRow key={row.service.id} service={row.service} category={row.category} onServices={setServices} />
+                ))}
+              </ul>
+            </section>
+          ))}
+      </div>
     </div>
   );
 }
@@ -58,7 +103,7 @@ export default function SettingsScreen() {
  * The candidate's writing rules, newest first: each rule can be edited (its text) or deleted.
  * A general rule, tied to no offer, shows as such; the field below the list adds one.
  */
-function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
+function WritingRules() {
   const { t, formatTime } = useSettings();
   const [rules, setRules] = useState<WritingRule[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -126,7 +171,7 @@ function WritingRules({ hideLoadError }: { hideLoadError: boolean }) {
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">{t("settings.rules")}</h2>
-      {loadFailed && !hideLoadError && <p role="alert" className="text-minus">{t("settings.rules.error")}</p>}
+      {loadFailed && <p role="alert" className="text-minus">{t("settings.rules.error")}</p>}
       {actionFailed && <p role="alert" className="text-sm text-minus">{t("settings.rules.action_failed")}</p>}
       {rules !== null && rules.length === 0 && <p className="text-sm text-muted">{t("settings.rules.none")}</p>}
       {rules !== null && rules.length > 0 && (
