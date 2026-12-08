@@ -61,5 +61,7 @@ jobs:
           run_step "frontend build on PR head" bash -c "cd frontend && npm ci && npm run build"
           run_step "screenshot on PR head" uv run python tools/screenshot.py "$screen" "$RUNNER_TEMP/after.png"
           run_step "frontend build on main" bash -c "cd .before/frontend && npm ci && npm run build"
-          run_step "screenshot on main" .before/.venv/bin/python "$PWD/tools/screenshot.py" "$screen" "$RUNNER_TEMP/before.png" --root "$PWD/.before"
+          # a screen this PR adds does not load on main: publish the after shot alone
+          .before/.venv/bin/python "$PWD/tools/screenshot.py" "$screen" "$RUNNER_TEMP/before.png" --root "$PWD/.before" \
+            || rm -f "$RUNNER_TEMP/before.png"
           run_step "publishing screenshots" uv run python tools/screenshot.py --publish "$PR" "$GH_REPO" "$HEAD_SHA" "$screen" "$RUNNER_TEMP/before.png" "$RUNNER_TEMP/after.png"

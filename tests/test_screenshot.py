@@ -193,6 +193,9 @@ def test_push_screenshots_manages_orphan_branch_and_rejects_empty_png(tmp_path: 
     with pytest.raises(screenshot.ScreenshotError, match="PNG"):
         screenshot.push_screenshots(42, before, bad, remote=str(bare))
     assert git("rev-parse", "screenshots")[0] == sha2
+    screenshot.push_screenshots(44, None, after, remote=str(bare))
+    assert "pr-44/before.png" not in git("ls-tree", "-r", "--name-only", "screenshots")
+    assert "pr-44/after.png" in git("ls-tree", "-r", "--name-only", "screenshots")
 
 
 def test_push_target_and_attach_target_publish_issue_png_and_update_issue_body(tmp_path: Path):
@@ -285,6 +288,10 @@ def test_upsert_comment_updates_one_comment_and_replaces_stale_images_on_failure
     )
     assert len(existing) == 1 and "timed out" in existing[0]["body"]
     assert "after.png" not in existing[0]["body"]
+    new = screenshot.comment_body(
+        "generate", "abcdef12", repo="o/r", pr=42, shot_sha="3333333", before=False
+    )
+    assert "3333333/pr-42/after.png" in new and "before.png" not in new and "not on `main`" in new
     with pytest.raises(screenshot.ScreenshotError, match="HTTP 403"):
         screenshot.upsert_comment(_stub(1, err="HTTP 403"), 42, "body")
 
