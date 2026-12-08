@@ -46,7 +46,7 @@ An issue is `hard` when any of these holds; otherwise it is normal:
 - it touches security: secrets, authentication, the agent workflows;
 - no existing pattern in the code shows how to do it.
 
-The owner questions a `hard` issue (numbered questions, a recommended answer each) before labeling it `ready-for-agent`: most review rounds come from an unclear issue, not from the code.
+The owner questions a `hard` issue (numbered questions, a recommended answer each) before it is labeled `ready-for-agent`: most review rounds come from an unclear issue, not from the code. Once the owner has answered every question, the session that wrote the issue puts the answers in it and labels it `ready-for-agent` itself, without asking again.
 
 Whoever writes or labels an issue first reads the code each acceptance criterion touches, and puts in that questioning the questions the coder would ask: a state or transition that does not exist, a criterion an ADR contradicts, a step the issue leaves to no one.
 
