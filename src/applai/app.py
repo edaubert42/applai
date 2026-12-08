@@ -38,6 +38,7 @@ from applai import (
     form_reader,
     glassdoor,
     notion,
+    offer_reader,
     reread,
     review_form,
     supervisor,
@@ -529,7 +530,20 @@ def copilot_start(
     later: BackgroundTasks,
 ) -> copilot.Started:
     """Copilot's start (ADR 0014): the extension's click on the offer the candidate has open
-    accepts it, or takes over its application in progress (applai.copilot).
+    accepts it, or takes over its application in progress (applai.copilot), one click at a
+    time: the next one reads what this one committed."""
+    with copilot.CLICKS:
+        return _copilot_start(body, session, min_score, request, later)
+
+
+def _copilot_start(
+    body: copilot.CopilotRequest,
+    session: Session,
+    min_score: int,
+    request: Request,
+    later: BackgroundTasks,
+) -> copilot.Started:
+    """The click's start, under copilot.CLICKS.
 
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
@@ -609,12 +623,43 @@ def copilot_preview(
         raise HTTPException(500, str(error)) from None
 
 
-@api.get("/browser/copilot")
-def copilot_status(url: str, session: _Session, request: Request) -> copilot.Status:
-    """Where the application of the offer at url stands, and the files its fill plan attaches,
-    each with the URL that serves it; 404 when the offer has no application."""
+class OfferRead(BaseModel):
+    title: str
+    company: str
+
+
+@api.post("/browser/copilot/read-offer")
+def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead:
+    """« Scanner l'offre »: the title and company the Offer reader reads in a page with no
+    JSON-LD (applai.offer_reader), for the preview and the click to use; 404 when it finds no
+    offer, 502 when its run fails. Creates and records nothing; refused in the demo."""
+    s = request.app.state
+    if s.demo:
+        raise HTTPException(403, "Refused: copilot reads nothing in the demo.")
+    watch: Watch | None = s.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
     try:
-        return copilot.status(session, LOCAL_USER_ID, url, request.app.state.data_dir)
+        found = offer_reader.read_offer(watch.runner, body.html)
+    except AgentError as error:  # its message holds no page data
+        raise HTTPException(502, str(error)) from None
+    if found is None:
+        raise HTTPException(404, offer_reader.NO_OFFER)
+    return OfferRead(title=found[0], company=found[1])
+
+
+@api.get("/browser/copilot")
+def copilot_status(
+    url: str, session: _Session, request: Request,
+    company: str | None = None, title: str | None = None,
+) -> copilot.Status:  # fmt: skip
+    """Where the application of the offer at url, else of this company and title, stands, and
+    the files its fill plan attaches, each with the URL that serves it; 404 when the offer has
+    no application."""
+    try:
+        return copilot.status(
+            session, LOCAL_USER_ID, url, request.app.state.data_dir, company, title
+        )
     except copilot.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
     except ProfileError as error:

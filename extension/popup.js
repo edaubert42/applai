@@ -38,7 +38,9 @@ async function call(path, body, method = body === undefined ? "GET" : "POST") {
 const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
 const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "ApplAI ne tourne pas");
 const say = (text) => show(h("p", { class: "note" }, text));
-const statusPath = (url) => `/api/browser/copilot?url=${encodeURIComponent(url)}`;
+// The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
+const statusPath = (url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
+const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, html: tab.html, title: tab.title, company: tab.company });
 
 async function main() {
   try {
@@ -56,23 +58,49 @@ async function open() {
   const kept = (await chrome.storage.session.get(key))[key];
   const tab = { id: found.id, url: found.url, html: await pageOf(found.id) };
   if (kept) {
-    const status = await call(statusPath(kept.url));
+    const status = await call(statusPath(kept.url, kept.card));
     lamp(true);
-    if (status.ok && !["sent", "dropped"].includes(status.data.state)) return progress({ ...tab, url: kept.url }, kept.card, status.data);
+    if (status.ok && !["sent", "dropped"].includes(status.data.state)) return progress({ ...tab, url: kept.url, title: kept.title, company: kept.company }, kept.card, status.data);
     await chrome.storage.session.remove(key);
   }
-  const preview = await call("/api/browser/copilot/preview", { url: tab.url, html: tab.html });
+  const preview = await previewOf(tab);
   lamp(true);
   if (!preview.ok) return say(`ApplAI a répondu ${preview.status} : réessaie dans un instant.`);
-  const { data } = preview;
+  await offer(tab, preview.data, key);
+}
+
+// What the preview says the click would do: start, refuse, or find no offer in the page.
+async function offer(tab, data, key) {
   const card = { title: data.title, company: data.company, tags: tags(data) };
-  if (data.refusal?.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre détectée"), h("p", {}, data.refusal.detail)));
+  if (data.refusal?.status === 404) return noOffer(tab, key, data.refusal.detail);
   if (data.refusal) return refusal(card, data.refusal.detail);
   if (data.application_id !== null) {
-    const status = await call(statusPath(tab.url));
+    const status = await call(statusPath(tab.url, card));
     if (status.ok && status.data.language !== null) return progress(tab, card, status.data);
   }
   form(tab, card, data, key);
+}
+
+// No offer in the page (no JSON-LD): « Scanner l'offre » asks the Offer reader for its title and company,
+// then the preview again with them. A failed read says why and can be tried again.
+function noOffer(tab, key, detail, failure = "") {
+  const scan = h("button", { class: "ghost", type: "button" }, "Scanner l'offre");
+  scan.addEventListener("click", async () => {
+    scan.disabled = true;
+    try {
+      const read = await call("/api/browser/copilot/read-offer", { url: tab.url, html: tab.html });
+      if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre sur cette page"), h("p", {}, "Aucune candidature créée.")));
+      if (!read.ok) return noOffer(tab, key, detail, `La lecture de l'offre a échoué : ${read.data?.detail ?? read.status}`);
+      const scanned = { ...tab, title: read.data.title, company: read.data.company };
+      const preview = await previewOf(scanned);
+      if (!preview.ok) return say(`ApplAI a répondu ${preview.status} : réessaie dans un instant.`);
+      await offer(scanned, preview.data, key);
+    } catch {
+      scan.disabled = false; // ApplAI unreachable: nothing read, the scan can be tried again
+      lamp(false);
+    }
+  });
+  show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre détectée"), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
 }
 
 async function pageOf(tabId) {
@@ -106,15 +134,15 @@ function form(tab, card, preview, key) {
   const start = h("button", { class: "start", type: "button" }, "Remplir avec ApplAI");
   start.addEventListener("click", async () => {
     start.disabled = true;
-    const body = { url: tab.url, html: tab.html, tab_id: tab.id, language, photo };
+    const body = { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language, photo };
     const started = await call("/api/browser/copilot", body).catch(() => null);
     if (!started) {
       start.disabled = false; // ApplAI unreachable: nothing started, the click can be tried again
       return lamp(false);
     }
     if (!started.ok) return refusal(card, started.data?.detail);
-    await chrome.storage.session.set({ [key]: { url: tab.url, card } });
-    const status = await call(statusPath(tab.url));
+    await chrome.storage.session.set({ [key]: { url: tab.url, card, title: tab.title, company: tab.company } });
+    const status = await call(statusPath(tab.url, card));
     if (status.ok) progress(tab, card, status.data);
     else say(`ApplAI a répondu ${status.status} : réessaie dans un instant.`);
   });
@@ -160,7 +188,7 @@ function stepStates({ state, failed }) {
 // After the click: the application's steps and files, asked again while the window is open.
 function progress(tab, card, first) {
   let status = first, drawn = "", message = "";
-  const path = statusPath(tab.url), id = () => status.application_id;
+  const path = statusPath(tab.url, card), id = () => status.application_id;
   const act = async (to, body, method) => {
     try {
       const answer = await call(to, body, method);
@@ -170,7 +198,7 @@ function progress(tab, card, first) {
       lamp(false);
     }
   };
-  const retry = () => act("/api/browser/copilot", { url: tab.url, html: tab.html, tab_id: tab.id, language: status.language, photo: status.photo });
+  const retry = () => act("/api/browser/copilot", { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language: status.language, photo: status.photo });
   const button = (label, onclick) => h("button", { class: "ghost", type: "button", onclick }, label);
   const draw = (force) => {
     const shape = JSON.stringify([status, message]);

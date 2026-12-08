@@ -35,6 +35,7 @@ from test_copilot_choices import (  # type: ignore[import-not-found]
 )
 from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
+from applai.agents import AgentResult, Usage
 from applai.applications import FORM_FILLER
 from applai.cv import run_in_chromium
 from applai.database import open_database
@@ -209,8 +210,9 @@ def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
     title: str, detail: str,
 ):  # fmt: skip
     (data_dir / "company_limits.yaml").write_text("- company: Brightlake\n  max: 1\n  days: 90\n")
-    if earlier is not None and url is not None:
-        _application(engine, IDENTITY, None, url=url, state=earlier)
+    if earlier is not None and url is not None:  # another URL: another offer, another title
+        job = "Data engineer" if url == URL else "Data analyst"
+        _application(engine, IDENTITY, None, url=url, state=earlier, title=job)
     before = _counts(engine)
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
@@ -226,6 +228,40 @@ def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
     assert done["button"] == 0
     assert done["seen"].posts("/api/browser/copilot") == []  # no click, no way to click
     assert _counts(engine) == before
+
+
+SCAN = "Scanner l'offre"
+FOUND = {"offer": True, "title": "Data engineer", "company": "Brightlake"}
+
+
+@pytest.mark.parametrize(
+    ("output", "shown"),
+    [(FOUND, "Brightlake"), ({"offer": False, "title": None, "company": None},
+                              "Pas d'offre sur cette page")],
+)  # fmt: skip
+def test_no_offer_detected_shows_the_scan_button_and_a_scan_found_shows_the_offer_card(
+    engine: Engine, data_dir: Path, output: dict[str, Any], shown: str
+):
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name=SCAN).click()
+        page.get_by_text(shown).wait_for()
+        return {"seen": seen, "text": page.locator("#view").inner_text(),
+                "start": page.get_by_role("button", name=START).count()}  # fmt: skip
+
+    answer = AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+    with _client(data_dir, answer) as client:
+        done = _window(client, act, html=NO_COMPANY)
+
+    previews = done["seen"].posts("/api/browser/copilot/preview")
+    read = done["seen"].posts("/api/browser/copilot/read-offer")
+    assert read == [{"url": URL, "html": NO_COMPANY}]
+    if output["offer"]:  # the preview asked again with them: the offer card and its button
+        assert previews[1] == {"url": URL, "html": NO_COMPANY, "title": "Data engineer",
+                               "company": "Brightlake"}  # fmt: skip
+        assert "Data engineer" in done["text"] and done["start"] == 1
+    else:
+        assert len(previews) == 1 and done["start"] == 0
+    assert _counts(engine) == [0, 0, 0]
 
 
 def test_a_click_refused_after_the_preview_shows_the_refusal_and_creates_nothing(
