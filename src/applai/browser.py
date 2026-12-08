@@ -46,7 +46,8 @@ Send lock (ADR 0011): a filling agent's hook (applai.chrome_hook) posts the tab 
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
 reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
 state, and the hook stops the agent. While form_reader or form_filler works in a copilot
-application's tab, GET /locks gives its hosts (applai.chrome.allowed_hosts); the extension
+application's tab, GET /locks says it is working (the extension frames the tab) and gives its
+hosts (applai.chrome.allowed_hosts); the extension
 reports the tab leaving them as a failure with reason left_site, which ends the lock as one
 failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
 the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
@@ -779,6 +780,7 @@ class Lock(BaseModel):
     send: Literal["candidate"] | None = None  # copilot: the candidate sends in this tab
     group_tab_id: int | None = None  # blank tab of a copilot agent's group
     hosts: list[str] | None = None  # copilot, while an agent works in the tab: its allowed hosts
+    working: Literal[True] | None = None  # copilot: an agent reads or fills in the tab
 
 
 class LockFailure(LockedTab):
@@ -859,6 +861,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
                 send=_send_mode(a),
                 group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
                 hosts=_hosts(session, a, running),
+                working=_working(a, running) or None,
             )
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
