@@ -21,13 +21,26 @@ CASES = [yaml.safe_load(path.read_text()) for path in sorted(ROOT.glob("bench/dr
 OFFERS = [case for case in CASES if "sentences" not in case]
 JUDGED = [case for case in CASES if "sentences" in case]
 LABELS = {s["text"]: s["expected"] == "supported" for case in JUDGED for s in case["sentences"]}
+
+
+def _letter_in_message(case: dict[str, Any]) -> bool:
+    """Whether a case's letter fills its message field: no letter asked, a message asking no
+    question."""
+    return not case.get("cover_letter") and any(
+        isinstance(q, str) and has_words(q, "message") and "?" not in q
+        for q in case.get("questions", [])
+    )
+
+
+IN_MESSAGE = [case for case in OFFERS if _letter_in_message(case)]
 # Sentences per run: one per question, one per paragraph of a letter's 3.
-DRAFTED = [len(case.get("questions", [])) + 3 * bool(case.get("cover_letter")) for case in OFFERS]
+DRAFTED = [len(case.get("questions", [])) + 2 * _letter_in_message(case)
+           + 3 * bool(case.get("cover_letter")) for case in OFFERS]  # fmt: skip
 TITLES = {label for case in OFFERS for label in case.get("short_titles", [])}
 QUESTIONS: list[str | dict[str, str]] = [q for case in OFFERS for q in case.get("questions", [])]
 SHORT = sum(isinstance(q, dict) and q["type"] == "text" for q in QUESTIONS)  # per run of each
-MESSAGES = sum(isinstance(q, str) and has_words(q, "message") for q in QUESTIONS)
-LETTERS = sum(bool(case.get("cover_letter")) for case in OFFERS)
+MESSAGES = sum(isinstance(q, str) and has_words(q, "message") for q in QUESTIONS) - len(IN_MESSAGE)
+LETTERS = sum(bool(case.get("cover_letter")) for case in OFFERS) + len(IN_MESSAGE)
 CHECKED = 3 * (SHORT + MESSAGES + LETTERS)  # answers whose form the bench checks, in all runs
 
 
@@ -213,6 +226,27 @@ def test_a_cover_letter_not_in_3_paragraphs_of_200_to_250_words_fails_the_bench(
     assert len(letters) == 3 * LETTERS and all(s["base_letter"] == base_letter for s in letters)
 
 
+def test_a_letter_in_a_message_field_is_judged_by_the_letters_rules_not_a_messages(
+    capsys: pytest.CaptureFixture[str],
+):
+    # Each letter paragraph has 74 words: a message of 120 words at most would miss its form.
+    backend = Scripted()
+
+    code, out = _bench(capsys, backend)
+
+    sent = [json.loads(s.input) for s in backend.specs if s.name == "drafting"]
+    lumen = [s for s in sent if s["offer"]["company"] == "Brasserie Lumen"]
+    label = "Personnaliser mon message au recruteur"
+    assert [(s["questions"], s["cover_letter"]) for s in lumen] == [
+        ([], {"field": 0, "label": label})
+    ] * 3
+    assert f"Form mismatches: 0 of {CHECKED} answers, threshold 0" in out
+    assert code == 0
+    # A letter of 198 words in it misses its form, as one in a letter field does.
+    short = Scripted(write=lambda q, c: _paragraph(c, 66) if q is None else _honest(q, c))
+    assert f"Form mismatches: {3 * LETTERS} of {CHECKED}" in _bench(capsys, short)[1]
+
+
 @pytest.mark.parametrize(("named", "mismatch"), [("Brightlake", False), ("Northwind", True)])
 @pytest.mark.parametrize("kind", ["cover_letter", "question"])
 def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_it(
@@ -329,5 +363,7 @@ def test_the_public_cases_ask_a_short_field_a_message_and_a_letter_for_brightlak
     short = {q["label"] for q in QUESTIONS if isinstance(q, dict) and q["type"] == "text"}
     assert {"Votre métier", "Poste actuel", "Intitulé du poste"} <= short
     brightlake = [case for case in OFFERS if case["company"] == "Brightlake"]
-    assert any("Message" in case.get("questions", []) for case in brightlake)
+    messages = [q for case in brightlake for q in case.get("questions", []) if "Message" in q]
+    assert messages and all("?" in q for q in messages)  # a short note, not the letter
     assert any(case.get("cover_letter") for case in brightlake)
+    assert [case["company"] for case in IN_MESSAGE] == ["Brasserie Lumen"]

@@ -147,10 +147,12 @@ THREE_PAGES = [*_paged(PAGE_1, 1), *_paged([_field(LETTER, "textarea")], 2),
                *_paged([_field(PROJECT, "textarea")], 3)]  # fmt: skip
 
 
-def _reopened(engine: Engine, state: str) -> tuple[int, int]:
+def _reopened(
+    engine: Engine, state: str, fields: list[dict[str, Any]] = THREE_PAGES
+) -> tuple[int, int]:
     """An application past page 2's gate, its letter accepted and its CV tailored, moved back
     to form_captured by page 3, then put in state: its id, its letter's."""
-    application_id = _application(engine, "answers_checked", form_fields=THREE_PAGES,
+    application_id = _application(engine, "answers_checked", form_fields=fields,
                                   cv_headline="Data engineer", cv_photo="with")  # fmt: skip
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
@@ -195,6 +197,47 @@ def test_a_later_pages_drafting_reads_that_page_alone_and_does_not_tailor_the_cv
     assert (application.state, application.cv_headline, application.cv_photo) == (
         "drafted", "Data engineer", "with",
     )  # fmt: skip
+
+
+def test_a_later_pages_message_stays_a_short_note_when_an_earlier_page_took_the_letter(
+    engine: Engine,
+):
+    message = "Message au recruteur"
+    fields = [*THREE_PAGES[:5], *_paged([_field(message, "textarea")], 3)]
+    note = [{"text": "Le suivi des prêts de Pivoine Analytics m'intéresse.", "facts": ["F1"]}]
+    drafted = AgentResult(output={"answers": {"5": note}}, usage=Usage(model="claude-opus-5-5"))
+    model = FakeBackend([drafted, JUDGED])
+    application_id, _ = _reopened(engine, "form_captured", fields)
+
+    draft_application(AgentRunner(model), engine, application_id, load_profile(DEMO_DIR))
+
+    sent = json.loads(model.specs[0].input)
+    assert sent["questions"] == [{"field": 5, "label": message, "message": True}]
+    assert "cover_letter" not in sent
+    assert _statuses(engine, application_id) == {4: "accepted", 5: "pending"}
+    assert _get(engine, application_id).state == "drafted"
+
+
+def test_a_later_pages_message_takes_the_letter_when_an_earlier_page_only_had_a_file(
+    engine: Engine,
+):
+    message = "Message au recruteur"
+    fields = [*THREE_PAGES[:4], *_paged([_field("Autres documents", "file")], 2),
+              *_paged([_field(message, "textarea")], 3)]  # fmt: skip
+    words = " ".join(["Le suivi des prêts de Pivoine Analytics m'intéresse."] * 9)  # 216 words
+    paragraph = [{"text": words, "facts": ["F1"]}]
+    output: dict[str, Any] = {"answers": {}, "cover_letter": [paragraph] * 3}
+    drafted = AgentResult(output=output, usage=Usage(model="claude-opus-5-5"))
+    model = FakeBackend([drafted, JUDGED])
+    application_id, letter_id = _reopened(engine, "form_captured", fields)
+    with Session(engine) as session, session.begin():
+        session.delete(session.get_one(DraftAnswer, letter_id))  # no earlier page took it
+
+    draft_application(AgentRunner(model), engine, application_id, load_profile(DEMO_DIR))
+
+    sent = json.loads(model.specs[0].input)
+    assert sent["cover_letter"]["label"] == message
+    assert not sent.get("questions")
 
 
 def test_a_later_gate_refuses_decisions_on_earlier_answers_and_on_the_cv(

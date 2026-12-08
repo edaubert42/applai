@@ -180,12 +180,12 @@ def test_a_question_on_where_the_offer_was_found_is_not_drafted_and_filled_with_
     assert (planned[6], planned[7]) == (("fill", "JobTeaser"), ("fill", "JobTeaser"))
 
 
+@pytest.mark.parametrize("label", ["Lettre de motivation", "Message au recruteur"])
 def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
-    data_dir: Path, engine: Engine
+    data_dir: Path, engine: Engine, label: str
 ):
     profile = load_profile(data_dir)
-    application_id = _application(engine, [_field("Lettre de motivation", "textarea")],
-                                  state="form_captured")  # fmt: skip
+    application_id = _application(engine, [_field(label, "textarea")], state="form_captured")
     paragraphs = padded([[{"text": LETTER, "facts": ["F1"]}], [{"text": ANSWER, "facts": ["F3"]}],
                          [{"text": "Je serais ravie d'en parler.", "facts": ["F1"]}]])  # fmt: skip
     talk = paragraphs[2][0]["text"]  # followed by its filler words
