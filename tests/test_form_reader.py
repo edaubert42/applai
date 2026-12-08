@@ -942,3 +942,8 @@ def test_a_captcha_s_response_field_the_agent_reads_is_never_stored(
 
     application = _get(engine, application_id)
     assert (application.state, application.form_fields) == ("form_captured", [NAME, CV])
+
+
+def test_the_schema_has_no_combinator_at_its_top_level_as_the_api_refuses_one():
+    # The CLI sends it as a tool's input_schema: the API answers 400 to anyOf, oneOf or allOf there.
+    assert not {"anyOf", "oneOf", "allOf"} & form_reader.SCHEMA.keys()
