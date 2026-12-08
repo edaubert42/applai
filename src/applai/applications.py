@@ -223,7 +223,10 @@ def _cause(
         return Cause(code="sign_in")
     if a.form_agent_error == "form_agent_captcha":
         return Cause(code="captcha")
-    if closed or (created and a.form_agent_reason is not None):
+    # a reason says what the page showed; a run that reached no browser saw no page
+    if closed or (
+        created and a.form_agent_reason is not None and a.form_agent_error != "form_agent_chrome"
+    ):
         return Cause(code="closed")
     form = a.form_url_error
     if created and form and form not in WAITING and not reading and a.form_agent_error is None:

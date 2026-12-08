@@ -581,6 +581,12 @@ CLOSED_SENTENCE = "La page dit que l'offre n'est plus ouverte."
             "closed",
         ),
         ("created", {}, True, "closed"),
+        (
+            "created",
+            {"form_agent_error": "form_agent_chrome", "form_agent_reason": "Chrome injoignable."},
+            False,
+            "step_failed",
+        ),
         ("created", {"form_url_error": "form_not_read"}, False, "no_form"),
         ("created", {"form_url_error": "form_not_allowed"}, False, "no_form"),
         ("created", {"form_agent_error": "form_agent_timeout"}, False, "step_failed"),
