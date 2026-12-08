@@ -60,6 +60,7 @@ AGENT = "form_reader"
 FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
+TYPED = ("text", "email", "phone", "textarea", "file")  # the fields an application form holds
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
 MAX_REASON = 200  # the sentence a run with an error writes for the candidate's row
@@ -318,6 +319,8 @@ def _fields(output: dict[str, Any]) -> list[dict[str, Any]] | str:
     pages = [page for _, page in kept]
     if not pages or pages[0] != 1 or any(b - a not in (0, 1) for a, b in pairwise(pages)):
         return UNREADABLE  # none, or pages out of order: the extension posts none so
+    if not any(field["type"] in TYPED for field, _ in kept):
+        return UNREADABLE  # a filter of the offer's page, not its form: nothing to type or attach
     if pages[-1] == 1:  # one page: as a form read at once
         return [field for field, _ in kept]
     return [{**field, "page": page} for field, page in kept]

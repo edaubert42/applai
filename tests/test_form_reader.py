@@ -508,6 +508,75 @@ def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_fo
     assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
 
 
+LANGUAGE: Field = {
+    "label": "Langue",
+    "type": "checkbox",
+    "required": False,
+    "options": ["Anglais", "Français"],
+}  # a filter of an offer page, not its form
+FIRST_NAME: Field = {"label": "Prénom", "type": "text", "required": True, "options": []}
+POSTING = {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "title": "Data engineer",
+    "description": "<p>Brightlake aide les bibliothèques à prêter mieux.</p>",
+    "hiringOrganization": {"@type": "Organization", "name": "Brightlake"},
+}
+OFFER_PAGE = (
+    '<html><head><script type="application/ld+json">'
+    + json.dumps(POSTING)
+    + "</script></head><body><main><p>Brightlake</p></main></body></html>"
+)
+
+
+def _click(client: TestClient) -> int:
+    """The candidate's copilot click on the fictional Brightlake's offer page."""
+    body = {"url": ATS, "html": OFFER_PAGE, "tab_id": 812, "language": "fr", "photo": "auto"}
+    return client.post("/api/browser/copilot", json=body, headers=EXTENSION).status_code
+
+
+def test_a_form_with_no_text_or_file_field_is_unreadable_and_the_next_click_reads_it_again(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(_read(LANGUAGE), _read(FIRST_NAME, CV))
+
+    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        assert _click(client) == 202
+        with Session(engine) as session:
+            filtered = session.scalars(select(Application)).one()
+            offer_id = filtered.offer_id
+            before = (filtered.state, filtered.form_fields, filtered.form_agent_error)
+            captured = session.scalars(
+                select(StateChange).where(StateChange.to_state == "form_captured")
+            ).all()
+        assert captured == []  # no move as if it had succeeded
+        [run] = trace(engine, offer_id).runs
+        agents = [spec.name for spec in backend.specs]
+        assert _click(client) == 202
+
+    assert before == ("created", None, "form_agent_unreadable")
+    assert (run.agent, run.outcome) == ("form_reader", "unreadable_output")
+    assert agents == ["form_reader"]  # no Drafting
+    application = _get(engine, filtered.id)
+    assert (application.state, application.form_fields, application.form_agent_error) == (
+        "form_captured", [FIRST_NAME, CV], None)  # fmt: skip
+    with Session(engine) as session:
+        changes = session.scalars(
+            select(StateChange.to_state).where(StateChange.to_state == "form_captured")
+        ).all()
+    assert changes == ["form_captured"]  # once
+
+
+def test_a_form_with_a_textarea_and_nothing_else_is_stored(tmp_path: Path, engine: Engine):
+    application_id = _application(engine)
+
+    with TestClient(_app(tmp_path, Chrome(_read(WHY))), base_url="http://127.0.0.1") as client:
+        _read_now(client, application_id)
+
+    application = _get(engine, application_id)
+    assert (application.state, application.form_fields) == ("form_captured", [WHY])
+
+
 CODES = {
     "timeout": "form_agent_timeout",
     "chrome_not_connected": "form_agent_chrome",
