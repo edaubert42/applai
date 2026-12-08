@@ -135,6 +135,29 @@ def test_identity_and_checked_answers_are_planned_by_code_and_choices_left_to_th
     }  # fmt: skip
 
 
+def test_a_fill_retry_forgets_a_form_error_left_on_the_row_and_one_that_fails_again_says_so(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, form_url_error="form_page_not_read")
+    profile = (data_dir / "profile.yaml").read_text()
+    (data_dir / "profile.yaml").write_text(f"{profile}\ncv: ../outside.pdf\n")  # refused
+    url = f"/api/applications/{application_id}/fill"
+
+    with _client(data_dir) as client:
+        failed = client.post(url)
+        [failed_row] = client.get("/api/applications").json()["in_progress"]
+        (data_dir / "profile.yaml").write_text(profile)
+        retried = client.post(url)
+        [retried_row] = client.get("/api/applications").json()["in_progress"]
+
+    assert (failed.status_code, retried.status_code) == (202, 202)
+    # the retry that fails again shows its own failure, and the state did not move
+    assert (failed_row["state"], failed_row["cause"]["code"]) == ("answers_checked", "step_failed")
+    assert failed_row["fill_error"] is not None and failed_row["form_url_error"] is None
+    assert (retried_row["state"], retried_row["cause"]) == ("answers_checked", None)
+    assert _get(engine, application_id).send_authorized_at is None  # nothing was sent
+
+
 INTERNSHIP = {"title": "Stage data engineer", "contract": "Stage", "source": "alert_jobteaser"}
 
 

@@ -278,9 +278,9 @@ function ApplicationRow({
       ? "resume" // the candidate is through: the reader goes on in its tab
       : row.state === "created" && row.form_agent_error !== null
         ? "capture"
-        : row.state === "form_captured" && row.draft_error !== null
-          ? "draft"
-          : row.state === "answers_checked" && row.fill_error !== null
+        : row.state === "form_captured" && (row.draft_error !== null || row.fill_error !== null || formError !== null)
+          ? "draft" // an old fill or page error is no stage of its own here: the next one is drafting
+          : row.state === "answers_checked" && (row.fill_error !== null || formError !== null)
             ? "fill"
             : row.state === "filled" && row.review_error !== null
               ? "review"
@@ -289,7 +289,9 @@ function ApplicationRow({
   const [tabOpened, setTabOpened] = useState(false);
   const openTab = cause === "sign_in" && (retry === null || !tabOpened);
   // A copilot tab that left its site: « Réessayer » runs the agent again in that tab.
-  const retried = cause === "step_failed" || cause === "tab_left";
+  // The reader's reason closes a row too: the page may have shown a passing error, so the read can run
+  // again; a site that closed its offer is final.
+  const retried = cause === "step_failed" || cause === "tab_left" || (cause === "closed" && !row.offer_closed && retry === "capture");
   const canRetry = retry !== null && (retried || cause === "captcha" || (cause === "sign_in" && tabOpened));
   const causeLine =
     cause === "questions_missing" || cause === "sentences_flagged"

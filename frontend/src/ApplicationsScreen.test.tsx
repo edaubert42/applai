@@ -1105,6 +1105,22 @@ describe("retrying a stage that failed", () => {
   });
 
   it.each([
+    ["draft", "form_captured", { fill_error: "fill_not_loaded" }],
+    ["draft", "form_captured", { form_url_error: "form_page_not_read" }],
+    ["fill", "answers_checked", { form_url_error: "form_page_not_read" }],
+  ] as const)("offers Retry on a step_failed row with only an old error, and runs the %s again once (%s)", async (stage, state, error) => {
+    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state, ...error, cause: stepFailed });
+    const calls = await openBoard(applicationsRoutes({ in_progress: [row] }));
+    const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", path: `/api/applications/4/${stage}`, body: undefined },
+    ]));
+  });
+
+  it.each([
     ["fill", "answers_checked", { fill_error: "fill_tab_left" }],
     ["retry-capture", "created", { fill_error: "fill_tab_left", form_agent_error: "form_agent_failed" }],
   ] as const)("says the tab left its site during the %s, and Retry calls it once", async (stage, state, error) => {
@@ -1195,7 +1211,7 @@ describe("the form read in Chrome that failed or stopped", () => {
   );
 
   it.each(["form_not_allowed", "form_not_read"])(
-    "shows the agent's reason as the row's only line, with Drop and no other button: %s",
+    "shows the agent's reason as the row's only line, with Retry and Drop: %s",
     async (stop) => {
       const reason = "Le site demande de créer un compte candidat";
       await openBoard(
@@ -1209,9 +1225,41 @@ describe("the form read in Chrome that failed or stopped", () => {
       expect(row.queryByText(fr["message.form_agent_failed"])).toBeNull();
       expect(row.queryByText(fr[`message.${stop}` as "message.form_not_allowed"])).toBeNull();
       expect(row.getByRole("button", { name: fr["validation.drop"] })).toBeTruthy();
-      expect(row.queryByRole("button", { name: fr["applications.retry"] })).toBeNull();
+      expect(row.getByRole("button", { name: fr["applications.retry"] })).toBeTruthy();
     },
   );
+
+  it("reads the form again once from a row the reader closed, and keeps its reason when the read fails again", async () => {
+    const reason = "La page de l'offre renvoie une erreur";
+    const row = failed({ form_agent_error: "form_agent_failed", form_agent_reason: reason, cause: { code: "closed", count: null } });
+    let reads = 0;
+    let board = applicationsRoutes({ in_progress: [row] })["GET /api/applications"];
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/4/retry-capture": () => {
+        reads += 1;
+        board = applicationsRoutes({ in_progress: [{ ...row, form_agent_reason: "Le site est tombé" }] })["GET /api/applications"];
+        return new Response(null, { status: 202 });
+      },
+    });
+    const button = rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(await rowOf("Agent de quai").findByText("Le site est tombé")).toBeTruthy(); // the new failure replaces the old
+    expect(reads).toBe(1);
+    expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/4/retry-capture", body: undefined },
+    ]);
+    expect(rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] })).toBeTruthy(); // it can go on
+  });
+
+  it("offers no Retry on a row whose offer the site closed", async () => {
+    const row = failed({ form_agent_error: "form_agent_failed", form_agent_reason: "La page dit que l'offre est fermée", offer_closed: true, cause: { code: "closed", count: null } });
+    await openBoard(applicationsRoutes({ in_progress: [row] }));
+
+    expect(rowOf("Agent de quai").queryByRole("button", { name: fr["applications.retry"] })).toBeNull();
+  });
 
   it("calls the retry once on a double click, then shows the agent running", async () => {
     const row = failed({ form_agent_error: "form_agent_timeout" });
