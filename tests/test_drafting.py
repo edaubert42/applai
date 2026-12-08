@@ -670,6 +670,20 @@ def test_a_form_with_a_slot_for_a_letter_gets_a_cover_letter(
     assert _get(engine, application_id).state == "drafted"
 
 
+@pytest.mark.parametrize("label", ["Autre document", "Pièce jointe"])
+def test_a_second_file_field_with_a_generic_label_still_takes_the_cover_letter(
+    engine: Engine, profile: Profile, label: str
+):
+    fields = [_field("CV", "file"), _field(label, "file")]
+    application_id = _application(engine, fields)
+
+    draft_application(AgentRunner(FakeBackend([LETTER])), engine, application_id, profile)
+
+    assert drafted_fields(fields) == ([], 1)
+    [answer] = _answers(engine)
+    assert (answer.kind, answer.field_index, answer.label) == ("cover_letter", 1, label)
+
+
 def test_a_letter_asked_as_a_textarea_and_as_a_file_is_drafted_for_the_file(
     engine: Engine, profile: Profile
 ):

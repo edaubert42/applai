@@ -180,6 +180,24 @@ def test_a_question_on_where_the_offer_was_found_is_not_drafted_and_filled_with_
     assert (planned[6], planned[7]) == (("fill", "JobTeaser"), ("fill", "JobTeaser"))
 
 
+@pytest.mark.parametrize(
+    "label",
+    ["Ton portfolio (facultatif)", "Portfolio", "Diplôme", "Relevé de notes", "Transcript"],
+)
+def test_a_second_file_field_asking_for_another_document_takes_no_cover_letter(
+    data_dir: Path, engine: Engine, label: str
+):
+    fields = [_field("Ton CV", "file"), {**_field(label, "file"), "required": False}]
+    application_id = _application(engine, fields)
+    no_run = FakeBackend([])
+
+    plan_fill(AgentRunner(no_run), engine, data_dir, application_id, load_profile(data_dir))
+
+    assert drafted_fields(fields) == ([], None)
+    assert no_run.specs == []
+    assert _planned(engine, application_id) == {0: ("attach", "cv")}
+
+
 @pytest.mark.parametrize("label", ["Lettre de motivation", "Message au recruteur"])
 def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
     data_dir: Path, engine: Engine, label: str
