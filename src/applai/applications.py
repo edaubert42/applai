@@ -49,6 +49,7 @@ def fill_agent_waiting(application: Application) -> bool:
         )
         and application.fill_plan is not None
         and application.fill_error is None
+        and not (application.copilot_at is not None and application.copilot_tab_id is None)
     )
 
 

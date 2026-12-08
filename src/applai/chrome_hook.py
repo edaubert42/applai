@@ -63,23 +63,29 @@ class Stopped(Exception):
 
 
 def new_state(
-    hosts: list[str], application_id: int, applai: str, uploads: list[str]
+    hosts: list[str],
+    application_id: int,
+    applai: str,
+    uploads: list[str],
+    copilot_tab_id: int | None = None,
 ) -> dict[str, Any]:
     """The state of an agent run that has not listed its tab group yet."""
+    copilot = copilot_tab_id is not None
     return {
         "hosts": hosts,
         "uploads": uploads,  # the paths of the files the agent may upload, none for the reader
         "screenshots": 0,  # kept so far in the run's directory
         "context_seen": False,
-        "created": False,
+        "created": copilot,
         "before": [],  # the tabs listed before the agent opened its own
         "blank": [],  # those of them that were blank
-        "tab": None,
+        "tab": copilot_tab_id,
+        "copilot": copilot, "tab_listed": False, "group_tab": None, "group_posted": False,
         "application_id": application_id,
         "applai": applai,  # ApplAI's address
         "posted": False,  # ApplAI has the agent's tab
         "lock_within_s": LOCK_WITHIN_S,
-    }
+    }  # fmt: skip
 
 
 def _is_tab(value: object) -> bool:
@@ -108,7 +114,7 @@ def check(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> None:
     _check_tab(state, name, tool_input)
     if state["tab"] is not None:
         _ensure_posted(state)
-        _wait_lock(state, name)
+        _wait_lock(state, name, _post_group(state))
 
 
 def _applai(state: dict[str, Any], path: str = "", body: object = None) -> Any:
@@ -127,14 +133,33 @@ def _post_tab(state: dict[str, Any]) -> None:
         state["posted"] = True
 
 
+def _post_group(state: dict[str, Any]) -> bool:
+    """Post a copilot run's blank tab if still unposted; whether posting failed."""
+    skip = not state.get("copilot") or state.get("tab_listed") or state.get("group_posted")
+    if skip or state.get("group_tab") is None:
+        return False
+    try:
+        _applai(state, "/group", body={"tab_id": state["group_tab"]})
+        state["group_posted"] = True
+    except Exception:
+        return True
+    return False
+
+
 def _ensure_posted(state: dict[str, Any]) -> None:
     try:
         _post_tab(state)
     except Exception:
+        status = None
+        if state.get("copilot"):
+            with suppress(Exception):
+                status = cast(dict[str, Any], _applai(state))["status"]
+        if status == "failed":
+            raise Stopped(f"Your tab {state['tab']} could not be locked: stop now.") from None
         raise Refused("ApplAI could not be told your tab yet: try again in a moment.") from None
 
 
-def _wait_lock(state: dict[str, Any], name: str) -> None:
+def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> None:
     """Let a call through once ApplAI reports the tab locked (or for non-clicking calls) and
     below final validation; runs outside the state lock so parallel calls do not queue."""
     tab = state["tab"]
@@ -149,6 +174,14 @@ def _wait_lock(state: dict[str, Any], name: str) -> None:
             raise Stopped(f"Your tab {tab} could not be locked against sending: stop now.")
         if status == "lifted":
             raise Refused("This application passed final validation: act no more in its form.")
+        if state.get("copilot") and not state.get("tab_listed"):
+            if name == "tabs_context_mcp":
+                if group_failed:
+                    raise Refused("ApplAI could not be told your tab group yet: try again.")
+                return
+            raise Refused(
+                f"Your tab {tab} is not in the group yet: wait, then call tabs_context_mcp."
+            )
         if name in _UNLOCKED_CALLS or (status == "set" and locked):
             return
         if time.monotonic() >= deadline:
@@ -162,6 +195,8 @@ def _check_tab(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> 
     if name == "tabs_context_mcp":
         return
     if name == "tabs_create_mcp":
+        if state.get("copilot"):
+            raise Refused(f"Act only in your tab {tab}: never open another tab.")
         if state["created"]:
             raise Refused(f"You already opened your tab{mine}: act only in it.")
         if not state["context_seen"]:
@@ -278,6 +313,19 @@ def record(state: dict[str, Any], response: object) -> None:
     tabs = _listed_tabs(response)
     if tabs is None:
         return
+    if state.get("copilot"):
+        state["context_seen"], tab = True, state["tab"]
+        blanks = [i for i, url in tabs if url in BLANK_URLS and i != tab]
+        state["blank"] = sorted({*state["blank"], *blanks})
+        if any(i == tab for i, _ in tabs):
+            state["tab_listed"] = True
+            return
+        if not state["tab_listed"]:
+            if state["group_tab"] is None:
+                others = [i for i, _ in tabs if i != tab]
+                state["group_tab"] = blanks[0] if blanks else (others[0] if others else None)
+            _post_group(state)  # retried on the next PreToolUse if posting failed
+        return
     if not state["created"]:
         state["context_seen"] = True
         state["before"] = sorted({*state["before"], *(i for i, _ in tabs)})
@@ -323,14 +371,15 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("a call without a tool name or input")
         if not tool.startswith(PREFIX):
             return 0
-        wait_for: tuple[dict[str, Any], str] | None = None
+        wait_for: tuple[dict[str, Any], str, bool] | None = None
         with _state(Path(args[0])) as state:
             if event == "PreToolUse":
                 name = tool.removeprefix(PREFIX)
                 _check_tab(state, name, cast(dict[str, Any], tool_input))
                 if state["tab"] is not None:
                     _ensure_posted(state)
-                    wait_for = (dict(state), name)
+                    group_failed = _post_group(state)
+                    wait_for = (dict(state), name, group_failed)
             elif event == "PostToolUse" and tool == f"{PREFIX}computer":
                 directory = Path(args[0]).parent
                 screenshot = cast(dict[str, Any], tool_input)

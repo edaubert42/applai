@@ -399,10 +399,12 @@ def _read_form_again(
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
     error = application.form_agent_error
-    if in_kept_tab and error not in form_reader.KEPT_ERRORS:
-        raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")
     if error is None or not form_reader.to_read(application):
         raise HTTPException(409, f"Application {application_id} has no failed form reading.")
+    if copilot.tab_closed(application):
+        raise HTTPException(409, copilot.TAB_CLOSED)
+    if in_kept_tab and error not in form_reader.KEPT_ERRORS:
+        raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")
     s = request.app.state
     if s.watch is None or s.address is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
@@ -483,7 +485,7 @@ def copilot_start(
     accepts it, or takes over its application in progress (applai.copilot).
 
     A new application's form is captured as after a decision: its form's URL is looked for,
-    then the form_reader agent reads it in its own tab. One taken over below filled whose
+    then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
     that agent runs on it. Refused in the demo, and to any page but the extension's.
     """
@@ -511,17 +513,30 @@ def copilot_start(
     except IntegrityError:  # the same URL created by another click meanwhile: its values unsaid
         raise HTTPException(409, "The offer was added meanwhile: click again.") from None
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
+    replan = False
     if application.form_agent_error is not None and form_reader.to_read(application):
-        if s.address is not None:  # as a retry: a fresh hook state, in a new tab
+        if s.address is not None:  # as a retry: a fresh hook state, in the candidate's tab
             application.form_agent_error = application.form_agent_reason = None
+            if application.fill_error == browser.LOCK_FAILED:
+                application.fill_error = application.fill_failed_at = None
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)
+    elif application.state == ApplicationState.ANSWERS_CHECKED and application.fill_error:
+        try:
+            with watch.runner.lock(FORM_FILLER, application_id=application.id):
+                application.fill_error = application.fill_failed_at = None
+                application.fill_plan = application.fill_fields = None
+                application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+                session.commit()
+        except AlreadyRunning:
+            raise HTTPException(409, f"Application {application.id} is being filled.") from None
+        replan = True
     passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
         session, application
     )  # taken over at its answers gate: the click passes it
     session.commit()
-    if passed:
+    if passed or replan:
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
                        s.clock)  # fmt: skip
     if created:
@@ -816,6 +831,8 @@ def plan_again(
         raise HTTPException(404, "no such application")
     if application.state != ApplicationState.ANSWERS_CHECKED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Filling.")
+    if copilot.tab_closed(application):
+        raise HTTPException(409, copilot.TAB_CLOSED)
     watch: Watch | None = request.app.state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
@@ -841,6 +858,8 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         or (application.form_url is None and not in_chrome)
     ):
         raise HTTPException(409, f"Application {application_id} has no filled form to fill again.")
+    if copilot.tab_closed(application):
+        raise HTTPException(409, copilot.TAB_CLOSED)
     application.fill_again_at = browser.utc(request.app.state.clock())
     application.fill_error, application.send_authorized_at = None, None
     fast_apply.stop(application, fast_apply.FILL_AGAIN)
@@ -1323,6 +1342,7 @@ def create_app(
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
+        app.state.copilot_group_tabs = {}  # application_id -> blank tab id in its group
         if watch is not None and not demo:
             app.state.scanner = Scanner(
                 engine, partial(run_scan, engine, data_dir, watch, LOCAL_USER_ID, clock), clock

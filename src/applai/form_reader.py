@@ -105,19 +105,17 @@ SCHEMA: dict[str, Any] = {
 SYSTEM_PROMPT = """\
 You read one job application form in the candidate's Chrome, with Claude in Chrome's tools, and
 list its fields without filling anything. You receive JSON: form_url, the form's address, or
-null; offer_url, the offer's page; tab_id, your tab when you resume after a sign-in page or a
-captcha, else null.
+null; offer_url, the offer's page; tab_id, your tab when one is already open, else null.
 
-1. When tab_id is null, call tabs_context_mcp with createIfEmpty, then tabs_create_mcp once:
-   that tab is yours. When tab_id is a number, that tab is already yours: call tabs_context_mcp,
-   never tabs_create_mcp. Give every other call its tabId, one call at a time. A refused call
-   says why: do what it says (wait and retry when your tab is not locked yet), and stop when
-   told to stop.
+1. Call tabs_context_mcp with createIfEmpty; when tab_id is null call tabs_create_mcp once, else
+   never call tabs_create_mcp (tab_id is already yours). Give every other call its tabId, one call
+   at a time. A refused call says why: do what it says (wait and retry when your tab is not in the
+   group or not locked yet), and stop when told to stop.
 2. Navigate to form_url. When it is null, navigate to offer_url and click its « Postuler » or
    « Candidature simplifiée » once: the form opens in a dialog or in the page. When the page at
    form_url shows an offer with « Postuler » and no field, click it once and read what opens.
-   When tab_id is a number, the candidate signed in or solved the captcha meanwhile: look at
-   your tab's page first, and navigate only when it does not show the form.
+   When tab_id is a number, look at your tab's page first, click « Postuler » if needed, and
+   navigate only when it shows neither the offer nor the form.
 3. List the fields of the page shown, then click « Suivant », « Continuer », « Next » or « Review »
    to see the next page, until the page shows a send button. Never type, choose or tick
    anything, never upload a file, and never click a send button (« Envoyer », « Soumettre »,
@@ -207,13 +205,18 @@ def _read(
         offer = session.get_one(Offer, application.offer_id)
         if not to_read(application) or application.form_agent_error is not None:
             return False  # a failed read runs again only at the candidate's ask
+        if application.copilot_at is not None and application.copilot_tab_id is None:
+            return False  # copilot tab closed: never open a new tab
         code, form_url, offer_url = application.form_url_error, application.form_url, offer.url
-        lock_tab = application.lock_tab
+        lock_tab, copilot_tab = application.lock_tab, application.copilot_tab_id
     kept = data_dir / "chrome" / str(application_id) / STATE
     with TemporaryDirectory(prefix="applai-chrome-") as directory:  # a fresh hook state each run
         try:
-            settings = hook_settings(Path(directory), form_url, offer_url, application_id, address)
-            tab = _carried_tab(settings.parent / STATE, kept, lock_tab) if in_kept_tab else None
+            settings = hook_settings(Path(directory), form_url, offer_url, application_id, address,
+                                     copilot_tab_id=copilot_tab)  # fmt: skip
+            tab = copilot_tab if copilot_tab is not None else (
+                _carried_tab(settings.parent / STATE, kept, lock_tab) if in_kept_tab else None
+            )  # fmt: skip
             spec = AgentSpec(name=AGENT, model=FORM_READER_MODEL, effort=FORM_READER_EFFORT,
                              system_prompt=SYSTEM_PROMPT, json_schema=SCHEMA,
                              input=json.dumps({"form_url": form_url, "offer_url": offer_url,
@@ -230,7 +233,7 @@ def _read(
     if isinstance(fields, str):  # the run's outcome says why
         with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = fields
-        _keep(kept, state if fields in KEPT else None)  # kept before the code shows
+        _keep(kept, state if fields in KEPT and copilot_tab is None else None)
         reason = result.output["reason"] if result.output["error"] else None
         _record_error(engine, application_id, (code, form_url), fields, reason)
         return False
@@ -281,7 +284,11 @@ def _keep(kept: Path, state: str | None) -> None:
 
 def _still(application: Application, stopped_at: tuple[str | None, str | None]) -> bool:
     """Whether the application still waits as it did when the run started."""
-    return to_read(application) and (application.form_url_error, application.form_url) == stopped_at
+    return (
+        to_read(application)
+        and (application.form_url_error, application.form_url) == stopped_at
+        and not (application.copilot_at is not None and application.copilot_tab_id is None)
+    )
 
 
 def _record_error(

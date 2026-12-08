@@ -51,6 +51,7 @@ from applai.validation import APPLICATION_LEVEL, record_send_corrections
 NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
 NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
+TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec ApplAI »."
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
 
@@ -139,6 +140,11 @@ class Refused(Exception):
     def __init__(self, status: int, reason: str) -> None:
         self.status = status
         super().__init__(reason)
+
+
+def tab_closed(application: Application) -> bool:
+    """Whether a copilot application's tab closed and must be reopened from the extension."""
+    return application.copilot_at is not None and application.copilot_tab_id is None
 
 
 def start(

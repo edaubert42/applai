@@ -442,6 +442,9 @@ def _render_letter(
     (directory / LETTER_PDF).write_bytes(rendered.pdf)
 
 
+LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.browser)
+
+
 def plan_fill(
     runner: AgentRunner, database: Engine, data_dir: Path, application_id: int, profile: Profile,
     clock: Clock = local_now,
@@ -502,7 +505,8 @@ def plan_fill(
             raise FillingError(f"Application {application_id} moved while it was planned.")
         application.fill_plan = [action.model_dump() for action in actions]
         application.fill_fields = to_fill
-        application.fill_error = None
+        if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
+            application.fill_error = None
     return actions
 
 
