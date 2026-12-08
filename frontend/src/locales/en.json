@@ -360,6 +360,7 @@
   "settings.service.alert_lesjeudis": "LesJeudis",
   "settings.service.alert_google": "Google",
   "settings.service.triage": "Triage",
+  "settings.service.offer_reader": "Offer reader",
   "settings.service.form_capture": "Form capture",
   "settings.service.form_reader": "Form capture in Chrome",
   "settings.service.form_filler": "Filling in Chrome",
