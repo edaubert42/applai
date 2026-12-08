@@ -484,69 +484,113 @@ function ApplicationRow({
         {formatTime(row.changed_at)}
       </time>
       {!notionOnly && row.state && row.state !== "sent" && <Steps state={row.state} />}
-      {row.id !== null && row.state === "drafted" && (
-        <button type="button" onClick={() => onCorrect(row)} className={button}>
-          {t("correct.open")}
-        </button>
+      {row.fast_apply_stopped && (
+        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
+          {t("applications.fast_apply.stopped", {
+            reason: lookup(`fast_apply.stopped.${row.fast_apply_stopped}`) ?? row.fast_apply_stopped,
+          })}
+        </p>
       )}
-      {row.id !== null && row.state === "sent" && (
-        <button type="button" onClick={() => onValidate(row)} className={button}>
-          {t("validation.open_sent")}
-        </button>
+      {causeLine && (
+        <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
+          {causeLine}
+        </p>
       )}
-      {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
-        <button type="button" onClick={() => onValidate(row)} className={button}>
-          {t("validation.open")}
-        </button>
-      )}
-      {id !== null && canCancelFastApply && (
-        <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
-          {t("applications.fast_apply.cancel")}
-        </button>
-      )}
-      {/* The current step's action stays on the row; the others wait behind « ⋯ ». */}
-      <details ref={menu} onToggle={() => menu.current?.open && placeMenu()} className="relative">
-        <summary
-          aria-label={t("applications.more")}
-          onClick={() => !menu.current?.open && placeMenu()}
-          className={`${button} list-none`}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
-            <circle cx="5" cy="12" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="19" cy="12" r="2" />
-          </svg>
-        </summary>
-        {/* An action chosen closes the menu. */}
-        <div
-          onClick={() => menu.current?.removeAttribute("open")}
-          className={`absolute left-0 z-10 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
-        >
-          <a href={row.url} target="_blank" rel="noreferrer" className={button}>
-            {t("applications.offer")}
+      {/* One row of buttons on every card: the current step's actions, then « ⋯ » at its right end. */}
+      <div className="flex basis-full flex-wrap items-center gap-3">
+        {row.id !== null && row.state === "drafted" && (
+          <button type="button" onClick={() => onCorrect(row)} className={button}>
+            {t("correct.open")}
+          </button>
+        )}
+        {row.id !== null && row.state === "sent" && (
+          <button type="button" onClick={() => onValidate(row)} className={button}>
+            {t("validation.open_sent")}
+          </button>
+        )}
+        {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
+          <button type="button" onClick={() => onValidate(row)} className={button}>
+            {t("validation.open")}
+          </button>
+        )}
+        {id !== null && canCancelFastApply && (
+          <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
+            {t("applications.fast_apply.cancel")}
+          </button>
+        )}
+        {byHand && formUrl && (
+          <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
+            {t("applications.form")}
           </a>
-          {formUrl && !byHand && (
-            <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
-              {t("applications.form")}
+        )}
+        {byHand && canDrop && !confirmSent && (
+          <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+            {t("applications.sent_outside.open")}
+          </button>
+        )}
+        {openTab && (
+          <a href={formUrl ?? row.url} target="_blank" rel="noopener noreferrer" onClick={() => setTabOpened(true)} className={button}>
+            {t("applications.cause.open_tab")}
+          </a>
+        )}
+        {id !== null && retry && canRetry && (
+          <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
+            {t(retried && retry !== "resume" ? "applications.retry" : "applications.resume")}
+          </button>
+        )}
+        {cause === "closed" && canDrop && !dropping && (
+          <button type="button" onClick={onDrop} className={button}>
+            {t("validation.drop")}
+          </button>
+        )}
+        {cause === "chrome" && (
+          <button type="button" onClick={reloadExtension} className={button}>
+            {t("services.reload")}
+          </button>
+        )}
+        <details ref={menu} onToggle={() => menu.current?.open && placeMenu()} className="relative ml-auto">
+          <summary
+            aria-label={t("applications.more")}
+            onClick={() => !menu.current?.open && placeMenu()}
+            className={`${button} list-none`}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          </summary>
+          {/* An action chosen closes the menu. z-20: above the stepper dots (z-10) of the card below. */}
+          <div
+            onClick={() => menu.current?.removeAttribute("open")}
+            className={`absolute right-0 z-20 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
+          >
+            <a href={row.url} target="_blank" rel="noreferrer" className={button}>
+              {t("applications.offer")}
             </a>
-          )}
-          {row.id !== null && (
-            <button type="button" onClick={() => onTrace(row)} className={button}>
-              {t("trace.open")}
-            </button>
-          )}
-          {canDrop && !confirmSent && !byHand && (
-            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-              {t("applications.sent_outside.open")}
-            </button>
-          )}
-          {canDrop && !dropping && cause !== "closed" && (
-            <button type="button" onClick={onDrop} className={button}>
-              {t("validation.drop")}
-            </button>
-          )}
-        </div>
-      </details>
+            {formUrl && !byHand && (
+              <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
+                {t("applications.form")}
+              </a>
+            )}
+            {row.id !== null && (
+              <button type="button" onClick={() => onTrace(row)} className={button}>
+                {t("trace.open")}
+              </button>
+            )}
+            {canDrop && !confirmSent && !byHand && (
+              <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+                {t("applications.sent_outside.open")}
+              </button>
+            )}
+            {canDrop && !dropping && cause !== "closed" && (
+              <button type="button" onClick={onDrop} className={button}>
+                {t("validation.drop")}
+              </button>
+            )}
+          </div>
+        </details>
+      </div>
       {canDrop && dropping && (
         <div className="basis-full">
           <DeclinePanel
@@ -561,13 +605,6 @@ function ApplicationRow({
           />
         </div>
       )}
-      {row.fast_apply_stopped && (
-        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
-          {t("applications.fast_apply.stopped", {
-            reason: lookup(`fast_apply.stopped.${row.fast_apply_stopped}`) ?? row.fast_apply_stopped,
-          })}
-        </p>
-      )}
       {cancelFailed && (
         <p role="alert" className="basis-full text-sm text-minus">
           {t("decision.error")}
@@ -577,20 +614,6 @@ function ApplicationRow({
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.drop_failed")}
         </p>
-      )}
-      {byHand && (
-        <div className="flex basis-full flex-wrap items-center gap-3">
-          {formUrl && (
-            <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
-              {t("applications.form")}
-            </a>
-          )}
-          {canDrop && !confirmSent && (
-            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-              {t("applications.sent_outside.open")}
-            </button>
-          )}
-        </div>
       )}
       {canDrop && confirmSent && (
         <div className="flex basis-full flex-wrap items-center gap-3">
@@ -614,33 +637,6 @@ function ApplicationRow({
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.sent_outside.failed")}
         </p>
-      )}
-      {causeLine && (
-        <div className="flex basis-full flex-wrap items-center gap-3">
-          <p role={cause === "cap" ? "status" : "alert"} className={`text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
-            {causeLine}
-          </p>
-          {openTab && (
-            <a href={formUrl ?? row.url} target="_blank" rel="noopener noreferrer" onClick={() => setTabOpened(true)} className={button}>
-              {t("applications.cause.open_tab")}
-            </a>
-          )}
-          {id !== null && retry && canRetry && (
-            <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
-              {t(retried && retry !== "resume" ? "applications.retry" : "applications.resume")}
-            </button>
-          )}
-          {cause === "closed" && canDrop && !dropping && (
-            <button type="button" onClick={onDrop} className={button}>
-              {t("validation.drop")}
-            </button>
-          )}
-          {cause === "chrome" && (
-            <button type="button" onClick={reloadExtension} className={button}>
-              {t("services.reload")}
-            </button>
-          )}
-        </div>
       )}
       {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">
