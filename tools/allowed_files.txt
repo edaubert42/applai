@@ -17,3 +17,7 @@ frontend/src/service-logos/linkedin.png
 frontend/src/service-logos/notion.png
 frontend/src/service-logos/outlook.jpg
 frontend/src/service-logos/wttj.png
+extension/icon-16.png
+extension/icon-32.png
+extension/icon-48.png
+extension/icon-128.png

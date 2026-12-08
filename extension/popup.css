@@ -32,16 +32,7 @@ body {
 main { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 header { display: flex; align-items: center; gap: 10px; }
 
-.mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 700;
-}
+.mark { width: 28px; height: 28px; }
 .brand { font-size: 15px; font-weight: 600; }
 .state { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); font-size: 12px; }
 
