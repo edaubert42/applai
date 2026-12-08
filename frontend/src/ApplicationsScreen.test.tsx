@@ -152,16 +152,46 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("marks an old-workflow application and shows its Notion status as written, in %s", async (language, words) => {
-    const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "Candidature envoyée", origin: "old_workflow" });
-    await openScreen(applicationsRoutes({ in_progress: [old, ...groups.in_progress] }), language);
+  ] as const)("marks each application with its one method pill, in %s", async (language, words) => {
+    const notion = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "Candidature envoyée", origin: "old_workflow" });
+    const outside = aRow({ id: 10, offer_id: 10, title: "Cariste", state: "sent", sent_outside: true, fast_apply_at: "2026-12-03T09:30:00Z" });
+    const copilot = aRow({ id: 11, offer_id: 11, title: "Magasinier", state: "filled", copilot_at: "2026-12-04T09:30:00Z" });
+    const express = aRow({ id: 12, offer_id: 12, title: "Agent de transit", state: "drafted", fast_apply_at: "2026-12-03T09:30:00Z" });
+    const standard = aRow({ id: 13, offer_id: 13, title: "Chef de quai", state: "drafted" });
+    await openScreen(applicationsRoutes({ in_progress: [copilot, express, standard], sent: [notion, outside] }), language);
 
-    const rows = groupNamed(fill(words["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
-    const [oldRow, ownRow] = rows.map((row) => within(row as HTMLElement));
+    const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
+    const pills = [
+      words["applications.method.outside"],
+      words["applications.method.copilot"],
+      words["applications.fast_apply.mark"],
+      words["applications.method.applai"],
+    ];
+    const shown = (title: string) => pills.filter((label) => row(title).queryByText(label) !== null);
 
-    expect(oldRow?.getByText(words["applications.origin.old_workflow"])).toBeTruthy();
-    expect(oldRow?.getByText("Candidature envoyée")).toBeTruthy();
-    expect(ownRow?.queryByText(words["applications.origin.old_workflow"])).toBeNull();
+    expect(shown("Gestionnaire de flotte")).toEqual([words["applications.method.outside"]]);
+    expect(row("Gestionnaire de flotte").getByText("Candidature envoyée")).toBeTruthy();
+    expect(shown("Cariste")).toEqual([words["applications.method.outside"]]);
+    expect(shown("Magasinier")).toEqual([words["applications.method.copilot"]]);
+    expect(shown("Agent de transit")).toEqual([words["applications.fast_apply.mark"]]);
+    expect(shown("Chef de quai")).toEqual([words["applications.method.applai"]]);
+  });
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("treats a Notion offer taken over by an application as an ApplAI application, in %s", async (language, words) => {
+    const taken = aRow({
+      id: 15, offer_id: 15, title: "Planificateur", state: "filled", origin: "old_workflow",
+      copilot_at: "2026-12-04T09:30:00Z",
+    });
+    await openScreen(applicationsRoutes({ in_progress: [taken] }), language);
+
+    const row = within(screen.getByText("Planificateur").closest("li") as HTMLElement);
+    expect(row.getByText(words["applications.method.copilot"])).toBeTruthy();
+    expect(row.queryByText(words["applications.method.outside"])).toBeNull();
+    expect(row.getByText(words["applications.state.filled"])).toBeTruthy();
+    expect(row.queryAllByText(/./, { selector: "[data-step]" })).toHaveLength(5);
   });
 
   it.each([

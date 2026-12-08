@@ -187,6 +187,8 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "logo": None,
         "fast_apply_at": None,
         "fast_apply_stopped": None,
+        "copilot_at": None,
+        "sent_outside": False,
         "send_authorized": False,
     }
 
@@ -333,6 +335,8 @@ def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_s
             "logo": None,
             "fast_apply_at": None,
             "fast_apply_stopped": None,
+            "copilot_at": None,
+            "sent_outside": False,
             "send_authorized": False,
         }
     ]
@@ -647,3 +651,65 @@ def test_an_old_workflow_row_has_no_cause(engine: Engine, client: TestClient):
     _old_workflow_offer(engine, "ancienne-offre", "À postuler", datetime(2026, 11, 10, 9, 0))
 
     assert _cause(client) is None
+
+
+def test_a_copilot_application_carries_its_copilot_timestamp(engine: Engine, client: TestClient):
+    offer_id = _application(engine, "chef-de-quai", "filled")
+    with Session(engine) as session, session.begin():
+        application = session.scalars(
+            select(Application).where(Application.offer_id == offer_id)
+        ).one()
+        application.copilot_at = datetime(2026, 11, 12, 14, 15)
+
+    [row] = _board(client)["in_progress"]
+
+    assert row["copilot_at"] == "2026-11-12T14:15:00Z"
+    assert row["sent_outside"] is False
+
+
+def test_a_sent_outside_application_is_marked_sent_outside_while_a_normal_send_is_not(
+    engine: Engine, client: TestClient
+):
+    outside_offer = _application(engine, "chef-de-quai", "drafted")
+    normal_offer = _application(engine, "agent-de-transit", "validated")
+    with Session(engine) as session:
+        outside_id = session.scalars(
+            select(Application.id).where(Application.offer_id == outside_offer)
+        ).one()
+        normal_id = session.scalars(
+            select(Application.id).where(Application.offer_id == normal_offer)
+        ).one()
+
+    assert client.post(f"/api/applications/{outside_id}/sent-outside").status_code == 204
+    assert client.post(f"/api/applications/{normal_id}/sent").status_code == 204
+
+    by_title = {row["title"]: row for row in _board(client)["sent"]}
+
+    assert by_title["Chef de quai"]["sent_outside"] is True
+    assert by_title["Agent de transit"]["sent_outside"] is False
+
+
+def test_declining_as_already_applied_marks_the_sent_row_sent_outside(
+    engine: Engine, client: TestClient
+):
+    with Session(engine) as session, session.begin():
+        offer = Offer(
+            user_id=1,
+            url="https://jobs.example.org/brindille-logistique/cariste",
+            title="Cariste",
+            company="Brindille Logistique",
+            state="triaged",
+        )
+        session.add(offer)
+        session.flush()
+        offer_id = offer.id
+
+    response = client.post(
+        f"/api/offers/{offer_id}/decision",
+        json={"decision": "not_interested", "reasons": ["already_applied"]},
+    )
+    assert response.status_code == 201
+
+    [row] = _board(client)["sent"]
+
+    assert (row["title"], row["sent_outside"]) == ("Cariste", True)

@@ -224,6 +224,10 @@ class Application(Base):
     copilot_tab_id: Mapped[int | None]
     copilot_language: Mapped[str | None]
     copilot_photo: Mapped[str | None]
+    # Copilot send: page reads kept until the send, unconfirmed send, and finish-by-hand.
+    copilot_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    copilot_send_unconfirmed_at: Mapped[datetime | None]
+    copilot_by_hand_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 

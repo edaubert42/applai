@@ -138,6 +138,10 @@ export interface Row {
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
   fast_apply_at: string | null;
   fast_apply_stopped: string | null;
+  /** When copilot started on the open tab in Chrome (ADR 0014). */
+  copilot_at: string | null;
+  /** Sent outside ApplAI (« J’ai postulé » or « Déjà postulé »). */
+  sent_outside: boolean;
   /** A send authorized: validated with it, the send is queued. */
   send_authorized: boolean;
 }

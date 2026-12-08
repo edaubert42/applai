@@ -206,18 +206,19 @@ def _text(value: str | list[str] | None) -> str:
 
 def record_send_corrections(
     session: Session, app: Application, shown: list[dict[str, Any]] | None
-) -> None:
+) -> list[tuple[int, str, str, str | None]] | None:
     """Record what the candidate changed in the tab before the extension sent it: each field
     filled with a value (filled_fields), the n-th of its label in the form, against the n-th
     the tab showed with it, a file input by its file name; a difference is a SendCorrection, a
     field not found one with no value sent. A tab not read (shown None): send_read_error."""
     if shown is None:
         app.send_read_error = SEND_NOT_READ
-        return
+        return None
     by_label: dict[str, list[dict[str, Any]]] = {}
     for seen in shown:
         by_label.setdefault(seen["label"], []).append(seen)
     fields = app.fields_to_fill
+    compared: list[tuple[int, str, str, str | None]] = []
     for entry in app.filled_fields or []:
         at: int = entry["field"]
         if at >= len(fields):
@@ -225,9 +226,12 @@ def record_send_corrections(
         label, key = fields[at]["label"], "file" if fields[at]["type"] == "file" else "value"
         found = by_label.get(label, [])[sum(f["label"] == label for f in fields[:at]) :]
         filled, sent = _text(entry.get(key)), _text(found[0].get(key)) if found else None
-        if filled and sent != filled:  # an empty field, or one left unfilled, is not filled
-            session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
-                                       label=label, filled=filled, sent=sent))  # fmt: skip
+        if filled:  # an empty field, or one left unfilled, is not filled
+            compared.append((at, label, filled, sent))
+            if sent != filled:
+                session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
+                                           label=label, filled=filled, sent=sent))  # fmt: skip
+    return compared
 
 
 def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:

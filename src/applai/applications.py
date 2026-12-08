@@ -34,6 +34,7 @@ _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 # The states of a filled form waiting for final validation: it caps the filling agents.
 TO_VALIDATE = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED)
 FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form_filler)
+_OUTSIDE_APPLAI = "outside_applai"  # applai.validation.OUTSIDE_APPLAI
 AgentState = Literal["waiting", "running", "to_validate"]
 
 
@@ -131,10 +132,14 @@ class Row(BaseModel):
     # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
     fast_apply_at: datetime | None = None
     fast_apply_stopped: str | None = None
+    # Copilot (ADR 0014): when the candidate clicked in Chrome, in UTC.
+    copilot_at: datetime | None = None
+    # Sent outside ApplAI (« J'ai postulé » or « Déjà postulé »).
+    sent_outside: bool = False
     # A send authorized and not yet done or failed: validated with it, the send is queued.
     send_authorized: bool = False
 
-    @field_serializer("changed_at", "fast_apply_at")
+    @field_serializer("changed_at", "fast_apply_at", "copilot_at")
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -248,13 +253,23 @@ def board(
         .outerjoin(last_change, last_change.c.application_id == Application.id)
         .where(Application.user_id == user_id)
     )
-    # A drop is terminal: an application has at most one drop label.
-    drops = session.execute(
-        select(Label.application_id, Label.reasons).where(
-            Label.user_id == user_id, Label.level == "application", Label.decision == "dropped"
+    # Drops and sends are terminal: an application has at most one label of each.
+    terminal_labels = session.execute(
+        select(Label.application_id, Label.decision, Label.reasons).where(
+            Label.user_id == user_id,
+            Label.level == "application",
+            Label.decision.in_(("dropped", "sent")),
         )
     )
-    drop_reasons = {application_id: reasons for application_id, reasons in drops}
+    drop_reasons: dict[int, list[str]] = {}
+    sent_outside: set[int] = set()
+    for application_id, decision, reasons in terminal_labels:
+        if application_id is None:
+            continue
+        if decision == "dropped":
+            drop_reasons[application_id] = list(reasons or [])
+        elif _OUTSIDE_APPLAI in (reasons or ()):
+            sent_outside.add(application_id)
     answers: dict[int, list[DraftAnswer]] = {}
     for answer in session.scalars(
         select(DraftAnswer)
@@ -300,6 +315,8 @@ def board(
                 logo=offer.logo,
                 fast_apply_at=application.fast_apply_at,
                 fast_apply_stopped=application.fast_apply_stopped,
+                copilot_at=application.copilot_at,
+                sent_outside=application.id in sent_outside,
                 send_authorized=application.send_authorized_at is not None,
             ),
         )
