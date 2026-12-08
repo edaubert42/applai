@@ -163,7 +163,8 @@ test("the copilot frame shows its own label, and still catches no click", () => 
 
   const host = document.getElementById("applai-overlay") as HTMLElement;
   const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
-  const [frame, label] = [...shadow.children] as HTMLElement[];
+  const frame = shadow.children[0] as HTMLElement;
+  const label = shadow.children[1] as HTMLElement;
   expect(label.textContent).toBe("ApplAI remplit cet onglet · Attends la fin pour modifier");
   for (const el of [host, frame, label]) expect(el.style.pointerEvents).toBe("none");
   hideOverlay(document);
