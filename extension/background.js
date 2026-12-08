@@ -107,6 +107,32 @@ export async function readMatches(fetch = globalThis.fetch, browser = globalThis
   }
 }
 
+// During a scan, ApplAI gives the company whose Glassdoor rating it wants; the search for it is
+// read in an inactive tab, with the candidate's session, and its HTML posted (no HTML: the tab did
+// not load). ApplAI answers the next company, or none: once a page could not be read, or enough
+// were read in this scan. MAX_RATINGS only bounds this round.
+const MAX_RATINGS = 20;
+export async function readGlassdoor(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
+  let asked;
+  try {
+    const answer = await applaiFetch(fetch, browser, "/api/browser/glassdoor");
+    if (!answer.ok) return;
+    asked = await answer.json();
+  } catch {
+    return; // ApplAI is not running
+  }
+  for (let read = 0; read < MAX_RATINGS && asked?.company && onHosts(asked.url, ["https://*.glassdoor.fr/*"]); read++) {
+    let html;
+    try {
+      html = await inTab(asked.url, browser, wait, (tab) => htmlOf(tab, browser, wait));
+    } catch {
+      html = undefined;
+    }
+    const posted = await send(fetch, browser, "/api/browser/glassdoor", { company: asked.company, html });
+    asked = posted?.ok ? await posted.json().catch(() => null) : null;
+  }
+}
+
 // Only a page it fetches, never a tab: these offer pages are not forms.
 function onApplyHost(url) {
   try {
@@ -675,7 +701,7 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  const ALL = [saveEdits, readPages, readMatches, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
+  const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake asks for the send lock's tabs, which starts the

@@ -59,6 +59,11 @@ first page until the extension answers, with a page's HTML or a failure; each pa
 its new offers and the next page's URL, and a failure or a page with no card is recorded on the
 last scan. The extension reads them again at the next scan.
 
+Glassdoor ratings (applai.glassdoor): while a scan runs, GET /glassdoor gives the next company
+to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
+the next; a page that is not the results is recorded on the last scan, and the scan reads no
+more.
+
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:
@@ -85,6 +90,7 @@ from applai import (
     fast_apply,
     filling,
     form_reader,
+    glassdoor,
     notion,
     reread,
     validation,
@@ -472,6 +478,62 @@ def _take_matches(engine: Engine, data_dir: Path, watch: Watch, offer_ids: list[
     if errors:
         with SCAN_ERRORS_LOCK, Session(engine) as session, session.begin():
             _last_scan_errors(session, errors)
+
+
+class GlassdoorToRead(BaseModel):
+    company: str | None  # none: the extension reads nothing more
+    url: str | None  # its Glassdoor search
+
+
+class GlassdoorSent(BaseModel):
+    company: str = Field(min_length=1, max_length=200)
+    html: str | None = None  # none: the tab did not load
+
+
+def _glassdoor_next(request: Request) -> GlassdoorToRead:
+    """The next company to read, while a scan runs: none once the scan found a page it could
+    not read, or read as many as it may (applai.glassdoor)."""
+    state = request.app.state
+    scanner: Scanner | None = state.scanner
+    try:
+        profile = load_profile(state.data_dir)
+    except ProfileError:  # nothing is read unscreened (applai.scan)
+        return GlassdoorToRead(company=None, url=None)
+    with Session(state.engine) as session:
+        scan = session.scalar(
+            select(Scan)
+            .where(Scan.user_id == LOCAL_USER_ID)
+            .order_by(Scan.started_at.desc(), Scan.id.desc())
+            .limit(1)
+        )
+        running = state.watch is not None and scanner is not None and scanner.status().running
+        company = None
+        if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
+            now = utc(state.clock())
+            company = glassdoor.next_company(session, profile, now, scan.started_at, LOCAL_USER_ID)
+        session.commit()  # the offers screening set aside
+    return GlassdoorToRead(company=company, url=company and glassdoor.search_url(company))
+
+
+@router.get("/glassdoor")
+def glassdoor_asked(request: Request) -> GlassdoorToRead:
+    """The company whose Glassdoor rating the extension reads next (applai.glassdoor)."""
+    return _glassdoor_next(request)
+
+
+@router.post("/glassdoor")
+def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorToRead:
+    """Keep the rating of a company's search page, or that the page was unreadable: recorded on
+    the last scan, whose other companies then wait. Answers the next company to read."""
+    state = request.app.state
+    page = glassdoor.read_search(body.html) if body.html is not None else None
+    readable = page is not None and page.readable
+    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
+        glassdoor.record(session, LOCAL_USER_ID, body.company, page if readable else None,
+                         utc(state.clock()))  # fmt: skip
+        if not readable:
+            _last_scan_errors(session, [glassdoor.UNREADABLE])
+    return _glassdoor_next(request)
 
 
 class ApplyPageToRead(BaseModel):

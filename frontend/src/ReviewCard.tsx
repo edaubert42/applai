@@ -92,7 +92,7 @@ function Block({ title, tone, children }: { title: ReactNode; tone: string; chil
 
 /** The framed header of a card: the logo, the title, the company, the score, the tags. */
 export function Header({ card, compact = false, onClose }: { card: Card; compact?: boolean; onClose?: () => void }) {
-  const { t } = useSettings();
+  const { t, language } = useSettings();
   const sourceName = useSourceName();
   const quotaText = useQuotaText();
   return (
@@ -118,7 +118,21 @@ export function Header({ card, compact = false, onClose }: { card: Card; compact
           >
             {card.title}
           </h2>
-          <p className="text-link [overflow-wrap:anywhere]">{card.company}</p>
+          <p className="text-link [overflow-wrap:anywhere]">
+            {card.company}
+            {card.glassdoor && (
+              <a
+                href={card.glassdoor.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`ml-3 text-muted underline ${focus}`}
+              >
+                {t("card.glassdoor", {
+                  rating: card.glassdoor.rating.toLocaleString(language, { minimumFractionDigits: 1 }),
+                })}
+              </a>
+            )}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {card.score !== null && (
