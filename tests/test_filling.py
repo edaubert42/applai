@@ -22,7 +22,7 @@ from applai.database import open_database
 from applai.drafting import draft_application, drafted_fields
 from applai.filling import by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
-from applai.profile import ProfileError, load_profile
+from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
 from applai.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -284,6 +284,44 @@ def test_a_first_name_field_still_gets_the_first_name_and_a_name_beside_it_the_l
 ):
     assert _by_code(data_dir, "Prénom") == {0: "Jeanne"}
     assert _by_code(data_dir, "Prénom", "Nom") == {0: "Jeanne", 1: "Dupont"}
+
+
+LINKEDIN = "https://www.linkedin.com/in/jeanne-dupont-example"
+GITHUB = "https://github.com/jeanne-dupont-example"
+
+
+def _with_links(data_dir: Path, **links: str) -> Profile:
+    profile = load_profile(data_dir)
+    answers = {**profile.base_answers, **{k: BaseAnswer(fr=v, en=v) for k, v in links.items()}}
+    return profile.model_copy(update={"base_answers": answers})
+
+
+def _link_plan(profile: Profile, *labels: str) -> dict[int, str | list[str]]:
+    fields = [_field(label, "text") for label in labels]
+    return {a.field: a.value for a in by_code(fields, {}, profile, cv=False)}
+
+
+def test_a_linkedin_or_github_field_is_filled_with_the_link_of_the_base_answers(data_dir: Path):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB)
+    linkedin = ("LinkedIn", "LinkedIn - Link", "Profil LinkedIn")
+    github = ("GitHub", "Github - Link")
+
+    plan = _link_plan(profile, *linkedin, *github)
+
+    assert plan == {**dict.fromkeys(range(3), LINKEDIN), **dict.fromkeys(range(3, 5), GITHUB)}
+
+
+def test_a_link_field_with_no_base_answer_is_left_empty(data_dir: Path):
+    github_only = _with_links(data_dir, github=GITHUB)
+
+    assert _link_plan(load_profile(data_dir), "LinkedIn - Link", "GitHub") == {}
+    assert _link_plan(github_only, "LinkedIn - Link", "GitHub") == {1: GITHUB}
+
+
+def test_a_website_portfolio_or_other_link_field_gets_neither_link(data_dir: Path):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB)
+
+    assert _link_plan(profile, "Site web", "Portfolio", "Behance - Link") == {}
 
 
 def test_a_label_that_is_not_the_candidates_own_name_or_phone_is_left_empty(

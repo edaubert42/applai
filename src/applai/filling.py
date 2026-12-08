@@ -12,8 +12,9 @@ in an add-another section: with cv_sources the filling agent plans those from th
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
 (_checked_value). Blocks beyond
 those captured are inserted in fill_fields, which the plan and the fill index. A link field
-(LinkedIn, website) Drafting leaves to identity has no value in the profile: it stays empty,
-for the candidate. With cv_sources in the profile, the CV is rendered for the offer
+(LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of the same
+name; with none, or for a website or a portfolio, it stays empty, for the candidate. With
+cv_sources in the profile, the CV is rendered for the offer
 (applai.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
@@ -78,6 +79,8 @@ _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _I
     r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
+# A link field and the base answer that holds its link, the same in both languages (fr is read).
+_LINKS = (("linkedin", re.compile(r"\blinkedin\b")), ("github", re.compile(r"\bgithub\b")))
 _NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
@@ -133,6 +136,14 @@ def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> st
     return None
 
 
+def _link(label: str, profile: Profile) -> str | None:
+    """The base answer's link for a LinkedIn or GitHub label; none when the profile has none."""
+    for name, pattern in _LINKS:
+        if pattern.search(label) and (answer := profile.base_answers.get(name)):
+            return answer.fr
+    return None
+
+
 def by_code(
     fields: list[dict[str, Any]], answers: dict[int, tuple[str, str]], profile: Profile, cv: bool,
     source: str | None = None, cleared: frozenset[int] = frozenset(),
@@ -171,6 +182,7 @@ def by_code(
                 plan(index, "fill", source)
         elif kind in ("text", "email", "phone") and (
             value := _identity(field, profile.identity, asks_first)
+            or (_link(fold(field["label"]), profile) if kind == "text" else None)
         ):
             plan(index, "fill", value)
     return actions
