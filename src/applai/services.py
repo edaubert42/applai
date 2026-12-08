@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.agents import FailureKind
 from applai.alerts import SOURCES
 from applai.backup import BackupError, last_backup_at
 from applai.browser import CONNECTED_FOR, extension_outdated
@@ -19,7 +20,7 @@ from applai.details import offer_removed, on_linkedin, read_by_extension
 from applai.drafting import INVALID_CITATION
 from applai.form_filler import AGENT as FORM_FILLER
 from applai.form_reader import AGENT as FORM_READER
-from applai.form_reader import CHROME_NOT_CONNECTED
+from applai.form_reader import CHROME_NOT_CONNECTED, KEPT
 from applai.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
 from applai.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.mail import TOKEN_FILE
@@ -220,6 +221,16 @@ _NOT_ENDED = (RUNNING, INTERRUPTED)
 _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
 
+# What the page held (no form, a sign-in, a captcha): the agent worked, the application stops.
+_PAGE_OUTCOMES = (*KEPT, "no_form")
+# Claude's own limits: over once any agent's run succeeds after them.
+_CLAUDE_WIDE = (FailureKind.RATE_LIMIT, FailureKind.OVERLOADED)
+
+
+def _over(run: AgentRun, any_ok: _Dt) -> bool:
+    return run.outcome in _CLAUDE_WIDE and any_ok is not None and any_ok > run.started_at
+
+
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
     # Neither says anything of Claude's health: the run has not ended, or ApplAI stopped.
     q = select(AgentRun).where(AgentRun.user_id == uid, AgentRun.outcome.not_in(_NOT_ENDED))
@@ -227,18 +238,23 @@ def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
     for r in s.scalars(q.order_by(AgentRun.started_at.desc(), AgentRun.id.desc())):
         by_agent[r.agent].append(r)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    any_ok = max(
+        (r.started_at for runs in by_agent.values() for r in runs if r.outcome == OK), default=None
+    )
     rows: list[dict[str, Any]] = []
     for name in [TRIAGE_AGENT, *sorted(set(by_agent) - {TRIAGE_AGENT})]:
-        items = by_agent.get(name, [])
+        runs = by_agent.get(name, [])
+        # A Claude-wide failure that another agent's success followed is over.
+        items = [r for r in runs if r.outcome not in _PAGE_OUTCOMES and not _over(r, any_ok)]
         latest = items[0] if items else None
         last_ok = next((r.started_at for r in items if r.outcome == OK), None)
         fail = next((r for r in items if r.outcome != OK), None)
         fail_at = fail.started_at if fail else None
         st = _state(now, last_ok, fail_at, lost=latest is not None and latest.outcome != OK)
-        cost = sum(r.cost_usd or 0.0 for r in items if r.started_at >= day)
+        cost = sum(r.cost_usd or 0.0 for r in runs if r.started_at >= day)
         err = fail.outcome if fail else None
         hint = None if st == "green" else _AGENT_HINTS.get(err or "", _AGENT_HINT)
-        model = latest.model if latest else TRIAGE_MODEL
+        model = runs[0].model if runs else TRIAGE_MODEL
         rows.append(_row(name, st, last_ok, err, fail_at, hint, model=model, cost_today_usd=cost))
     return [*rows, *_claude_in_chrome(by_agent)]
 

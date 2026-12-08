@@ -206,6 +206,43 @@ def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_or
     assert (sites["alert_jobteaser"]["state"], sites["extension"]["state"]) == ("orange", "orange")
 
 
+def _runs(data_dir: Path, *runs: tuple[str, float, str]) -> dict[str, dict[str, object]]:
+    """The agents' rows after runs of (agent, hours ago, outcome)."""
+    engine = open_database(data_dir)
+    with Session(engine) as s:
+        offer = _offer("run-1", "alert_wttj", OfferState.ACCEPTED)
+        s.add(offer)
+        s.flush()
+        for agent, hours, outcome in runs:
+            at = _utc(NOON - timedelta(hours=hours))
+            d: dict[str, object] = {"user_id": 1, "offer_id": offer.id, "agent": agent}
+            s.add(
+                AgentRun(**d, model=TRIAGE_MODEL, started_at=at, duration_ms=300, outcome=outcome)
+            )
+        s.commit()
+    engine.dispose()
+    return {str(row["id"]): row for row in _services(data_dir)["agents"]}
+
+
+@pytest.mark.parametrize("outcome", ["no_form", "sign_in", "captcha"])
+def test_a_form_reader_that_found_no_form_or_a_sign_in_is_no_failure(data_dir: Path, outcome: str):
+    """The agent read the page; what the page holds is the application's, not the agent's."""
+    reader = _runs(data_dir, ("form_reader", 96, "ok"), ("form_reader", 90, outcome))["form_reader"]
+    assert (reader["state"], reader["hint"], reader["last_error"]) == ("green", None, None)
+
+
+@pytest.mark.parametrize(
+    ("triage_ago", "state"),
+    [(2, "green"), (95, "red")],  # after the limit, or before it
+)
+def test_claudes_usage_limit_ends_with_any_agents_later_success(
+    data_dir: Path, triage_ago: float, state: str
+):
+    """The limit is Claude's: a later run of another agent that succeeds says Claude is back."""
+    runs = (("review", 96, "ok"), ("review", 90, "rate_limit"), ("triage", triage_ago, "ok"))
+    assert _runs(data_dir, *runs)["review"]["state"] == state
+
+
 def test_drafting_refused_for_its_citations_is_not_told_to_check_the_claude_login(data_dir: Path):
     engine = open_database(data_dir)
     with Session(engine) as s:
