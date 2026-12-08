@@ -758,6 +758,7 @@ class Lock(BaseModel):
     application_id: int
     tab_id: int
     set: bool  # the extension reported it set
+    group_tab_id: int | None = None  # blank tab of a copilot agent's group
 
 
 class LockStatus(BaseModel):
@@ -784,11 +785,12 @@ def _locked(session: Session, application_id: int, tab_id: int | None = None) ->
     return app
 
 
-@router.get("/locks")
+@router.get("/locks", response_model=list[Lock], response_model_exclude_none=True)
 def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
     answer, which a start that fails never changes (_fill_in_chrome)."""
+    group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
     with Session(request.app.state.engine) as session:
         rows = session.scalars(
             select(Application)
@@ -796,7 +798,12 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
             .order_by(Application.id)
         )
         listed = [
-            Lock(application_id=a.id, tab_id=a.lock_tab, set=a.lock_set_at is not None)
+            Lock(
+                application_id=a.id,
+                tab_id=a.lock_tab,
+                set=a.lock_set_at is not None,
+                group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
+            )
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
         ]
@@ -822,13 +829,30 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
 
 @router.post("/locks/{application_id}", status_code=204)
 def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
-    """The hook's report of the tab its agent opened: it replaces any earlier run's, not set yet,
-    and clears an earlier lock's failure."""
+    """The hook's report of the tab its agent works in: replaces any earlier run's (keeping
+    lock_set_at when the same tab stays locked), and clears an earlier lock's failure."""
     with Session(request.app.state.engine) as session, session.begin():
         app = _locked(session, application_id)
-        app.lock_tab, app.lock_set_at = body.tab_id, None
+        if app.copilot_at is not None and app.copilot_tab_id != body.tab_id:
+            raise HTTPException(
+                409, f"Tab {body.tab_id} is not application {application_id}'s copilot tab."
+            )
+        if app.lock_tab != body.tab_id:
+            app.lock_tab, app.lock_set_at = body.tab_id, None
         if app.fill_error == LOCK_FAILED:
             app.fill_error = None
+    request.app.state.copilot_group_tabs.pop(application_id, None)
+
+
+@router.post("/locks/{application_id}/group", status_code=204)
+def lock_group(application_id: int, body: LockedTab, request: Request) -> None:
+    """The hook's report of the blank tab in a copilot agent's group, so the extension can move
+    the candidate's tab into it."""
+    with Session(request.app.state.engine) as session:
+        app = _locked(session, application_id)
+        if app.copilot_tab_id is None:
+            raise HTTPException(409, f"Application {application_id} has no copilot tab.")
+    request.app.state.copilot_group_tabs[application_id] = body.tab_id
 
 
 @router.post("/locks/{application_id}/set", status_code=204)
@@ -848,6 +872,11 @@ def lock_failed(application_id: int, body: LockedTab, request: Request) -> None:
         app = _locked(session, application_id, body.tab_id)
         app.lock_tab = app.lock_set_at = None
         app.fill_error = LOCK_FAILED
+        if app.copilot_at is not None and app.copilot_tab_id == body.tab_id:
+            app.copilot_tab_id = None
+            if app.state == ApplicationState.CREATED and app.form_agent_error is None:
+                app.form_agent_error = "form_agent_failed"
+    request.app.state.copilot_group_tabs.pop(application_id, None)
 
 
 class TabsOpen(BaseModel):

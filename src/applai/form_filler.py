@@ -68,18 +68,21 @@ You fill one job application form in the candidate's Chrome, with Claude in Chro
 never send it. You receive JSON: form_url, the form's address, or null; offer_url, the offer's
 page; fields, the form's fields as read, each with its number (field) and, on a form of several
 pages, its page; actions, what to enter in some of them: "fill" a text to type, "choose" the
-options to pick, "attach" the path of a file to upload. With choices, the numbers of the
+options to pick, "attach" the path of a file to upload; optionally tab_id, your tab when one is
+already open. With choices, the numbers of the
 choice fields whose options you pick yourself, and what a pick may rest on: offer (its
 contract_type when the candidate targets it; its source, the site where it was found, when
 known), the candidate's city, targets, base_answers and facts, each fact with its id. Your
 pick on a choice field is its action: "choose" the options you pick.
 
-1. Call tabs_context_mcp with createIfEmpty, then tabs_create_mcp once: that tab is yours. Give
+1. Call tabs_context_mcp with createIfEmpty; without tab_id call tabs_create_mcp once, else never
+   call tabs_create_mcp (tab_id is already yours). Give
    every other call its tabId, one call at a time. A refused call says why: do what it says (wait
-   and retry when your tab is not locked yet), and stop when told to stop.
+   and retry when your tab is not in the group or not locked yet), and stop when told to stop.
 2. Navigate to form_url. When it is null, navigate to offer_url and click its « Postuler » or
    « Candidature simplifiée » once: the form opens in a dialog or in the page. When the page at
-   form_url shows an offer with « Postuler » and no field, click it once and fill what opens.
+   form_url shows an offer with « Postuler » and no field, click it once and fill what opens. With
+   tab_id, look at your tab first, click « Postuler » if needed, and navigate only otherwise.
 3. On each page, carry out its fields' actions: type each text exactly as given, pick exactly
    the options given, upload a file with Claude in Chrome's file upload tool and the path given.
    Enter each field once: never type again in a field you filled. Leave a field without an
@@ -142,8 +145,11 @@ def _fill(
         offer = session.get_one(Offer, application.offer_id)
         if not fill_agent_waiting(application):
             return False
+        if application.copilot_at is not None and application.copilot_tab_id is None:
+            return False  # copilot tab closed: never open a new tab
         plan, fields = application.fill_plan or [], application.fields_to_fill
         form_url, offer_url = application.form_url, offer.url
+        copilot_tab = application.copilot_tab_id
     choices = choice_fields(fields)
     result = None
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
@@ -151,11 +157,14 @@ def _fill(
         try:
             choosing, texts = _choosing(data_dir, offer, choices)
             uploads = _uploads(data_dir, application_id, plan)
-            settings = hook_settings(directory, form_url, offer_url, application_id, address,
-                                     list(uploads.values()))  # fmt: skip
+            settings = hook_settings(
+                directory, form_url, offer_url, application_id, address,
+                list(uploads.values()), copilot_tab_id=copilot_tab,
+            )  # fmt: skip
             copies = directory.absolute() / UPLOADS  # the CLI may read them, and nothing else
             paths = {slot: str(copies / n) for slot, (_, n) in uploads.items()}
-            spec = _spec(form_url, offer_url, fields, plan, paths, choosing, list(texts))
+            spec = _spec(form_url, offer_url, fields, plan, paths, choosing, list(texts),
+                         copilot_tab)  # fmt: skip
             result = runner.run_in_chrome(spec, settings, readable=[copies] if uploads else [],
                                           database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
@@ -223,6 +232,7 @@ def _spec(
     paths: dict[str, str],
     choosing: dict[str, Any],
     sources: list[str],
+    tab_id: int | None = None,
 ) -> AgentSpec:
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
     with choosing, the choice fields and what a pick may rest on, one of sources."""
@@ -237,9 +247,11 @@ def _spec(
     if choosing:
         choices: list[int] = choosing["choices"]
         properties["choices"] = _object({str(i): _pick(fields[i], sources) for i in choices})
-    sent = {"form_url": form_url, "offer_url": offer_url, "actions": actions,
-            "fields": [{"field": i, **field} for i, field in enumerate(fields)],
-            **choosing}  # fmt: skip
+    sent: dict[str, Any] = {"form_url": form_url, "offer_url": offer_url, "actions": actions,
+                            "fields": [{"field": i, **field} for i, field in enumerate(fields)],
+                            **choosing}  # fmt: skip
+    if tab_id is not None:
+        sent["tab_id"] = tab_id
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=_object(properties),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip

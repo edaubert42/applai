@@ -123,9 +123,9 @@ def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_b
     assert _agents(backend) == [FORM_READER]  # no triage; Drafting fails: no profile
     assert (application.copilot_at, application.copilot_tab_id) == (NOON.replace(tzinfo=None), 812)
     assert (application.copilot_language, application.copilot_photo) == ("en", "without")
-    # Form capture as after a decision: its URL found, then read in the form_reader's own tab.
+    # Form capture as after a decision: its URL found, then read in the candidate's tab.
     [sent] = [json.loads(spec.input) for spec in backend.specs]
-    assert (sent["form_url"], sent["offer_url"], sent["tab_id"]) == (URL, URL, None)
+    assert (sent["form_url"], sent["offer_url"], sent["tab_id"]) == (URL, URL, 812)
     assert (application.form_url, application.state) == (URL, "form_captured")
 
 

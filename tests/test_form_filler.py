@@ -88,11 +88,11 @@ def open_its_tab(settings: Path) -> None:
     _hook(settings, "PostToolUse", "tabs_create_mcp", response={"availableTabs": listed})
 
 
-def take_screenshots(settings: Path) -> None:
+def take_screenshots(settings: Path, tab: int = TAB) -> None:
     """The agent takes two screenshots in its tab; the hook keeps them."""
     for image, mime in ((PNG, "image/png"), (LAST, "image/jpeg")):
         shot = [{"type": "image", "data": base64.b64encode(image).decode(), "mimeType": mime}]
-        _hook(settings, "PostToolUse", "computer", {"action": "screenshot", "tabId": TAB}, shot)
+        _hook(settings, "PostToolUse", "computer", {"action": "screenshot", "tabId": tab}, shot)
 
 
 def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
@@ -101,13 +101,20 @@ def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
     takes two screenshots there."""
 
     def during(settings: Path) -> None:
-        open_its_tab(settings)
+        state = json.loads((settings.parent / STATE).read_text())
+        if state.get("copilot"):
+            tab = state["tab"]
+            _hook(settings, "PostToolUse", "tabs_context_mcp",
+                  response={"availableTabs": [{"tabId": tab, "url": FORM}]})  # fmt: skip
+        else:
+            open_its_tab(settings)
+            tab = TAB
         with Session(engine) as session, session.begin():  # as the hook and the extension post it
             now = datetime.now(UTC).replace(tzinfo=None) if lock == "set" else None
             session.execute(update(Application).values(
-                lock_tab=None if lock == "failed" else TAB, lock_set_at=now,
+                lock_tab=None if lock == "failed" else tab, lock_set_at=now,
                 fill_error="fill_lock_failed" if lock == "failed" else None))  # fmt: skip
-        take_screenshots(settings)
+        take_screenshots(settings, tab=tab)
 
     return during
 

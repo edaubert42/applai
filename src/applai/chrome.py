@@ -41,6 +41,7 @@ def hook_settings(
     application_id: int,
     applai: str,
     uploads: Sequence[tuple[Path, str]] = (),
+    copilot_tab_id: int | None = None,
 ) -> Path:
     """Write the settings and hook state of a run for the application in directory; return the
     settings' path. uploads: the files the agent may attach with their served names, as
@@ -49,7 +50,8 @@ def hook_settings(
     run may let the CLI read it (applai.agents.AgentRunner.run_in_chrome)."""
     _host(applai)
     urls = [form_url] if form_url is not None else []
-    if form_url is None or on_linkedin(offer_url) or on_jobteaser(offer_url):
+    keep_offer = copilot_tab_id is not None or on_linkedin(offer_url) or on_jobteaser(offer_url)
+    if form_url is None or keep_offer:
         urls.append(offer_url)
     directory.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
@@ -62,7 +64,8 @@ def hook_settings(
         paths.append(str(target))
     state = directory / STATE
     hosts = sorted({_host(url) for url in urls})
-    state.write_text(json.dumps(new_state(hosts, application_id, applai.rstrip("/"), paths)))
+    data = new_state(hosts, application_id, applai.rstrip("/"), paths, copilot_tab_id)
+    state.write_text(json.dumps(data))
     command = shlex.join([sys.executable, "-I", "-m", "applai.chrome_hook", str(state)])
     hook = [{"type": "command", "command": command}]
     settings = directory / "chrome-settings.json"
