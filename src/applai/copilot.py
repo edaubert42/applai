@@ -341,10 +341,8 @@ def save_fields(
 def save_edits(
     session: Session, user_id: int, application_id: int, fields: list[dict[str, Any]]
 ) -> None:
-    """Keep the values the extension saved from the candidate's tab of a filled copilot form,
-    for « Réessayer » (applai.filling.with_saved). Only the form's own fields are kept: the tab
-    may have left it. They are never read as corrections: only the send reads those. A form
-    already sent keeps nothing, silently: the page's last save follows its confirmation."""
+    """Keep the form's own fields saved from the candidate's tab, for « Réessayer »
+    (applai.filling.with_saved). Never read as corrections: only the send reads those."""
     if (app := _send_target(session, user_id, application_id)) is None:
         return
     labels = {f["label"] for f in app.fields_to_fill}

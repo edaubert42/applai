@@ -224,10 +224,8 @@ export async function copilotFields(tabId, fields, fetch = globalThis.fetch, bro
   if (entry) await send(fetch, browser, `/api/browser/copilot/${entry.applicationId}/fields`, { fields });
 }
 
-// What the candidate typed in a copilot tab (ADR 0014), for « Réessayer »: saved each minute and as
-// the page is left. A save ApplAI did not take stays in memory and chrome.storage.local, as Chrome
-// stops an idle service worker, and is posted again each minute; ApplAI keeps what it had meanwhile.
-// It reads and posts, never waits for the page, and fails silently: nothing here sends.
+// What the candidate typed in a copilot tab (ADR 0014), for « Réessayer ». A save ApplAI did not
+// take stays in memory and chrome.storage.local (Chrome stops idle workers), posted again each minute.
 const COPILOT_SAVED_PREFIX = "copilot-saved:";
 const pendingCopilotSaves = new Map();
 
@@ -259,8 +257,7 @@ export async function copilotSaved(
   if (entry) await postCopilotSaved(entry.applicationId, fields, fetch, browser, pending);
 }
 
-// Each minute: post again the saves ApplAI did not take, then read each copilot tab ready for the
-// candidate and save its fields. A read that fails or takes over 2 s saves nothing.
+// Each minute: post again the saves not taken, then save the fields of each copilot tab ready.
 export async function saveEdits(
   fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks, pending = pendingCopilotSaves,
 ) {
@@ -615,7 +612,6 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  // The candidate's edits are saved first: a long read of pages never makes them wait a minute more.
   const ALL = [saveEdits, readPages, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,

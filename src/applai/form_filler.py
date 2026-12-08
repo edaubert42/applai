@@ -299,8 +299,8 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> dict[str, Any]:
-    """A field the run filled with the candidate's saved text, as drafted: what the send compares
-    the page with, so an edit kept across a retry is still a correction."""
+    """A field filled with the candidate's saved text, as drafted: an edit kept across a retry
+    stays a correction."""
     drafted, saved = overridden.get(filled["field"], (None, None))
     return (
         {**filled, "value": drafted} if drafted is not None and filled["value"] == saved else filled

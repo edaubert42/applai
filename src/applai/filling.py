@@ -179,10 +179,9 @@ def by_code(
 def with_saved(
     fields: list[dict[str, Any]], plan: list[dict[str, Any]], saved: list[dict[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], dict[int, tuple[str, str]]]:
-    """The plan a copilot retry sends the form_filler: each text a field saved (the candidate's
-    edit, applai.copilot.save_edits) wins over the drafted one, found as the n-th of its label
-    in the form; a field never saved, or saved empty, keeps its action. Files and choices stay
-    the plan's. With the plan, the overridden fields: index -> (drafted, saved)."""
+    """The plan a copilot retry sends: each saved text (applai.copilot.save_edits) wins over the
+    drafted one, matched as the n-th of its label; unsaved or empty keeps its action. With the
+    plan, the overridden fields: index -> (drafted, saved)."""
     values: dict[str, list[Any]] = {}
     for page in saved or []:  # a later page's read of a label is fresher
         read: dict[str, list[Any]] = {}

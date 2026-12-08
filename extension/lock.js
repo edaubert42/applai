@@ -108,8 +108,7 @@
     if (controlSends(control)) emitSend();
     else if (controlNexts(control)) emitNext();
   };
-  // The page is left (navigation, reload or close): what the candidate typed is saved before it
-  // goes (ADR 0014). Nothing waits for it: the navigation is never cancelled nor delayed.
+  // The page is left: what the candidate typed is saved, never delaying the navigation.
   window.addEventListener("pagehide", () => {
     if (lock.state === "reads") readFields().then((fields) => notify({ type: "applai-copilot-saved", fields }), () => {});
   });
