@@ -104,13 +104,23 @@ def add(
     move(session, offer, OfferState.ACCEPTED, Actor.CANDIDATE)
     application = session.scalars(select(Application).where(Application.offer_id == offer.id)).one()
     application.by_hand_at = now
-    cv_title = without_gender_marker(offer.title)
+    language, cv_title = defaults(offer)
     return Added(
         application_id=application.id,
         title=offer.title,
         company=offer.company,
-        language=offer_language(offer.title, offer.description, ("fr", "en")),  # as Drafting's
-        cv_title=None if headline_problem(cv_title, offer.company) else cv_title,
+        language=language,
+        cv_title=cv_title,
+    )
+
+
+def defaults(offer: Offer) -> tuple[Lang, str | None]:
+    """The offer's language, as Drafting's, and the CV's title: the offer's without its gender
+    marker, none when it is no headline."""
+    cv_title = without_gender_marker(offer.title)
+    return (
+        offer_language(offer.title, offer.description, ("fr", "en")),
+        None if headline_problem(cv_title, offer.company) else cv_title,
     )
 
 

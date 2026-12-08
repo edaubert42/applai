@@ -144,6 +144,9 @@ export interface Row {
   copilot_at: string | null;
   /** When the candidate added it by hand: they apply themselves, no agent runs on it. */
   by_hand_at: string | null;
+  /** Of a by-hand application only: the offer's language and the CV's title (null when it is no headline). */
+  language: "fr" | "en" | null;
+  cv_title: string | null;
   /** Sent outside ApplAI (« J’ai postulé » or « Déjà postulé »). */
   sent_outside: boolean;
   /** A send authorized: validated with it, the send is queued. */
@@ -510,6 +513,9 @@ export const api = {
   cards: (view: View) => request<Card[]>("GET", `/api/review?view=${view}`),
   decide: (id: number, decision: Decision) =>
     request<unknown>("POST", `/api/offers/${id}/decision`, decision),
+  /** Add a by-hand application; title, company and text only after a 422 (the page cannot be read). */
+  addByHand: (body: { url: string; title?: string; company?: string; text?: string }) =>
+    request<unknown>("POST", "/api/by-hand", body),
   addOffer: (url: string) => request<OfferAdded>("POST", "/api/offers", { url }),
   reread: (id: number) => request<unknown>("POST", `/api/offers/${id}/reread`),
   applications: () => request<Applications>("GET", "/api/applications"),

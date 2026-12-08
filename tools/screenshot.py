@@ -29,7 +29,8 @@ from applai.cv import run_in_chromium
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 SCREENS = (
-    "review", "applications", "validation", "correct", "trace", "settings", "insights", "sent"
+    "review", "applications", "validation", "correct", "trace", "settings", "insights", "sent",
+    "generate",
 )  # fmt: skip
 DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-screenshots -->"
 # The screen of a changed file, in the order that settles a PR changing several.
@@ -38,6 +39,7 @@ _FILE_SCREENS = (
     ("TraceScreen.tsx", "trace"), ("ReviewScreen.tsx", "review"),
     ("CorrectScreen.tsx", "correct"), ("CvBlock.tsx", "correct"),
     ("FinalValidationScreen.tsx", "validation"), ("SentApplication.tsx", "sent"),
+    ("GenerateScreen.tsx", "generate"),
 )  # fmt: skip
 VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
@@ -51,6 +53,7 @@ _SETTLE_JS = (
 _TAB_WAIT = {
     "insights": ("Insights", ("Autonomie", "Coût")),
     "settings": ("Réglages", ("Apparence",)),
+    "generate": ("Générer", ("Générer un CV",)),
 }
 
 

@@ -8,15 +8,16 @@ progress, with its Notion status as written; no status is guessed to mean sent o
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.by_hand import defaults
 from applai.capture import WAITING
-from applai.cv import offer_contract_type
+from applai.cv import Lang, offer_contract_type
 from applai.drafting import AnswerStatus
 from applai.filling import TAB_LEFT
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
@@ -52,6 +53,14 @@ def fill_agent_waiting(application: Application) -> bool:
         and application.fill_error is None
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
     )
+
+
+def _by_hand_texts(application: Application, offer: Offer) -> dict[str, Any]:
+    """A by-hand application's language and CV title, as the add answered them; none for others."""
+    if application.by_hand_at is None:
+        return {}
+    language, cv_title = defaults(offer)
+    return {"language": language, "cv_title": cv_title}
 
 
 def _agent_state(application: Application, running: str | None) -> AgentState | None:
@@ -137,6 +146,9 @@ class Row(BaseModel):
     copilot_at: datetime | None = None
     # By hand (applai.by_hand): when the candidate added it, in UTC; no agent runs on it.
     by_hand_at: datetime | None = None
+    # Of a by-hand application only: the offer's language and the CV's title (by_hand.defaults).
+    language: Lang | None = None
+    cv_title: str | None = None
     # Sent outside ApplAI (« J'ai postulé » or « Déjà postulé »).
     sent_outside: bool = False
     # A send authorized and not yet done or failed: validated with it, the send is queued.
@@ -323,6 +335,7 @@ def board(
                 fast_apply_stopped=application.fast_apply_stopped,
                 copilot_at=application.copilot_at,
                 by_hand_at=application.by_hand_at,
+                **_by_hand_texts(application, offer),
                 sent_outside=application.id in sent_outside,
                 send_authorized=application.send_authorized_at is not None,
             ),

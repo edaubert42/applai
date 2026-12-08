@@ -189,6 +189,8 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "fast_apply_stopped": None,
         "copilot_at": None,
         "by_hand_at": None,
+        "language": None,
+        "cv_title": None,
         "sent_outside": False,
         "send_authorized": False,
     }
@@ -338,6 +340,8 @@ def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_s
             "fast_apply_stopped": None,
             "copilot_at": None,
             "by_hand_at": None,
+            "language": None,
+            "cv_title": None,
             "sent_outside": False,
             "send_authorized": False,
         }

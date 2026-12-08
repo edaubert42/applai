@@ -45,7 +45,7 @@ describe("the shell", () => {
     render(<App />);
     await screen.findByText(fr["review.empty"]);
     expect(document.documentElement.lang).toBe("fr");
-    for (const label of [fr["nav.review"], fr["nav.applications"], fr["nav.insights"], fr["nav.settings"]]) {
+    for (const label of [fr["nav.review"], fr["nav.applications"], fr["nav.generate"], fr["nav.insights"], fr["nav.settings"]]) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
     const french = Object.values(fr);
@@ -55,7 +55,7 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["language.en"] }));
 
     expect(document.documentElement.lang).toBe("en");
-    for (const label of [en["nav.review"], en["nav.applications"], en["nav.insights"], en["nav.settings"]]) {
+    for (const label of [en["nav.review"], en["nav.applications"], en["nav.generate"], en["nav.insights"], en["nav.settings"]]) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
     const english = Object.values(en);

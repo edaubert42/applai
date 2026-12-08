@@ -471,6 +471,7 @@ describe("the answers gate", () => {
     const allowed = [
       "nav.review",
       "nav.applications",
+      "nav.generate",
       "nav.insights",
       "nav.settings",
       "correct.back",
