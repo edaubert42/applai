@@ -464,3 +464,91 @@ def test_the_page_words_every_code_a_linkedin_error_can_carry_in_french_and_in_e
     for language in ("fr", "en"):
         words = json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))
         assert [code for code in sorted(codes) if f"message.{code}" not in words] == []
+
+
+LINKEDIN_POSTING = (
+    "Givre  Énergie\n\n"
+    "Ingénieur  IA générative \n\n"
+    "Courbevoie, Île-de-France, France · il y a 5 heures · 12 candidats\n\n"
+    "Hybride\nTemps plein\nPostuler\nÀ propos de l'offre\nPython et SQL."
+)
+
+
+def test_a_manual_linkedin_offer_gets_title_company_and_location_while_an_alert_keeps_its_own(
+    engine: Engine, server: FictionalServer
+):
+    server.serve({"4000000001": _job(LINKEDIN_POSTING), "4000000002": _job(LINKEDIN_POSTING)})
+    manual_url = "https://www.linkedin.com/jobs/view/4000000001/"
+    with Session(engine) as session:
+        manual = Offer(user_id=1, url=manual_url, title=manual_url, company="")
+        alert = Offer(
+            user_id=1,
+            url="https://www.linkedin.com/comm/jobs/view/4000000002/",
+            title="Titre de l'alerte",
+            company="Pivoine Analytics",
+            location="Paris",
+        )
+        session.add_all([manual, alert])
+        session.commit()
+        manual_id, alert_id = manual.id, alert.id
+
+    assert _run(engine) == []
+
+    manual_read = _get(engine, manual_id)
+    assert (manual_read.title, manual_read.company, manual_read.location) == (
+        "Ingénieur IA générative",
+        "Givre Énergie",
+        "Courbevoie, Île-de-France, France",
+    )
+    alert_read = _get(engine, alert_id)
+    assert (alert_read.title, alert_read.company, alert_read.location) == (
+        "Titre de l'alerte",
+        "Pivoine Analytics",
+        "Paris",
+    )
+
+
+def test_a_linkedin_text_without_a_header_or_failed_read_leaves_manual_fields_untouched_and_retries(
+    engine: Engine, server: FictionalServer
+):
+    error_page = (
+        "Impossible de charger la page\n\n"
+        "L'offre d'emploi a été supprimée.\n\n"
+        "Accéder aux offres d'emploi"
+    )
+    server.serve({"4000000001": _job(error_page)})
+    first_url = "https://www.linkedin.com/jobs/view/4000000001/"
+    second_url = "https://www.linkedin.com/jobs/view/4000000002/"
+    with Session(engine) as session:
+        first = Offer(user_id=1, url=first_url, title=first_url, company="")
+        second = Offer(user_id=1, url=second_url, title=second_url, company="")
+        session.add_all([first, second])
+        session.commit()
+        first_id, second_id = first.id, second.id
+
+    assert _run(engine) == [f"linkedin_offer:{second_id}:linkedin_not_read"]
+
+    first_read = _get(engine, first_id)
+    assert (first_read.state, first_read.title, first_read.company, first_read.location) == (
+        "described",
+        first_url,
+        "",
+        None,
+    )
+    second_failed = _get(engine, second_id)
+    assert (second_failed.state, second_failed.title, second_failed.company) == (
+        "new",
+        second_url,
+        "",
+    )
+    assert second_failed.detail_error == "linkedin_not_read"
+
+    server.serve({"4000000002": _job(LINKEDIN_POSTING)})
+    assert _run(engine, Clock(NOON + timedelta(seconds=20))) == []
+
+    second_retried = _get(engine, second_id)
+    assert (second_retried.state, second_retried.title, second_retried.company) == (
+        "described",
+        "Ingénieur IA générative",
+        "Givre Énergie",
+    )
