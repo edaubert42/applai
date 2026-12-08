@@ -1,5 +1,6 @@
-# Auto-merge (ADR 0010): code, not a model, merges a small, normal agent PR the reviewer finds
-# ready at its first review (tools/auto_merge.py). The owner opens it with AUTO_MERGE=on.
+# Auto-merge (ADR 0010, 0015): code, not a model, merges a PR whose latest reviewer verdict is
+# ready to merge on its head, once every check is green (tools/auto_merge.py). The owner opens it
+# with AUTO_MERGE=on. MERGE_TOKEN lives in the `merge` environment, which only main's code reaches.
 name: Agent merge
 
 on:
@@ -10,32 +11,33 @@ permissions: {}
 
 jobs:
   merge:
-    # Only the reviewer's ready verdict on a PR; the tool checks it is the first one.
+    # Only a ready verdict on a PR; the tool checks a reviewer run on the head posted it.
     if: >-
       github.event.issue.pull_request
       && github.event.comment.user.login == 'claude[bot]'
       && startsWith(github.event.comment.body, 'Verdict: ready to merge')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    environment: merge
     concurrency:
       group: agent-merge-${{ github.event.issue.number }}
       cancel-in-progress: false
     permissions:
-      actions: write # gh workflow run: agent-unblock and agent-learner
+      actions: read # gh run list: the reviewer's runs
       checks: read
       statuses: read
-      contents: write # the squash merge
+      contents: read
       issues: read
-      pull-requests: write # the merge, and one comment when it fails
+      pull-requests: write # one comment when the merge is blocked
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Merge the PR when every rule holds, then start unblock and learner
+      - name: Merge the PR when every rule holds
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           AUTO_MERGE: ${{ vars.AUTO_MERGE }}
+          MERGE_TOKEN: ${{ secrets.MERGE_TOKEN }}
           PR: ${{ github.event.issue.number }}
-          VERDICT_AT: ${{ github.event.comment.created_at }}
-        run: python3 tools/auto_merge.py "$PR" "$VERDICT_AT"
+        run: python3 tools/auto_merge.py "$PR"

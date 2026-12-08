@@ -244,7 +244,7 @@ def test_closing_an_issue_starts_the_coder_on_each_unblocked_issue():
 
 
 def test_an_issue_closed_by_an_auto_merge_starts_the_coder_on_each_unblocked_issue():
-    # The workflow's token closes no issue that starts a workflow: agent-merge.yml dispatches.
+    # A dispatch on main starts it by hand; an auto-merge closes issues as the owner (ADR 0015).
     workflow = _workflow("agent-unblock.yml")
     assert workflow[True]["workflow_dispatch"]["inputs"]["issue"]["required"] is True
     job = workflow["jobs"]["unblock"]

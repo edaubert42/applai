@@ -320,7 +320,7 @@ def test_a_manual_run_writes_what_it_would_open_to_the_run_summary_and_opens_not
 
 
 def test_a_pr_merged_by_auto_merge_runs_the_learner_as_after_a_merge():
-    # A merge with the workflow's token starts no workflow: agent-merge.yml dispatches with `pr`.
+    # A dispatch with `pr` from a workflow token; an auto-merge itself merges as the owner.
     workflow = _workflow()
     assert workflow[True]["workflow_dispatch"]["inputs"]["pr"]["required"] is False
     learn = workflow["jobs"]["learn"]

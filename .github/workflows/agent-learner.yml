@@ -4,7 +4,7 @@
 # The agent only reads: a read-only token, no id-token to trade for the agents' app token,
 # and no tool that writes. Code opens the issues, in a job without a model, and
 # tools/lesson.py refuses a lesson its evidence does not back. A manual run opens nothing.
-# An auto-merge starts no workflow: agent-merge.yml dispatches this one with `pr` instead.
+# An auto-merge (ADR 0015) merges as the owner, which starts this run like a merge by hand.
 name: Agent learner
 
 on:

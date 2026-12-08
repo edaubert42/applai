@@ -35,7 +35,7 @@ I build ApplAI the way ApplAI works: agents do the work, a human decides. Of the
 - a **reviewer** reads it with a fresh context, and a **fixer** repairs failing checks and review findings;
 - a **learner** proposes a new rule when the same mistake comes back.
 
-I write the issues and the [design decisions](docs/adr/), and I merge only once lint, types, tests and a scan for personal data pass.
+I write the issues and the [design decisions](docs/adr/). A pull request merges only once lint, types, tests and a scan for personal data pass; one the reviewer agent found ready on its last commit merges itself, unless it changes the checks or the rules ([ADR 0015](docs/adr/0015-a-pr-ready-on-its-head-merges-itself.md)).
 
 **Stack:** Python 3.12, FastAPI, SQLAlchemy and SQLite · React and TypeScript · a Chrome extension · Claude Haiku, Sonnet and Opus through the Claude CLI.
 
