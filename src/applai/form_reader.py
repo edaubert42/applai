@@ -96,12 +96,7 @@ SCHEMA: dict[str, Any] = {
     },
     "required": ["fields", "error", "reason"],
     "additionalProperties": False,
-    # A run with an error says why: reason is a sentence then.
-    "anyOf": [
-        {"properties": {"error": {"type": "null"}}},
-        {"properties": {"reason": {"type": "string", "minLength": 1}}},
-    ],
-}
+}  # no anyOf here, the API refuses one at the top level: _fields wants a reason with an error
 
 SYSTEM_PROMPT = """\
 You read one job application form in the candidate's Chrome, with Claude in Chrome's tools, and
@@ -237,7 +232,7 @@ def _read(
         with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = fields
         _keep(kept, state if fields in KEPT and copilot_tab is None else None)
-        reason = result.output["reason"] if result.output["error"] else None
+        reason = (result.output["reason"] or None) if result.output["error"] else None
         _record_error(engine, application_id, (code, form_url), fields, reason)
         return False
     _keep(kept, None)
@@ -314,8 +309,8 @@ def _record_error(
 
 def _fields(output: dict[str, Any]) -> list[dict[str, Any]] | str:
     """The fields to store, or the outcome of a run that read none code can store."""
-    if output["error"]:
-        return str(output["error"])
+    if output["error"]:  # a run with an error says why, or failed its schema
+        return str(output["error"]) if output["reason"] else "schema_mismatch"
     read = [(FormField.model_validate({k: v for k, v in f.items() if k != "page"}), f["page"])
             for f in output["fields"]]  # fmt: skip
     kept = [(field.model_dump(exclude_none=True), page) for field, page in read
