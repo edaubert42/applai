@@ -219,7 +219,7 @@ function progress(tab, card, first) {
       status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "ApplAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
       sent && h("p", { class: "sent" }, "Envoyée"),
       message && h("p", { class: "note" }, message),
-      status.files.length > 0 && h("h2", {}, "Fichiers transmis"),
+      status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'ApplAI"),
       status.files.length > 0 && h("ul", { class: "files" }, status.files.map(file)),
     );
   };
@@ -232,7 +232,10 @@ function progress(tab, card, first) {
   setInterval(() => refresh(false).catch(() => lamp(false)), POLL_MS);
 }
 
-const file = ({ slot, name, url, warning }) =>
-  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: name }, name), h("div", { class: "kind" }, slot === "cv" ? (warning ? "CV non adapté" : "CV") : "Lettre")), h("a", { class: "voir", href: APPLAI + url, target: "_blank", rel: "noopener" }, "Voir"));
+const kind = ({ slot, warning, attached }) =>
+  slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
+
+const file = (f) =>
+  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
 
 main();

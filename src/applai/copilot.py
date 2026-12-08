@@ -123,12 +123,14 @@ class Preview(BaseModel):
 
 
 class File(BaseModel):
-    """A file the fill plan attaches; warning is CV tailoring's code (cv_untailored...)."""
+    """A file of the application; attached is whether the fill plan attaches it (the CV may
+    not be: the site keeps its own); warning is CV tailoring's code (cv_untailored...)."""
 
     slot: Slot
     name: str
     url: str
     warning: str | None
+    attached: bool
 
 
 class Status(BaseModel):
@@ -455,12 +457,15 @@ def cv_languages(data_dir: Path) -> list[Lang]:
 
 
 def _files(data_dir: Path, application: Application) -> list[File]:
-    """The files the application's fill plan attaches, served by applai.app; a CV the
-    candidate's choices did not tailor says so (applai.cv_tailoring.tailored_pdf)."""
+    """The files the application's fill plan attaches, and its CV when the plan does not (the
+    site keeps its own), served by applai.app; a CV the candidate's choices did not tailor says
+    so (applai.cv_tailoring.tailored_pdf)."""
     plan = application.fill_plan or []
-    slots = dict.fromkeys(a["value"] for a in plan if a.get("kind") == "attach")
+    attached = {a["value"] for a in plan if a.get("kind") == "attach"}
     files: list[File] = []
-    for slot in cast(list[Slot], [s for s in slots if s in ("cv", "cover_letter")]):
+    for slot in cast(list[Slot], [CV, "cover_letter"]):
+        if slot != CV and slot not in attached:
+            continue
         found = file_path(data_dir, application.id, slot)
         if found is None:
             continue
@@ -469,7 +474,8 @@ def _files(data_dir: Path, application: Application) -> list[File]:
             untailored = application.cv_photo is None and load_profile(data_dir).cv_sources
             warning = application.cv_warning or (UNTAILORED if untailored else None)
         url = f"/api/applications/{application.id}/files/{slot}"
-        files.append(File(slot=slot, name=found[1], url=url, warning=warning))
+        files.append(File(slot=slot, name=found[1], url=url, warning=warning,
+                          attached=slot in attached))  # fmt: skip
     return files
 
 

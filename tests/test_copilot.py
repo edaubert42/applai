@@ -13,6 +13,7 @@ from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
+from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, FailureKind
@@ -265,6 +266,7 @@ def test_the_status_counts_the_actions_of_the_fill_plan_null_before_it_is_planne
     tmp_path: Path, engine: Engine, state: str, plan: list[dict[str, Any]] | None,
     filled: int | None,
 ):  # fmt: skip
+    write_profile_without_cv_sources(tmp_path)  # the status looks for the CV's file
     offer_id = _offer(engine, URL, "accepted", state)
     with Session(engine) as session, session.begin():
         session.scalars(select(Application)).one().fill_plan = plan
@@ -408,3 +410,49 @@ def test_a_variant_row_with_an_application_wins_over_the_exact_url_row_without_o
     copilot_at = NOON.replace(tzinfo=None) if status == 202 else None
     assert (application.state, application.copilot_at) == (state, copilot_at)
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [2, 1, 0]
+
+
+def _status_with_cv(tmp_path: Path, engine: Engine, plan: list[dict[str, Any]] | None,
+                    rendered: bool) -> dict[str, Any]:  # fmt: skip
+    """The status of an application with this fill plan, its CV rendered or not, and the bytes
+    each of its files' url serves."""
+    write_profile_without_cv_sources(tmp_path)
+    _offer(engine, URL, "accepted", "filled")
+    application = _application(engine)
+    with Session(engine) as session, session.begin():
+        session.get_one(Application, application.id).fill_plan = plan
+    if rendered:
+        _sources(tmp_path, "fr", "en")  # the profile renders its CVs: cv.pdf is the one rendered
+        folder = tmp_path / "applications" / str(application.id)
+        folder.mkdir(parents=True)
+        (folder / "cv.pdf").write_bytes(b"%PDF-1.7 rendered for the offer")
+    with _client(tmp_path, Chrome()) as client:
+        status = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION).json()
+        status["served"] = [client.get(f["url"]).content for f in status["files"]]
+    return status
+
+
+def test_a_cv_the_plan_does_not_attach_is_listed_not_attached_and_served(
+    tmp_path: Path, engine: Engine
+):
+    status = _status_with_cv(tmp_path, engine, [{"field": 0, "value": "Jeanne"}], rendered=True)
+
+    assert [(f["slot"], f["attached"]) for f in status["files"]] == [("cv", False)]
+    assert status["served"] == [b"%PDF-1.7 rendered for the offer"]
+
+
+def test_a_cv_the_plan_attaches_is_listed_once_attached(tmp_path: Path, engine: Engine):
+    plan = [{"field": 3, "kind": "attach", "value": "cv"}]
+    status = _status_with_cv(tmp_path, engine, plan, rendered=True)
+
+    assert [(f["slot"], f["attached"]) for f in status["files"]] == [("cv", True)]
+    assert status["served"] == [b"%PDF-1.7 rendered for the offer"]
+
+
+@pytest.mark.parametrize("plan", [None, []])
+def test_no_cv_rendered_and_no_plan_lists_no_file(
+    tmp_path: Path, engine: Engine, plan: list[dict[str, Any]] | None
+):
+    status = _status_with_cv(tmp_path, engine, plan, rendered=False)
+
+    assert status["files"] == []

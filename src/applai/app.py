@@ -63,7 +63,7 @@ from applai.drafting import (
     redraft_answer,
     redraft_short_letter,
 )
-from applai.filling import LETTER_PREFIX, Slot, cv_name, file_path, plan_in_background
+from applai.filling import CV, LETTER_PREFIX, Slot, cv_name, file_path, plan_in_background
 from applai.models import (
     LOCAL_USER_ID,
     Application,
@@ -1082,8 +1082,9 @@ def application_screenshot(
 def application_file(
     application_id: int, slot: Slot, session: _Session, request: Request
 ) -> Response:
-    """Serve the CV or cover letter PDF attached by an application's fill plan, or 404; a by-hand
-    application's letter is laid out from its last version (applai.by_hand)."""
+    """Serve the CV or cover letter PDF attached by an application's fill plan (the CV, attached
+    or not), or 404; a by-hand application's letter is laid out from its last version
+    (applai.by_hand)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -1092,9 +1093,12 @@ def application_file(
     plan = application.fill_plan or []
     if not any(a.get("kind") == "attach" and a.get("value") == slot for a in plan):
         kept = sent_file(request.app.state.data_dir, application_id, slot)
-        if kept is None:
+        if kept is not None:
+            return FileResponse(
+                kept, media_type="application/pdf", content_disposition_type="inline"
+            )
+        if slot != CV:  # the CV is shown even when the site keeps its own (copilot.status)
             raise HTTPException(404, f"The fill plan attaches no {slot}.")
-        return FileResponse(kept, media_type="application/pdf", content_disposition_type="inline")
     try:
         found = file_path(request.app.state.data_dir, application_id, slot)
     except ProfileError as error:

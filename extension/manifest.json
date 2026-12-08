@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplAI",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "description": "Reads offer pages with this Chrome's session, locks the filling agents' tabs against sending, and starts copilot from its window.",
   "permissions": ["alarms", "scripting", "storage", "tabGroups"],
   "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
