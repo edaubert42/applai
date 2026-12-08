@@ -303,3 +303,17 @@ def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv:
         load_profile(data_dir)
 
     assert cv not in str(refused.value)
+
+
+def test_planning_keeps_the_lock_failure_the_extension_reported_while_it_ran(
+    data_dir: Path, engine: Engine
+):
+    application_id = _application(engine, IDENTITY, fill_error="fill_lock_failed")
+
+    plan_fill(
+        AgentRunner(FakeBackend([])), engine, data_dir, application_id, load_profile(data_dir)
+    )
+
+    application = _get(engine, application_id)
+    assert (application.fill_error, application.state) == ("fill_lock_failed", "answers_checked")
+    assert application.fill_plan is not None

@@ -485,7 +485,7 @@ def copilot_start(
     accepts it, or takes over its application in progress (applai.copilot).
 
     A new application's form is captured as after a decision: its form's URL is looked for,
-    then the form_reader agent reads it in its own tab. One taken over below filled whose
+    then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
     that agent runs on it. Refused in the demo, and to any page but the extension's.
     """

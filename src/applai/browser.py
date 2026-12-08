@@ -69,7 +69,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from applai import closed, details, fast_apply, form_reader, notion, reread, validation
+from applai import closed, details, fast_apply, filling, form_reader, notion, reread, validation
 from applai.agents import AgentRunner, AlreadyRunning
 from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.capture import (
@@ -759,7 +759,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
 _LIFTED = (ApplicationState.VALIDATED, ApplicationState.SENT, ApplicationState.DROPPED)
-LOCK_FAILED = "fill_lock_failed"
+LOCK_FAILED = filling.LOCK_FAILED
 
 
 class LockedTab(BaseModel):
