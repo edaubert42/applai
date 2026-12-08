@@ -173,8 +173,11 @@ def test_the_same_offer_already_sent_answers_409_naming_the_earlier_application(
     assert [_count(engine, model) for model in (Offer, Application, Label)] == before
 
 
+ANALYST = "https://jobs.lever.co/pivoine-analytics/77-analyst"  # another offer: another title
+
+
 def test_another_offer_of_the_same_company_already_sent_is_allowed(tmp_path: Path, engine: Engine):
-    _offer(engine, "https://jobs.lever.co/pivoine-analytics/77-analyst", "accepted", "sent")
+    _offer(engine, ANALYST, "accepted", "sent", title="Data analyst")
 
     with _client(tmp_path, Chrome(FAILED)) as client:
         started = _copilot(client)
@@ -189,8 +192,8 @@ def test_a_full_quota_answers_409_as_the_decision_does_and_creates_nothing(
     (tmp_path / "company_limits.yaml").write_text(
         "- company: Pivoine Analytics\n  max: 1\n  days: 90\n"
     )
-    _offer(engine, "https://jobs.lever.co/pivoine-analytics/77-analyst", "accepted", "validated")
-    triaged = _offer(engine, "https://jobs.lever.co/pivoine-analytics/78-analyst", "later")
+    _offer(engine, ANALYST, "accepted", "validated", title="Data analyst")
+    triaged = _offer(engine, ANALYST.replace("77", "78"), "later", title="Data analyst")
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
     with _client(tmp_path, Chrome()) as client:

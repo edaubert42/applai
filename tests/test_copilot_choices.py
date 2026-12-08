@@ -82,12 +82,12 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 def _application(
     engine: Engine, fields: list[dict[str, Any]], language: str | None, photo: str | None = "auto",
-    url: str = URL, state: str = "form_captured",
+    url: str = URL, state: str = "form_captured", title: str = "Data engineer",
 ) -> int:  # fmt: skip
     """A form_captured application to the fictional Brightlake, whose offer is in French,
     taken by copilot with these choices (none: never taken by copilot)."""
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url, title="Data engineer", company="Brightlake",
+        offer = Offer(user_id=1, url=url, title=title, company="Brightlake",
                       state="accepted", description=FRENCH, contract="CDI")  # fmt: skip
         session.add(offer)
         session.flush()
@@ -277,8 +277,9 @@ def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
     detail: str,
 ):  # fmt: skip
     (data_dir / "company_limits.yaml").write_text("- company: Brightlake\n  max: 1\n  days: 90\n")
-    if earlier is not None and url is not None:
-        _application(engine, IDENTITY, None, url=url, state=earlier)
+    if earlier is not None and url is not None:  # another URL: another offer, another title
+        job = "Data engineer" if url == URL else "Data analyst"
+        _application(engine, IDENTITY, None, url=url, state=earlier, title=job)
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
     with _client(data_dir) as client:

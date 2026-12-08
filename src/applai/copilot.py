@@ -2,10 +2,12 @@
 language and photo they chose, becomes an application.
 
 start() finds the offer by its URL (applai.notion.same_offer: a LinkedIn job id, else the same
-origin, path and query), or creates it, origin manual, read from the tab's page (a page with no
-company is refused: duplicates and the quota need it at once). It refuses the same offer already
-sent, by ApplAI or in the old workflow's Notion (applied_statuses), naming it, and a dropped
-application: it is over. Another offer of the same company is company_limits.yaml's job
+origin, path and query), else by its company and title (applai.mail.same_offer), those of the
+page's JSON-LD or those the Offer reader read in it (applai.offer_reader), or creates it, origin
+manual, read from the tab's page (a page with no company is refused: duplicates and the quota
+need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
+offer already sent, by ApplAI or in the old workflow's Notion (applied_statuses), naming it, and
+a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
 (applai.quota): a full quota is refused. The click then accepts the offer as the candidate's
 decision, a label at the offer level, with no triage; an application already in progress is
 taken over instead, never duplicated, and keeps its state. Either way it records the click, its
@@ -23,7 +25,9 @@ refusal it would answer. After it, status() says where the application stands an
 fill is planned, the files it attaches, each with the URL that serves it.
 """
 
+import threading
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -34,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai import mail
 from applai.by_hand import BY_HAND
 from applai.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.cv import Lang, offer_language
@@ -43,6 +48,7 @@ from applai.drafting import AnswerStatus
 from applai.filling import CV, Slot, file_path
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
+from applai.offer_reader import MAX_NAME
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.quota import QuotaFull, check_accept, check_company
@@ -55,6 +61,9 @@ NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
 TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec ApplAI »."
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
+# Held by a click from its read of the known offers to its commit (applai.app): two clicks on
+# one new offer, at one URL or at two, would each create it.
+CLICKS = threading.Lock()
 
 
 class PageRequest(BaseModel):
@@ -64,6 +73,9 @@ class PageRequest(BaseModel):
 
     url: str = Field(max_length=2000)
     html: str
+    # The Offer reader's (applai.offer_reader), used when the page gives no company.
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
+    company: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
 
     @field_validator("url")
     @classmethod
@@ -172,7 +184,7 @@ def start(
     applai.quota's QuotaFull and QuotaError, or the orchestrator's TransitionError; then the
     caller rolls back and nothing is kept. Logos are downloaded with http.
     """
-    same, applications, offer = _known(session, user_id, click.url)
+    same, applications, offer = _known(session, user_id, click.url, _identity(_read(click)))
     application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
     languages: list[Lang]
@@ -226,8 +238,8 @@ def preview(
 ) -> Preview:
     """What a click on the page would do, creating nothing. Raises ProfileError and
     applai.quota's QuotaError, as the click does."""
-    read = read_page(page.html)
-    same, applications, offer = _known(session, user_id, page.url)
+    read = _read(page)
+    same, applications, offer = _known(session, user_id, page.url, _identity(read))
     application = applications.get(offer.id) if offer else None
     refusal = None
     try:
@@ -253,10 +265,15 @@ def preview(
     )
 
 
-def status(session: Session, user_id: int, url: str, data_dir: Path) -> Status:
-    """Where the application of the offer at url stands, and the files its fill plan attaches.
-    Raises Refused (404) when the offer has no application, and ProfileError."""
-    _, applications, offer = _known(session, user_id, url)
+def status(
+    session: Session, user_id: int, url: str, data_dir: Path,
+    company: str | None = None, title: str | None = None,
+) -> Status:  # fmt: skip
+    """Where the application of the offer at url, else of this company and title, stands, and
+    the files its fill plan attaches. Raises Refused (404) when the offer has no application,
+    and ProfileError."""
+    identity = mail.same_offer(company, title) if company and title else None
+    _, applications, offer = _known(session, user_id, url, identity)
     application = applications.get(offer.id) if offer else None
     if application is None:
         raise Refused(404, NO_APPLICATION)
@@ -268,6 +285,20 @@ def status(session: Session, user_id: int, url: str, data_dir: Path) -> Status:
                   send_read_error=application.send_read_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   failed=_failed(application))  # fmt: skip
+
+
+def _read(page: PageRequest) -> Details:
+    """What the page says of its offer; with no company in it (no JSON-LD), the title and the
+    company the Offer reader read in it, when the window sends them."""
+    read = read_page(page.html)
+    if read.company or not page.company:
+        return read
+    return replace(read, title=page.title or read.title, company=page.company)
+
+
+def _identity(read: Details) -> str | None:
+    """What makes the page's offer the same as a known one at another URL (mail.same_offer)."""
+    return mail.same_offer(read.company, read.title) if read.company and read.title else None
 
 
 def _card(offer: Offer | None, read: Details) -> dict[str, str | None]:
@@ -441,13 +472,18 @@ def _files(data_dir: Path, application: Application) -> list[File]:
 
 
 def _known(
-    session: Session, user_id: int, url: str
+    session: Session, user_id: int, url: str, identity: str | None = None
 ) -> tuple[list[Offer], dict[int, Application], Offer | None]:
-    """The user's offers that are the offer at url (same_offer), oldest first, their
-    applications by offer, and the one a click takes: an offer with an application first, then
-    the exact URL, then the oldest; none for an unknown URL."""
-    urls = session.execute(select(Offer.id, Offer.url).where(Offer.user_id == user_id))
-    ids = [offer_id for offer_id, known in urls if same_offer(known, url)]
+    """The user's offers that are the offer at url (same_offer), else those with its identity
+    (mail.same_offer: the same company and title), oldest first, their applications by offer,
+    and the one a click takes: an offer with an application first, then the exact URL, then the
+    oldest; none for an unknown offer."""
+    known = select(Offer.id, Offer.url, Offer.company, Offer.title)
+    rows = session.execute(known.where(Offer.user_id == user_id)).all()
+    ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
+    if not ids and identity is not None:
+        ids = [offer_id for offer_id, _, company, title in rows
+               if mail.same_offer(company, title) == identity]  # fmt: skip
     same = list(session.scalars(select(Offer).where(Offer.id.in_(ids)).order_by(Offer.id)))
     applications = {a.offer_id: a for a in session.scalars(
         select(Application).where(Application.offer_id.in_(ids)))}  # fmt: skip
@@ -483,7 +519,7 @@ def _new_offer(
     session: Session, user_id: int, click: CopilotRequest, data_dir: Path, http: httpx2.Client
 ) -> Offer:
     """The offer at the click's URL, origin manual, read from its page and described."""
-    page = read_page(click.html)
+    page = _read(click)
     if not page.company:
         raise Refused(404, NO_OFFER)
     offer = Offer(user_id=user_id, url=click.url, title=page.title or click.url,
