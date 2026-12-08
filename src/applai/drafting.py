@@ -1,8 +1,9 @@
 """The Drafting agent: Opus writes the answers to a form's open questions and its cover letter.
 
 Code picks the fields (drafted_fields): open questions are the textareas and the text fields
-that are not identity or contact; the cover letter fills the field that asks for one or, on a
-form with no open question, a slot for other documents. A form with neither moves to drafted
+that are not identity or contact; the cover letter fills the field that asks for one, else a
+message asking no question, else, on a form with no open question, a slot for other
+documents. A form with neither moves to drafted
 with no agent run. Each answer is a list of sentences, each citing the facts it states; code
 checks every cited fact is in the profile, validated, and not of diffusion never (ADR 0008),
 else nothing is stored, the run's outcome says why, and the application stays form_captured
@@ -198,6 +199,8 @@ class DraftingError(Exception):
 def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]:
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
+    With no field asking for a letter, the first message (is_message) whose label asks no
+    question takes the letter, as a field asking for one would.
     A field of an add-another section is none: Filling plans it from the CV source. Nor is a
     question on where the candidate found the offer: Filling answers it from its source.
     """
@@ -216,6 +219,9 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
             files.append(index)
     if asked:  # a letter asked as a file too goes to the file, which Filling attaches as a PDF
         return questions, next((i for i in asked if fields[i]["type"] == "file"), asked[0])
+    messages = [i for i in questions if is_message(fields[i]) and "?" not in fields[i]["label"]]
+    if messages:
+        return [i for i in questions if i != messages[0]], messages[0]
     if questions:
         return questions, None
     others = [i for i in files if not _CV.search(fold(fields[i]["label"]))] or files[1:]
@@ -267,11 +273,19 @@ def drafts_open(application: Application) -> bool:
 
 
 def _drafted_on(fields: Fields, page: range | None) -> tuple[list[int], int | None]:
-    """drafted_fields of the whole form, or of a page alone, indices counted across pages."""
+    """drafted_fields of the whole form, or of a page alone, indices counted across pages. A
+    page's message stays a question when an earlier page took the letter."""
     if page is None:
         return drafted_fields(fields)
     questions, letter = drafted_fields(fields[page.start : page.stop])
-    return [i + page.start for i in questions], None if letter is None else letter + page.start
+    questions = [i + page.start for i in questions]
+    if letter is None:
+        return questions, None
+    letter += page.start
+    taken = is_message(fields[letter]) and not _LETTER.search(fold(fields[letter]["label"]))
+    if taken and drafted_fields(fields[: page.start])[1] is not None:
+        return sorted([*questions, letter]), None
+    return questions, letter
 
 
 def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]:

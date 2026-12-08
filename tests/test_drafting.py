@@ -20,7 +20,13 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.correct import judge_warnings
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, DraftingError, draft_application, redraft_answer
+from applai.drafting import (
+    DRAFTING_MODEL,
+    DraftingError,
+    draft_application,
+    drafted_fields,
+    redraft_answer,
+)
 from applai.drafting_judge import JUDGE_MODEL
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
@@ -416,7 +422,8 @@ def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_250_w
         assert list(outcomes) == ["ok", "letter_structure", "ok"]
 
 
-MESSAGE_FIELD = _field("Message", "textarea")
+# A question in its label: with no letter asked, a message without one takes the letter.
+MESSAGE_FIELD = _field("Message : pourquoi nous ?", "textarea")
 JOB = _field("Votre métier", "text")
 
 
@@ -430,7 +437,7 @@ def test_a_short_field_and_a_message_are_sent_marked_as_such(engine: Engine, pro
 
     assert json.loads(backend.specs[0].input)["questions"] == [
         {"field": 0, "label": "Votre métier", "type": "text"},
-        {"field": 1, "label": "Message", "message": True},
+        {"field": 1, "label": MESSAGE_FIELD["label"], "message": True},
         {"field": 2, "label": QUESTION["label"]},  # as before: the demo's recordings still replay
     ]
     prompt = backend.specs[0].system_prompt
@@ -469,6 +476,66 @@ def test_a_message_is_stored_between_a_greeting_and_a_closing_line_in_the_offer_
     assert answer.text == (
         f"{greeting}\n\nJ'ai réduit le pipeline de nuit à 40 minutes.\n\n{closing}\nJeanne Dupont"
     )
+
+
+TO_RECRUITER = _field("Message au recruteur", "textarea")
+LUMEN = [{"text": "Le suivi des ventes de Brasserie Lumen m'intéresse.", "facts": ["F1"]}]
+
+
+def _lumen(
+    engine: Engine, profile: Profile, fields: list[dict[str, Any]], output: dict[str, Any]
+) -> FakeBackend:
+    """The Drafting backend of a Brasserie Lumen application of these fields, once drafted."""
+    application_id = _application(engine, fields)
+    _company(engine, application_id, "Brasserie Lumen")
+    drafted = [*output["answers"].values(), *output.get("cover_letter", [])]
+    verdicts = [{"supported": True, "reason": None}] * sum(len(s) for s in drafted)
+    backend = FakeBackend([_result(output), _result({"verdicts": verdicts})])
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+    assert _get(engine, application_id).state == "drafted"
+    return backend
+
+
+def test_a_message_field_with_no_letter_asked_elsewhere_gets_the_cover_letter(
+    engine: Engine, profile: Profile
+):
+    output: dict[str, Any] = {"answers": {}, "cover_letter": [LUMEN, *PARAGRAPHS[1:]]}
+    backend = _lumen(engine, profile, [*IDENTITY, TO_RECRUITER], output)
+
+    sent = json.loads(backend.specs[0].input)
+    assert sent["questions"] == []
+    assert sent["cover_letter"] == {"field": 4, "label": TO_RECRUITER["label"]}
+    [answer] = _answers(engine)
+    assert (answer.kind, answer.field_index, answer.judge_issues) == ("cover_letter", 4, [])
+    letter = "\n\n".join(["Le suivi des ventes de Brasserie Lumen m'intéresse.",
+                          *BODY.split("\n\n")[1:]])  # fmt: skip
+    assert answer.text == f"Madame, Monsieur,\n\n{letter}\n\nCordialement,\nJeanne Dupont"
+    # The message takes it before a slot for other documents (the issue's decision 2).
+    assert drafted_fields([*IDENTITY, EXTRA_DOCUMENTS, TO_RECRUITER]) == ([], 5)
+
+
+def test_a_message_beside_a_letter_file_stays_a_short_note(engine: Engine, profile: Profile):
+    fields = [*IDENTITY, TO_RECRUITER, _field("Lettre de motivation", "file")]
+    output = {"answers": {"4": LUMEN}, "cover_letter": [LUMEN, *PARAGRAPHS[1:]]}
+    backend = _lumen(engine, profile, fields, output)
+
+    sent = json.loads(backend.specs[0].input)
+    assert sent["questions"] == [{"field": 4, "label": TO_RECRUITER["label"], "message": True}]
+    assert sent["cover_letter"] == {"field": 5, "label": "Lettre de motivation"}
+    assert [(a.kind, a.field_index) for a in _answers(engine)] == [("question", 4),
+                                                                   ("cover_letter", 5)]  # fmt: skip
+
+
+def test_a_message_whose_label_asks_a_question_stays_a_short_note(engine: Engine, profile: Profile):
+    why = _field("Message : pourquoi Brasserie Lumen ?", "textarea")
+    backend = _lumen(engine, profile, [*IDENTITY, why], {"answers": {"4": LUMEN}})
+
+    sent = json.loads(backend.specs[0].input)
+    assert sent["questions"] == [{"field": 4, "label": why["label"], "message": True}]
+    assert "cover_letter" not in sent
+    [answer] = _answers(engine)
+    assert answer.kind == "question"
+    assert answer.text == f"Bonjour,\n\n{LUMEN[0]['text']}\n\nCordialement,\nJeanne Dupont"
 
 
 # The judge's checks by code on the whole answer (#563): stored with sentence null.
