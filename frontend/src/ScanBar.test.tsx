@@ -85,6 +85,8 @@ describe("the header's services chip", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.settings"]);
     expect(screen.getByRole("button", { name: fr["nav.settings"] }).getAttribute("aria-current")).toBe("page");
+    const sidebar = within(screen.getByRole("navigation", { name: fr["settings.sections"] }));
+    expect(sidebar.getByRole("button", { name: fr["settings.section.general"] }).getAttribute("aria-current")).toBe("true");
     expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
 
     fireEvent.click(chip);
