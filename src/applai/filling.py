@@ -77,6 +77,7 @@ _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
 _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _IDENTITY
     r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
+_HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 _NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
@@ -120,11 +121,15 @@ class FillingError(Exception):
     """An application not planned. The message holds no candidate data."""
 
 
+def _asks_full_name(raw_label: str) -> bool:
+    return bool(_FULL_NAME.search(fold(_HINT.sub(" ", raw_label))))
+
+
 def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> str | None:
     label = fold(field["label"])
     if field["type"] in ("email", "phone"):
         return identity.email if field["type"] == "email" else identity.phone
-    if _FULL_NAME.search(label):
+    if _asks_full_name(field["label"]):
         return f"{identity.first_name} {identity.last_name}"
     if value := next((get(identity) for pattern, get in _IDENTITY if pattern.search(label)), None):
         return value
@@ -145,8 +150,8 @@ def by_code(
              if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
     asks_first = any(
-        _FIRST_NAME.search(label) and not _FULL_NAME.search(label)
-        for label in (fold(field["label"]) for field in fields)
+        _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
+        for field in fields
     )
     actions: list[FillAction] = []
 
