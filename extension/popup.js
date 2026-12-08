@@ -66,6 +66,7 @@ async function open() {
   if (!preview.ok) return say(`ApplAI a répondu ${preview.status} : réessaie dans un instant.`);
   const { data } = preview;
   const card = { title: data.title, company: data.company, tags: tags(data) };
+  if (data.refusal?.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre détectée"), h("p", {}, data.refusal.detail)));
   if (data.refusal) return refusal(card, data.refusal.detail);
   if (data.application_id !== null) {
     const status = await call(statusPath(tab.url));

@@ -49,7 +49,7 @@ from applai.quota import QuotaFull, check_accept, check_company
 from applai.review import Decision, DecisionRequest, decide
 from applai.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
 
-NO_COMPANY = "ApplAI n'a pas trouvé l'entreprise dans la page de l'offre."
+NO_OFFER = "Ouvre la page d'une offre : ApplAI ne trouve ni offre ni entreprise dans celle-ci."
 UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
 NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
 TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec ApplAI »."
@@ -233,7 +233,7 @@ def preview(
     try:
         if _taken(session, same, applications, offer, applied_statuses) is None:
             if offer is None and not read.company:
-                raise Refused(422, NO_COMPANY)
+                raise Refused(404, NO_OFFER)
             company = offer.company if offer else cast(str, read.company)
             check_company(session, user_id, company, data_dir, applied_statuses, now)
     except Duplicate as duplicate:
@@ -485,7 +485,7 @@ def _new_offer(
     """The offer at the click's URL, origin manual, read from its page and described."""
     page = read_page(click.html)
     if not page.company:
-        raise Refused(422, NO_COMPANY)
+        raise Refused(404, NO_OFFER)
     offer = Offer(user_id=user_id, url=click.url, title=page.title or click.url,
                   company=page.company, origin=OfferOrigin.MANUAL)  # fmt: skip
     session.add(offer)

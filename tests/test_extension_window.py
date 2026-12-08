@@ -201,7 +201,7 @@ def test_french_detected_english_chosen_the_click_sends_the_choices_the_tab_and_
         ("validated", f"{URL}-analyst", PAGE, "Plus de place chez Brightlake",
          "1 candidature sur 1 en 90 jours"),
         ("dropped", URL, PAGE, "Remplissage impossible", "Candidature abandonnée le"),
-        (None, None, NO_COMPANY, "Remplissage impossible", "n'a pas trouvé l'entreprise"),
+        (None, None, NO_COMPANY, "Pas d'offre détectée", "Ouvre la page d'une offre"),
     ],
 )  # fmt: skip
 def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
