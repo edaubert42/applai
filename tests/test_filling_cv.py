@@ -168,6 +168,47 @@ def test_a_source_on_two_pages_fails_the_filling_and_serves_nothing(data_dir: Pa
     assert not (data_dir / "applications" / str(application_id) / "cv.pdf").exists()
 
 
+def _served_without_file_field(data_dir: Path, engine: Engine, title: str) -> tuple[int, Any]:
+    """Like _served, for a form read with no file field (its CV is asked on a later page)."""
+    application_id = _offer_application(engine, title, FRENCH, "CDI")
+    with Session(engine) as session, session.begin():
+        application = session.get_one(Application, application_id)
+        application.form_fields = [f for f in IDENTITY if f["type"] != "file"]
+    with _client(data_dir) as client:
+        checked = client.post(f"/api/applications/{application_id}/answers-checked")
+        assert checked.status_code == 204
+        return application_id, client.get(f"/api/applications/{application_id}/files/cv")
+
+
+def test_a_form_without_file_field_still_has_the_applications_cv_to_open_and_no_attach_action(
+    data_dir: Path, engine: Engine
+):
+    _sources(data_dir, "fr", "en")
+
+    application_id, response = _served_without_file_field(data_dir, engine, "Data engineer")
+
+    assert response.status_code == 200
+    assert _headline("fr", "permanent") in _text(response.content)
+    assert 'filename="CV_Jeanne_Dupont.pdf"' in response.headers["content-disposition"]
+    plan = _get(engine, application_id).fill_plan
+    assert plan and not [a for a in plan if a["kind"] == "attach"]
+
+
+def test_a_cv_that_fails_on_a_form_without_file_field_is_recorded_and_serves_nothing(
+    data_dir: Path, engine: Engine
+):
+    _sources(data_dir, "fr", "en")
+    _edit(data_dir, "fr", lambda source: source.update(projects=source["projects"] * 10))
+
+    application_id, response = _served_without_file_field(data_dir, engine, "Data engineer")
+
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_plan) == ("answers_checked", None)
+    assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
+    assert response.status_code == 404
+    assert not (data_dir / "applications" / str(application_id) / "cv.pdf").exists()
+
+
 def test_without_cv_sources_the_fixed_cv_is_served_under_the_candidates_name(
     data_dir: Path, engine: Engine
 ):
