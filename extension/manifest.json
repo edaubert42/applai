@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplAI",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "description": "Reads offer pages with this Chrome's session, and locks the filling agents' tabs against sending.",
   "permissions": ["alarms", "scripting", "storage", "tabGroups"],
   "host_permissions": [
