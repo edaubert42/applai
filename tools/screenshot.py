@@ -247,9 +247,17 @@ def _push_files(
 
 
 def push_screenshots(
-    pr: int, before: Path, after: Path, *, remote: str, token: str | None = None, attempts: int = 3
+    pr: int,
+    before: Path | None,
+    after: Path,
+    *,
+    remote: str,
+    token: str | None = None,
+    attempts: int = 3,
 ) -> str:
-    files = {"before.png": before.read_bytes(), "after.png": after.read_bytes()}
+    files = {"after.png": after.read_bytes()}
+    if before is not None:
+        files["before.png"] = before.read_bytes()
     return _push_files(
         f"pr-{pr}", files, f"PR #{pr} screenshots", remote=remote, token=token, attempts=attempts
     )
@@ -299,12 +307,24 @@ def _resolve_repo_and_remote(repo_arg: str | None, root: Path) -> tuple[str, str
 
 
 def comment_body(
-    screen: str, head_sha: str, *, repo: str = "", pr: int = 0, shot_sha: str = "", error: str = ""
+    screen: str,
+    head_sha: str,
+    *,
+    repo: str = "",
+    pr: int = 0,
+    shot_sha: str = "",
+    error: str = "",
+    before: bool = True,
 ) -> str:
     short = head_sha[:7]
     if error:
         return f"{MARKER}\nScreenshot failed (`{screen}` on `{short}`): {error.strip()}"
     base = f"https://raw.githubusercontent.com/{repo}/{shot_sha}/pr-{pr}"
+    if not before:
+        return (
+            f"{MARKER}\nScreen: `{screen}` (`{short}`; not on `main`, a new screen)\n\n"
+            f"| After (`{short}`) |\n|---|\n| ![After]({base}/after.png) |"
+        )
     return (
         f"{MARKER}\nScreen: `{screen}` (`{short}` vs `main`)\n\n"
         f"| Before (`main`) | After (`{short}`) |\n|---|---|\n"
@@ -360,12 +380,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif a.publish:
             pr_s, repo, head, screen, before_s, after_s = a.publish
             pr, remote = int(pr_s), f"https://github.com/{repo}.git"
-            sha = push_screenshots(
-                pr, Path(before_s), Path(after_s), remote=remote, token=_gh_token()
+            # the workflow leaves no before.png when the screen does not load on main
+            before = Path(before_s) if Path(before_s).exists() else None
+            sha = push_screenshots(pr, before, Path(after_s), remote=remote, token=_gh_token())
+            body = comment_body(
+                screen, head, repo=repo, pr=pr, shot_sha=sha, before=before is not None
             )
-            upsert_comment(
-                subprocess.run, pr, comment_body(screen, head, repo=repo, pr=pr, shot_sha=sha)
-            )
+            upsert_comment(subprocess.run, pr, body)
         elif a.comment_error:
             pr_s, head, screen, reason = a.comment_error
             upsert_comment(subprocess.run, int(pr_s), comment_body(screen, head, error=reason))
