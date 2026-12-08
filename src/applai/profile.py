@@ -1,4 +1,5 @@
-"""The candidate's profile, read from profile.yaml in the data directory.
+"""The candidate's profile, read from profile.yaml in the data directory, with their base
+letters, read from letter/cover_letter_<lang>.md when present.
 
 A profile ApplAI cannot trust is refused as a whole: a missing field, an unknown
 fact status or diffusion, two facts with the same id, a repeated YAML key, an
@@ -27,6 +28,7 @@ from pydantic_core import ErrorDetails, PydanticCustomError
 
 DATA_DIR_VARIABLE = "APPLAI_DATA_DIR"
 PROFILE_FILE = "profile.yaml"
+BASE_LETTER_FILE = "letter/cover_letter_{lang}.md"  # inside the data directory, per language
 
 
 class ProfileError(Exception):
@@ -126,6 +128,14 @@ class CvSources(_Section):
         return {lang: path for lang, path in (("fr", self.fr), ("en", self.en)) if path}
 
 
+class BaseLetters(_Section):
+    """The candidate's own cover letter in each language, read from BASE_LETTER_FILE in the
+    data directory, not from profile.yaml: Drafting follows it (applai.drafting)."""
+
+    fr: str | None = None
+    en: str | None = None
+
+
 class TriageRules(_Section):
     """What the first screening, by code, sets aside (applai.screening)."""
 
@@ -158,6 +168,7 @@ class Profile(_Section):
     # Instead of cv: Filling renders the CV of the offer's language and contract from these.
     cv_sources: CvSources | None = None
     cv_photo_rule: str | None = None  # when the CV has a photo, in the candidate's words
+    base_letters: BaseLetters = BaseLetters()  # set by load_profile, never in profile.yaml
 
     @model_validator(mode="after")
     def _fact_ids_are_unique(self) -> Self:
@@ -189,8 +200,10 @@ def load_profile(data_dir: Path | str | None = None) -> Profile:
             for key, path in _cv_paths(profile)
             if _inside(data_dir, path) is None
         ]
+        if "base_letters" in profile.model_fields_set:
+            problems.append(f"base_letters: read from {BASE_LETTER_FILE}, not from the profile")
         if not problems:
-            return profile
+            return profile.model_copy(update={"base_letters": _base_letters(data_dir)})
     # Raised outside the except clause, so the ValidationError, whose text holds the
     # refused values, is not even chained to the ProfileError.
     raise _refused(path, problems)
@@ -201,6 +214,22 @@ def _cv_paths(profile: Profile) -> list[tuple[str, str]]:
     found = [("cv", profile.cv)] if profile.cv is not None else []
     sources = profile.cv_sources.paths() if profile.cv_sources else {}
     return found + [(f"cv_sources.{lang}", path) for lang, path in sources.items()]
+
+
+def _base_letters(data_dir: Path | str) -> BaseLetters:
+    """The base letters found in data_dir; none for a file missing or empty."""
+    letters: dict[str, str] = {}
+    for lang in ("fr", "en"):
+        path = _inside(data_dir, BASE_LETTER_FILE.format(lang=lang))
+        if path is None:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):  # their messages may quote the file's bytes
+            raise _refused(path, ["cannot be read as UTF-8 text"]) from None
+        if text:
+            letters[lang] = text
+    return BaseLetters(**letters)
 
 
 def _inside(data_dir: Path | str, relative: str) -> Path | None:
