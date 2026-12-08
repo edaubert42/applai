@@ -106,7 +106,7 @@ export default function ApplicationsScreen({ landing = false, onLanded }: { land
   return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
-// waiting is shown first in in_progress, marked your turn: one group for every unsent step.
+// waiting is shown in in_progress, marked your turn: one group for every unsent step.
 const SHOWN = ["in_progress", "sent", "dropped", "archived"] as const;
 const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
 
@@ -158,7 +158,9 @@ function Board({
   }, [working, reload]);
 
   const [contract, setContract] = useContractChoice();
-  const rows = (group: Group) => (!groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress] : groups[group]);
+  // changed_at is a fixed-format UTC string: it sorts as text; the sort is stable, so your turn wins a tie.
+  const rows = (group: Group) =>
+    !groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
 
   return (

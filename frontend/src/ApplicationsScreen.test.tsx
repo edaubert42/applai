@@ -48,7 +48,7 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("lists the four groups with their rows, your turn first in progress, in %s", async (language, words) => {
+  ] as const)("lists the four groups with their rows, in %s", async (language, words) => {
     await openScreen(undefined, language);
 
     for (const [group, count] of [["in_progress", 3], ["sent", 1], ["dropped", 0], ["archived", 0]] as const) {
@@ -71,6 +71,16 @@ describe("the Applications dashboard", () => {
     );
     expect(within(rows[1] as HTMLElement).getByText(words["applications.state.form_checked"])).toBeTruthy();
     expect(groupNamed(fill(words["applications.group.dropped"], { n: 0 })).getByText(words["applications.none"])).toBeTruthy();
+  });
+
+  it("lists in progress the latest change first, your turn or not", async () => {
+    await openScreen(applicationsRoutes({
+      waiting: [aRow({ changed_at: "2026-11-20T09:30:00Z" }), aRow({ id: 2, offer_id: 2, title: "Analyste logistique", changed_at: "2026-11-18T08:00:00Z" })],
+      in_progress: [aRow({ id: 3, offer_id: 3, title: "Assistant douane", state: "filled", changed_at: "2026-11-22T10:00:00Z" })],
+    }));
+
+    const rows = groupNamed(fill(fr["applications.group.in_progress"], { n: 3 })).getAllByRole("heading", { level: 3 });
+    expect(rows.map((row) => row.textContent)).toEqual(["Assistant douane", "Chef de quai", "Analyste logistique"]);
   });
 
   it.each([
