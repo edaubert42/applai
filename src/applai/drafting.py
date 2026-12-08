@@ -725,9 +725,9 @@ def redraft_short_letter(
     """Draft a cover letter again in 3 paragraphs of 150 to 200 words, and replace it, pending.
 
     Refuses a short letter of other than LETTER_PARAGRAPHS paragraphs, or outside
-    SHORT_LETTER_WORDS words, or with invalid citations; on any
-    failure the earlier letter, its status and its edited_text stay unchanged and no label is
-    recorded. Only the drafted text is sent to the agent (ADR 0008); the label keeps it.
+    SHORT_LETTER_WORDS words, or with invalid citations; on any failure the earlier letter, its
+    status and its edited_text stay unchanged and no label is recorded. Only the drafted text is
+    sent to the agent (ADR 0008); the label keeps it.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)

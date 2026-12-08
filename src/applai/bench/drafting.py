@@ -9,10 +9,10 @@ paragraphs of 200 to 250 words (form_mismatch): the bench fails when any is. A l
 drafted with the demo candidate's base letter, as Drafting receives it. An offer case may give
 the candidate's past edits, as Drafting receives them, and questions whose answer must then be
 a short title: the bench fails when one is not. A judge case lists sentences citing facts, each
-labeled supported or unsupported by a human; the judge reads each case RUNS times, as it reads one application, and the bench
-fails when Cohen's kappa between its verdicts and the labels is under KAPPA_THRESHOLD. A failed
-Drafting run (its schema refuses an uncited sentence) fails the bench; a failed judge run
-counts as verdicts against every label of its case.
+labeled supported or unsupported by a human; the judge reads each case RUNS times, as it reads
+one application, and the bench fails when Cohen's kappa between its verdicts and the labels is
+under KAPPA_THRESHOLD. A failed Drafting run (its schema refuses an uncited sentence) fails the
+bench; a failed judge run counts as verdicts against every label of its case.
 """
 
 from dataclasses import dataclass, field
