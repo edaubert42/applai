@@ -218,6 +218,28 @@ def test_a_later_pages_message_stays_a_short_note_when_an_earlier_page_took_the_
     assert _get(engine, application_id).state == "drafted"
 
 
+def test_a_later_pages_message_takes_the_letter_when_an_earlier_page_only_had_a_file(
+    engine: Engine,
+):
+    message = "Message au recruteur"
+    fields = [*THREE_PAGES[:4], *_paged([_field("Autres documents", "file")], 2),
+              *_paged([_field(message, "textarea")], 3)]  # fmt: skip
+    words = " ".join(["Le suivi des prêts de Pivoine Analytics m'intéresse."] * 9)  # 216 words
+    paragraph = [{"text": words, "facts": ["F1"]}]
+    output = {"answers": {}, "cover_letter": [paragraph] * 3}
+    drafted = AgentResult(output=output, usage=Usage(model="claude-opus-5-5"))
+    model = FakeBackend([drafted, JUDGED])
+    application_id, letter_id = _reopened(engine, "form_captured", fields)
+    with Session(engine) as session, session.begin():
+        session.delete(session.get_one(DraftAnswer, letter_id))  # no earlier page took it
+
+    draft_application(AgentRunner(model), engine, application_id, load_profile(DEMO_DIR))
+
+    sent = json.loads(model.specs[0].input)
+    assert sent["cover_letter"]["label"] == message
+    assert not sent.get("questions")
+
+
 def test_a_later_gate_refuses_decisions_on_earlier_answers_and_on_the_cv(
     data_dir: Path, engine: Engine
 ):

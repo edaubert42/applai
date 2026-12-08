@@ -272,9 +272,12 @@ def drafts_open(application: Application) -> bool:
     return application.state == ApplicationState.DRAFTED
 
 
-def _drafted_on(fields: Fields, page: range | None) -> tuple[list[int], int | None]:
+def _drafted_on(
+    fields: Fields, page: range | None, letter_taken: bool
+) -> tuple[list[int], int | None]:
     """drafted_fields of the whole form, or of a page alone, indices counted across pages. A
-    page's message stays a question when an earlier page took the letter."""
+    page's message stays a question when a cover letter is already stored (an earlier page
+    took it)."""
     if page is None:
         return drafted_fields(fields)
     questions, letter = drafted_fields(fields[page.start : page.stop])
@@ -283,7 +286,7 @@ def _drafted_on(fields: Fields, page: range | None) -> tuple[list[int], int | No
         return questions, None
     letter += page.start
     taken = is_message(fields[letter]) and not _LETTER.search(fold(fields[letter]["label"]))
-    if taken and drafted_fields(fields[: page.start])[1] is not None:
+    if taken and letter_taken:
         return sorted([*questions, letter]), None
     return questions, letter
 
@@ -460,6 +463,15 @@ def _draft_application(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
+        letter_taken = (
+            session.scalar(
+                select(DraftAnswer.id).where(
+                    DraftAnswer.application_id == application_id,
+                    DraftAnswer.kind == COVER_LETTER,
+                )
+            )
+            is not None
+        )
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language = application.copilot_language
@@ -467,7 +479,8 @@ def _draft_application(
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
-                           _drafted_on(fields, page), rules, edits, language)  # fmt: skip
+                           _drafted_on(fields, page, letter_taken), rules, edits,
+                           language)  # fmt: skip
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | DraftingError | SettingsError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
