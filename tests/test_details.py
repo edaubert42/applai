@@ -352,3 +352,38 @@ def test_a_page_gives_its_title_from_the_posting_else_og_title_else_its_title_ta
 
     assert details.title == title
     assert "H/F" not in details.description  # the title tag is not the offer's text
+
+
+def test_a_manual_offer_gets_its_title_from_the_page_while_an_alert_keeps_its_own(
+    engine: Engine, tmp_path: Path, site: Site
+):
+    manual_posting = site.page("/jobs/manual-posting", POSTING_PAGE)
+    manual_title = site.page(
+        "/jobs/manual-title",
+        "<html><head><title>Ingénieur données H/F</title></head>"
+        "<body><main>Missions</main></body></html>",
+    )
+    manual_unlabeled = site.page(
+        "/jobs/manual-none", "<html><body><main>Missions</main></body></html>"
+    )
+    alert_url = site.page("/jobs/alert", POSTING_PAGE)
+    with Session(engine) as session:
+        offers = [
+            Offer(user_id=1, url=manual_posting, title=manual_posting, company=""),
+            Offer(user_id=1, url=manual_title, title=manual_title, company=""),
+            Offer(user_id=1, url=manual_unlabeled, title=manual_unlabeled, company=""),
+            Offer(user_id=1, url=alert_url, title="Titre de l'alerte", company="Pivoine Analytics"),
+        ]
+        session.add_all(offers)
+        session.commit()
+        ids = [offer.id for offer in offers]
+
+    assert _describe(engine, tmp_path) == []
+
+    assert [_get(engine, offer_id).title for offer_id in ids] == [
+        "Data engineer",
+        "Ingénieur données H/F",
+        manual_unlabeled,
+        "Titre de l'alerte",
+    ]
+    assert _get(engine, ids[0]).company == "Pivoine Analytics"
