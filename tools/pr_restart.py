@@ -8,8 +8,8 @@ The hourly sweep reads each open PR from an `agent/*` branch of this repository 
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
             with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
-            with no `Verdict:` since; commits since the last verdict that tools/review_scope.py
-            skips are no push. The sweep reruns the reviewer's latest run on the head.
+            with no `Verdict:` since, a head already reviewed excepted. The sweep reruns the
+            reviewer's latest run on the head.
 
 One restart per PR per sweep, the fixer first, 1 hour after the same agent's last. At most 3 a
 UTC day per PR, counted from `Sweep:` comments; a fourth is refused with a comment, which holds
@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import quote
 
 from questions import comments
-from review_scope import CI_REPAIR, scope
+from review_scope import scope
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 Item = dict[str, Any]
@@ -42,6 +42,7 @@ RESTARTS = 3  # per PR, a UTC day
 VERDICT = "Verdict:"
 CHANGES = "Verdict: changes needed"
 MAX_REVIEWS = 3
+CI_REPAIR = "Fix CI:"  # the fixer's own repair commits
 CHECKS = ("CI", "Frontend")  # the workflows agent-fixer.yml repairs
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
@@ -91,7 +92,7 @@ def _due(thread: list[Item], agent: str, since: datetime, now: datetime) -> bool
 def _unreviewed(
     run: Run, runs: list[Item], thread: list[Item], head: str, pushed: datetime
 ) -> bool:
-    """True when no verdict followed the push, and the commits since the last are not skipped."""
+    """True when no verdict followed the push, and the head has commits since the last one."""
     verdicts = [_time(c) for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
     if not verdicts:
         return True
