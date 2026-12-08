@@ -595,6 +595,11 @@ describe("the Applications dashboard", () => {
     expect(formLink.closest("li details")).toBeNull();
     const sentButton = row.getByRole("button", { name: words["applications.sent_outside.open"] });
     expect(sentButton.closest("li details")).toBeNull();
+    // One row of buttons on every card: these and « ⋯ », last, share it.
+    const more = row.getByLabelText(words["applications.more"]).closest("details") as HTMLElement;
+    expect(formLink.parentElement).toBe(more.parentElement);
+    expect(sentButton.parentElement).toBe(more.parentElement);
+    expect(more.parentElement?.lastElementChild).toBe(more);
 
     // Pasting a new form URL clears the error; the paste form stays, a created card's form may fail again.
     fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
