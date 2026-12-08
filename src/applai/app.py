@@ -536,13 +536,8 @@ def copilot_start(
         return _copilot_start(body, session, min_score, request, later)
 
 
-def _copilot_start(
-    body: copilot.CopilotRequest,
-    session: Session,
-    min_score: int,
-    request: Request,
-    later: BackgroundTasks,
-) -> copilot.Started:
+def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: int,
+                   request: Request, later: BackgroundTasks) -> copilot.Started:  # fmt: skip
     """The click's start, under copilot.CLICKS.
 
     A new application's form is captured as after a decision: its form's URL is looked for,
@@ -656,10 +651,9 @@ def copilot_status(
     """Where the application of the offer at url, else of this company and title, stands, and
     the files its fill plan attaches, each with the URL that serves it; 404 when the offer has
     no application."""
+    data_dir = request.app.state.data_dir
     try:
-        return copilot.status(
-            session, LOCAL_USER_ID, url, request.app.state.data_dir, company, title
-        )
+        return copilot.status(session, LOCAL_USER_ID, url, data_dir, company, title)
     except copilot.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
     except ProfileError as error:

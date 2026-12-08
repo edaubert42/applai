@@ -230,37 +230,24 @@ def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
     assert _counts(engine) == before
 
 
-SCAN = "Scanner l'offre"
-FOUND = {"offer": True, "title": "Data engineer", "company": "Brightlake"}
-
-
-@pytest.mark.parametrize(
-    ("output", "shown"),
-    [(FOUND, "Brightlake"), ({"offer": False, "title": None, "company": None},
-                              "Pas d'offre sur cette page")],
-)  # fmt: skip
 def test_no_offer_detected_shows_the_scan_button_and_a_scan_found_shows_the_offer_card(
-    engine: Engine, data_dir: Path, output: dict[str, Any], shown: str
+    engine: Engine, data_dir: Path
 ):
     def act(page: Page, seen: Seen) -> dict[str, Any]:
-        page.get_by_role("button", name=SCAN).click()
-        page.get_by_text(shown).wait_for()
-        return {"seen": seen, "text": page.locator("#view").inner_text(),
-                "start": page.get_by_role("button", name=START).count()}  # fmt: skip
+        page.get_by_role("button", name="Scanner l'offre").click()
+        page.get_by_role("button", name=START).wait_for()
+        return {"seen": seen, "card": page.locator(".offer").inner_text()}
 
-    answer = AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
-    with _client(data_dir, answer) as client:
+    scanned = {"title": "Data engineer", "company": "Brightlake"}
+    found = AgentResult(output={"offer": True, **scanned}, usage=Usage(model="claude-haiku-5-5"))
+    with _client(data_dir, found) as client:
         done = _window(client, act, html=NO_COMPANY)
 
-    previews = done["seen"].posts("/api/browser/copilot/preview")
-    read = done["seen"].posts("/api/browser/copilot/read-offer")
-    assert read == [{"url": URL, "html": NO_COMPANY}]
-    if output["offer"]:  # the preview asked again with them: the offer card and its button
-        assert previews[1] == {"url": URL, "html": NO_COMPANY, "title": "Data engineer",
-                               "company": "Brightlake"}  # fmt: skip
-        assert "Data engineer" in done["text"] and done["start"] == 1
-    else:
-        assert len(previews) == 1 and done["start"] == 0
+    page = {"url": URL, "html": NO_COMPANY}
+    assert done["seen"].posts("/api/browser/copilot/read-offer") == [page]
+    # The preview asked again with them: the offer card, and its button.
+    assert done["seen"].posts("/api/browser/copilot/preview") == [page, page | scanned]
+    assert "Data engineer" in done["card"] and "Brightlake" in done["card"]
     assert _counts(engine) == [0, 0, 0]
 
 

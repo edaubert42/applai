@@ -184,8 +184,7 @@ def start(
     applai.quota's QuotaFull and QuotaError, or the orchestrator's TransitionError; then the
     caller rolls back and nothing is kept. Logos are downloaded with http.
     """
-    page = _read(click)
-    same, applications, offer = _known(session, user_id, click.url, _identity(page))
+    same, applications, offer = _known(session, user_id, click.url, _identity(_read(click)))
     application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
     languages: list[Lang]
@@ -197,7 +196,7 @@ def start(
         raise Refused(422, f"Pas de CV {LANGUAGES[click.language]} dans le profil.")
     if application is None:
         if offer is None:
-            offer = _new_offer(session, user_id, click, page, data_dir, http)
+            offer = _new_offer(session, user_id, click, data_dir, http)
         check_accept(session, user_id, offer.id, data_dir, applied_statuses, now)
         decide(session, user_id, offer.id, DecisionRequest(decision=Decision.INTERESTED), min_score)
         application = session.scalars(
@@ -479,9 +478,8 @@ def _known(
     (mail.same_offer: the same company and title), oldest first, their applications by offer,
     and the one a click takes: an offer with an application first, then the exact URL, then the
     oldest; none for an unknown offer."""
-    rows = session.execute(
-        select(Offer.id, Offer.url, Offer.company, Offer.title).where(Offer.user_id == user_id)
-    ).all()
+    known = select(Offer.id, Offer.url, Offer.company, Offer.title)
+    rows = session.execute(known.where(Offer.user_id == user_id)).all()
     ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
     if not ids and identity is not None:
         ids = [offer_id for offer_id, _, company, title in rows
@@ -518,11 +516,10 @@ def _taken(
 
 
 def _new_offer(
-    session: Session, user_id: int, click: CopilotRequest, page: Details, data_dir: Path,
-    http: httpx2.Client,
-) -> Offer:  # fmt: skip
-    """The offer at the click's URL, origin manual, read from its page (page: what _read says of
-    it) and described."""
+    session: Session, user_id: int, click: CopilotRequest, data_dir: Path, http: httpx2.Client
+) -> Offer:
+    """The offer at the click's URL, origin manual, read from its page and described."""
+    page = _read(click)
     if not page.company:
         raise Refused(404, NO_OFFER)
     offer = Offer(user_id=user_id, url=click.url, title=page.title or click.url,
