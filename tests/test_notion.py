@@ -13,12 +13,15 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, Offer, StateChange
+from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.notion import (
+    _AMBIGUOUS_MATCH,  # pyright: ignore[reportPrivateUsage]
+    _FOUND_BY_APPLAI,  # pyright: ignore[reportPrivateUsage]
     NotionError,
     SyncReport,
     last_write_status,
     record_sent,
+    same_offer,
     sync_notion,
     write_sent_in_background,
 )
@@ -296,6 +299,114 @@ def test_a_row_whose_url_is_known_updates_that_offer_instead_of_creating_a_secon
     assert report.errors == (
         "row 1: an offer ApplAI found itself; only its title and company follow Notion",
     )
+
+
+LINKEDIN_APPLAI = "https://www.linkedin.com/comm/jobs/view/4100000001/"
+LINKEDIN_NOTION = "https://www.linkedin.com/jobs/view/4100000001/"
+JOBTEASER_ID = "0b1c2d3e-0000-4000-8000-000000000001"
+JOBTEASER_APPLAI = f"https://www.jobteaser.com/fr/job-offers/{JOBTEASER_ID}-nordlys-stage-data"
+JOBTEASER_NOTION = f"https://ecole-exemple.jobteaser.com/fr/job-offers/{JOBTEASER_ID}-nordlys-stage"
+CAREERS_PAGE = "https://careers.example.org/nordlys-robotics/ai-engineer"
+
+
+def _seed(engine: Engine, *offers: Offer) -> None:
+    with Session(engine) as session:
+        session.add_all(offers)
+        session.commit()
+
+
+def test_a_row_at_another_linkedin_url_of_the_same_job_id_finds_the_offer_applai_found(
+    engine: Engine, notion: FakeNotion
+):
+    _seed(engine, Offer(user_id=1, url=LINKEDIN_APPLAI, title="AI Engineer", company="Nordlys"))
+    notion.rows = [_row(LINKEDIN_NOTION, "AI Engineer", "Nordlys Robotics", "À préparer")]
+
+    report = _sync(engine, notion)
+
+    assert {url: values[2:4] for url, values in _offers(engine).items()} == {
+        LINKEDIN_APPLAI: ("applai", None)
+    }
+    assert report.created == 0 and report.errors == (f"row 1: {_FOUND_BY_APPLAI}",)
+
+
+def test_a_row_on_a_jobteaser_subdomain_finds_the_old_workflow_offer_and_its_status(
+    engine: Engine, notion: FakeNotion
+):
+    _seed(
+        engine,
+        Offer(
+            user_id=1,
+            url=JOBTEASER_APPLAI,
+            title="Stage data",
+            company="Nordlys",
+            origin=OfferOrigin.OLD_WORKFLOW,
+        ),
+    )
+    notion.rows = [_row(JOBTEASER_NOTION, "Stage data", "Nordlys", "Candidature envoyée")]
+
+    report = _sync(engine, notion)
+
+    assert {url: values[2:4] for url, values in _offers(engine).items()} == {
+        JOBTEASER_APPLAI: ("old_workflow", "Candidature envoyée")
+    }
+    assert report == SyncReport(created=0, updated=1, unchanged=0, errors=())
+
+
+def test_a_row_with_the_same_company_and_title_finds_the_offer_whatever_its_url(
+    engine: Engine, notion: FakeNotion
+):
+    _seed(
+        engine,
+        Offer(
+            user_id=1,
+            url="https://www.linkedin.com/jobs/view/4100000002/",
+            title="AI Engineer H/F",
+            company="Nordlys Robotics",
+        ),
+    )
+    notion.rows = [_row(CAREERS_PAGE, "AI Engineer", "Nordlys Robotics", "À préparer")]
+
+    _sync(engine, notion)
+    second = _sync(engine, notion)
+
+    assert list(_offers(engine)) == ["https://www.linkedin.com/jobs/view/4100000002/"]
+    assert second.created == 0
+
+
+def test_a_row_matching_two_offers_creates_nothing_changes_neither_and_is_reported(
+    engine: Engine, notion: FakeNotion
+):
+    _seed(
+        engine,
+        Offer(user_id=1, url="https://a.example.org/1", title="AI Engineer", company="Nordlys"),
+        Offer(user_id=1, url="https://b.example.org/2", title="AI engineer H/F", company="NORDLYS"),
+    )
+    before = _offers(engine)
+    notion.rows = [_row(CAREERS_PAGE, "AI Engineer", "Nordlys", "Candidature envoyée")]
+
+    for _ in range(2):  # a retry changes nothing either
+        report = _sync(engine, notion)
+
+        assert _offers(engine) == before
+        assert report == SyncReport(0, 0, 0, (f"row 1: {_AMBIGUOUS_MATCH}",))
+
+
+def test_a_row_of_another_company_or_title_still_creates_its_offer(
+    engine: Engine, notion: FakeNotion
+):
+    _seed(engine, Offer(user_id=1, url=CAREERS_PAGE, title="Data Scientist", company="Nordlys"))
+    notion.rows = [_row("https://x.example.org/1", "AI Engineer", "Nordlys", "À préparer")]
+
+    report = _sync(engine, notion)
+
+    assert report.created == 1 and len(_offers(engine)) == 2
+
+
+def test_same_offer_is_one_jobteaser_offer_whatever_the_subdomain_and_not_another_uuid():
+    other = JOBTEASER_NOTION.replace("0b1c2d3e", "0b1c2d3f")
+
+    assert same_offer(JOBTEASER_APPLAI, JOBTEASER_NOTION)
+    assert not same_offer(JOBTEASER_APPLAI, other)
 
 
 def test_running_the_sync_twice_changes_nothing_the_second_time(engine: Engine, notion: FakeNotion):
