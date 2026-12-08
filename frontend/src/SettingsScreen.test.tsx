@@ -82,7 +82,8 @@ describe("the Settings page", () => {
 
     expect(main.getByRole("heading", { level: 2, name: words["settings.appearance"] })).toBeTruthy();
     expect(main.getByRole("heading", { level: 2, name: words["settings.language"] })).toBeTruthy();
-    expect(main.getByRole("combobox", { name: words["settings.cv.title"] })).toBeTruthy();
+    expect(main.queryByRole("heading", { level: 2, name: words["settings.cv"] })).toBeNull();
+    expect(main.queryByRole("combobox", { name: words["settings.cv.title"] })).toBeNull();
     expect(main.queryByRole("heading", { level: 2, name: words["settings.rules"] })).toBeNull();
     expect(main.queryByText("style direct")).toBeNull();
 
@@ -99,7 +100,7 @@ describe("the Settings page", () => {
     const entries = sidebar(words).getAllByRole("button");
     const sections: Section[] = ["general", "writing", "sources", "agents", "applai"];
     const shown: Record<Section, string[]> = {
-      general: [words["settings.appearance"], words["settings.language"], words["settings.cv"]],
+      general: [words["settings.appearance"], words["settings.language"]],
       writing: [words["settings.rules"]],
       sources: [words["settings.category.sites"], words["settings.category.mailbox"]],
       agents: [words["settings.category.agents"]],
@@ -213,7 +214,7 @@ describe("the Settings page", () => {
     expect(language.map(pressed)).toEqual(["true", "false"]);
     expect(main.getAllByRole("button").map((button) => button.textContent)).toEqual([
       ...(["general", "writing", "sources", "agents", "applai"] as const).map((id) => fr[`settings.section.${id}`]),
-      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"], fr["settings.cv.download"],
+      fr["theme.light"], fr["theme.dark"], fr["language.fr"], fr["language.en"],
     ]);
     expect(main.queryAllByRole("link")).toEqual([]);
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);

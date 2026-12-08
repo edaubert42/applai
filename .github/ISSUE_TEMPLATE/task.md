@@ -16,7 +16,7 @@ about: One vertical slice an agent or a human can build in one PR
 
 ## Screen
 
-<!-- Optional, for frontend changes: one of review, applications, validation, correct, trace, settings, insights, sent (tools/screenshot.py). -->
+<!-- Optional, for frontend changes: one of review, applications, validation, correct, trace, settings, insights, sent, generate (tools/screenshot.py). -->
 
 ## Target
 

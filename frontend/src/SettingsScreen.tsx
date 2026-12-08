@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "./api";
-import CvGenerate from "./CvGenerate";
 import ReloadExtension from "./ReloadExtension";
 import { ServiceLogo } from "./ServiceLogo";
 import { modelName, serviceHint, serviceName } from "./service-state";
@@ -72,12 +71,7 @@ export default function SettingsScreen() {
         ))}
       </nav>
       <div className="min-w-0 max-w-215 flex-1 space-y-7">
-        {section === "general" && (
-          <>
-            <Preferences />
-            <CvGenerate />
-          </>
-        )}
+        {section === "general" && <Preferences />}
         {section === "writing" && <WritingRules />}
         {categories && failed && <p role="alert" className="text-minus">{t("settings.error")}</p>}
         {categories &&

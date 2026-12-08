@@ -171,6 +171,31 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     assert not none.exists()
 
 
+def test_the_generate_screen_is_listed_and_waits_for_the_generer_un_cv_heading(tmp_path: Path):
+    assert "generate" in screenshot.SCREENS
+    assert "generate" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
+    assert (
+        screenshot.resolve_screen(_gh(None, "frontend/src/GenerateScreen.tsx\n"), "x", 7)
+        == "generate"
+    )
+    page = tmp_path / "page.html"
+    page.write_text(
+        "<!doctype html><html><body><nav><button>Générer</button></nav>"
+        "<h2>Générer un CV</h2></body></html>",
+        encoding="utf-8",
+    )
+    out = tmp_path / "generate.png"
+
+    screenshot.capture_screen("generate", out, base=page.as_uri())
+
+    assert _png_size(out.read_bytes())[0] == 1280
+    broken, none = tmp_path / "broken.html", tmp_path / "none.png"
+    broken.write_text(page.read_text().replace("Générer un CV", "Autre"), encoding="utf-8")
+    with pytest.raises(screenshot.ScreenshotError, match="generate"):
+        screenshot.capture_screen("generate", none, base=broken.as_uri(), timeout_ms=500)
+    assert not none.exists()
+
+
 def test_push_screenshots_manages_orphan_branch_and_rejects_empty_png(tmp_path: Path):
     bare, before, after = tmp_path / "r.git", tmp_path / "b.png", tmp_path / "a.png"
     subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)

@@ -22,15 +22,17 @@ const TITLES = [
 const CONTRACTS: CvParams["contract"][] = ["permanent", "internship", "apprenticeship"];
 
 /**
- * The « Générer un CV » block of Réglages: a CV made outside any application, from a title, a
- * contract, a language and a photo choice, and downloaded. Nothing is stored; a click that fails
- * says so, and the next click renders again.
+ * The « Générer un CV » block of Générer: a CV made from a title, a contract, a language and a
+ * photo choice, and downloaded. Nothing is stored; a click that fails says so, and the next click
+ * renders again. On an offer's page, title is its CV title and chosenLang the page's language
+ * choice, which replaces the block's own.
  */
-export default function CvGenerate() {
+export default function CvGenerate({ title: initialTitle = "", chosenLang }: { title?: string; chosenLang?: CvParams["lang"] }) {
   const { t } = useSettings();
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [contract, setContract] = useState<CvParams["contract"]>("permanent");
-  const [lang, setLang] = useState<CvParams["lang"]>("fr");
+  const [ownLang, setLang] = useState<CvParams["lang"]>("fr");
+  const lang = chosenLang ?? ownLang;
   const [photo, setPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,13 +79,15 @@ export default function CvGenerate() {
               {CONTRACTS.map((value) => <option key={value} value={value}>{t(`settings.cv.contract.${value}`)}</option>)}
             </select>
           </label>
-          <label className="block space-y-1">
-            <span className="text-sm text-muted">{t("settings.cv.lang")}</span>
-            <select value={lang} onChange={(e) => setLang(e.target.value as CvParams["lang"])} className={field}>
-              <option value="fr">{t("language.fr")}</option>
-              <option value="en">{t("language.en")}</option>
-            </select>
-          </label>
+          {chosenLang === undefined && (
+            <label className="block space-y-1">
+              <span className="text-sm text-muted">{t("settings.cv.lang")}</span>
+              <select value={ownLang} onChange={(e) => setLang(e.target.value as CvParams["lang"])} className={field}>
+                <option value="fr">{t("language.fr")}</option>
+                <option value="en">{t("language.en")}</option>
+              </select>
+            </label>
+          )}
         </div>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={photo} onChange={(e) => setPhoto(e.target.checked)} className="size-5" />

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
+import { applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -28,9 +28,9 @@ afterEach(() => {
   Reflect.deleteProperty(URL, "revokeObjectURL");
 });
 
-/** Opens Settings with GET /api/cv answered by each reply in turn; the URLs asked are returned. */
+/** Opens the Générer tab with GET /api/cv answered by each reply in turn; the URLs asked are returned. */
 async function openBlock(replies: (() => Response)[], language: "fr" | "en" = "fr") {
-  fakeApi({ ...reviewRoutes(), ...servicesRoutes() });
+  fakeApi({ ...reviewRoutes(), ...servicesRoutes(), ...applicationsRoutes() });
   const inner = fetch;
   const urls: URL[] = [];
   let asked = 0;
@@ -41,19 +41,23 @@ async function openBlock(replies: (() => Response)[], language: "fr" | "en" = "f
     return Promise.resolve(replies[Math.min(asked++, replies.length - 1)]!());
   });
   render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
-  if (language === "en") fireEvent.click(screen.getByRole("button", { name: fr["language.en"] }));
+  if (language === "en") {
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["language.en"] }));
+  }
   const words = language === "en" ? en : fr;
+  fireEvent.click(screen.getByRole("button", { name: words["nav.generate"] }));
   const title = (await screen.findByRole("combobox", { name: words["settings.cv.title"] })) as HTMLInputElement;
   return { words, title, urls };
 }
 
 const query = (url: URL) => Object.fromEntries(url.searchParams);
 
-describe("the CV block of the Settings page", () => {
+describe("the CV block of the Générer tab", () => {
   it.each(["fr", "en"] as const)("suggests the titles and sends a suggested one with the other three fields, in %s", async (language) => {
     const { words, title, urls } = await openBlock([pdf], language);
 
+    expect(screen.getByRole("heading", { level: 2, name: words["settings.cv"] })).toBeTruthy();
     const list = document.getElementById(title.getAttribute("list") as string) as HTMLDataListElement;
     const suggested = Array.from(list.options).map((option) => option.value);
     expect(suggested).toHaveLength(12);

@@ -223,6 +223,18 @@ def test_a_send_outside_moves_it_to_sent_and_the_board_shows_it_by_hand(
     assert (row["id"], row["by_hand_at"]) == (application_id, "2026-11-20T12:00:00Z")
 
 
+def test_the_board_gives_a_by_hand_row_the_language_and_cv_title_the_add_answered(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, FakeBackend([]), _pages({URL: PAGE})) as client:
+        added = _by_hand(client).json()
+        board = client.get("/api/applications").json()
+
+    [row] = board["in_progress"]
+    assert (row["language"], row["cv_title"]) == (added["language"], added["cv_title"])
+    assert (row["language"], row["cv_title"]) == ("fr", "Data engineer")
+
+
 def test_two_calls_at_once_with_the_same_url_leave_one_offer_and_one_application(
     tmp_path: Path, engine: Engine
 ):
