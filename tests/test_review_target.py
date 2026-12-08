@@ -52,11 +52,15 @@ def _bot(body: str, login: str = "github-actions[bot]") -> dict[str, Any]:
     return {"id": 1, "user": {"login": login}, "body": body}
 
 
-def _stub(issue_out: str, comment_out: str = "", rc: int = 0) -> review_target.Run:
+def _stub(
+    issue_out: str, comment_out: str = "", rc: int = 0, files_out: str = "src/app.py\n"
+) -> review_target.Run:
     def _run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         if rc != 0:
             return subprocess.CompletedProcess(cmd, rc, "", "HTTP 500")
         j = " ".join(cmd)
+        if "pulls/9/files" in j:
+            return subprocess.CompletedProcess(cmd, 0, files_out, "")
         out = issue_out if "issues/378" in j else (comment_out if "comments" in j else "[]")
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
@@ -102,6 +106,21 @@ def test_prepare_reviews_without_images_when_no_screenshots_run_starts(tmp_path:
             monotonic=lambda: now[0], poll_s=15.0, grace_s=30.0,
         )  # fmt: skip
     assert res == "none"
+    assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
+
+
+def test_prepare_fails_when_a_frontend_prs_screenshots_run_never_starts(tmp_path: Path):
+    # A frontend PR whose run is late keeps waiting past the grace, then fails loudly.
+    now = [0.0]
+    with _ImageServer({"/t.png": (200, PNG)}) as srv:
+        run = _stub(f"## Target\n![T]({srv.base}/t.png)\n", files_out="frontend/src/App.tsx\n")
+        with pytest.raises(review_target.ReviewTargetError, match="timed out"):
+            review_target.prepare_target_review(
+                run, 9, "Closes #378", SHA, tmp_path, allowed_hosts=LOCAL,
+                sleep=lambda s: now.__setitem__(0, now[0] + s), monotonic=lambda: now[0],
+                poll_s=15.0, grace_s=30.0, timeout_s=120.0,
+            )  # fmt: skip
+    assert now[0] >= 120.0
     assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
 
 

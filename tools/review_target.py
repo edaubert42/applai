@@ -1,9 +1,9 @@
 """Fetch an issue's ## Target image and a PR's After screenshot for the reviewer agent (#378).
 
 Stdlib-only so agent-reviewer.yml runs it without `uv sync`. Prints `none` when the PR closes
-no issue, the issue has no `## Target` image, or no screenshots run starts (the PR changes
-nothing under frontend/); else writes `target.png` and `after.png` into
-OUT_DIR and prints `ready`.
+no issue, the issue has no `## Target` image, or the PR changes nothing under frontend/ and
+no screenshots run starts; a frontend PR waits for its run until the timeout. Else writes
+`target.png` and `after.png` into OUT_DIR and prints `ready`.
 
 Usage: python3 tools/review_target.py PR HEAD_SHA OUT_DIR
 """
@@ -131,6 +131,13 @@ def _screenshots_state(run: Run, head_sha: str) -> str:
     )
 
 
+def _touches_frontend(run: Run, pr: int) -> bool:
+    cmd = ["gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/pulls/{pr}/files", "--jq"]
+    if (done := run([*cmd, ".[].filename"], capture_output=True, text=True)).returncode != 0:
+        raise ReviewTargetError(f"could not list PR #{pr} files: {done.stderr.strip()}")
+    return any(f.startswith("frontend/") for f in done.stdout.split())
+
+
 def _read_after(run: Run, pr: int, head_sha: str) -> str | None:
     try:
         thread = comments(run, pr)
@@ -173,7 +180,7 @@ def prepare_target_review(
             if (after_url := _read_after(run, pr, head_sha)) is not None:
                 break
             raise ReviewTargetError(f"screenshots finished without an After image for `{short}`")
-        if state == "none" and elapsed >= grace_s:
+        if state == "none" and elapsed >= grace_s and not _touches_frontend(run, pr):
             return "none"  # screenshots.yml runs only on frontend/ changes
         if elapsed >= timeout_s:
             raise ReviewTargetError(f"timed out waiting for After screenshot on `{short}`")
