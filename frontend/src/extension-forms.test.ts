@@ -106,7 +106,7 @@ test("a page with the overlay gives the same fields as without it", async () => 
   document.body.innerHTML = FORM;
   const fields = await readForm(document);
 
-  showOverlay(document);
+  showOverlay(undefined, document);
 
   expect(document.getElementById("applai-overlay")).not.toBeNull();
   expect(await readForm(document)).toEqual(fields);
@@ -118,8 +118,8 @@ test("the overlay is a 4 px green frame and a label that catch no click, and one
   document.body.innerHTML = FORM;
   const attach = vi.spyOn(Element.prototype, "attachShadow");
 
-  showOverlay(document);
-  showOverlay(document); // asked again: still one frame
+  showOverlay(undefined, document);
+  showOverlay(undefined, document); // asked again: still one frame
 
   const host = document.getElementById("applai-overlay") as HTMLElement;
   const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
@@ -152,6 +152,22 @@ test("the overlay runs alone as Chrome sends it", () => {
   expect(document.getElementById("applai-overlay")).not.toBeNull();
   hide();
   expect(document.getElementById("applai-overlay")).toBeNull();
+});
+
+test("the copilot frame shows its own label, and still catches no click", () => {
+  document.body.innerHTML = FORM;
+  const attach = vi.spyOn(Element.prototype, "attachShadow");
+  const show = new Function(`return (${showOverlay.toString()})`)() as typeof showOverlay;
+
+  show("ApplAI remplit cet onglet · Attends la fin pour modifier"); // as Chrome runs it, with its args
+
+  const host = document.getElementById("applai-overlay") as HTMLElement;
+  const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
+  const frame = shadow.children[0] as HTMLElement;
+  const label = shadow.children[1] as HTMLElement;
+  expect(label.textContent).toBe("ApplAI remplit cet onglet · Attends la fin pour modifier");
+  for (const el of [host, frame, label]) expect(el.style.pointerEvents).toBe("none");
+  hideOverlay(document);
 });
 
 test("readForm skips controls inside a hidden or aria-hidden ancestor", async () => {

@@ -83,6 +83,7 @@ def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_t
 
     hosts = backend.hooks[1]["state"]["hosts"]
     assert seen["lock"]["tab_id"] == TAB and seen["lock"]["hosts"] == hosts == ["jobs.lever.co"]
+    assert seen["lock"]["working"] is True
     assert (seen["left"], seen["again"], seen["stopped"]) == (204, 409, True)
     assert (stopped.state, stopped.fill_error, stopped.filled_fields) == (
         "answers_checked", "fill_tab_left", None)  # fmt: skip
@@ -151,3 +152,22 @@ def test_a_left_site_report_counts_only_while_an_agent_works_in_a_copilot_tab(
         kept = fr._get(engine, aid)
         assert (kept.lock_tab, kept.fill_error, kept.form_agent_error) == (tab, None, None)
     assert fr._get(engine, copilot).copilot_tab_id == TAB
+
+
+def test_a_copilot_lock_says_working_while_an_agent_works_in_its_tab_even_without_hosts(
+    tmp_path: Path, engine: Engine
+) -> None:
+    noon = NOON.replace(tzinfo=None)
+    copilot = fr._application(engine, lock_set_at=noon, lock_tab=TAB, copilot_at=noon,
+                              copilot_tab_id=TAB, form_url="not a web page")  # fmt: skip
+    plain = fr._application(engine, state="filled", lock_set_at=noon, lock_tab=TAB2)
+    app = fr._app(tmp_path, fr.Chrome())
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        runner = app.state.watch.runner
+        with runner._observed(form_reader.AGENT, copilot), runner._observed(FORM_FILLER, plain):
+            during = client.get(LOCKS, headers=fr.EXTENSION).json()
+        after = client.get(LOCKS, headers=fr.EXTENSION).json()
+
+    assert during == [{"application_id": copilot, "tab_id": TAB, "set": True, "working": True},
+                      {"application_id": plain, "tab_id": TAB2, "set": True}]  # fmt: skip
+    assert [sorted(lock) for lock in after] == [["application_id", "set", "tab_id"]] * 2
