@@ -10,6 +10,7 @@ from playwright.sync_api import Browser, Route
 from applai.cv import run_in_chromium
 
 LOCK_JS = Path(__file__).parents[1] / "extension" / "lock.js"
+FORMS_JS = Path(__file__).parents[1] / "extension" / "forms.js"
 PAGE_1 = (
     "<!doctype html><title>Brindille Logistique</title><form><label>Nom <input name='nom'></label>"
     "<button type='button' onclick=\"location.href = '/apply/2'\">Suivant</button></form>"
@@ -35,31 +36,47 @@ onclick="fetch('/apply/send', {method: 'POST'})">Envoyer la candidature</button>
 def _in_chromium(
     answer: str, steps: str, origin: str = "https://jobs.example.org",
     start: str = "/apply", html: dict[str, str] | None = None,
+    forms_js: str | None = "",
 ) -> dict[str, Any]:  # fmt: skip
     """Run lock.js at document_start in every page and frame with the worker's answer, then run
-    the steps as trusted clicks and keys; return what the site received."""
+    the steps as trusted clicks and keys; return what the site and worker received."""
     pages = html or {"/apply": PAGE_1, "/apply/2": PAGE_2}
-    worker = f"globalThis.chrome = {{runtime: {{sendMessage: async () => ({answer})}}}};"
-    script = worker + LOCK_JS.read_text(encoding="utf-8")
+    forms_src = FORMS_JS.read_text(encoding="utf-8") if forms_js == "" else forms_js
+    get_url = f"getURL: () => {origin + '/__applai/forms.js'!r}," if forms_src is not None else ""
+    lock_src = LOCK_JS.read_text(encoding="utf-8")
+    worker = (
+        f"globalThis.__applaiAnswer = () => ({answer});\n"
+        f"globalThis.chrome = {{runtime: {{{get_url} sendMessage: async (msg) => "
+        "(msg?.type === 'applai-lock' ? globalThis.__applaiAnswer()"
+        " : globalThis.__applaiRecord?.(msg))}};\n"
+    )
+    script = worker + lock_src
 
     def _run(browser: Browser) -> dict[str, Any]:
         posted: list[str] = []
         loaded: list[str] = []
+        messages: list[dict[str, Any]] = []
 
         def serve(route: Route) -> None:
             path = route.request.url.removeprefix(origin).split("?")[0]
-            if route.request.method == "POST":
+            if path == "/__applai/forms.js" and forms_src is not None:
+                route.fulfill(status=200, content_type="application/javascript", body=forms_src)
+            elif route.request.method == "POST":
                 posted.append(path)
                 route.fulfill(status=200, body="Merci")
             else:
                 loaded.append(path)
                 route.fulfill(status=200, content_type="text/html", body=pages.get(path, "Merci"))
 
+        def record(msg: dict[str, Any]) -> None:
+            messages.append(msg)
+
         context = browser.new_context()
         try:
             context.add_init_script(script=script)
             context.route(f"{origin}/**", serve)
             page = context.new_page()
+            page.expose_function("__applaiRecord", record)  # pyright: ignore[reportUnknownMemberType]
             page.goto(f"{origin}{start}")
             for step in steps.split(";"):
                 kind, _, target = step.strip().partition(" ")
@@ -68,13 +85,19 @@ def _in_chromium(
                 elif kind == "enter":
                     page.focus(target)
                     page.keyboard.press("Enter")
+                elif kind == "fill":
+                    selector, _, value = target.partition("=>")
+                    page.fill(selector, value)
+                elif kind == "reinject":
+                    page.evaluate(f"() => {{ globalThis.__applaiAnswer = () => ({target}); }}")
+                    page.evaluate(lock_src)
                 elif kind == "wait":
                     page.wait_for_url(f"**{target}", timeout=5000)
                 page.wait_for_timeout(150)
             opened = page.evaluate("() => document.getElementById('ville')?.dataset.opened ?? null")
             url = page.url.removeprefix(origin)
             return {"title": page.title(), "opened": opened, "url": url,
-                    "posted": posted, "loaded": loaded}  # fmt: skip
+                    "posted": posted, "loaded": loaded, "messages": messages}  # fmt: skip
         finally:
             context.close()
 
@@ -119,3 +142,46 @@ def test_linkedin_easy_apply_s_first_postuler_opens_its_dialog_and_nothing_else_
     )  # fmt: skip
     assert done["title"] == "opened"
     assert done["posted"] == []
+
+
+def test_reads_mode_lets_send_through_reads_edited_fields_and_captures_next_page():
+    done = _in_chromium(
+        "{locked: true, reads: true}",
+        "fill input[name=nom]=>Jeanne Dupont; click button; wait /apply/2;"
+        " fill #ville=>Lyon 3e; click #apply button",
+    )
+    assert done["posted"] == ["/apply/send"]
+    fields_msgs = [m for m in done["messages"] if m["type"] == "applai-copilot-fields"]
+    send_msgs = [m for m in done["messages"] if m["type"] == "applai-copilot-send"]
+    assert fields_msgs == [{"type": "applai-copilot-fields",
+                            "fields": [{"label": "Nom", "value": "Jeanne Dupont"}]}]  # fmt: skip
+    assert len(send_msgs) == 1
+    assert send_msgs[0]["readError"] is False
+    assert send_msgs[0]["url"] == "https://jobs.example.org/apply/2"
+    assert "Envoyer" in send_msgs[0]["beforeText"]
+    assert {"label": "Ville", "value": "Lyon 3e"} in send_msgs[0]["fields"]
+
+
+def test_reads_mode_sends_without_delay_when_read_form_fails():
+    for forms_js in ("export function readForm() { throw new Error('broken'); }", None):
+        done = _in_chromium(
+            "{locked: true, reads: true}",
+            "click #apply button",
+            start="/apply/2",
+            forms_js=forms_js,
+        )
+        assert done["posted"] == ["/apply/send"]
+        assert len(done["messages"]) == 1
+        assert (done["messages"][0]["type"], done["messages"][0]["readError"],
+                done["messages"][0]["fields"]) == ("applai-copilot-send", True, None)  # fmt: skip
+
+
+def test_reinjecting_lock_switches_between_locked_and_reads_modes():
+    done = _in_chromium(
+        "{locked: true}",
+        "click #js-send; reinject {locked: true, reads: true}; click #js-send;"
+        " reinject {locked: true}; click #js-send",
+        start="/apply/2",
+    )
+    assert done["posted"] == ["/apply/send"]
+    assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
