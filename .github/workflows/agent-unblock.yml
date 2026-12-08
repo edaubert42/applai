@@ -1,6 +1,6 @@
 # When an issue is closed as completed, start the coder on each `ready-for-agent` issue
 # it was the last open blocker of (tools/blockers.py). The coder checks the owner's label again.
-# An issue closed by an auto-merge starts no workflow: agent-merge.yml dispatches this one.
+# An auto-merge (ADR 0015) closes issues as the owner, which starts this run; a dispatch is by hand.
 name: Agent unblock
 
 on:
