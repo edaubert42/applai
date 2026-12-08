@@ -510,8 +510,8 @@ def plan_fill(
             entries = _cv_entries(source_dump(data_dir, source))
         if profile.cv_sources:
             (data_dir / "applications" / str(application_id) / CV_PDF).unlink(missing_ok=True)
-            if any(a.kind == "attach" and a.value == CV for a in actions):
-                write_cv(database, data_dir, application_id, profile, offer_text, language)
+            # rendered even when no action attaches it: the candidate opens it to attach by hand
+            write_cv(database, data_dir, application_id, profile, offer_text, language)
         planned: list[list[Block]] = []
         if found:
             planned = _asked(runner, database, offer_id, application_id, fields, found, entries)
