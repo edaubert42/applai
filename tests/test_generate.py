@@ -1,0 +1,246 @@
+"""Générer: on a by-hand application, the candidate generates the letter, or one answer, then
+rewrites it as in Correct. The real app on a real database; the models are mocked."""
+
+import io
+import json
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import httpx2
+import pytest
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
+from applai.app import create_app
+from applai.by_hand import NOT_BY_HAND
+from applai.database import open_database
+from applai.drafting import CHARS_PROMPT, DRAFTING_MODEL
+from applai.drafting_judge import JUDGE_MODEL
+from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
+from applai.scan import Watch
+
+NOON = datetime(2026, 11, 20, 12, 0)
+F1 = "Je suis data engineer depuis six ans."
+F3 = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
+OTHER = "J'ai bâti une prévision utilisée par 120 entrepôts chez Pivoine Analytics."
+WHY = "Pourquoi Pivoine Analytics ?"
+UNSUPPORTED = "Les faits ne disent pas où."
+LETTER = (f"{F1} Pivoine Analytics m'intéresse.", F3, OTHER)
+ASK_LETTER = {"kind": "cover_letter", "language": "fr"}
+ASK_WHY = {"kind": "question", "label": WHY, "max_chars": 300, "language": "fr"}
+DRAFTED = Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600)
+JUDGED = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tokens=50)
+
+
+def _letter(*texts: str, fact: str = "F1") -> AgentResult:
+    paragraphs = [[{"text": text, "facts": [fact]}] for text in texts]
+    return AgentResult(output={"answers": {}, "cover_letter": paragraphs}, usage=DRAFTED)
+
+
+def _answer(field: int, text: str, fact: str = "F3") -> AgentResult:
+    answers = {str(field): [{"text": text, "facts": [fact]}]}
+    return AgentResult(output={"answers": answers}, usage=DRAFTED)
+
+
+def _judge(*supported: bool) -> AgentResult:
+    verdicts = [{"supported": s, "reason": None if s else UNSUPPORTED} for s in supported]
+    return AgentResult(output={"verdicts": verdicts}, usage=JUDGED)
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    write_profile_without_cv_sources(tmp_path)
+    engine = open_database(tmp_path)
+    yield engine
+    engine.dispose()
+
+
+def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
+    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+def _application(engine: Engine, by_hand: bool = True, state: str = "created") -> int:
+    """A fictional Pivoine Analytics application, by hand or not, its offer in French: its id."""
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
+                      title="Data engineer H/F", company="Pivoine Analytics",
+                      description="Pivoine Analytics aide les bibliothèques à prêter mieux.",
+                      state="accepted")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        application = Application(user_id=1, offer_id=offer.id, state=state,
+                                  by_hand_at=NOON if by_hand else None)  # fmt: skip
+        session.add(application)
+        session.flush()
+        return application.id
+
+
+def _generate(client: TestClient, application_id: int, **body: Any) -> Any:
+    return client.post(f"/api/applications/{application_id}/generate", json=body)
+
+
+def _get(engine: Engine, application_id: int) -> Application:
+    with Session(engine) as session:
+        return session.get_one(Application, application_id)
+
+
+def _answers(engine: Engine, application_id: int) -> list[DraftAnswer]:
+    with Session(engine) as session:
+        query = select(DraftAnswer).where(DraftAnswer.application_id == application_id)
+        return list(session.scalars(query.order_by(DraftAnswer.field_index)))
+
+
+def _drafting_specs(backend: FakeBackend) -> list[dict[str, Any]]:
+    return [json.loads(spec.input) for spec in backend.specs if spec.name == "drafting"]
+
+
+def test_a_letter_is_stored_citing_validated_facts_with_the_judges_warnings_and_its_pdf_in_english(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    with Session(engine) as session, session.begin():
+        session.add(WritingRule(user_id=1, application_id=None, passage="", text="Sois bref."))
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, False)])
+
+    with _client(tmp_path, backend) as client:
+        generated = _generate(client, application_id, kind="cover_letter", language="en")
+        draft = client.get(f"/api/applications/{application_id}/draft").json()
+        pdf = client.get(f"/api/applications/{application_id}/files/cover_letter")
+
+    assert generated.status_code == 200, generated.text
+    [letter] = draft["answers"]
+    assert (letter["kind"], letter["status"]) == ("cover_letter", "pending")
+    assert letter["text"].startswith(f"Dear Hiring Team,\n\n{F1}")
+    assert [fact["id"] for s in letter["sentences"] for fact in s["facts"]] == ["F1"] * 3
+    assert letter["warnings"] == [f"judge_sentence:3 — {UNSUPPORTED}"]
+    [sent] = _drafting_specs(backend)
+    assert (sent["language"], sent["questions"]) == ("en", [])
+    assert sent["writing_rules"] == [{"passage": "", "text": "Sois bref."}]
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    text = PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+    assert "Subject: Data engineer" in text and "20 November 2026" in text
+    application = _get(engine, application_id)
+    assert (application.state, application.copilot_language) == ("created", "en")
+
+
+def test_a_question_gets_an_answer_within_its_limit_a_second_adds_one_the_same_replaces_it(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    project = "Votre projet le plus marquant ?"
+    backend = FakeBackend([_answer(0, F3), _judge(True), _answer(1, F1, "F1"), _judge(True),
+                           _answer(0, OTHER), _judge(True)])  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        first = _generate(client, application_id, **ASK_WHY)
+        second = _generate(client, application_id, kind="question", label=project, language="fr")
+        again = _generate(client, application_id, **ASK_WHY)
+
+    assert [r.status_code for r in (first, second, again)] == [200, 200, 200]
+    why, specs = {"field": 0, "label": WHY, "max_chars": 300}, backend.specs[::2]  # not the judge
+    asked = [json.loads(spec.input)["questions"] for spec in specs]
+    assert asked == [[why], [{"field": 1, "label": project}], [why]]
+    assert [CHARS_PROMPT in spec.system_prompt for spec in specs] == [True, False, True]
+    answers = _answers(engine, application_id)
+    assert [(a.label, a.text) for a in answers] == [(WHY, OTHER), (project, F1)]
+    assert len(answers[0].text) <= 300
+    assert [a["label"] for a in again.json()["answers"]] == [WHY, project]
+
+
+def test_a_remark_rewrites_the_letter_and_keeping_it_stores_a_writing_rule(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    rewritten = _letter(F3, OTHER, f"{F1} Pivoine Analytics m'attire.", fact="F3")
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), rewritten,
+                           _judge(True, True, True)])  # fmt: skip
+    remark = {"passage": "m'intéresse", "text": "trop plat"}
+
+    with _client(tmp_path, backend) as client:
+        [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
+        body = {"remarks": [{"answer_id": letter["id"], **remark}]}
+        rewrite = client.post(f"/api/applications/{application_id}/rewrite", json=body)
+
+    assert rewrite.status_code == 200, rewrite.text
+    assert _answers(engine, application_id)[0].text.startswith(f"Madame, Monsieur,\n\n{F3}")
+    assert _drafting_specs(backend)[1]["rejected"]["remarks"] == [remark]
+    with Session(engine) as session:
+        [rule] = session.scalars(select(WritingRule)).all()
+    assert (rule.application_id, rule.passage, rule.text) == (application_id, *remark.values())
+    assert _get(engine, application_id).state == "created"
+
+
+@pytest.mark.parametrize(("by_hand", "state"), [(False, "drafted"), (True, "sent")],
+                         ids=["not_by_hand", "sent"])  # fmt: skip
+def test_generate_on_an_application_not_by_hand_or_sent_answers_409_and_nothing_moves(
+    tmp_path: Path, engine: Engine, by_hand: bool, state: str
+):
+    application_id = _application(engine, by_hand, state)
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+
+    with _client(tmp_path, backend) as client:
+        refused = _generate(client, application_id, **ASK_LETTER)
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOT_BY_HAND)
+    assert backend.specs == [] and _answers(engine, application_id) == []
+    assert _get(engine, application_id).state == state
+
+
+@pytest.mark.parametrize(
+    ("failure", "outcome", "said"),
+    [(AgentError("drafting", FailureKind.UNKNOWN, "code 1"), FailureKind.UNKNOWN.value, "code 1"),
+     (_answer(0, OTHER, "F4"), "invalid_citation", "#F4"),
+     (_answer(0, "x" * 301), "answer_too_long", "301 characters")],
+    ids=["failed_run", "fact_to_confirm", "over_the_limit"],
+)  # fmt: skip
+def test_a_failure_records_the_error_keeps_the_previous_version_and_a_retry_runs_again(
+    tmp_path: Path, engine: Engine, failure: AgentResult | Exception, outcome: str, said: str
+):
+    application_id = _application(engine)
+    backend = FakeBackend([_answer(0, F3), _judge(True), failure, _answer(0, OTHER), _judge(True)])
+
+    with _client(tmp_path, backend) as client:
+        first = _generate(client, application_id, **ASK_WHY)
+        failed = _generate(client, application_id, **{**ASK_WHY, "language": "en"})
+        shown = client.get(f"/api/applications/{application_id}/draft").json()
+        kept = [a.text for a in _answers(engine, application_id)]
+        language = _get(engine, application_id).copilot_language
+        retried = _generate(client, application_id, **ASK_WHY)
+
+    assert (first.status_code, failed.status_code, retried.status_code) == (200, 502, 200)
+    assert said in failed.json()["detail"] and shown["draft_error"] == failed.json()["detail"]
+    assert (kept, language) == ([F3], "fr")  # the previous version, in its language
+    assert retried.json()["draft_error"] is None
+    assert [(a.label, a.text) for a in _answers(engine, application_id)] == [(WHY, OTHER)]
+    assert _get(engine, application_id).state == "created"
+    with Session(engine) as session:
+        query = select(AgentRun.outcome).where(AgentRun.agent == "drafting")
+        assert list(session.scalars(query.order_by(AgentRun.id))) == ["ok", outcome, "ok"]
+
+
+def test_two_generations_at_once_run_one_and_refuse_the_other(tmp_path: Path, engine: Engine):
+    application_id = _application(engine)
+    hold = threading.Event()
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)], hold)
+
+    with _client(tmp_path, backend) as client, ThreadPoolExecutor() as pool:
+        running = pool.submit(_generate, client, application_id, **ASK_LETTER)
+        try:
+            assert backend.started.wait(10)
+            duplicate = _generate(client, application_id, **ASK_LETTER)
+        finally:
+            hold.set()
+        assert (running.result(10).status_code, duplicate.status_code) == (200, 409)
+
+    assert len(_drafting_specs(backend)) == 1 and len(_answers(engine, application_id)) == 1
