@@ -175,9 +175,7 @@ def test_unconfirmed_sets_flag_and_sent_by_hand_finishes_with_stored_fields(env:
 
 
 @pytest.mark.parametrize("route", ["sent", "unconfirmed"])
-def test_failed_read_on_the_last_page_forgets_earlier_pages_and_records_no_correction(
-    env: Env, route: str
-):
+def test_failed_read_on_the_last_page_records_no_correction(env: Env, route: str):
     _, engine, _, client, _ = env
     app_id, _ = _app(engine)
     changed = [PAGE1[0], {"label": "Ville", "value": "Villeurbanne"}, PAGE1[2]]
@@ -189,6 +187,22 @@ def test_failed_read_on_the_last_page_forgets_earlier_pages_and_records_no_corre
     assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == (
         "sent", "send_not_read", [])  # fmt: skip
     assert (_levels(client)["answers"], _levels(client)["application"]) == ((0, 0), (0, 0))
+
+
+def test_failed_read_then_send_read_again_keeps_page_one_and_records_only_real_corrections(
+    env: Env,
+):
+    _, engine, _, client, _ = env
+    app_id, url = _app(engine)
+    changed = [PAGE1[0], {"label": "Ville", "value": "Villeurbanne"}, PAGE1[2]]
+    assert _post(client, app_id, "fields", {"fields": changed}) == 204  # page 1 read at « Suivant »
+    assert _post(client, app_id, "unconfirmed", {"read_error": True}) == 204  # page 2 read failed
+    assert _status(client, url)["send_read_error"] == "send_not_read"
+    assert _post(client, app_id, "sent", {"fields": PAGE2}) == 204  # send again, page 2 read
+    rev = _review(client, app_id)
+    assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == (
+        "sent", None, [{"label": "Ville", "filled": "Lyon", "sent": "Villeurbanne"}])  # fmt: skip
+    assert (_levels(client)["answers"], _levels(client)["application"]) == ((2, 0), (1, 1))
 
 
 def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env: Env):
