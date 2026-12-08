@@ -65,7 +65,7 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
     page.on("pageerror", lambda err: errors.append(err))
     page.goto(base, wait_until="domcontentloaded")
     page.get_by_role("navigation").wait_for()
-    waiting = page.get_by_role("heading", name=re.compile("En attente de vous"))
+    waiting = page.get_by_role("heading", name=re.compile("^En cours"))
     if screen in ("applications", "correct", "validation", "sent"):
         page.get_by_role("button", name="Candidatures").click()
         back = page.get_by_role("button", name="Retour")
