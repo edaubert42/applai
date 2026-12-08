@@ -1178,16 +1178,16 @@ test("a save ApplAI does not take is kept and posted again the next minute, whoe
   const stored = {}, pending = new Map();
   const down = copilotEnv({ postStatus: null, stored, pending });
   await copilotSaved(7, COPILOT_PAGE, down.fetch, down.chrome, down.known, down.pending); // never throws
-  assert.deepEqual(stored["copilot-saved:42"], COPILOT_PAGE);
+  assert.deepEqual(stored["copilot-saved:42"], [COPILOT_PAGE]);
   const later = [{ label: "Ville", value: "Lyon 2e" }];
   const stillDown = copilotEnv({ postStatus: 503, stored, pending, read: later });
   await stillDown.save();
-  assert.deepEqual(stored["copilot-saved:42"], [{ ...later[0], file: undefined }], "the newer read is kept");
+  assert.deepEqual(stored["copilot-saved:42"], [COPILOT_PAGE, [{ ...later[0], file: undefined }]], "the earlier page is kept beside the newer one");
 
   const up = copilotEnv({ stored, pending: new Map(), read: null, locks: {} }); // a restart: the page is gone
   await up.save();
-  assert.deepEqual(up.posts(), [SAVE(later)]);
-  assert.deepEqual(stored, {}, "cleared once ApplAI took it");
+  assert.deepEqual(up.posts(), [SAVE(COPILOT_PAGE), SAVE(later)], "both pages, oldest first");
+  assert.deepEqual(stored, {}, "cleared once ApplAI took them");
 });
 
 test("a save ApplAI refuses is not posted again; one it cannot read in 2 s saves nothing and blocks nothing", async () => {

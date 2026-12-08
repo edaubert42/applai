@@ -231,14 +231,23 @@ export async function copilotFields(tabId, fields, fetch = globalThis.fetch, bro
 const COPILOT_SAVED_PREFIX = "copilot-saved:";
 const pendingCopilotSaves = new Map();
 
-async function postCopilotSaved(id, fields, fetch, browser, pending) {
-  const posted = await send(fetch, browser, `/api/browser/copilot/${id}/saved`, { fields });
+// The pages not yet taken, oldest first, per application: a failed page is never replaced by a later one.
+const pagesOf = (value) => (Array.isArray(value) ? (value.every(Array.isArray) ? value : [value]) : []);
+
+async function postCopilotSaved(id, page, fetch, browser, pending) {
+  const queue = [...pagesOf(pending.get(id))];
+  if (page && JSON.stringify(queue.at(-1)) !== JSON.stringify(page)) queue.push(page);
   const key = `${COPILOT_SAVED_PREFIX}${id}`;
-  if (!posted || posted.status >= 500) {
-    pending.set(id, fields);
-    await browser.storage.local.set({ [key]: fields }).catch(() => {}); // kept in memory meanwhile
+  while (queue.length) {
+    const posted = await send(fetch, browser, `/api/browser/copilot/${id}/saved`, { fields: queue[0] });
+    if (!posted || posted.status >= 500) break;
+    queue.shift(); // taken, or refused (gone, sent, invalid): never posted again
+  }
+  if (queue.length) {
+    pending.set(id, queue);
+    await browser.storage.local.set({ [key]: queue }).catch(() => {}); // kept in memory meanwhile
   } else {
-    pending.delete(id); // taken, or refused (gone, sent, invalid): never posted again
+    pending.delete(id);
     await browser.storage.local.remove(key).catch(() => {});
   }
 }
@@ -257,12 +266,14 @@ export async function saveEdits(
 ) {
   let stored = {};
   try { stored = (await browser.storage.local.get(null)) ?? {}; } catch { /* retry memory entries */ }
-  const retries = new Map(pending);
+  const ids = new Set(pending.keys());
   for (const [key, fields] of Object.entries(stored)) {
     const id = key.startsWith(COPILOT_SAVED_PREFIX) ? Number(key.slice(COPILOT_SAVED_PREFIX.length)) : NaN;
-    if (Number.isInteger(id) && Array.isArray(fields) && !retries.has(id)) retries.set(id, fields);
+    if (!Number.isInteger(id) || !Array.isArray(fields)) continue;
+    if (!pending.has(id)) pending.set(id, pagesOf(fields)); // Chrome stopped the worker meanwhile
+    ids.add(id);
   }
-  for (const [id, fields] of retries) await postCopilotSaved(id, fields, fetch, browser, pending);
+  for (const id of ids) await postCopilotSaved(id, null, fetch, browser, pending);
   let tabs;
   try { tabs = Object.entries(await lockedTabs(browser, known)); } catch { return; }
   for (const [tabId, raw] of tabs) {
