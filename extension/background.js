@@ -200,6 +200,7 @@ const LOCKS_KEY = "send-locks";
 const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 const LOCK = "applai-lock"; // the type of lock.js's question
 const COPILOT_FIELDS = "applai-copilot-fields", COPILOT_SEND = "applai-copilot-send", COPILOT_SEND_PREFIX = "copilot-send:";
+const COPILOT_SAVED = "applai-copilot-saved"; // lock.js: the page is left
 const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
 const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
@@ -221,6 +222,58 @@ async function readingEntry(tabId, browser, known = lastLocks) {
 export async function copilotFields(tabId, fields, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   const entry = Array.isArray(fields) ? await readingEntry(tabId, browser, known) : null;
   if (entry) await send(fetch, browser, `/api/browser/copilot/${entry.applicationId}/fields`, { fields });
+}
+
+// What the candidate typed in a copilot tab (ADR 0014), for « Réessayer »: saved each minute and as
+// the page is left. A save ApplAI did not take stays in memory and chrome.storage.local, as Chrome
+// stops an idle service worker, and is posted again each minute; ApplAI keeps what it had meanwhile.
+// It reads and posts, never waits for the page, and fails silently: nothing here sends.
+const COPILOT_SAVED_PREFIX = "copilot-saved:";
+const pendingCopilotSaves = new Map();
+
+async function postCopilotSaved(id, fields, fetch, browser, pending) {
+  const posted = await send(fetch, browser, `/api/browser/copilot/${id}/saved`, { fields });
+  const key = `${COPILOT_SAVED_PREFIX}${id}`;
+  if (!posted || posted.status >= 500) {
+    pending.set(id, fields);
+    await browser.storage.local.set({ [key]: fields }).catch(() => {}); // kept in memory meanwhile
+  } else {
+    pending.delete(id); // taken, or refused (gone, sent, invalid): never posted again
+    await browser.storage.local.remove(key).catch(() => {});
+  }
+}
+
+export async function copilotSaved(
+  tabId, fields, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks, pending = pendingCopilotSaves,
+) {
+  const entry = Array.isArray(fields) && fields.length ? await readingEntry(tabId, browser, known) : null;
+  if (entry) await postCopilotSaved(entry.applicationId, fields, fetch, browser, pending);
+}
+
+// Each minute: post again the saves ApplAI did not take, then read each copilot tab ready for the
+// candidate and save its fields. A read that fails or takes over 2 s saves nothing.
+export async function saveEdits(
+  fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks, pending = pendingCopilotSaves,
+) {
+  let stored = {};
+  try { stored = (await browser.storage.local.get(null)) ?? {}; } catch { /* retry memory entries */ }
+  const retries = new Map(pending);
+  for (const [key, fields] of Object.entries(stored)) {
+    const id = key.startsWith(COPILOT_SAVED_PREFIX) ? Number(key.slice(COPILOT_SAVED_PREFIX.length)) : NaN;
+    if (Number.isInteger(id) && Array.isArray(fields) && !retries.has(id)) retries.set(id, fields);
+  }
+  for (const [id, fields] of retries) await postCopilotSaved(id, fields, fetch, browser, pending);
+  let tabs;
+  try { tabs = Object.entries(await lockedTabs(browser, known)); } catch { return; }
+  for (const [tabId, raw] of tabs) {
+    const entry = lockEntry(raw);
+    if (!entry?.reads) continue;
+    try {
+      const tab = await browser.tabs.get(Number(tabId));
+      const fields = tab?.status === "complete" ? await shownFields(tab, browser, wait) : null;
+      if (fields?.length) await postCopilotSaved(entry.applicationId, fields, fetch, browser, pending);
+    } catch { /* the tab is gone: nothing to save */ }
+  }
 }
 
 async function postCopilotSend(id, report, fetch, browser, pending) {
@@ -551,19 +604,24 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  const ALL = [readPages, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
+  // The candidate's edits are saved first: a long read of pages never makes them wait a minute more.
+  const ALL = [saveEdits, readPages, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake asks for the send lock's tabs, which starts the
   // form_filler at once (#598), and never a send; the reload
   // reloads the extension from its folder (Relancer, on ApplAI's services), which sends nothing.
-  // lock.js's messages (applai-lock, applai-copilot-fields, applai-copilot-send) come from this
+  // lock.js's messages (applai-lock, applai-copilot-fields, -saved, -send) come from this
   // extension's own content script in a tab.
   chrome.runtime.onMessage.addListener((message, sender, answer) => {
     if (!message || typeof message !== "object") return;
     const ownTab = sender?.id === chrome.runtime.id && sender.tab?.id !== undefined;
     if (message.type === COPILOT_FIELDS) {
       if (ownTab) copilotFields(sender.tab.id, message.fields, globalThis.fetch, chrome);
+      return;
+    }
+    if (message.type === COPILOT_SAVED) {
+      if (ownTab) copilotSaved(sender.tab.id, message.fields, globalThis.fetch, chrome);
       return;
     }
     if (message.type === COPILOT_SEND) {

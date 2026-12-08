@@ -41,7 +41,7 @@ from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.browser import MAX_TEXT, form_filled
 from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.chrome import STATE, UPLOADS, hook_settings
-from applai.filling import FillingError, choice_fields, file_path, offer_known, picks
+from applai.filling import FillingError, choice_fields, file_path, offer_known, picks, with_saved
 from applai.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.models import AgentRun, Application, Offer
 from applai.profile import load_profile
@@ -148,6 +148,7 @@ def _fill(
         if application.copilot_at is not None and application.copilot_tab_id is None:
             return False  # copilot tab closed: never open a new tab
         plan, fields = application.fill_plan or [], application.fields_to_fill
+        saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
     choices = choice_fields(fields)
@@ -163,7 +164,8 @@ def _fill(
             )  # fmt: skip
             copies = directory.absolute() / UPLOADS  # the CLI may read them, and nothing else
             paths = {slot: str(copies / n) for slot, (_, n) in uploads.items()}
-            spec = _spec(form_url, offer_url, fields, plan, paths, choosing, list(texts),
+            sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
+            spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
             result = runner.run_in_chrome(spec, settings, readable=[copies] if uploads else [],
                                           database=engine, offer_id=offer.id,
@@ -190,8 +192,9 @@ def _fill(
             if reported is None and screenshot is not None and locked:
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
-                application.filled_fields = [f for f in result.output["fields"]
-                                             if f["field"] < len(fields)]  # fmt: skip
+                application.filled_fields = [  # the draft stays the send's baseline (_drafted)
+                    _drafted(f, overridden) for f in result.output["fields"]
+                    if f["field"] < len(fields)]  # fmt: skip
                 chosen = [(i, result.output["choices"][str(i)]) for i in choices]
                 application.fill_choices = [  # what each rests on, with its text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
@@ -293,6 +296,15 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
     """The schema of an object with exactly these properties."""
     return {"type": "object", "properties": properties, "required": list(properties),
             "additionalProperties": False}  # fmt: skip
+
+
+def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> dict[str, Any]:
+    """A field the run filled with the candidate's saved text, as drafted: what the send compares
+    the page with, so an edit kept across a retry is still a correction."""
+    drafted, saved = overridden.get(filled["field"], (None, None))
+    return (
+        {**filled, "value": drafted} if drafted is not None and filled["value"] == saved else filled
+    )
 
 
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:

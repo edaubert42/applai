@@ -591,6 +591,13 @@ def copilot_fields(application_id: int, body: browser.FieldsRead, session: _Sess
     _run_copilot(session, copilot.save_fields, application_id, shown)
 
 
+@api.post("/browser/copilot/{application_id}/saved", status_code=204)
+def copilot_saved(application_id: int, body: browser.FieldsRead, session: _Session) -> None:
+    """Keep the values the extension read in the candidate's tab, for « Réessayer »."""
+    shown = [f.model_dump() for f in body.fields]
+    _run_copilot(session, copilot.save_edits, application_id, shown)
+
+
 @api.post("/browser/copilot/{application_id}/sent", status_code=204)
 @api.post("/browser/copilot/{application_id}/sent-by-hand", status_code=204)
 def copilot_sent(
@@ -1295,7 +1302,7 @@ class SameOriginWrites:
 _SEND_PATHS = re.compile(
     r"/api/applications/[^/]+/(authorize-send|validate-and-authorize|sent|sent-outside)"
     r"|/api/browser/sends(/.*)?"
-    r"|/api/browser/copilot/[^/]+/(fields|sent|unconfirmed|sent-by-hand|by-hand)"
+    r"|/api/browser/copilot/[^/]+/(fields|saved|sent|unconfirmed|sent-by-hand|by-hand)"
 )
 
 
