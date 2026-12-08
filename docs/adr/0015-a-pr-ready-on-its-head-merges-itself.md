@@ -15,4 +15,4 @@ The merge is a job without a model (`agent-merge.yml`, `tools/auto_merge.py`). I
 
 - The owner creates the token (this repository, Contents and Pull requests: read and write, with an expiry date) and saves it as `MERGE_TOKEN` in the `merge` environment. Until then, nothing merges itself.
 - A merge as the owner starts agent-unblock and agent-learner like a merge by hand.
-- A `Fix CI:` commit or a merge of `main` after a ready verdict gets no new verdict (the reviewer skips it), so that pull request waits for the owner.
+- A `Fix CI:` commit or a merge of `main` gets a new verdict on the new head, like any push (issue #714), so it can merge itself too. A `changes needed` on a `Fix CI:` commit counts toward the 3 failed reviews.

@@ -234,7 +234,7 @@ def _commit(repo: Path, subject: str, name: str = "watch.py") -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-def test_only_ci_repairs_and_merges_of_main_since_the_verdict_are_no_push(
+def test_ci_repairs_and_merges_of_main_since_the_verdict_are_a_push_to_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _git(tmp_path, "init", "-q", "-b", "main")
@@ -254,12 +254,7 @@ def test_only_ci_repairs_and_merges_of_main_since_the_verdict_are_no_push(
     runs.append(_run(502, "Agent reviewer", head))
     github = FakeGitHub([_pr(7, head=head)], {7: [_verdict(timedelta(hours=4))]}, {7: runs})
     assert _sweep(github) == 0
-    assert github.started == []
-    pushed = _commit(tmp_path, "Watch: keep offers without a title")
-    github.prs, github.committed[pushed] = [_pr(7, head=pushed)], _ago(HOUR_1_01)
-    github.runs[7].append(_run(503, "Agent reviewer", pushed))
-    assert _sweep(github) == 0
-    assert github.started == [("reviewer", 503)]
+    assert github.started == [("reviewer", 502)]
 
 
 @pytest.mark.parametrize("fail", ["pr list", "/comments?", "actions/runs", "commits/", "rerun"])

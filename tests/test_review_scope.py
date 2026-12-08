@@ -49,20 +49,20 @@ def test_no_new_commit_since_the_review_skips_it(repo: Path):
     assert scope(_head(repo), _head(repo)) == "skip"
 
 
-def test_only_ci_repairs_since_the_review_skip_it(repo: Path):
+def test_only_ci_repairs_since_the_review_get_a_new_verdict(repo: Path):
     reviewed = _head(repo)
     _commit(repo, "watch.py", "Fix CI: sort the imports")
     _commit(repo, "test_watch.py", "Fix CI: format the test")
-    assert scope(reviewed, _head(repo)) == "skip"
+    assert scope(reviewed, _head(repo)) == "delta"
 
 
-def test_merging_main_is_not_a_change_to_review(repo: Path):
+def test_merging_main_gets_a_new_verdict(repo: Path):
     reviewed = _head(repo)
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "other.py", "Offers: another PR merged meanwhile")
     _git(repo, "checkout", "-q", "work")
     _git(repo, "merge", "-q", "--no-ff", "-m", "Merge main", "main")
-    assert scope(reviewed, _head(repo)) == "skip"
+    assert scope(reviewed, _head(repo)) == "delta"
 
 
 @pytest.mark.parametrize("subject", ["Fix review: keep the offer's state", "Watch: go on"])
