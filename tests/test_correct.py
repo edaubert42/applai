@@ -13,6 +13,7 @@ import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -556,11 +557,13 @@ def _drafted_with_letter(engine: Engine) -> tuple[int, int, int]:
     initial = AgentResult(
         output={
             "answers": {"0": [{"text": SIX_YEARS, "facts": ["F1"]}]},
-            "cover_letter": [
-                [{"text": SIX_YEARS, "facts": ["F1"]}],
-                [{"text": FORECAST, "facts": ["F3"]}],
-                [{"text": REDRAFTED, "facts": ["F3"]}],
-            ],
+            "cover_letter": padded(
+                [
+                    [{"text": SIX_YEARS, "facts": ["F1"]}],
+                    [{"text": FORECAST, "facts": ["F3"]}],
+                    [{"text": REDRAFTED, "facts": ["F3"]}],
+                ]
+            ),
         },
         usage=Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600),
     )
@@ -573,11 +576,11 @@ def _drafted_with_letter(engine: Engine) -> tuple[int, int, int]:
 def test_short_route_replaces_cover_letter_within_200_words_and_keeps_greeting_and_sign_off(
     data_dir: Path, engine: Engine
 ):
-    short_paragraphs = [
+    short_paragraphs = padded([
         [{"text": "Votre équipe m'intéresse.", "facts": ["F1"]}],
         [{"text": FORECAST, "facts": ["F3"]}],
         [{"text": "Rencontrons-nous.", "facts": ["F1"]}],
-    ]
+    ], 175)  # fmt: skip
     backend = FakeBackend([_letter_result(short_paragraphs)])
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
@@ -610,7 +613,7 @@ def test_short_route_replaces_cover_letter_within_200_words_and_keeps_greeting_a
 
 
 def test_the_short_letters_label_keeps_the_long_letters_text(data_dir: Path, engine: Engine):
-    short = [[{"text": text, "facts": ["F1"]}] for text in ("Bonjour.", SIX_YEARS, "Merci.")]
+    short = padded([[{"text": t, "facts": ["F1"]}] for t in ("Bonjour.", SIX_YEARS, "Merci.")], 175)
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(FakeBackend([_letter_result(short)])),
                   ms_client_id=None)  # fmt: skip
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
@@ -625,27 +628,38 @@ def test_the_short_letters_label_keeps_the_long_letters_text(data_dir: Path, eng
     assert (label.note, label.answer_id, label.rejected_text) == ("short", letter_id, long_letter)
 
 
-def test_short_letter_over_200_words_is_refused_and_earlier_letter_stays(
-    data_dir: Path, engine: Engine
+@pytest.mark.parametrize(
+    ("words", "paragraphs", "problem"),
+    [(67, 3, "201 words, not 150 to 200"), (49, 3, "147 words, not 150 to 200"),
+     (88, 2, "2 paragraphs, not 3")],
+    ids=["201-words", "147-words", "2-paragraphs"],
+)  # fmt: skip
+def test_a_short_letter_not_in_3_paragraphs_of_150_to_200_words_is_refused_and_earlier_stays(
+    data_dir: Path, engine: Engine, words: int, paragraphs: int, problem: str
 ):
-    too_long = " ".join(["mot"] * 67)  # 67 * 3 = 201 words
-    long_paragraphs = [[{"text": too_long, "facts": ["F1"]}] for _ in range(3)]
-    backend = FakeBackend([_letter_result(long_paragraphs)])
+    refused = [[{"text": " ".join(["mot"] * words), "facts": ["F1"]}]] * paragraphs
+    short = padded([[{"text": "Bonjour.", "facts": ["F1"]}]] * 3, 175)
+    backend = FakeBackend([_letter_result(refused), _letter_result(short), _supported(3)])
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, _, letter_id = _drafted_with_letter(engine)
     before = _answer(engine, letter_id)
+    url = f"/api/applications/{application_id}/draft/{letter_id}/short"
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        res = client.post(f"/api/applications/{application_id}/draft/{letter_id}/short")
+        res = client.post(url)
+        after = _answer(engine, letter_id)
+        retried = client.post(url)
 
     assert res.status_code == 502
-    assert "200" in res.json()["detail"]
-    after = _answer(engine, letter_id)
+    assert res.json()["detail"] == f"Drafting refused: the cover letter has {problem}."
     assert (after.text, after.status, after.edited_text) == (
         before.text, before.status, before.edited_text,
     )  # fmt: skip
-    assert _labels(engine) == []
+    with Session(engine) as session:
+        outcomes = session.scalars(select(AgentRun.outcome).where(AgentRun.agent == "drafting"))
+        assert list(outcomes)[-2:] == ["letter_structure", "ok"]
+    assert retried.status_code == 200 and [label.note for label in _labels(engine)] == ["short"]
 
 
 @contextmanager
@@ -806,9 +820,9 @@ def test_instruction_alone_rewrites_every_text_including_cover_letter(
     data_dir: Path, engine: Engine
 ):
     app_id, q_id, letter_id = _drafted_with_letter(engine)
-    letter = _letter_result([[{"text": FORECAST, "facts": ["F3"]}],
-                             [{"text": REDRAFTED, "facts": ["F3"]}],
-                             [{"text": SIX_YEARS, "facts": ["F1"]}]])  # fmt: skip
+    letter = _letter_result(padded([[{"text": FORECAST, "facts": ["F3"]}],
+                                    [{"text": REDRAFTED, "facts": ["F3"]}],
+                                    [{"text": SIX_YEARS, "facts": ["F1"]}]]))  # fmt: skip
     backend = FakeBackend([_result({"0": [{"text": FORECAST, "facts": ["F3"]}]}), _supported(),
                            letter, _supported(3)])  # fmt: skip
 

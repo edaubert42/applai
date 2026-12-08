@@ -569,7 +569,7 @@ def letter_problem(
 ) -> str | None:
     """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
     paragraphs, of words words in all, from and to."""
-    if (paragraphs := len({s["paragraph"] for s in letter})) != LETTER_PARAGRAPHS:
+    if (paragraphs := len({s.get("paragraph", 0) for s in letter})) != LETTER_PARAGRAPHS:
         return f"the cover letter has {paragraphs} paragraphs, not {LETTER_PARAGRAPHS}"
     low, high = words
     if not low <= (count := len(rendered(letter).split())) <= high:

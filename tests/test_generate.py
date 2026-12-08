@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from letters import padded
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -42,7 +43,7 @@ JUDGED = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tok
 
 
 def _letter(*texts: str, fact: str = "F1") -> AgentResult:
-    paragraphs = [[{"text": text, "facts": [fact]}] for text in texts]
+    paragraphs = padded([[{"text": text, "facts": [fact]}] for text in texts])
     return AgentResult(output={"answers": {}, "cover_letter": paragraphs}, usage=DRAFTED)
 
 
