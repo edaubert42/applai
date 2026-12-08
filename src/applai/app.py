@@ -188,8 +188,7 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
 
 
 class ByHandRequest(NewOffer):
-    """An offer's URL, and its title, company and text when its page cannot be read: all three
-    or none."""
+    """An offer's URL, with its title, company and text when its page cannot be read."""
 
     title: str | None = Field(None, min_length=1, max_length=300)
     company: str | None = Field(None, min_length=1, max_length=200)
@@ -209,7 +208,7 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
     when the offer already has an application, naming it."""
     s = request.app.state
     watch: Watch | None = s.watch
-    pasted = None if body.text is None else by_hand.Pasted.model_validate(body.model_dump())
+    pasted = (body.title or "", body.company or "", body.text) if body.text else None
     try:
         added = by_hand.add(session, LOCAL_USER_ID, body.url, pasted, s.data_dir,
                             watch and watch.http, browser.utc(s.clock()))  # fmt: skip

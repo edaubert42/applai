@@ -2,15 +2,11 @@
 themselves, ApplAI only generating its texts.
 
 add() finds the offer by its exact URL, as POST /api/offers does, or adds it, origin manual. An
-offer still new is described at once: from its page (applai.details.describe_offer), or from the
-title, company and text the candidate pasted; a page read only by the extension or by LinkedIn's
-reader is not fetched, its text is asked for. The candidate's click then accepts the offer, with
-no triage and no label, and its application is marked by hand (by_hand_at) in the same
-transaction. An offer that already has an application is refused, naming it.
-
-No agent runs on a by-hand application: no form capture, Drafting, filling, Review, copilot, nor
-the supervisor; each entry point refuses it or skips it. The candidate applies outside ApplAI and
-records the send (applai.validation.mark_sent_outside); nothing is sent (ADR 0003).
+offer still new is described at once, from its page (applai.details.describe_offer) or from the
+text pasted; a page read only by the extension or LinkedIn's reader asks for its text. The offer
+is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
+No agent runs on it: each agent's entry point refuses it or skips it. The candidate applies
+outside ApplAI and records the send (applai.validation.mark_sent_outside; ADR 0003).
 """
 
 from datetime import datetime
@@ -33,14 +29,6 @@ UNREADABLE = (
     "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
 )
-
-
-class Pasted(BaseModel):
-    """What the candidate pastes when the offer's page cannot be read."""
-
-    title: str
-    company: str
-    text: str
 
 
 class Added(BaseModel):
@@ -72,15 +60,15 @@ def add(
     session: Session,
     user_id: int,
     url: str,
-    pasted: Pasted | None,
+    pasted: tuple[str, str, str] | None,
     data_dir: Path,
     http: httpx2.Client | None,
     now: datetime,
 ) -> Added:
-    """Add the by-hand application of the offer at url. Writes in the caller's session and does
-    not commit. Raises Unreadable, Taken, the orchestrator's
-    TransitionError, or IntegrityError when the same URL was added meanwhile; then the caller
-    rolls back and nothing is kept. No database write happens before the page is read."""
+    """Add the by-hand application of the offer at url; pasted: its title, company and text.
+    Writes in the caller's session and does not commit. Raises Unreadable, Taken, the
+    orchestrator's TransitionError, or IntegrityError when the same URL was added meanwhile;
+    then the caller rolls back and nothing is kept. Nothing is written before the page is read."""
     offer = session.scalar(select(Offer).where(Offer.user_id == user_id, Offer.url == url))
     if offer is not None:
         application = session.scalar(select(Application).where(Application.offer_id == offer.id))
@@ -91,8 +79,7 @@ def add(
         session.add(offer)
     if offer.state in (None, OfferState.NEW):  # None: not yet inserted, new by default
         if pasted is not None:
-            offer.title, offer.company = pasted.title, pasted.company
-            offer.description = pasted.text
+            offer.title, offer.company, offer.description = pasted
         elif http is None or on_linkedin(url) or read_by_extension(url):
             raise Unreadable(url)
         else:

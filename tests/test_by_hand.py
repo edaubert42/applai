@@ -32,23 +32,14 @@ NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 URL = "https://jobs.example.org/pivoine-analytics/data-engineer"
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
 POSTING = {
-    "@context": "https://schema.org",
-    "@type": "JobPosting",
-    "title": "Data engineer H/F",
+    "@type": "JobPosting", "title": "Data engineer H/F",
     "description": "<p>Pivoine Analytics aide les bibliothèques à prêter mieux.</p>",
     "hiringOrganization": {"@type": "Organization", "name": "Pivoine Analytics"},
-}
+}  # fmt: skip
 PAGE = f'<html><script type="application/ld+json">{json.dumps(POSTING)}</script></html>'
-SIGN_IN = (
-    "<html><head><title>Connexion</title></head><body><main><h1>Se connecter</h1>"
-    "<form><input type='email' name='login'><input type='password' name='pass'>"
-    "<button>Connexion</button></form></main></body></html>"
-)
-PASTED = {
-    "title": "Stage - Data engineer (H/F)",
-    "company": "Pivoine Analytics",
-    "text": "You will build the data pipelines of our libraries, with your team and for them.",
-}
+SIGN_IN = "<main><h1>Se connecter</h1><form><input type='password'><button>OK</button></form>"
+PASTED = {"title": "Stage - Data engineer (H/F)", "company": "Pivoine Analytics",
+          "text": "You will build the data pipelines of our libraries, with your team"}  # fmt: skip
 
 type Serve = Callable[[httpx2.Request], httpx2.Response]
 
@@ -91,20 +82,14 @@ def _count(engine: Engine, model: type[Any]) -> int:
         return session.scalar(select(func.count()).select_from(model)) or 0
 
 
-def _offer(engine: Engine, url: str, state: str, application: str | None = None) -> list[int]:
-    """The fictional Pivoine Analytics' offer at url, described, and its application's id."""
-    with Session(engine) as session, session.begin():
-        about = "Pivoine Analytics aide les bibliothèques."
+def _offer(engine: Engine, url: str, state: str) -> Offer:
+    """The fictional Pivoine Analytics' offer at url, described."""
+    with Session(engine, expire_on_commit=False) as session, session.begin():
         offer = Offer(user_id=1, url=url, title="Data engineer", company="Pivoine Analytics",
-                      description=about, state=state)  # fmt: skip
+                      description="Pivoine Analytics aide les bibliothèques.",
+                      state=state)  # fmt: skip
         session.add(offer)
-        session.flush()
-        if application is None:
-            return [offer.id]
-        row = Application(user_id=1, offer_id=offer.id, state=application)
-        session.add(row)
-        session.flush()
-        return [offer.id, row.id]
+        return offer
 
 
 def _application(engine: Engine) -> Application:
@@ -174,21 +159,22 @@ def test_a_page_that_cannot_be_read_asks_for_its_text_then_the_text_adds_it_once
 def test_an_offer_with_an_application_answers_409_naming_it_and_one_without_becomes_by_hand(
     tmp_path: Path, engine: Engine
 ):
-    taken, application_id = _offer(engine, URL, "accepted", application="drafted")
-    [known] = _offer(engine, JOBTEASER, "triaged")
+    taken, known = _offer(engine, URL, "accepted"), _offer(engine, JOBTEASER, "triaged")
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        drafted = Application(user_id=1, offer_id=taken.id, state="drafted")
+        session.add(drafted)
 
     with _client(tmp_path, FakeBackend([]), _pages({})) as client:  # no page is read
         refused = _by_hand(client)
         added = _by_hand(client, JOBTEASER)
 
     assert (refused.status_code, refused.json()["detail"]) == (409, {"taken": {
-        "offer_id": taken, "application_id": application_id, "state": "drafted",
+        "offer_id": taken.id, "application_id": drafted.id, "state": "drafted",
         "title": "Data engineer", "company": "Pivoine Analytics"}})  # fmt: skip
     assert added.status_code == 201
     with Session(engine) as session:
-        taken_state = session.get_one(Application, application_id).state
-        mine = session.scalars(select(Application).where(Application.offer_id == known)).one()
-    assert taken_state == "drafted"
+        mine = session.scalars(select(Application).where(Application.offer_id == known.id)).one()
+        assert session.get_one(Application, drafted.id).by_hand_at is None
     assert mine.by_hand_at == NOON.replace(tzinfo=None)
     assert (_count(engine, Offer), _count(engine, Application)) == (2, 2)
 
