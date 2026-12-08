@@ -356,6 +356,31 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
     assert "Français · Photo auto" in done["sub"]
 
 
+@pytest.mark.parametrize(
+    ("plan", "steps", "said"),
+    [([], ["done", "done", "error", "waiting"], True),
+     ([{"field": 0, "value": "Jeanne"}, {"field": 1, "value": "Lyon"}],
+      ["done", "done", "done", "done"], False)],
+)  # fmt: skip
+def test_a_fill_that_typed_nothing_is_said_and_the_remplissage_step_is_an_error(
+    engine: Engine, data_dir: Path, plan: list[dict[str, Any]], steps: list[str], said: bool
+):
+    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    _set(engine, application_id, fill_plan=plan)
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        shown = _steps(page)
+        return {"steps": [s for _, s in shown], "body": page.locator("body").inner_text()}
+
+    with _client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["steps"] == steps
+    assert ("Rien n'a été rempli" in done["body"]) is said
+    assert ("remplis-le à la main" in done["body"]) is said
+    assert "Le remplissage a échoué" not in done["body"]
+
+
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
     engine: Engine, data_dir: Path, action: str

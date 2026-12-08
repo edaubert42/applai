@@ -256,6 +256,26 @@ def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     assert backend.specs == []  # no reading nor drafting started again
 
 
+@pytest.mark.parametrize(
+    ("state", "plan", "filled"),
+    [("answers_checked", None, None), ("filled", [], 0),
+     ("filled", [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "value": "Lyon"}], 2)],
+)  # fmt: skip
+def test_the_status_counts_the_actions_of_the_fill_plan_null_before_it_is_planned(
+    tmp_path: Path, engine: Engine, state: str, plan: list[dict[str, Any]] | None,
+    filled: int | None,
+):  # fmt: skip
+    offer_id = _offer(engine, URL, "accepted", state)
+    with Session(engine) as session, session.begin():
+        session.scalars(select(Application)).one().fill_plan = plan
+
+    with _client(tmp_path, Chrome()) as client:
+        status = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION)
+
+    assert status.status_code == 200
+    assert (status.json()["offer_id"], status.json()["filled"]) == (offer_id, filled)
+
+
 def test_another_language_on_an_application_in_progress_is_refused_and_changes_nothing(
     tmp_path: Path, engine: Engine
 ):
