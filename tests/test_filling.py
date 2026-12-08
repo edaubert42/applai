@@ -11,6 +11,7 @@ import httpx2
 import pytest
 from demo_profile import profile_without_cv_sources, write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -162,8 +163,9 @@ def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
     profile = load_profile(data_dir)
     application_id = _application(engine, [_field("Lettre de motivation", "textarea")],
                                   state="form_captured")  # fmt: skip
-    paragraphs = [[{"text": LETTER, "facts": ["F1"]}], [{"text": ANSWER, "facts": ["F3"]}],
-                  [{"text": "Je serais heureuse d'en parler.", "facts": ["F1"]}]]  # fmt: skip
+    paragraphs = padded([[{"text": LETTER, "facts": ["F1"]}], [{"text": ANSWER, "facts": ["F3"]}],
+                         [{"text": "Je serais ravie d'en parler.", "facts": ["F1"]}]])  # fmt: skip
+    talk = paragraphs[2][0]["text"]  # followed by its filler words
     judged = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
                          usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
     drafted = AgentResult(output={"answers": {}, "cover_letter": paragraphs},
@@ -176,7 +178,7 @@ def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
 
     plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
 
-    body = f"{LETTER}\n\n{ANSWER}\n\nJe serais heureuse d'en parler."
+    body = f"{LETTER}\n\n{ANSWER}\n\n{talk}"
     assert _planned(engine, application_id) == {
         0: ("fill", f"Madame, Monsieur,\n\n{body}\n\nCordialement,\nJeanne Dupont"),
     }
@@ -188,7 +190,7 @@ def test_a_letter_asked_as_a_textarea_and_as_a_file_is_attached_and_the_textarea
     profile = load_profile(data_dir)
     fields = [_field("Lettre de motivation", "textarea"), _field("Lettre de motivation", "file")]
     application_id = _application(engine, fields, state="form_captured")
-    paragraphs = [[{"text": LETTER, "facts": ["F1"]}]] * 3
+    paragraphs = padded([[{"text": LETTER, "facts": ["F1"]}]] * 3)
     judged = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
                          usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
     drafted = AgentResult(output={"answers": {}, "cover_letter": paragraphs},

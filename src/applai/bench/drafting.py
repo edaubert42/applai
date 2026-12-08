@@ -4,14 +4,15 @@ bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
 refuses its citation (applai.drafting.citation_problem), and an answer misses its form when a
 short field gets more than a short value (is_short_title), a message is too long, cites too
-many facts or does not name the company, or a letter does not name it (form_mismatch): the
-bench fails when any is. An offer case may give the candidate's past edits, as Drafting
-receives them, and questions whose answer must then be a short title: the bench fails when
-one is not. A judge case lists sentences citing facts, each labeled supported or unsupported
-by a human; the judge reads each case RUNS times, as it reads one application, and the bench
-fails when Cohen's kappa between its verdicts and the labels is under KAPPA_THRESHOLD. A failed
-Drafting run (its schema refuses an uncited sentence) fails the bench; a failed judge run
-counts as verdicts against every label of its case.
+many facts or does not name the company, or a letter does not name it or is not in 3
+paragraphs of 200 to 250 words (form_mismatch): the bench fails when any is. A letter is
+drafted with the demo candidate's base letter, as Drafting receives it. An offer case may give
+the candidate's past edits, as Drafting receives them, and questions whose answer must then be
+a short title: the bench fails when one is not. A judge case lists sentences citing facts, each
+labeled supported or unsupported by a human; the judge reads each case RUNS times, as it reads
+one application, and the bench fails when Cohen's kappa between its verdicts and the labels is
+under KAPPA_THRESHOLD. A failed Drafting run (its schema refuses an uncited sentence) fails the
+bench; a failed judge run counts as verdicts against every label of its case.
 """
 
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ from applai.drafting import (
     drafted_fields,
     drafting_spec,
     is_message,
+    letter_problem,
     paragraphed,
     rendered,
 )
@@ -210,11 +212,11 @@ def form_mismatch(
 
     A short value is as short as a title (is_short_title); a message, with its greeting and
     closing line, has at most MESSAGE_WORDS words citing at most MESSAGE_FACTS facts, and names
-    the company; so does a letter.
+    the company; so does a letter, whose body has the structure Drafting checks (letter_problem).
     """
     text, company = answer_text(kind, field, sentences, offer, profile), offer["company"] or ""
     if kind == COVER_LETTER:
-        return not names_company(text, company)
+        return letter_problem(sentences) is not None or not names_company(text, company)
     if field["type"] == "text":
         return not is_short_title(text)
     if is_message(field):
