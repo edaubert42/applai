@@ -335,6 +335,8 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   }
   if (run < (known.written ?? 0)) return; // a later run listed and wrote the locks
   known.written = run;
+  // An overlapping run may have framed the tab since `before` was read: hide it too.
+  for (const entry of shown) entry[4] = Boolean(lockEntry(known.tabs?.[entry[0].id])?.working || entry[4]);
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
   await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
   for (const [tab] of shown) {
