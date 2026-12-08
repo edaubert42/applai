@@ -269,7 +269,7 @@ def test_the_status_of_an_application_copilot_never_took_has_no_choices(
         ("sent", URL, PAGE, 409, "duplicate"),
         ("dropped", URL, PAGE, 409, "Candidature abandonnée le"),
         ("validated", f"{URL}-analyst", PAGE, 409, "used"),  # Brightlake's one place is taken
-        (None, None, NO_COMPANY, 422, "entreprise"),
+        (None, None, NO_COMPANY, 404, "ni offre ni entreprise"),
     ],
 )  # fmt: skip
 def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(

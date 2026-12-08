@@ -130,15 +130,15 @@ def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_b
 
 
 @pytest.mark.parametrize("html", [NO_COMPANY, "<html><body></body></html>"])
-def test_a_page_with_no_company_answers_422_in_french_and_creates_nothing(
+def test_a_page_with_no_company_answers_404_no_offer_in_french_and_creates_nothing(
     tmp_path: Path, engine: Engine, html: str
 ):
     with _client(tmp_path, Chrome()) as client:
         refused = _copilot(client, html=html)
         again = _copilot(client, html=html)
 
-    assert (refused.status_code, again.status_code) == (422, 422)
-    assert "entreprise" in refused.json()["detail"]
+    assert (refused.status_code, again.status_code) == (404, 404)
+    assert "ni offre ni entreprise" in refused.json()["detail"]
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 
 
