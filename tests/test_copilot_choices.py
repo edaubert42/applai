@@ -205,8 +205,61 @@ def test_the_preview_answers_the_pages_language_and_the_cv_languages_and_creates
     assert preview.status_code == 200
     assert preview.json() == {
         "offer_id": None, "application_id": None, "state": None, "offer_language": language,
-        "cv_languages": ["fr", "en"], "refusal": None}  # fmt: skip
+        "cv_languages": ["fr", "en"], "refusal": None, "title": "Data engineer",
+        "company": "Brightlake", "location": None, "contract": None,
+        "work_mode": None}  # fmt: skip
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
+
+
+def test_the_preview_of_a_known_offer_gives_its_own_title_company_and_tags(
+    engine: Engine, data_dir: Path
+):
+    _application(engine, IDENTITY, None, state="created")
+    with Session(engine) as session, session.begin():
+        offer = session.scalars(select(Offer)).one()
+        offer.location, offer.work_mode = "Lyon", "hybrid"
+
+    with _client(data_dir) as client:
+        preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": PAGE})
+
+    card = ("title", "company", "location", "work_mode", "contract")
+    assert {k: preview.json()[k] for k in card} == {
+        "title": "Data engineer", "company": "Brightlake", "location": "Lyon",
+        "work_mode": "hybrid", "contract": "CDI"}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("state", "values", "failed"),
+    [
+        ("created", {}, None),
+        ("created", {"form_agent_error": "timeout"}, "read"),
+        ("form_captured", {"draft_error": "no profile"}, "draft"),
+        ("answers_checked", {"fill_error": "timeout"}, "fill"),
+    ],
+)
+def test_the_status_gives_the_choices_made_and_the_step_that_failed(
+    engine: Engine, data_dir: Path, state: str, values: dict[str, Any], failed: str | None
+):
+    application_id = _application(engine, IDENTITY, "en", "without", state=state)
+    with Session(engine) as session, session.begin():
+        for name, value in values.items():
+            setattr(session.get_one(Application, application_id), name, value)
+
+    with _client(data_dir) as client:
+        status = _status(client).json()
+
+    assert (status["language"], status["photo"], status["failed"]) == ("en", "without", failed)
+
+
+def test_the_status_of_an_application_copilot_never_took_has_no_choices(
+    engine: Engine, data_dir: Path
+):
+    _application(engine, IDENTITY, None, state="created")
+
+    with _client(data_dir) as client:
+        status = _status(client).json()
+
+    assert (status["language"], status["photo"], status["failed"]) == (None, None, None)
 
 
 @pytest.mark.parametrize(

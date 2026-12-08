@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 from applai.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.cv import Lang, offer_language
 from applai.cv_tailoring import UNTAILORED
-from applai.details import PageError, describe_offer, read_page
+from applai.details import Details, PageError, describe_offer, read_page
 from applai.drafting import AnswerStatus
 from applai.filling import CV, Slot, file_path
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
@@ -102,6 +102,11 @@ class Preview(BaseModel):
     offer_language: Lang  # found in the page's text
     cv_languages: list[Lang]
     refusal: Refusal | None
+    title: str | None  # the offer's when known, else the page's
+    company: str | None
+    location: str | None
+    contract: str | None
+    work_mode: str | None
 
 
 class File(BaseModel):
@@ -122,6 +127,9 @@ class Status(BaseModel):
     fill_error: str | None = None
     by_hand: bool = False
     send_read_error: str | None = None
+    language: str | None  # the choices of the click; none: copilot never took it
+    photo: str | None
+    failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
 
 
 class Duplicate(Exception):
@@ -240,6 +248,7 @@ def preview(
         offer_language=offer_language(read.title or "", read.description, ("fr", "en")),
         cv_languages=cv_languages(data_dir),
         refusal=refusal,
+        **_card(offer, read),
     )
 
 
@@ -255,7 +264,27 @@ def status(session: Session, user_id: int, url: str, data_dir: Path) -> Status:
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
                   fill_error=application.fill_error,
                   by_hand=application.copilot_by_hand_at is not None,
-                  send_read_error=application.send_read_error)  # fmt: skip
+                  send_read_error=application.send_read_error,
+                  language=application.copilot_language, photo=application.copilot_photo,
+                  failed=_failed(application))  # fmt: skip
+
+
+def _card(offer: Offer | None, read: Details) -> dict[str, str | None]:
+    """What the window shows of the offer: the known offer's, else what the page says."""
+    source = offer or read
+    return {
+        name: getattr(source, name)
+        for name in ("title", "company", "location", "contract", "work_mode")
+    }
+
+
+def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:
+    """The step of the application's start whose last run failed, the first one."""
+    if application.form_agent_error:
+        return "read"
+    if application.draft_error and application.state == ApplicationState.FORM_CAPTURED:
+        return "draft"
+    return "fill" if application.fill_error else None
 
 
 def _copilot_app(session: Session, user_id: int, application_id: int) -> Application:
