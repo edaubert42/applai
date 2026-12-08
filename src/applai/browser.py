@@ -54,6 +54,11 @@ the lock and clears the failure. Final validation lifts the lock: the tab is no 
 and sends as any other; a validated form the agent is asked to fill again is locked again, in
 its new tab.
 
+Welcome to the Jungle's matches (applai.wttj): while a scan runs, GET /wttj-matches gives their
+first page until the extension answers, with a page's HTML or a failure; each page posted gives
+its new offers and the next page's URL, and a failure or a page with no card is recorded on the
+last scan. The extension reads them again at the next scan.
+
 Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:

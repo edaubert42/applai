@@ -1,4 +1,4 @@
-"""Welcome to the Jungle's matches page, read by the ApplAI extension during a scan: the real app."""
+"""Welcome to the Jungle's matches page, read by the extension during a scan: the real app."""
 
 import threading
 from datetime import UTC
@@ -24,8 +24,9 @@ from applai.wttj import read_matches
 WTTJ = "https://www.welcometothejungle.com"
 MATCHES = f"{WTTJ}/fr/jobs-matches"
 HELD = "https://jobs.example.org/givre-energie/held"  # a page the scan waits on, while it runs
-COMPANIES = ("Ferrolis Givre Pivoine Ardoise Brume Cèdre Dune Écorce Falaise Genêt Houle Iris"
-             " Jade Lagune Mistral Nacre Opale Prisme Quartz Ressac").split()  # fmt: skip
+COMPANIES = ["Ferrolis", "Givre", "Pivoine", "Ardoise", "Brume", "Cèdre", "Dune", "Écorce",
+             "Falaise", "Genêt", "Houle", "Iris", "Jade", "Lagune", "Mistral", "Nacre", "Opale",
+             "Prisme", "Quartz", "Ressac"]  # fmt: skip
 SIGNED_OUT = "<html><body><h1>Parlez-nous de vous</h1><a href='/fr/signin'>Se connecter</a></body>"
 
 
@@ -160,8 +161,10 @@ def test_a_card_already_known_from_linkedin_creates_no_offer(data_dir: Path, app
     assert companies.count("Ferrolis") + companies.count("FERROLIS") == 1
 
 
-@pytest.mark.parametrize(("html", "code"), [(SIGNED_OUT, "wttj_signed_out"),
-                                            ("<html><body>Vos offres</body></html>", "wttj_no_card")])  # fmt: skip
+@pytest.mark.parametrize(
+    ("html", "code"),
+    [(SIGNED_OUT, "wttj_signed_out"), ("<html><body>Vos offres</body></html>", "wttj_no_card")],
+)
 def test_a_page_without_card_records_why_and_the_next_scan_reads_again(
     data_dir: Path, network: Network, app: FastAPI, html: str, code: str
 ):

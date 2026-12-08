@@ -78,6 +78,35 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
   }
 }
 
+// During a scan, ApplAI asks once for Welcome to the Jungle's matches, shown only when signed in.
+// Each page is read in an inactive tab, with the candidate's session, and its HTML posted; ApplAI
+// answers its new offers and the next page. It stops at a page with no new offer, at the last
+// page, after MAX_MATCH_PAGES, or at a page that fails, reported: ApplAI asks again at its next scan.
+const MAX_MATCH_PAGES = 20;
+export async function readMatches(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
+  let url;
+  try {
+    const asked = await applaiFetch(fetch, browser, "/api/browser/wttj-matches");
+    if (!asked.ok) return;
+    ({ url } = await asked.json());
+  } catch {
+    return; // ApplAI is not running
+  }
+  for (let page = 1; page <= MAX_MATCH_PAGES && url && onHosts(url, ["https://*.welcometothejungle.com/*"]); page++) {
+    let html;
+    try {
+      html = await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait));
+    } catch {
+      await send(fetch, browser, "/api/browser/wttj-matches/failure", {});
+      return;
+    }
+    const posted = await send(fetch, browser, "/api/browser/wttj-matches", { page, html });
+    const read = posted?.ok ? await posted.json().catch(() => null) : null;
+    if (!read?.new_offers) return;
+    url = read.next_page;
+  }
+}
+
 // Only a page it fetches, never a tab: these offer pages are not forms.
 function onApplyHost(url) {
   try {
@@ -646,7 +675,7 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  const ALL = [saveEdits, readPages, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
+  const ALL = [saveEdits, readPages, readMatches, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
   // from a page at ApplAI's own origin. The wake asks for the send lock's tabs, which starts the
