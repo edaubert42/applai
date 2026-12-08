@@ -92,6 +92,19 @@ def test_prepare_skips_without_issue_or_target(tmp_path: Path):
     assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
 
 
+def test_prepare_reviews_without_images_when_no_screenshots_run_starts(tmp_path: Path):
+    # A PR outside frontend/ (an extension window) never triggers screenshots.yml.
+    now = [0.0]
+    with _ImageServer({"/t.png": (200, PNG)}) as srv:
+        res = review_target.prepare_target_review(
+            _stub(f"## Target\n![T]({srv.base}/t.png)\n"), 9, "Closes #378", SHA, tmp_path,
+            allowed_hosts=LOCAL, sleep=lambda s: now.__setitem__(0, now[0] + s),
+            monotonic=lambda: now[0], poll_s=15.0, grace_s=30.0,
+        )  # fmt: skip
+    assert res == "none"
+    assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
+
+
 def test_prepare_waits_for_screenshots_and_downloads_both_pngs(tmp_path: Path):
     t_bytes, a_bytes = PNG + b"T", PNG + b"A"
     with _ImageServer({"/t.png": (200, t_bytes), "/a.png": (200, a_bytes)}) as srv:
@@ -143,8 +156,6 @@ def test_prepare_fails_loudly_leaves_no_partial_files_and_retries_safely(tmp_pat
         )
         with pytest.raises(review_target.ReviewTargetError, match="crash"):
             prep(_stub(issue, err))
-        with pytest.raises(review_target.ReviewTargetError, match="no After screenshot"):
-            prep(_stub(issue, ""))
         ok = json.dumps(
             _bot(f"<!-- applai-screenshots -->\n(`{SHA[:7]}`)\n![After]({srv.base}/a.png)")
         )

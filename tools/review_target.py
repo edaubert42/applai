@@ -1,7 +1,8 @@
 """Fetch an issue's ## Target image and a PR's After screenshot for the reviewer agent (#378).
 
 Stdlib-only so agent-reviewer.yml runs it without `uv sync`. Prints `none` when the PR closes
-no issue or the issue has no `## Target` image; else writes `target.png` and `after.png` into
+no issue, the issue has no `## Target` image, or no screenshots run starts (the PR changes
+nothing under frontend/); else writes `target.png` and `after.png` into
 OUT_DIR and prints `ready`.
 
 Usage: python3 tools/review_target.py PR HEAD_SHA OUT_DIR
@@ -173,7 +174,7 @@ def prepare_target_review(
                 break
             raise ReviewTargetError(f"screenshots finished without an After image for `{short}`")
         if state == "none" and elapsed >= grace_s:
-            raise ReviewTargetError(f"issue has ## Target, but no After screenshot for `{short}`")
+            return "none"  # screenshots.yml runs only on frontend/ changes
         if elapsed >= timeout_s:
             raise ReviewTargetError(f"timed out waiting for After screenshot on `{short}`")
         sleep(poll_s)

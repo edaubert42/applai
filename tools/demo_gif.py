@@ -152,7 +152,7 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             shot(page, "2 · L\u2019offre en bref, ses + et ses \u2212, puis vous décidez", 6)
             page.get_by_role("button", name="Candidatures").click()
             back = page.get_by_role("button", name="Retour")
-            waiting = page.get_by_role("heading", name=re.compile("En attente de vous"))
+            waiting = page.get_by_role("heading", name=re.compile("^En cours"))
             waiting.or_(back).first.wait_for()
             if back.is_visible():  # the demo may land on a trace
                 back.click()
