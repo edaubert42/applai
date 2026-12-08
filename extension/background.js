@@ -143,12 +143,14 @@ function onApplyHost(url) {
   }
 }
 
-// Whether a fetch was redirected to another host or path than the offer's.
+// Whether a fetch was redirected to another host or path than the offer's; JobTeaser adds a slug to its path.
 function leftTheOffer(page, url) {
   if (!page.redirected) return false;
   try {
     const [to, from] = [new URL(page.url), new URL(url)];
-    return to.host !== from.host || to.pathname.replace(/\/$/, "") !== from.pathname.replace(/\/$/, "");
+    const [path, base] = [to.pathname.replace(/\/$/, ""), from.pathname.replace(/\/$/, "")];
+    // The same path, or the offer's with a slug added: "/job-offers/12" is not "/job-offers/123-x", and the root is no prefix.
+    return to.host !== from.host || !(path === base || (base !== "" && path.startsWith(base) && /^[-/]/.test(path.slice(base.length))));
   } catch {
     return true; // no readable final URL: do not trust the page
   }

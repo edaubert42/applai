@@ -120,12 +120,12 @@ test("it fetches a JobTeaser offer page once with the browser's session and repo
 const SIGN_IN = "https://www.jobteaser.com/fr/users/sign_in";
 
 // A fetch answering 200 with this final URL: a Response's url and redirected are read-only, so a plain object.
-async function readRedirected(finalUrl, redirected = true) {
+async function readRedirected(finalUrl, redirected = true, offer = OFFER) {
   const calls = [];
   await readPages(async (url, options) => {
     calls.push([url, options]);
-    if (url === `${APPLAI}/api/browser/pages`) return Response.json([{ offer_id: 7, url: OFFER }]);
-    if (url !== OFFER) return new Response(null, { status: 204 });
+    if (url === `${APPLAI}/api/browser/pages`) return Response.json([{ offer_id: 7, url: offer }]);
+    if (url !== offer) return new Response(null, { status: 204 });
     return { ok: true, status: 200, redirected, url: finalUrl, text: async () => "<html>Connexion</html>" };
   });
   return calls;
@@ -139,6 +139,20 @@ test("a page redirected outside the offer's host or path is a failure, never its
   ]);
   const elsewhere = await readRedirected("https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/9-other");
   assert.equal(elsewhere[2][0], `${APPLAI}/api/browser/pages/7/failure`);
+});
+
+test("a page redirected to its own path with a slug added is the offer's HTML", async () => {
+  const slugged = await readRedirected(`${OFFER}-paris-stage`);
+  assert.equal(slugged[2][0], `${APPLAI}/api/browser/pages/7`);
+});
+
+test("a redirect to a longer id, or from a root path to another page, is a failure", async () => {
+  const shortId = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/45";
+  const longer = await readRedirected(`${shortId}21-data-engineer`, true, shortId);
+  assert.equal(longer[2][0], `${APPLAI}/api/browser/pages/7/failure`);
+  const root = "https://ecole-des-tilleuls.jobteaser.com/";
+  const signIn = await readRedirected(SIGN_IN.replace("www.", "ecole-des-tilleuls."), true, root);
+  assert.equal(signIn[2][0], `${APPLAI}/api/browser/pages/7/failure`);
 });
 
 const GOOGLE = "https://www.google.fr/search?q=data+engineer&ibp=htl%3Bjobs";
