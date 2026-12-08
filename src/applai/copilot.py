@@ -136,6 +136,7 @@ class Status(BaseModel):
     application_id: int
     state: str
     files: list[File]  # none before the fill is planned
+    filled: int | None  # the actions of the fill plan; none before it is planned
     send_unconfirmed: bool = False
     fill_error: str | None = None
     by_hand: bool = False
@@ -279,6 +280,7 @@ def status(
         raise Refused(404, NO_APPLICATION)
     return Status(offer_id=application.offer_id, application_id=application.id,
                   state=application.state, files=_files(data_dir, application),
+                  filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
                   fill_error=application.fill_error,
                   by_hand=application.copilot_by_hand_at is not None,

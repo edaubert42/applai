@@ -175,13 +175,18 @@ function refusal(card, detail) {
   show(offerCard(card), h("div", { class: "block refusal" }, h("strong", {}, title), h("p", {}, ...body)), h("p", { class: "note" }, "Aucune candidature créée."));
 }
 
-function stepStates({ state, failed }) {
+// A fill plan with no action: from filled on, nothing was typed.
+const typedNothing = ({ state, filled }) => !ORDER.includes(state) && filled === 0;
+
+function stepStates(status) {
+  const { state, failed } = status;
   const rank = ORDER.includes(state) ? ORDER.indexOf(state) : 4; // filled and later
+  const nothing = typedNothing(status);
   return [
     failed === "read" ? "error" : rank >= 1 ? "done" : "running",
     failed === "draft" ? "error" : rank >= 2 ? "done" : rank === 1 ? "running" : "waiting",
-    failed === "fill" ? "error" : rank >= 4 ? "done" : rank >= 2 ? "running" : "waiting",
-    rank >= 4 ? "done" : "waiting",
+    failed === "fill" || nothing ? "error" : rank >= 4 ? "done" : rank >= 2 ? "running" : "waiting",
+    rank >= 4 && !nothing ? "done" : "waiting",
   ];
 }
 
@@ -210,6 +215,7 @@ function progress(tab, card, first) {
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
       status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : ApplAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "ApplAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
       status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "ApplAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
       sent && h("p", { class: "sent" }, "Envoyée"),
       message && h("p", { class: "note" }, message),
