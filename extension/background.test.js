@@ -141,9 +141,13 @@ test("a page redirected outside the offer's host or path is a failure, never its
   assert.equal(elsewhere[2][0], `${APPLAI}/api/browser/pages/7/failure`);
 });
 
-test("a page redirected to its own path with a slug added is the offer's HTML", async () => {
+test("a page redirected to its own path with a slug added or cut is the offer's HTML", async () => {
   const slugged = await readRedirected(`${OFFER}-paris-stage`);
   assert.equal(slugged[2][0], `${APPLAI}/api/browser/pages/7`);
+  const cut = await readRedirected(OFFER.replace(/-engineer$/, ""));
+  assert.equal(cut[2][0], `${APPLAI}/api/browser/pages/7`);
+  const home = await readRedirected("https://ecole-des-tilleuls.jobteaser.com/fr/");
+  assert.equal(home[2][0], `${APPLAI}/api/browser/pages/7/failure`);
 });
 
 test("a redirect to a longer id, or from a root path to another page, is a failure", async () => {

@@ -143,14 +143,17 @@ function onApplyHost(url) {
   }
 }
 
-// Whether a fetch was redirected to another host or path than the offer's; JobTeaser adds a slug to its path.
+// Whether a fetch was redirected to another host or path than the offer's; JobTeaser adds, or cuts, a slug.
 function leftTheOffer(page, url) {
   if (!page.redirected) return false;
   try {
     const [to, from] = [new URL(page.url), new URL(url)];
     const [path, base] = [to.pathname.replace(/\/$/, ""), from.pathname.replace(/\/$/, "")];
-    // The same path, or the offer's with a slug added: "/job-offers/12" is not "/job-offers/123-x", and the root is no prefix.
-    return to.host !== from.host || !(path === base || (base !== "" && path.startsWith(base) && /^[-/]/.test(path.slice(base.length))));
+    const rest = (long, short) => (short !== "" && long.startsWith(short) ? long.slice(short.length) : null);
+    // The same path, the offer's with a slug added, or with the end of its slug cut ("-x", never "/x": not
+    // a parent page): "/job-offers/12" is not "/job-offers/123-x", and the root is no prefix.
+    const added = /^[-/]/.test(rest(path, base) ?? ""), cut = /^-[^/]*$/.test(rest(base, path) ?? "");
+    return to.host !== from.host || !(path === base || added || cut);
   } catch {
     return true; // no readable final URL: do not trust the page
   }
