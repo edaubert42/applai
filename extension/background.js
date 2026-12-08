@@ -205,9 +205,21 @@ const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestC
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
 // A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them.
 const hostsOf = (hosts) => (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { hosts } : {});
+// Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame;
+// group: the agent's tab group, where the tab is until it is filled.
 const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number"
-    ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts) } : null);
+    ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
+      ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}) }
+    : null);
+const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
+
+// The tab group of a copilot agent's blank tab, which its hook reports; undefined when none.
+async function agentGroup(tabId, browser) {
+  if (typeof tabId !== "number") return undefined;
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  return tab?.groupId >= 0 ? tab.groupId : undefined;
+}
 
 async function lockedTabs(browser, known) {
   return known.tabs ?? (await browser.storage.local.get(LOCKS_KEY))[LOCKS_KEY] ?? {};
@@ -281,6 +293,8 @@ export async function flushCopilotSends(
 // or that a later agent's replaced, stays locked until it closes. ApplAI stopped: nothing changes.
 // Runs may overlap, and one may hang: none waits for another, but a run that listed the locks
 // before a later run wrote them stops there, so it never drops a tab the hook just set.
+// Copilot: the candidate's tab joins the group of the agent's blank tab, and leaves it with
+// tabs.ungroup once filled (send: candidate), its lock kept; it shows the frame while working.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   if (known.starting) await known.starting;
   let listed, before, run;
@@ -295,18 +309,22 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
-  for (const { application_id, tab_id, set, send: sendMode, hosts } of listed) {
+  for (const { application_id, tab_id, set, send: sendMode, hosts, group_tab_id, working } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
     else {
-      locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts) };
-      shown.push([tab, application_id, set]);
+      const was = lockEntry(before[tab_id]), into = await agentGroup(group_tab_id, browser);
+      const group = into ?? (was?.applicationId === application_id ? was.group : undefined);
+      locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts),
+        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }) };
+      shown.push([tab, application_id, set, into, Boolean(was?.working)]);
     }
   }
-  const lifted = [], relock = [];
+  const lifted = [], relock = [], unframe = [];
   for (const [tabId, raw] of Object.entries(before).filter(([id]) => !(id in locked))) {
-    const entry = lockEntry(raw);
-    if (!entry) continue;
+    const { working, ...entry } = lockEntry(raw) ?? {};
+    if (entry.applicationId === undefined) continue;
+    if (working) unframe.push(Number(tabId));
     const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${entry.applicationId}`)
       .then((asked) => (asked.ok ? asked.json() : null)).catch(() => null);
     if (lock?.status === "lifted") lifted.push(Number(tabId));
@@ -333,6 +351,17 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     }
     if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id });
   }
+  const frame = (tabId, func, args) =>
+    browser.scripting.executeScript({ target: { tabId }, func, ...(args ? { args } : {}) }).catch(() => {});
+  for (const [tab, , , into, wasWorking] of shown) {
+    const { reads, working, group } = locked[tab.id];
+    try { // never fatal: only the lock guards the send, wherever the tab is
+      if (reads && group !== undefined && tab.groupId === group) await browser.tabs.ungroup(tab.id); // filled: the lock stays
+      else if (!reads && into !== undefined && tab.groupId !== into) await browser.tabs.group({ groupId: into, tabIds: [tab.id] });
+    } catch { /* the tab or the group is gone */ }
+    if (working) await frame(tab.id, showOverlay, [COPILOT_FRAME]); // again after each load: a new page has none
+    else if (wasWorking) await frame(tab.id, hideOverlay);
+  }
   for (const tabId of relock) {
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["lock.js"] }).catch(() => {});
   }
@@ -340,6 +369,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: unlockPage })
       .catch(() => {}); // the tab is gone, or shows a page lock.js never ran in
   }
+  for (const tabId of unframe) await frame(tabId, hideOverlay);
 }
 
 // Run in every frame of a tab whose lock final validation lifted: lock.js there lets sends through,

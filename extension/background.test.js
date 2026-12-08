@@ -823,17 +823,26 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
     posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]);
     return new Response(null, { status: 204 });
   };
+  const moved = [], tab = (id) => tabs.find((t) => t.id === id);
   const browser = {
     runtime: { getManifest: () => manifest },
-    tabs: { get: async (id) => tabs.find((t) => t.id === id) ?? Promise.reject(new Error(`No tab ${id}`)) },
+    tabs: {
+      get: async (id) => tab(id) ?? Promise.reject(new Error(`No tab ${id}`)),
+      group: async ({ groupId, tabIds }) => {
+        moved.push(["group", groupId, tabIds]);
+        for (const id of tabIds) tab(id).groupId = groupId;
+        return groupId;
+      },
+      ungroup: async (id) => { moved.push(["ungroup", id]); tab(id).groupId = -1; },
+    },
     storage: { local: { get: async (k) => ({ [k]: stored[k] }), set: async (v) => { Object.assign(stored, v); } } },
-    scripting: { executeScript: async ({ target, files, func }) => {
-      ran.push([target, files?.[0] ?? func.name]);
+    scripting: { executeScript: async ({ target, files, func, args }) => {
+      ran.push([target, files?.[0] ?? func.name, ...(args ? [args] : [])]);
       if (!scriptable) throw new Error("Cannot access contents of the page.");
       return [{}];
     } },
   };
-  return { sync: () => syncLocks(fetch, browser, known), posted, ran, stored, known, browser, fetch };
+  return { sync: () => syncLocks(fetch, browser, known), posted, ran, moved, stored, known, browser, fetch };
 }
 
 const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
@@ -1020,6 +1029,63 @@ test("a tab whose URL changes is checked against its lock's hosts; its loading s
     await worker.settle();
     assert.deepEqual(worker.asked, ["/api/browser/locks/3/failure"]);
   } finally { worker.done(); }
+});
+
+// Copilot (#628): the agent's tab group has a blank tab, which the hook reports to ApplAI.
+const BLANK = { id: 50, url: "about:blank", status: "complete", groupId: 300 };
+const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
+
+test("a copilot lock's group blank tab: the candidate's tab moves into its group, once; without one, nothing moves", async () => {
+  const known = { tabs: null };
+  const tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }, { id: 8, url: LEVER, status: "complete", groupId: -1 },
+    { id: 9, url: LEVER, status: "complete", groupId: -1 }, BLANK, { id: 51, url: "about:blank", status: "complete", groupId: -1 }];
+  const listed = [{ application_id: 3, tab_id: 7, set: true, group_tab_id: 50 }, { application_id: 4, tab_id: 8, set: true },
+    { application_id: 5, tab_id: 9, set: true, group_tab_id: 51 }, { application_id: 6, tab_id: 10, set: true, group_tab_id: 52 }];
+  const first = locksWith(listed, tabs, { known });
+  await first.sync();
+  const again = locksWith(listed, tabs, { known });
+  await again.sync();
+  assert.deepEqual([first.moved, again.moved], [[["group", 300, [7]]], []]);
+  assert.deepEqual(again.stored["send-locks"][7], { ...LOCKED(3), group: 300 });
+});
+
+test("once filled (send: candidate), the candidate's tab leaves the agent's group with tabs.ungroup, and keeps its lock", async () => {
+  const known = { tabs: null };
+  const tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }, { id: 8, url: LEVER, status: "complete", groupId: 400 }, BLANK];
+  const filling = locksWith([{ application_id: 3, tab_id: 7, set: true, group_tab_id: 50, working: true }], tabs, { known });
+  await filling.sync();
+  tabs.splice(tabs.indexOf(BLANK), 1); // the agent closed the blank tab: the group stays, with the candidate's tab
+  const filled = [{ application_id: 3, tab_id: 7, set: true, send: "candidate", group_tab_id: 50 },
+    { application_id: 4, tab_id: 8, set: true, send: "candidate" }]; // a group of the candidate's own
+  const done = locksWith(filled, tabs, { known });
+  await done.sync();
+  const later = locksWith(filled, tabs, { known });
+  await later.sync();
+  assert.deepEqual([filling.moved, done.moved, later.moved], [[["group", 300, [7]]], [["ungroup", 7]], []]);
+  assert.deepEqual(later.stored["send-locks"], { 7: { ...LOCKED(3, true), group: 300 }, 8: LOCKED(4, true) });
+  assert.deepEqual(done.ran.filter(([, script]) => script !== "hideOverlay"), [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]]);
+  assert.equal(tabs[1].groupId, 400);
+});
+
+test("while an agent works in a copilot tab, the tab shows the frame; it is removed once working turns false or the lock is gone", async () => {
+  const known = { tabs: null };
+  const tabs = [{ id: 7, url: LEVER, status: "complete" }, { id: 8, url: LEVER, status: "complete" }, { id: 9, url: LEVER, status: "complete" }];
+  const frames = (locks) => locks.ran.filter(([, script]) => script.endsWith("Overlay"));
+  const working = locksWith([{ application_id: 3, tab_id: 7, set: true, working: true }, { application_id: 4, tab_id: 8, set: true },
+    { application_id: 5, tab_id: 9, set: true, working: true }], tabs, { known });
+  await working.sync();
+  const show = (tabId) => [{ tabId }, "showOverlay", [COPILOT_FRAME]];
+  assert.deepEqual(frames(working), [show(7), show(9)]);
+  assert.deepEqual(working.stored["send-locks"], { 7: { ...LOCKED(3), working: true }, 8: LOCKED(4), 9: { ...LOCKED(5), working: true } });
+  const ended = locksWith([{ application_id: 3, tab_id: 7, set: true }, { application_id: 4, tab_id: 8, set: true }], tabs,
+    { known, statuses: { 5: "failed" } });
+  await ended.sync();
+  assert.deepEqual(frames(ended), [[{ tabId: 7 }, "hideOverlay"], [{ tabId: 9 }, "hideOverlay"]]);
+  assert.deepEqual(ended.stored["send-locks"], { 7: LOCKED(3), 8: LOCKED(4), 9: LOCKED(5) });
+  const quiet = locksWith([{ application_id: 3, tab_id: 7, set: true }, { application_id: 4, tab_id: 8, set: true }], tabs,
+    { known, statuses: { 5: "failed" } });
+  await quiet.sync();
+  assert.deepEqual(frames(quiet), []);
 });
 
 test("lockAnswer returns reads: true only for copilot candidate-send tabs and handles legacy numeric entries", async () => {
