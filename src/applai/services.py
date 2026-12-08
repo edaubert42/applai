@@ -124,7 +124,9 @@ def _site_health(
     def fail_of(o: Offer) -> datetime | None:
         return (o.page_failed_at or o.detail_failed_at) if ext else o.detail_failed_at
 
-    read_at = max((reads[o.id] for o in offers if o.id in reads), default=None)
+    # A closed check that read the page (no error left) is a read too.
+    checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
+    read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
     offers = [o for o in offers if not offer_removed(o.detail_error)]  # the site's, not ours
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
