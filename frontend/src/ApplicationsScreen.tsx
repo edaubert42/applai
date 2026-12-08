@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type Cause, type DropReason, type Group, type RetryStage, type Row } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import CorrectScreen from "./CorrectScreen";
@@ -313,7 +313,8 @@ function ApplicationRow({
     if (!rect) return;
     setUpward(window.innerHeight - rect.bottom < MENU_MIN_SPACE);
   }
-  useEffect(() => {
+  // A layout effect: the listener is there as soon as the row is, not after a deferred paint.
+  useLayoutEffect(() => {
     const close = (event: MouseEvent) => {
       if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open");
     };
