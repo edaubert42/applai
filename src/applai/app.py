@@ -61,7 +61,7 @@ from applai.drafting import (
     redraft_answer,
     redraft_short_letter,
 )
-from applai.filling import Slot, file_path, plan_in_background
+from applai.filling import LETTER_PREFIX, Slot, cv_name, file_path, plan_in_background
 from applai.models import (
     LOCAL_USER_ID,
     Application,
@@ -804,6 +804,30 @@ def rewrite_answers(
         raise HTTPException(502, str(error)) from None
 
 
+@api.post("/applications/{application_id}/generate")
+def generate_text(
+    application_id: int, body: by_hand.Item, profile: _Profile, request: Request
+) -> correct.Draft:
+    """Generate a by-hand application's letter, or one answer (applai.by_hand): the draft. 409
+    when it is not by hand, was sent, or Drafting runs on it; 502, kept as its draft_error."""
+    watch: Watch | None = request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+    engine = request.app.state.engine
+    try:
+        by_hand.generate(watch.runner, engine, LOCAL_USER_ID, application_id, body, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except by_hand.NotByHand:
+        raise HTTPException(409, by_hand.NOT_BY_HAND) from None
+    except AlreadyRunning:
+        raise HTTPException(409, f"Application {application_id} is being drafted.") from None
+    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
+        raise HTTPException(502, str(error)) from None
+    with Session(engine) as session:
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+
+
 @api.post("/applications/{application_id}/cv/changes/{change_id}")
 def decide_cv_change(
     application_id: int,
@@ -1010,11 +1034,14 @@ def application_screenshot(
 @api.get("/applications/{application_id}/files/{slot}")
 def application_file(
     application_id: int, slot: Slot, session: _Session, request: Request
-) -> FileResponse:
-    """Serve the CV or cover letter PDF attached by an application's fill plan, or 404."""
+) -> Response:
+    """Serve the CV or cover letter PDF attached by an application's fill plan, or 404; a by-hand
+    application's letter is laid out from its last version (applai.by_hand)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
+    if application.by_hand_at is not None and slot == COVER_LETTER:
+        return _by_hand_letter(session, application, request)
     plan = application.fill_plan or []
     if not any(a.get("kind") == "attach" and a.get("value") == slot for a in plan):
         kept = sent_file(request.app.state.data_dir, application_id, slot)
@@ -1030,6 +1057,22 @@ def application_file(
     path, name = found
     kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=kind, filename=name, content_disposition_type="inline")
+
+
+def _by_hand_letter(session: Session, application: Application, request: Request) -> Response:
+    """A by-hand application's letter, dated today: 404 before one is generated, 422 over a page."""
+    try:
+        profile = load_profile(request.app.state.data_dir)
+    except ProfileError as error:  # its message holds no value of the profile
+        raise HTTPException(500, str(error)) from None
+    rendered = by_hand.letter_pdf(session, application, profile, request.app.state.clock().date())
+    if rendered is None:
+        raise HTTPException(404, "No cover_letter file.")
+    if rendered.checks.pages != 1:
+        raise HTTPException(422, f"La lettre fait {rendered.checks.pages} pages : raccourcis-la.")
+    name = cv_name(profile.identity, LETTER_PREFIX)
+    return Response(rendered.pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{name}"'})  # fmt: skip
 
 
 @api.get("/cv")

@@ -5,26 +5,40 @@ add() finds the offer by its exact URL, as POST /api/offers does, or adds it, or
 offer still new is described at once, from its page (applai.details.describe_offer) or from the
 text pasted; a page read only by the extension or LinkedIn's reader asks for its text. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
-No agent runs on it: each agent's entry point refuses it or skips it. The candidate applies
-outside ApplAI and records the send (applai.validation.mark_sent_outside; ADR 0003).
+No agent of the pipeline runs on it: each agent's entry point refuses it or skips it. The
+candidate applies outside ApplAI and records the send (applai.validation.mark_sent_outside;
+ADR 0003).
+
+Until then, generate() drafts its letter or a pasted question's answer, one at a time, with
+Drafting's rules (applai.drafting.draft_items), each a field of its form_fields as no form was
+read; its DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.cv import Lang, offer_language
+from applai import drafting
+from applai.agents import AgentError, AgentRunner
+from applai.correct import NotFound
+from applai.cv import Lang, RenderedCv, offer_language
 from applai.cv_tailoring import headline_problem, without_gender_marker
 from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
-from applai.models import Application, Offer, OfferOrigin, OfferState
+from applai.drafting import COVER_LETTER, DraftingError, drafts_open
+from applai.drafting_judge import judge_answers
+from applai.letter import render_letter
+from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
+from applai.profile import Profile
 
 BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
+NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
+LETTER_LABEL = "Lettre de motivation"  # its field's, a file, as Drafting reads a letter asked so
 UNREADABLE = (
     "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
@@ -98,3 +112,113 @@ def add(
         language=offer_language(offer.title, offer.description, ("fr", "en")),  # as Drafting's
         cv_title=None if headline_problem(cv_title, offer.company) else cv_title,
     )
+
+
+class Item(BaseModel):
+    """What to generate, in the language chosen: the letter, or a question's answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["cover_letter", "question"]
+    language: Lang
+    label: str | None = Field(None, max_length=2000)
+    max_chars: int | None = Field(None, ge=1, le=20_000)
+
+    @model_validator(mode="after")
+    def _what_each_kind_needs(self) -> "Item":
+        self.label = (self.label or "").strip() or None
+        if (self.kind == drafting.QUESTION) != (self.label is not None):
+            raise ValueError("a question, and only a question, has a label")
+        if self.kind == COVER_LETTER and self.max_chars is not None:
+            raise ValueError("only a question has max_chars")
+        return self
+
+
+class NotByHand(Exception):
+    """The application is not by hand, or was sent or dropped: NOT_BY_HAND."""
+
+
+def _with_item(fields: list[dict[str, Any]], item: Item) -> tuple[list[dict[str, Any]], int]:
+    """The fields with the item's, and its index: the letter's or the same question's, or new."""
+    letter = item.kind == COVER_LETTER
+    field: dict[str, Any] = {"label": LETTER_LABEL if letter else item.label,
+                             "type": "file" if letter else "textarea"}  # fmt: skip
+    if item.max_chars is not None:
+        field["max_chars"] = item.max_chars
+    same = (i for i, f in enumerate(fields)
+            if f["type"] == field["type"] and (letter or f["label"] == field["label"]))  # fmt: skip
+    index = next(same, len(fields))
+    return [*fields[:index], field, *fields[index + 1 :]], index
+
+
+def generate(
+    runner: AgentRunner,
+    database: Engine,
+    user_id: int,
+    application_id: int,
+    item: Item,
+    profile: Profile,
+) -> None:
+    """Generate the item of a by-hand application not yet sent, replacing its last version,
+    pending, and keep the language chosen as the application's (copilot_language).
+
+    Under Drafting's lock: AlreadyRunning while Drafting runs on it. Raises NotFound, NotByHand,
+    and any failure (a failed run, a fact it may not cite, a text too long), kept as its
+    draft_error while its previous version, fields and language stay. No session is held open
+    while the agents run."""
+    with runner.lock(drafting.AGENT, application_id=application_id):
+        with Session(database) as session:
+            application = session.get(Application, application_id)
+            if application is None or application.user_id != user_id:
+                raise NotFound(application_id)
+            if application.by_hand_at is None or not drafts_open(application):
+                raise NotByHand(application_id)
+            offer = session.get_one(Offer, application.offer_id)
+            sent = {"title": offer.title, "company": offer.company,
+                    "description": offer.description}  # fmt: skip
+            fields, index = _with_item(application.form_fields or [], item)
+            rules = drafting.prompt_writing_rules(session, user_id)
+            edits = drafting.prompt_edits(session, user_id)
+        letter = item.kind == COVER_LETTER
+        items: tuple[list[int], int | None] = ([], index) if letter else ([index], None)
+        try:
+            [row] = drafting.draft_items(runner, database, offer.id, application_id, sent, fields,
+                                         profile, items, rules, edits, item.language)  # fmt: skip
+        except Exception as error:  # these messages hold no candidate data
+            known = isinstance(error, AgentError | DraftingError)
+            error_text = str(error) if known else type(error).__name__
+            drafting.record_failure(database, application_id, error_text)
+            raise
+        judge_answers(runner, database, offer.id, application_id, [row], profile, fields,
+                      offer.company)  # fmt: skip
+        with Session(database) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            if not drafts_open(application):
+                raise DraftingError(f"Application {application_id} moved while it was generated.")
+            query = select(DraftAnswer).where(DraftAnswer.application_id == application_id,
+                                              DraftAnswer.field_index == index)  # fmt: skip
+            answer = session.scalar(query) or DraftAnswer(
+                user_id=user_id, application_id=application_id, field_index=index)  # fmt: skip
+            for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
+                         "judge_issues"):  # fmt: skip
+                setattr(answer, name, getattr(row, name))
+            answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
+            session.add(answer)
+            application.form_fields, application.copilot_language = fields, item.language
+            application.draft_error = None
+
+
+def letter_pdf(
+    session: Session, application: Application, profile: Profile, day: date
+) -> RenderedCv | None:
+    """Its letter's last version laid out in its language, dated day; none before a letter."""
+    query = select(DraftAnswer).where(DraftAnswer.application_id == application.id,
+                                      DraftAnswer.kind == COVER_LETTER)  # fmt: skip
+    letter = session.scalar(query)
+    if letter is None:
+        return None
+    offer = session.get_one(Offer, application.offer_id)
+    chosen = application.copilot_language
+    lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
+    text = letter.edited_text or letter.text
+    return render_letter(profile.identity, offer.company, offer.title, text, lang, day)

@@ -31,6 +31,7 @@ from applai.drafting import (
 from applai.drafting import (
     AnswerStatus,
     DraftingError,
+    drafts_open,
     gate_page,
     optional,
     redraft_answer,
@@ -402,7 +403,7 @@ def _set_draft_error(
 ) -> None:  # fmt: skip
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if application.state == ApplicationState.DRAFTED:
+        if drafts_open(application):
             application.draft_error = error
             state = {"key": key, "done": sorted(done), "rules_saved": rules_saved}
             application.rewrite_state = state if done or rules_saved else None
@@ -437,7 +438,7 @@ def rewrite(
         key = _rewrite_key(request)
         with Session(database) as session, session.begin():
             application = _application(session, user_id, application_id)
-            if application.state != ApplicationState.DRAFTED:
+            if not drafts_open(application):  # drafted, or by hand (applai.by_hand)
                 raise GateRefused(
                     f"Application {application_id} is {application.state}, not drafted."
                 )
@@ -508,7 +509,7 @@ def rewrite(
             raise DraftingError(message)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
-            if application.state == ApplicationState.DRAFTED:
+            if drafts_open(application):
                 application.draft_error = application.rewrite_state = None
             return draft(session, user_id, application_id, profile)
 

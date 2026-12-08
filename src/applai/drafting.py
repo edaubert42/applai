@@ -63,6 +63,7 @@ DRAFTING_EFFORT: Effort = "high"
 QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 LETTER_TOO_LONG = "letter_too_long"  # the outcome of a run whose letter code refused
+ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its field's max_chars
 LETTER_WORDS = 300  # at most, in the letter's body
 SHORT_LETTER_WORDS = 200  # at most, in a short cover letter's body
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
@@ -167,6 +168,11 @@ language, when given, is the language the candidate chose for this application (
 "en"): write every answer and the cover letter in it, whatever the language of the question
 or of the offer.
 """
+# Added only when a question has a limit, as a by-hand question may (applai.by_hand).
+CHARS_PROMPT = """
+max_chars, when a question has it: its answer's text, sentences joined by a space, is at most
+that many characters.
+"""
 
 
 class DraftingError(Exception):
@@ -236,6 +242,14 @@ def gate_page(session: Session, application: Application) -> range | None:
     return page_range(application.form_fields or [], page)
 
 
+def drafts_open(application: Application) -> bool:
+    """Whether the application's texts may be drafted again: drafted, or by hand and not yet
+    sent nor dropped, as its texts are generated in any state before (applai.by_hand)."""
+    if application.by_hand_at is not None:
+        return application.state not in (ApplicationState.SENT, ApplicationState.DROPPED)
+    return application.state == ApplicationState.DRAFTED
+
+
 def _drafted_on(fields: Fields, page: range | None) -> tuple[list[int], int | None]:
     """drafted_fields of the whole form, or of a page alone, indices counted across pages."""
     if page is None:
@@ -255,13 +269,15 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
 
 
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
-    """A question as Drafting receives it, marked when its field is short or a message. An
-    other textarea's is unmarked, so its input, the demo's recordings' key, stays the same."""
+    """A question as Drafting receives it, marked when its field is short or a message, or has
+    max_chars. An other textarea's is unmarked: its input, the demo's recordings' key, stays."""
     question: dict[str, Any] = {"field": index, "label": field["label"]}
     if field["type"] == "text":
         question["type"] = "text"
     elif is_message(field):
         question["message"] = True
+    if field.get("max_chars"):
+        question["max_chars"] = field["max_chars"]
     return question
 
 
@@ -335,6 +351,8 @@ def drafting_spec(
     if language:
         sent["language"] = language
     prompt = SYSTEM_PROMPT + LANGUAGE_PROMPT if language else SYSTEM_PROMPT
+    if any("max_chars" in question for question in sent["questions"]):
+        prompt += CHARS_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=prompt, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -412,8 +430,8 @@ def _draft_application(
     cv_dir = data_dir if page is None else None  # a later gate's: the CV was decided at the first
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
-        rows = _run(runner, database, offer_id, application_id, sent, fields, profile, page,
-                    rules, edits, language)  # fmt: skip
+        rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
+                           _drafted_on(fields, page), rules, edits, language)  # fmt: skip
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | DraftingError | SettingsError)
         record_failure(database, application_id, str(error) if known else type(error).__name__)
@@ -440,7 +458,7 @@ def _draft_application(
     return rows
 
 
-def _run(
+def draft_items(
     runner: AgentRunner,
     database: Engine,
     offer_id: int,
@@ -448,14 +466,14 @@ def _run(
     offer: dict[str, str | None],
     fields: list[dict[str, Any]],
     profile: Profile,
-    page: range | None,
+    items: tuple[list[int], int | None],
     writing_rules: list[dict[str, str]] | None = None,
     edits: list[dict[str, str]] | None = None,
     language: str | None = None,
 ) -> list[DraftAnswer]:
-    """The answers drafted, not stored yet, of the whole form or of page alone, in the language
-    the candidate chose, if any; none, with no run, for a form with none to draft."""
-    questions, letter = _drafted_on(fields, page)
+    """The answers drafted, not stored yet, of items (questions' indices, the letter's), in the
+    language chosen, if any; none, with no run, for none. Raises DraftingError when refused."""
+    questions, letter = items
     if not questions and letter is None:
         return []
     spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
@@ -482,6 +500,7 @@ def _run(
             continue
         row.kind, row.sentences = texts[i]
         row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language)
+        _check_chars(database, run_id, fields[i], row.text)
         rows.append(row)
     return rows
 
@@ -530,6 +549,13 @@ def _check_length(
     if (words := len(rendered(letter).split())) > max_words:
         problem = f"the cover letter has {words} words, more than {max_words}"
         _refuse(database, run_id, LETTER_TOO_LONG, problem)
+
+
+def _check_chars(database: Engine, run_id: int, field: dict[str, Any], text: str) -> None:
+    """Refuse the run if an answer's text is over its field's max_chars, when it has one."""
+    if (limit := field.get("max_chars")) and len(text) > limit:
+        problem = f"the answer has {len(text)} characters, more than {limit}"
+        _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 
 
 def _refuse(database: Engine, run_id: int, outcome: str, problem: str) -> NoReturn:
@@ -632,8 +658,10 @@ def redraft_answer(
     _check_citations(database, run_id, [sentences], profile)
     if is_letter:
         _check_length(database, run_id, sentences)
-    # judged anew: the old text's warnings go
     kind = COVER_LETTER if is_letter else QUESTION
+    text = answer_text(kind, fields[index], sentences, sent, profile, language)
+    _check_chars(database, run_id, fields[index], text)  # a missing answer's is empty
+    # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
                   sent["company"] or "")  # fmt: skip
@@ -645,11 +673,10 @@ def redraft_answer(
             if require_rejected
             else (answer.text, answer.edited_text, answer.status) != before
         )
-        if changed or application.state != ApplicationState.DRAFTED:
+        if changed or not drafts_open(application):
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
-        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile, language)
-        answer.status, answer.edited_text = AnswerStatus.PENDING, None
+        answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
         if missing is not None:  # no fact answers it still: the candidate writes it
             _missing(answer, missing, fields)
@@ -715,10 +742,11 @@ def redraft_short_letter(
 
 
 def record_failure(database: Engine, application_id: int, error: str) -> None:
-    """Keep why Drafting failed on an application still form_captured."""
+    """Keep why Drafting failed on an application still form_captured, or by hand, not sent."""
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if application.state == ApplicationState.FORM_CAPTURED:
+        by_hand = application.by_hand_at is not None and drafts_open(application)
+        if application.state == ApplicationState.FORM_CAPTURED or by_hand:
             application.draft_error = error
 
 
