@@ -278,9 +278,9 @@ function ApplicationRow({
       ? "resume" // the candidate is through: the reader goes on in its tab
       : row.state === "created" && row.form_agent_error !== null
         ? "capture"
-        : row.state === "form_captured" && (row.draft_error !== null || row.fill_error !== null || formError !== null)
+        : row.state === "form_captured" && (row.draft_error !== null || (cause === "step_failed" && (row.fill_error !== null || formError !== null)))
           ? "draft" // an old fill or page error is no stage of its own here: the next one is drafting
-          : row.state === "answers_checked" && (row.fill_error !== null || formError !== null)
+          : row.state === "answers_checked" && (row.fill_error !== null || (cause === "step_failed" && formError !== null))
             ? "fill"
             : row.state === "filled" && row.review_error !== null
               ? "review"

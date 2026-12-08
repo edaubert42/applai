@@ -1120,6 +1120,14 @@ describe("retrying a stage that failed", () => {
     ]));
   });
 
+  it("offers no Resume that drafts on a sign-in stop of a form_captured row", async () => {
+    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "form_captured", form_url_error: "form_sign_in_needed", cause: { code: "sign_in", count: null } });
+    await openBoard(applicationsRoutes({ in_progress: [row] }));
+    fireEvent.click(rowOf("Agent de quai").getByRole("link", { name: fr["applications.cause.open_tab"] }));
+
+    expect(rowOf("Agent de quai").queryByRole("button", { name: /Réessayer|Reprendre/ })).toBeNull();
+  });
+
   it.each([
     ["fill", "answers_checked", { fill_error: "fill_tab_left" }],
     ["retry-capture", "created", { fill_error: "fill_tab_left", form_agent_error: "form_agent_failed" }],
