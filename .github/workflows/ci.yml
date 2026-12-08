@@ -58,6 +58,10 @@ jobs:
           fi
       - name: Extension version bumped when extension runtime files changed
         run: python3 tools/extension_version.py HEAD^1
+      - name: Agent branches leave the workflows alone
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: python3 tools/agent_workflows.py "$HEAD_REF" HEAD^1
 
   privacy:
     runs-on: ubuntu-latest
