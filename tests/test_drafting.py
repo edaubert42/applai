@@ -714,6 +714,32 @@ def test_after_a_draft_ends_failed_or_drafted_a_new_one_starts(data_dir: Path, e
     assert _get(engine, application_id).state == "drafted"
 
 
+@pytest.mark.parametrize(
+    "stale", [{"fill_error": "fill_not_filled"}, {"form_url_error": "form_page_not_read"}]
+)
+def test_a_draft_retry_forgets_a_fill_or_form_error_left_on_a_form_captured_row(
+    data_dir: Path, engine: Engine, stale: dict[str, str]
+):
+    application_id = _application(engine, [*IDENTITY, QUESTION], **stale)
+    failure = AgentError("drafting", FailureKind.TIMEOUT)
+    backend = FakeBackend([failure, ANSWER, SUPPORTED])
+    url = f"/api/applications/{application_id}/draft"
+
+    with _client_on(data_dir, backend) as (client, _):
+        failed = client.post(url)
+        [failed_row] = client.get("/api/applications").json()["in_progress"]
+        retried = client.post(url)
+        [retried_row] = client.get("/api/applications").json()["waiting"]  # at its gate
+
+    assert (failed.status_code, retried.status_code) == (202, 202)
+    # the retry that fails again shows the new failure, and the state did not move
+    assert (failed_row["state"], failed_row["cause"]["code"]) == ("form_captured", "step_failed")
+    assert failed_row["draft_error"] == "agent drafting failed: timeout"
+    assert [stale_error for stale_error in stale if failed_row[stale_error]] == []
+    assert (retried_row["state"], retried_row["cause"]) == ("drafted", None)
+    assert _get(engine, application_id).send_authorized_at is None  # nothing was sent
+
+
 def test_a_draft_that_crashed_does_not_block_its_application(data_dir: Path, engine: Engine):
     application_id = _application(engine, [*IDENTITY, QUESTION])
     backend = FakeBackend([RuntimeError("the run crashed"), ANSWER, SUPPORTED])

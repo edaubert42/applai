@@ -514,6 +514,10 @@ def _start_drafting(
         raise HTTPException(409, f"Application {application_id} is being drafted.") from None
     try:
         application.draft_error = None
+        # a fill or page error left on the row (a form read page by page, taken back to this
+        # state) is no stage of its own: Réessayer drafts, and the failure it shows is the new one
+        application.fill_error = application.fill_failed_at = None
+        application.form_url_error = application.form_failed_page = None
         session.commit()
     except BaseException:  # the commit failed: no background task will release the lock
         lock.release()
@@ -956,6 +960,7 @@ def plan_again(
     if watch is None:
         raise HTTPException(503, "The watch is off: ApplAI was started without it.")
     application.fill_error = application.fill_failed_at = None
+    application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
     session.commit()
     s = request.app.state
