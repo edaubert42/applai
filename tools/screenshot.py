@@ -48,7 +48,7 @@ _SETTLE_JS = (
     "async () => { await document.fonts.ready; await Promise.all(Array.from(document.images)"
     ".map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))); }"
 )
-_TAB_WAIT = {"insights": ("Insights", ("Autonomie", "Coût")), "settings": ("Réglages", ("Agents",))}
+_TAB_WAIT = {"insights": ("Insights", ("Autonomie", "Coût")), "settings": ("Réglages", ("Apparence",))}
 
 
 class ScreenshotError(Exception):
