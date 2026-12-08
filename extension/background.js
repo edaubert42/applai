@@ -201,7 +201,7 @@ const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome sessio
 const LOCK = "applai-lock"; // the type of lock.js's question
 const COPILOT_FIELDS = "applai-copilot-fields", COPILOT_SEND = "applai-copilot-send", COPILOT_SEND_PREFIX = "copilot-send:";
 const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
-const pendingCopilotSends = new Map(), watchingCopilotSends = new Set();
+const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
 const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number" ? { applicationId: raw.applicationId, reads: Boolean(raw.reads) } : null);
@@ -234,21 +234,25 @@ export async function copilotSend(
   known = lastLocks, pending = pendingCopilotSends, watching = watchingCopilotSends,
 ) {
   const entry = await readingEntry(tabId, browser, known);
-  if (!entry || watching.has(entry.applicationId)) return;
-  const { applicationId } = entry;
+  if (!entry) return;
+  const { applicationId } = entry, run = {};
+  latestCopilotSend.set(applicationId, run); // a later click supersedes this watch: its fields are fresher
   watching.add(applicationId);
   try {
     const valid = !readError && Array.isArray(fields) ? fields : null;
     if (valid) await send(fetch, browser, `/api/browser/copilot/${applicationId}/fields`, { fields: valid });
     const confirmed = await confirmedIn(tabId, url, beforeText, browser, wait);
+    if (latestCopilotSend.get(applicationId) !== run) return;
     const report = {
       path: confirmed ? "/sent" : "/unconfirmed",
-      body: confirmed ? (readError ? { read_error: true } : valid ? { fields: valid } : {}) : (valid ? { fields: valid } : {}),
+      body: readError ? { read_error: true } : valid ? { fields: valid } : {},
     };
     pending.set(applicationId, report);
     await browser.storage.local.set({ [copilotSendKey(applicationId)]: report }).catch(() => {});
     await postCopilotSend(applicationId, report, fetch, browser, pending);
-  } finally { watching.delete(applicationId); }
+  } finally {
+    if (latestCopilotSend.get(applicationId) === run) { latestCopilotSend.delete(applicationId); watching.delete(applicationId); }
+  }
 }
 
 export async function flushCopilotSends(

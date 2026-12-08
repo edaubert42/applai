@@ -1051,7 +1051,21 @@ test("copilotSend posts fields then /sent on confirmation, read_error on read fa
   ]);
   const unconfErr = copilotEnv({ confirmedAfter: false });
   await unconfErr.runSend({ fields: null, readError: true });
-  assert.deepEqual(unconfErr.posts(), [[`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: "{}" }]]);
+  assert.deepEqual(unconfErr.posts(), [[`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: JSON.stringify({ read_error: true }) }]]);
+});
+
+test("copilotSend: a second click during the watch supersedes the first, which posts nothing stale", async () => {
+  const stale = [{ label: "Ville", value: "Lyon" }];
+  let release;
+  const paused = new Promise((r) => { release = r; });
+  const env = copilotEnv({ confirmedAfter: true, waitImpl: () => paused, locks: { 7: LOCKED(42, true) } });
+  const first = env.runSend({ fields: stale });
+  const second = env.runSend({ fields: COPILOT_PAGE });
+  release();
+  await Promise.all([first, second]);
+  const sent = env.posts().filter(([u]) => u.endsWith("/sent"));
+  assert.deepEqual(sent, [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
+  assert.equal(env.watching.size, 0);
 });
 
 test("copilotSend persists pending reports across restarts, flushes on retry, clears on 204/404/409, and deduplicates", async () => {

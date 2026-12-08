@@ -185,3 +185,18 @@ def test_reinjecting_lock_switches_between_locked_and_reads_modes():
     )
     assert done["posted"] == ["/apply/send"]
     assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
+
+
+def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hidden_text():
+    page = (
+        "<!doctype html><title>Brindille Logistique</title><p hidden>Merci</p>"
+        "<form onsubmit='return false'><input name='nom' value='Jeanne Exemple'>"
+        "<button type='submit'>Enregistrer</button></form>"
+        "<form action='/apply/send' method='post'><button id='go'>Envoyer</button></form>"
+    )
+    done = _in_chromium(
+        "{locked: true, reads: true}", "click form button; click #go", html={"/apply": page}
+    )
+    assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
+    assert "Merci" in done["messages"][0]["beforeText"]
+    assert done["posted"] == ["/apply/send"]

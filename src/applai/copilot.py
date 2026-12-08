@@ -315,7 +315,7 @@ def record_sent(
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
-    shown = None if pages is None else [f for p in pages for f in p["fields"]]
+    shown = None if pages is None or read_error else [f for p in pages for f in p["fields"]]
     compared = record_send_corrections(session, app, shown)
 
     def add(level: str, decision: str, correction: bool = False, **more: Any) -> None:
@@ -342,12 +342,15 @@ def record_sent(
 
 def mark_unconfirmed(
     session: Session, user_id: int, application_id: int, now: datetime,
-    fields: list[dict[str, Any]] | None = None,
+    fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
 ) -> None:  # fmt: skip
-    """Note that the candidate clicked send without seeing a confirmation; keeps state."""
+    """Note that the candidate clicked send without seeing a confirmation; keeps state. A failed
+    read drops the pages read so far: they miss the last one, so no correction is recorded."""
     if (app := _send_target(session, user_id, application_id)) is None:
         return
-    if fields is not None:
+    if read_error:
+        app.copilot_fields = None
+    elif fields is not None:
         app.copilot_fields = _merge_fields(app.copilot_fields, fields)
     app.copilot_send_unconfirmed_at = now
 

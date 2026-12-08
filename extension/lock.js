@@ -81,7 +81,7 @@
     const now = Date.now();
     if (now - lastSendAt < 500) return;
     lastSendAt = now;
-    const url = location.href, beforeText = (document.body?.innerText ?? "").slice(0, 4000);
+    const url = location.href, beforeText = (document.body?.textContent ?? "").replace(/\s+/g, " ");
     readFields().then(
       (fields) => notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
@@ -99,7 +99,7 @@
     }
     if (event.type === "submit") {
       if (controlNexts(event.submitter)) emitNext();
-      else if (Date.now() - lastNextAt >= 500) emitSend();
+      else if (controlSends(event.submitter) && Date.now() - lastNextAt >= 500) emitSend();
       return;
     }
     if (event.type !== "click" && !(event.type === "keydown" && event.key === "Enter")) return;
