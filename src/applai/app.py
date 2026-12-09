@@ -9,7 +9,7 @@ it, so the app answers only requests for its own host, and writes only from its 
 
 import mimetypes
 import re
-from collections.abc import AsyncGenerator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from functools import partial
 from pathlib import Path
@@ -46,7 +46,7 @@ from applai import (
     validation,
 )
 from applai.agents import AgentError, AlreadyRunning
-from applai.applications import FORM_FILLER, Board, board
+from applai.applications import FORM_FILLER, Board, Row, board
 from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.capture import find_form, landed
 from applai.control import Control, level_rates
@@ -54,7 +54,7 @@ from applai.costs import Costs, costs
 from applai.cv import CvError, Lang
 from applai.cv_generate import Contract, TitleRefused, generate_cv
 from applai.database import open_database
-from applai.details import IMAGE_TYPES, LOGOS_DIR
+from applai.details import IMAGE_TYPES, LOGOS_DIR, cached_logo
 from applai.drafting import AGENT as DRAFTING
 from applai.drafting import (
     COVER_LETTER,
@@ -243,7 +243,10 @@ def applications(session: _Session, request: Request) -> Board:
     waits = browser.fill_waits(session, request.app.state.data_dir, running)
     statuses = notion.applied_statuses(request.app.state.data_dir)
     tabs = browser.open_tabs(request)
-    return board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
+    found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
+    rows = [*found.in_progress, *found.waiting, *found.sent, *found.dropped, *found.archived]
+    _company_logos(request, rows)
+    return found
 
 
 @api.get("/applications/{application_id}/trace")
@@ -284,7 +287,15 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
     for card in found:
         card.quota = places.get(card.company)
         card.glassdoor = rated.get(card.company)
+    _company_logos(request, found)
     return found
+
+
+def _company_logos(request: Request, items: Sequence[Card | Row]) -> None:
+    """An offer with no logo of its own shows the one kept for its company, as Notion does."""
+    logos = request.app.state.data_dir / LOGOS_DIR
+    for item in items:
+        item.logo = item.logo or cached_logo(item.company, logos)
 
 
 @api.post("/offers/{offer_id}/decision", status_code=201)
