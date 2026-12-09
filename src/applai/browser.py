@@ -932,6 +932,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
 _LIFTED = (ApplicationState.VALIDATED, ApplicationState.SENT, ApplicationState.DROPPED)
+_ENDED = (ApplicationState.SENT, ApplicationState.DROPPED)  # the extension closes the tab
 LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, filling.TAB_LEFT
 
 
@@ -948,6 +949,7 @@ class Lock(BaseModel):
     group_tab_id: int | None = None  # blank tab of a copilot agent's group
     hosts: list[str] | None = None  # copilot, while an agent works in the tab: its allowed hosts
     working: Literal[True] | None = None  # copilot: an agent reads or fills in the tab
+    copilot: Literal[True] | None = None  # the candidate's tab, not one in its agent's group
 
 
 class LockFailure(LockedTab):
@@ -957,6 +959,9 @@ class LockFailure(LockedTab):
 class LockStatus(BaseModel):
     status: Literal["pending", "set", "failed", "lifted"]
     tab_id: int | None
+    # Lifted and sent or dropped: the extension closes the tab, if still on these hosts.
+    ended: Literal[True] | None = None
+    hosts: list[str] | None = None
 
 
 def _lifted(app: Application) -> bool:
@@ -1029,6 +1034,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
                 group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
                 hosts=_hosts(session, a, running),
                 working=_working(a, running) or None,
+                copilot=a.copilot_at is not None or None,
             )
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
@@ -1037,14 +1043,23 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
     return listed
 
 
-@router.get("/locks/{application_id}")
+@router.get("/locks/{application_id}", response_model_exclude_unset=True)
 def lock_status(application_id: int, request: Request) -> LockStatus:
     """For the filling agent's hook (applai.chrome_hook): whether its tab is locked yet, its lock
-    failed (the agent stops), or final validation lifted it (the agent may act no more)."""
+    failed (the agent stops), or final validation lifted it (the agent may act no more). For
+    the extension: once sent or dropped, the application ended, with the hosts its agents
+    were held to (none when its URL is not a web page's)."""
     with Session(request.app.state.engine) as session:
         app = session.get(Application, application_id)
         if app is None or app.user_id != LOCAL_USER_ID:
             raise HTTPException(404, "no such application")
+        if app.state in _ENDED:
+            try:
+                offer_url = session.get_one(Offer, app.offer_id).url
+                hosts = allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)
+            except ValueError:
+                hosts = []
+            return LockStatus(status="lifted", tab_id=None, ended=True, hosts=hosts)
         if _lifted(app):
             return LockStatus(status="lifted", tab_id=None)
         if app.fill_error in (LOCK_FAILED, TAB_LEFT):

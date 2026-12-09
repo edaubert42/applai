@@ -255,7 +255,8 @@ async function shownFields(tab, browser, wait) {
 // The send lock of the filling agents' tabs (ADR 0011). ApplAI lists each agent's tab until final
 // validation; lock.js, in every page and frame, asks the service worker whether its tab is locked,
 // answered from the tabs last listed: kept in chrome.storage.local, as Chrome stops an idle service
-// worker, and in memory, which covers a storage write that failed.
+// worker, and in memory, which covers a storage write that failed. A lifted tab stays there, marked
+// lifted and never locked again, until its application is sent or dropped: then it is closed.
 const LOCKS_KEY = "send-locks";
 const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 const LOCK = "applai-lock"; // the type of lock.js's question
@@ -266,13 +267,26 @@ const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestC
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
 // A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them.
 const hostsOf = (hosts) => (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { hosts } : {});
-// Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame;
-// group: the agent's tab group, where the tab is until it is filled.
+// Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame.
+// group: the agent's tab group, where a copilot tab is until it is filled, and a filling agent's
+// tab while locked; its blank tab is closed with the agent's tab.
 const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number"
     ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
-      ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}) }
+      ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}),
+      ...(raw.lifted === true ? { lifted: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
     : null);
+// Chrome shows a tab's URL only with the "tabs" permission or host permissions for its page: with
+// <all_urls>, a tab whose URL it hides shows no web page. It runs no script in a blank tab nor in a
+// chrome:// one, so it cannot tell them apart: the group's blank tabs are those showing no page when
+// the agent's tab is first locked (blanks), or the one the hook reports (group_tab_id).
+const BLANK_URLS = ["about:blank", "chrome://newtab/"];
+const noPage = (tab) => BLANK_URLS.includes(tab.url) || (!tab.url && !tab.pendingUrl);
+const blanksOf = (ids) => Array.isArray(ids) && ids.length > 0 && ids.every(Number.isInteger);
+async function groupBlanks(group, tabId, browser) {
+  const grouped = (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
+  return grouped.filter((t) => t.id !== tabId && noPage(t)).map((t) => t.id);
+}
 const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
 
 // The tab group of a copilot agent's blank tab, which its hook reports; undefined when none.
@@ -414,6 +428,8 @@ export async function flushCopilotSends(
 // before a later run wrote them stops there, so it never drops a tab the hook just set.
 // Copilot: the candidate's tab joins the group of the agent's blank tab, and leaves it with
 // tabs.ungroup once filled (send: candidate), its lock kept; it shows the frame while working.
+// A tab lifted is kept, unlocked, until ApplAI says its application ended (sent or dropped): it is
+// then closed with its group's blank tabs, unless the candidate took it off the lock's hosts.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   if (known.starting) await known.starting;
   let listed, before, run;
@@ -428,32 +444,47 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
-  for (const { application_id, tab_id, set, send: sendMode, hosts, group_tab_id, working } of listed) {
+  for (const { application_id, tab_id, set, send: sendMode, hosts, group_tab_id, working, copilot } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
     else {
       const was = lockEntry(before[tab_id]), into = await agentGroup(group_tab_id, browser);
-      const group = into ?? (was?.applicationId === application_id ? was.group : undefined);
+      // A filling agent's tab opens in its agent's group; a copilot tab is the candidate's, in theirs.
+      const own = copilot || !(tab.groupId >= 0) ? undefined : tab.groupId;
+      const group = into ?? (was?.applicationId === application_id ? was.group : undefined) ?? own;
+      // Taken once, as the lock starts: a tab opened in the group later is the candidate's.
+      const blanks = typeof group_tab_id === "number" ? [group_tab_id]
+        : was?.applicationId === application_id ? was.blanks : own === undefined ? [] : await groupBlanks(own, tab_id, browser);
       locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts),
-        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }) };
+        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }),
+        ...(blanksOf(blanks) ? { blanks } : {}) };
       shown.push([tab, application_id, set, into, Boolean(was?.working)]);
     }
   }
-  const lifted = [], relock = [], unframe = [];
+  const lifted = [], relock = [], unframe = [], ended = [];
   for (const [tabId, raw] of Object.entries(before).filter(([id]) => !(id in locked))) {
     const { working, ...entry } = lockEntry(raw) ?? {};
     if (entry.applicationId === undefined) continue;
     if (working) unframe.push(Number(tabId));
     const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${entry.applicationId}`)
       .then((asked) => (asked.ok ? asked.json() : null)).catch(() => null);
-    if (lock?.status === "lifted") lifted.push(Number(tabId));
-    else if (await browser.tabs.get(Number(tabId)).catch(() => null)) {
-      locked[tabId] = lock ? { applicationId: entry.applicationId, reads: false } : entry;
+    const open = await browser.tabs.get(Number(tabId)).then(Boolean, () => false); // closed: dropped
+    if (!open) continue;
+    if (lock?.status === "lifted" && lock.ended === true) ended.push([Number(tabId), entry, lock.hosts]);
+    else if (lock?.status === "lifted") {
+      const { applicationId, group, blanks } = entry;
+      locked[tabId] = { applicationId, reads: false, lifted: true, ...(group === undefined ? {} : { group }),
+        ...(blanks ? { blanks } : {}) };
+      if (!entry.lifted) lifted.push(Number(tabId));
+    } else {
+      locked[tabId] = !lock || entry.lifted ? entry : { applicationId: entry.applicationId, reads: false };
       if (lock && entry.reads) relock.push(Number(tabId));
     }
   }
   if (run < (known.written ?? 0)) return; // a later run listed and wrote the locks
   known.written = run;
+  // A run that wrote the locks since `before` was read dropped, and closed, the tabs it found ended.
+  const closing = ended.filter(([tabId]) => !known.tabs || String(tabId) in known.tabs);
   // An overlapping run may have framed a tab since `before` was read: hide it too, listed or not.
   for (const entry of shown) entry[4] = Boolean(lockEntry(known.tabs?.[entry[0].id])?.working || entry[4]);
   for (const [tabId, raw] of Object.entries(known.tabs ?? {})) {
@@ -490,6 +521,22 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   for (const tabId of relock) {
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["lock.js"] }).catch(() => {});
   }
+  for (const [tabId, { lifted: wasLifted, group, blanks: seenBlank = [] }, hosts] of closing) {
+    const tab = await browser.tabs.get(tabId).catch(() => null);
+    if (!tab) continue; // closed meanwhile
+    if (!onLockHosts(tab.url, hosts)) { // the candidate reused it: kept open, unlocked
+      if (!wasLifted) lifted.push(tabId);
+      continue;
+    }
+    const blanks = []; // still in the agent's group, still showing no web page
+    for (const id of seenBlank) {
+      const blank = await browser.tabs.get(id).catch(() => null);
+      if (blank && group !== undefined && blank.groupId === group && noPage(blank)) blanks.push(id);
+    }
+    for (const id of [tabId, ...blanks]) {
+      await browser.tabs.remove(id).catch(() => {}); // the candidate closed it already
+    }
+  }
   for (const tabId of lifted) {
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: unlockPage })
       .catch(() => {}); // the tab is gone, or shows a page lock.js never ran in
@@ -508,17 +555,18 @@ export function unlockPage() {
 async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
-    if (!entry) return { locked: false };
+    if (!entry || entry.lifted) return { locked: false };
     return entry.reads ? { locked: true, reads: true } : { locked: true };
   } catch {
     return { locked: true };
   }
 }
 
-// A locked tab closed: ApplAI records the failure, and the agent's next call stops it.
+// A locked tab closed: ApplAI records the failure, and the agent's next call stops it. A lifted
+// tab closed is no failure: the next sync drops it.
 async function lockLost(tabId, fetch, browser, known = lastLocks) {
   const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[tabId]);
-  if (entry) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId });
+  if (entry && !entry.lifted) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId });
 }
 
 // A copilot tab an agent works in went to a URL off its lock's hosts: ApplAI records it, ends the
@@ -526,12 +574,18 @@ async function lockLost(tabId, fetch, browser, known = lastLocks) {
 export async function tabLeft(tabId, url, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
   if (!entry?.hosts) return;
-  let on = false;
+  if (!onLockHosts(url, entry.hosts)) {
+    await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId, reason: "left_site" });
+  }
+}
+
+function onLockHosts(url, hosts) {
   try {
     const { protocol, hostname } = new URL(url);
-    on = /^https?:$/.test(protocol) && entry.hosts.includes(hostname);
-  } catch { /* not a URL: off the hosts */ }
-  if (!on) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId, reason: "left_site" });
+    return /^https?:$/.test(protocol) && Array.isArray(hosts) && hosts.includes(hostname);
+  } catch {
+    return false; // not a URL: off the hosts
+  }
 }
 
 // Report locks lost to a Chrome restart before any sync can match a reused tab id; keep unreported ones.
@@ -550,11 +604,12 @@ async function flushLostLocks(fetch, browser) {
   return Object.keys(left).length === 0;
 }
 
-// Chrome restarted: tab ids reset per browser session, so move stored locks to send-locks-lost until reported.
+// Chrome restarted: tab ids reset per browser session, so move stored locks to send-locks-lost until
+// reported. A lifted one is dropped: its tab is neither locked nor closed any more.
 async function clearLocksOnStartup(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   const work = (async () => {
     try {
-      const prev = await lockedTabs(browser, known);
+      const prev = Object.fromEntries(Object.entries(await lockedTabs(browser, known)).filter(([, raw]) => !lockEntry(raw)?.lifted));
       const lost = (await browser.storage.local.get(LOST_LOCKS_KEY))[LOST_LOCKS_KEY] ?? {};
       await browser.storage.local.set({ [LOST_LOCKS_KEY]: { ...lost, ...prev } });
       known.written = known.runs = (known.runs ?? 0) + 1;

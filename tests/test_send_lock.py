@@ -103,6 +103,28 @@ def test_final_validation_lifts_the_lock_and_the_send_authorization_is_served_to
     assert _lock(client, app_id) == 409  # a lifted application's agent takes no lock again
 
 
+def test_a_lifted_lock_says_when_its_application_ended_sent_or_dropped_and_its_hosts(
+    engine: Engine, client: TestClient
+):
+    sent, dropped = _app(engine, "reviewed"), _app(engine, "reviewed")
+    page = {"Origin": "http://127.0.0.1"}
+    for app_id in (sent, dropped):
+        assert [_lock(client, app_id), _lock(client, app_id, then="/set")] == [204, 204]
+        validate = f"/api/applications/{app_id}/validate-and-authorize"
+        assert client.post(validate, json={"state": "reviewed"}, headers=page).status_code == 204
+    lifted = {"status": "lifted", "tab_id": None}  # the tab stays open for the send
+
+    assert client.get(f"/api/browser/locks/{sent}").json() == lifted
+    assert client.post(f"/api/browser/sends/{sent}", json={}).status_code == 204
+    drop = client.post(
+        f"/api/applications/{dropped}/drop", json={"reasons": ["salary"]}, headers=page
+    )
+    assert drop.status_code == 204
+
+    ended = lifted | {"ended": True, "hosts": ["jobs.example.org"]}
+    assert [client.get(f"/api/browser/locks/{a}").json() for a in (sent, dropped)] == [ended] * 2
+
+
 def test_a_lock_that_cannot_be_set_is_recorded_on_the_application_and_a_retry_locks_again(
     engine: Engine, client: TestClient
 ):

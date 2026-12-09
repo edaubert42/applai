@@ -64,8 +64,12 @@ def _post(url: str, path: str, body: dict[str, Any] | None = None, ext: bool = F
     return httpx2.post(f"{url}{path}", json=body, headers=fr.EXTENSION if ext else None)
 
 
-def _lock(aid: int, tab: int = TAB, set_: bool = False, group: int | None = None):
-    extra = {"group_tab_id": group} if group is not None else {}
+def _lock(
+    aid: int, tab: int = TAB, set_: bool = False, group: int | None = None, copilot: bool = True
+):
+    extra = ({"group_tab_id": group} if group is not None else {}) | (
+        {"copilot": True} if copilot else {}
+    )
     return {"application_id": aid, "tab_id": tab, "set": set_, **extra}
 
 
@@ -135,7 +139,7 @@ def test_copilot_group_post_retry_validation_and_stop_or_lift_before_listed(
     locks_url = f"{applai.url}/api/browser/locks"
     assert httpx2.post(f"{locks_url}/{plain_id}", json={"tab_id": ch.AGENT_TAB}).status_code == 204
     plain_lock = next(x for x in applai.locks() if x["application_id"] == plain_id)
-    assert plain_lock == _lock(plain_id, ch.AGENT_TAB)
+    assert plain_lock == _lock(plain_id, ch.AGENT_TAB, copilot=False)
     for suffix, body, headers, code in (
         (f"{plain_id}/group", {"tab_id": blank}, None, 409),
         ("9999/group", {"tab_id": blank}, None, 404),
