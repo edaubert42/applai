@@ -77,6 +77,10 @@ class _Reader(HTMLParser):
             link = next(profiles, "")
             self.search.employers.append(Employer(url=SITE + urlsplit(link).path if link else ""))
             self._named, self._text = False, []
+        employer = self.search.employers[-1]
+        href = attributes.get("href", "")
+        if tag == "a" and not employer.url and _PROFILE.search(unquote(href)):  # inside the card
+            employer.url = SITE + urlsplit(href).path
         self._depth += 1
         if tag == "span" and not self._named and self._span is None:
             self._span = self._depth
