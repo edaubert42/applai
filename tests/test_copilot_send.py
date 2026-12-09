@@ -208,7 +208,7 @@ def test_failed_read_then_send_read_again_keeps_page_one_and_records_only_real_c
 def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env: Env):
     _, engine, watch, client, _ = env
     app_id, url = _app(engine, "answers_checked", fill_error="fill_agent_failed")
-    locked = [{"application_id": app_id, "tab_id": 812, "set": True}]
+    locked = [{"application_id": app_id, "tab_id": 812, "set": True, "copilot": True}]
     assert (client.get("/api/browser/locks").json(), _post(client, app_id, "sent", {})) == (
         locked, 409)  # fmt: skip
     with watch.runner.lock(FORM_FILLER, application_id=app_id):
@@ -229,6 +229,21 @@ def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env
     assert (_levels(client)["answers"], _levels(client)["application"]) == ((0, 0), (1, 1))
 
 
+def test_a_copilot_lock_is_listed_as_such_and_once_sent_ends_on_its_form_and_offer_hosts(
+    env: Env,
+):
+    _, engine, _, client, _ = env
+    app_id = _app(engine, form_url="https://apply.example.org/brightlake/7")[0]
+    assert client.get("/api/browser/locks").json() == [
+        {"application_id": app_id, "tab_id": 812, "set": True, "send": "candidate", "copilot": True}
+    ]
+    assert _post(client, app_id, "sent", {}) == 204
+    hosts = ["apply.example.org", "jobs.example.org"]  # the tab may show either: it is closed
+    assert client.get(f"/api/browser/locks/{app_id}").json() == {
+        "status": "lifted", "tab_id": None, "ended": True, "hosts": hosts,
+    }  # fmt: skip
+
+
 def test_locks_and_refusals_for_non_copilot_wrong_states_foreign_origin_and_demo(env: Env):
     tmp_path, engine, _, client, _ = env
     plain = _app(engine, copilot=False, lock_tab=101)[0]
@@ -237,8 +252,8 @@ def test_locks_and_refusals_for_non_copilot_wrong_states_foreign_origin_and_demo
     foreign, ready = _app(engine, user_id=2)[0], _app(engine, lock_tab=103)[0]
     assert client.get("/api/browser/locks").json() == [
         {"application_id": plain, "tab_id": 101, "set": True},
-        {"application_id": checked, "tab_id": 102, "set": True},
-        {"application_id": ready, "tab_id": 103, "set": True, "send": "candidate"},
+        {"application_id": checked, "tab_id": 102, "set": True, "copilot": True},
+        {"application_id": ready, "tab_id": 103, "set": True, "send": "candidate", "copilot": True},
     ]
     routes: list[tuple[str, Any]] = [("fields", {"fields": PAGE1}), ("sent", {}),
                                      ("unconfirmed", {}), ("sent-by-hand", None),
