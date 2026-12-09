@@ -25,6 +25,7 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Engine, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from applai import drafting
@@ -94,11 +95,12 @@ def add(
     Writes in the caller's session and does not commit. Raises Unreadable, Taken, the
     orchestrator's TransitionError, or IntegrityError when the same URL was added meanwhile;
     then the caller rolls back and nothing is kept. Nothing is written before the page is read."""
-    offer = session.scalar(select(Offer).where(Offer.user_id == user_id, Offer.url == url))
+    from applai.notion import offer_at  # here: notion -> applications -> by_hand is a cycle
+
+    offer = offer_at(session, user_id, url)
+    created = offer is None
     if offer is not None:
-        application = session.scalar(select(Application).where(Application.offer_id == offer.id))
-        if application is not None:
-            raise Taken(offer, application)
+        _refuse_if_taken(session, offer)
     else:
         offer = Offer(user_id=user_id, url=url, title=url, company="", origin=OfferOrigin.MANUAL)
         session.add(offer)
@@ -112,6 +114,12 @@ def add(
                 describe_offer(session, offer, data_dir, http, refuse_sign_in=True)
             except PageError:
                 raise Unreadable(url) from None
+    if created:  # SQLite lets one writer through: a rival added meanwhile is seen from here on
+        session.flush()
+        rival = offer_at(session, user_id, url, other_than=offer.id)
+        if rival is not None:  # the same offer, in another form, added meanwhile
+            _refuse_if_taken(session, rival)
+            raise IntegrityError(None, None, Exception("added meanwhile"))
     move(session, offer, OfferState.ACCEPTED, Actor.CANDIDATE)
     application = session.scalars(select(Application).where(Application.offer_id == offer.id)).one()
     application.by_hand_at = now
@@ -123,6 +131,12 @@ def add(
         language=language,
         cv_title=cv_title,
     )
+
+
+def _refuse_if_taken(session: Session, offer: Offer) -> None:
+    application = session.scalar(select(Application).where(Application.offer_id == offer.id))
+    if application is not None:
+        raise Taken(offer, application)
 
 
 _TITLE_PARTS = re.compile(r"\s+[-\N{EN DASH}|]\s+|,\s+")
