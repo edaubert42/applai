@@ -272,9 +272,11 @@ function ApplicationRow({
   const hasError = cause !== null;
   // The form and « J’ai postulé » sit on the row, not behind « ⋯ », for a candidate who goes on by hand.
   const byHand = notAllowed || sendError !== null;
-  // The stage the candidate can start again: the one whose error the row has.
+  // The stage the candidate can start again: the one whose error the row has; none by hand, as no agent runs on it.
   const retry: RetryStage | null =
-    row.state === "created" && (row.form_agent_error === "form_agent_sign_in" || row.form_agent_error === "form_agent_captcha")
+    row.by_hand_at !== null
+      ? null
+      : row.state === "created" && (row.form_agent_error === "form_agent_sign_in" || row.form_agent_error === "form_agent_captcha")
       ? "resume" // the candidate is through: the reader goes on in its tab
       : row.state === "created" && row.form_agent_error !== null
         ? "capture"
@@ -306,8 +308,10 @@ function ApplicationRow({
   const showsNext = !hasError && !row.running && next !== undefined; // its "À vous : …" says whose turn
   // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
   // The reader's reason closes a row too (no form behind « Postuler »): only an offer the site closed is final.
+  // Never by hand: no agent reads its form.
   const canPaste =
     id !== null &&
+    row.by_hand_at === null &&
     row.state === "created" &&
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";

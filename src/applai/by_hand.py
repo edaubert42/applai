@@ -5,6 +5,9 @@ add() finds the offer by its exact URL, as POST /api/offers does, or adds it, or
 offer still new is described at once, from its page (applai.details.describe_offer) or from the
 text pasted; a page read only by the extension or LinkedIn's reader asks for its text. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
+An offer whose application ApplAI created and never got further with (created, no form read) is
+taken over: its application is only marked by_hand_at, no state moves, what its form step
+recorded stays; any other application answers Taken.
 No agent of the pipeline runs on it: each agent's entry point refuses it or skips it. The
 candidate applies outside ApplAI and records the send (applai.validation.mark_sent_outside;
 ADR 0003).
@@ -20,11 +23,11 @@ import re
 import unicodedata
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Engine, select
+from sqlalchemy import CursorResult, Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,7 +46,7 @@ from applai.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.drafting_judge import judge_answers
 from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
-from applai.orchestrator import Actor, move
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import names_company
 
@@ -91,7 +94,8 @@ def add(
     http: httpx2.Client | None,
     now: datetime,
 ) -> Added:
-    """Add the by-hand application of the offer at url; pasted: its title, company and text.
+    """Add the by-hand application of the offer at url, or take over its application still
+    created with no form read; pasted: its title, company and text.
     Writes in the caller's session and does not commit. Raises Unreadable, Taken, the
     orchestrator's TransitionError, or IntegrityError when the same URL was added meanwhile;
     then the caller rolls back and nothing is kept. Nothing is written before the page is read."""
@@ -100,7 +104,11 @@ def add(
     offer = offer_at(session, user_id, url)
     created = offer is None
     if offer is not None:
-        _refuse_if_taken(session, offer)
+        application = session.scalar(select(Application).where(Application.offer_id == offer.id))
+        if application is not None:
+            if not _taken_over(session, application, now):
+                raise Taken(offer, application)
+            return _added(application, offer)
     else:
         offer = Offer(user_id=user_id, url=url, title=url, company="", origin=OfferOrigin.MANUAL)
         session.add(offer)
@@ -123,6 +131,25 @@ def add(
     move(session, offer, OfferState.ACCEPTED, Actor.CANDIDATE)
     application = session.scalars(select(Application).where(Application.offer_id == offer.id)).one()
     application.by_hand_at = now
+    return _added(application, offer)
+
+
+def _taken_over(session: Session, application: Application, now: datetime) -> bool:
+    """Mark by hand at now an application ApplAI created and never got further with: created,
+    no form read, not by hand. One conditional UPDATE, so a take-over or a form stored
+    meanwhile wins; then the application is read again for Taken to name its state."""
+    result = session.execute(
+        update(Application)
+        .where(Application.id == application.id, Application.state == ApplicationState.CREATED,
+               Application.by_hand_at.is_(None), Application.form_fields.is_(None))
+        .values(by_hand_at=now)
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    session.refresh(application)
+    return cast(CursorResult[Any], result).rowcount == 1
+
+
+def _added(application: Application, offer: Offer) -> Added:
     language, cv_title = defaults(offer)
     return Added(
         application_id=application.id,

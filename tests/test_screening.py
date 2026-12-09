@@ -250,6 +250,43 @@ def test_rescreen_waiting_follows_the_same_rule(engine: Engine, tmp_path: Path):
         assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:Data")
 
 
+@pytest.fixture
+def exceptions_profile(tmp_path: Path) -> Profile:
+    """The demo profile excluding Senior and Marketing, with an exception for Marketing."""
+    shutil.copytree(DEMO_DIR, tmp_path, dirs_exist_ok=True)
+    path = tmp_path / "profile.yaml"
+    text = path.read_text(encoding="utf-8")
+    old = "exclude_title_words: [Senior, Lead, Staff, Data Scientist, MLOps, Research]"
+    assert old in text
+    new = (
+        "exclude_title_words: [Senior, Marketing]\n"
+        "  title_word_exceptions:\n"
+        "    Marketing: [Growth Engineer]"
+    )
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return load_profile(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("title", "rule"),
+    [
+        ("Growth Engineer - Marketing", None),
+        ("growth  ENGINEER - marketing", None),  # folded, as the excluded words are
+        ("Marketing Manager", "title_word:Marketing"),
+        ("Growth Engineering - Marketing", "title_word:Marketing"),  # whole words
+        ("Senior Growth Engineer - Marketing", "title_word:Senior"),  # lifts only its own word
+        ("Marketing - Growth Engineer - Senior", "title_word:Senior"),
+    ],
+)
+def test_an_exception_lifts_only_its_own_title_word(
+    engine: Engine, exceptions_profile: Profile, title: str, rule: str | None
+):
+    offer = _screen(engine, exceptions_profile, title=title)
+
+    assert offer.screened_rule == rule
+    assert offer.state == ("new" if rule is None else "screened_out")
+
+
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
 
 
