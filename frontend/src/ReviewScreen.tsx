@@ -8,7 +8,7 @@ import { useSettings } from "./settings";
 
 type Lists = Record<View, Card[]>;
 type Sort = "score" | "date";
-const SORTS: readonly Sort[] = ["score", "date"];
+const SORTS: readonly Sort[] = ["date", "score"];
 
 const focus = "focus-visible:outline-2 focus-visible:outline-link";
 const REREAD_POLL_MS = 5000;
@@ -31,7 +31,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const { t } = useSettings();
   const quotaText = useQuotaText();
   const [view, setView] = useState<View>("to_review");
-  const [sort, setSort] = useState<Sort>("score");
+  const [sort, setSort] = useState<Sort>("date");
   const [contract, setContract] = useContractChoice();
   const [lists, setLists] = useState<Lists | null>(null);
   const [failed, setFailed] = useState(false);

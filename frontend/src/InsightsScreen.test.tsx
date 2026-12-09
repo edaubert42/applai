@@ -18,13 +18,13 @@ function openInsights(language: "fr" | "en", control: unknown = aControl(), cost
 }
 
 describe("the Insights tab", () => {
-  it("reads À revoir, Candidatures, Générer, Insights, Réglages in the nav", () => {
+  it("reads Offres, Candidatures, Générer, Insights, Réglages in the nav", () => {
     fakeApi(reviewRoutes());
     render(<App />);
 
     const nav = within(screen.getByRole("navigation"));
     expect(nav.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "À revoir", "Candidatures", "Générer", "Insights", "Réglages",
+      "Offres", "Candidatures", "Générer", "Insights", "Réglages",
     ]);
   });
 
