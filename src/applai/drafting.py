@@ -9,7 +9,9 @@ checks every cited fact is in the profile, validated, and not of diffusion never
 else nothing is stored, the run's outcome says why, and the application stays form_captured
 with its draft_error. Only those facts reach the agent. A question no fact answers gets what
 the facts do not say in place of sentences: it is stored with no text, missing, for the
-candidate to write (applai.correct). A short field (type text) is asked for its value
+candidate to write (applai.correct). A question on the salary expected or the start date is
+not sent: code copies the profile's base answer, which cites no fact (BASE_QUESTIONS), when it
+has one. A short field (type text) is asked for its value
 alone; a message (a textarea labeled message) for a note to the company. The cover letter's
 body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words, or is
 refused the same way; it follows the candidate's base letter in its language, when the profile
@@ -109,6 +111,20 @@ SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
     r"|trouve)|ou avez vous (vu|trouve|connu))\b"
 )
+# A question code answers with the base answer of this name, word for word, when the profile
+# has it: its patterns in French and in English, on folded labels. A current salary is none.
+BASE_QUESTIONS = {
+    "salary_expectation": {
+        "fr": re.compile(r"\b(pretentions? salariales?|salaire (souhaite|attendu|vise|demande)"
+                         r"|remuneration (souhaitee|attendue|demandee))\b"),
+        "en": re.compile(r"\b(salary expectations?|expected salary|desired salary"
+                         r"|salary requirements?)\b"),
+    },
+    "availability": {
+        "fr": re.compile(r"\b(disponibilites?|preavis|date de (debut|demarrage|prise de poste))\b"),
+        "en": re.compile(r"\b(start date|notice period|availability|when can you start)\b"),
+    },
+}  # fmt: skip
 _CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
 
 
@@ -304,6 +320,17 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
         .order_by(WritingRule.created_at, WritingRule.id)
     )
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
+
+
+def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, str] | None:
+    """The name and the text of the base answer a question's label asks for (BASE_QUESTIONS),
+    in the language chosen, else the label's; none when the profile has no such base answer."""
+    folded = fold(label)
+    for name, patterns in BASE_QUESTIONS.items():
+        asked = [lang for lang, pattern in patterns.items() if pattern.search(folded)]
+        if asked and (answer := profile.base_answers.get(name)):
+            return name, answer.en if (chosen or asked[0]) == "en" else answer.fr
+    return None
 
 
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
@@ -526,10 +553,40 @@ def draft_items(
     language: str | None = None,
 ) -> list[DraftAnswer]:
     """The answers drafted, not stored yet, of items (questions' indices, the letter's), in the
-    language chosen, if any; none, with no run, for none. Raises DraftingError when refused."""
+    language chosen, if any; none, with no run, for none. A question a base answer answers
+    (base_answer) gets its text copied by code, citing no fact, and is not sent to the agent.
+    Raises DraftingError when refused, and then no answer is kept, copied ones neither."""
     questions, letter = items
-    if not questions and letter is None:
-        return []
+    copied = {i: found for i in questions
+              if (found := base_answer(fields[i]["label"], profile, language))}  # fmt: skip
+    rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
+                           label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
+                           base_answer=name, missing=None, edited_text=None, judge_issues=[])
+            for i, (name, text) in copied.items()}  # fmt: skip
+    asked = [i for i in questions if i not in copied]
+    if asked or letter is not None:
+        drafted = _draft_by_agent(runner, database, offer_id, application_id, offer, fields,
+                                  profile, (asked, letter), writing_rules, edits,
+                                  language)  # fmt: skip
+        rows |= {row.field_index: row for row in drafted}
+    return [rows[i] for i in [*questions, *([] if letter is None else [letter])]]
+
+
+def _draft_by_agent(
+    runner: AgentRunner,
+    database: Engine,
+    offer_id: int,
+    application_id: int,
+    offer: dict[str, str | None],
+    fields: list[dict[str, Any]],
+    profile: Profile,
+    items: tuple[list[int], int | None],
+    writing_rules: list[dict[str, str]] | None,
+    edits: list[dict[str, str]] | None,
+    language: str | None,
+) -> list[DraftAnswer]:
+    """draft_items' answers the agent drafts, in one run: at least one item."""
+    questions, letter = items
     spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
                          edits=edits, language=language)  # fmt: skip
     result = runner.run_agent(
@@ -743,6 +800,7 @@ def redraft_answer(
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None
+        answer.base_answer = None  # the agent's now, were it copied from a base answer
         answer.judge_issues = judged.judge_issues
         if missing is not None:  # no fact answers it still: the candidate writes it
             _missing(answer, missing, fields)

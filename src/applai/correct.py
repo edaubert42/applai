@@ -105,6 +105,7 @@ class Answer(BaseModel):
     missing: str | None  # what the facts do not say: the candidate writes the text
     optional: bool  # its field is not required: a missing answer can stay blank (shown by draft)
     warnings: list[str]  # the judge's: shown to the candidate, they never block the gate
+    base_answer: str | None  # the base answer code copied it from, citing no fact
 
 
 class CvChangeView(BaseModel):
@@ -239,7 +240,8 @@ def answer_view(answer: DraftAnswer, profile: Profile, field_optional: bool = Fa
                   label=answer.label, sentences=sentences, text=answer.text,
                   edited_text=answer.edited_text, status=AnswerStatus(answer.status),
                   missing=answer.missing, optional=field_optional,
-                  warnings=judge_warnings(answer.judge_issues))  # fmt: skip
+                  warnings=judge_warnings(answer.judge_issues),
+                  base_answer=answer.base_answer)  # fmt: skip
 
 
 def _cv_changes(session: Session, application_id: int) -> list[CvChange]:
@@ -425,7 +427,8 @@ def rewrite(
     request: RewriteRequest,
     profile: Profile,
 ) -> Draft:
-    """Draft again each text with a remark (or every text given only an instruction).
+    """Draft again each text with a remark (or every text given only an instruction, but an
+    answer copied from a base answer: no model writes it unasked).
 
     Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
     its text. Kept remarks become writing rules before Drafting runs, so a failed Drafting
@@ -455,7 +458,8 @@ def rewrite(
                     raise NotFound(remark.answer_id)
                 refuse_earlier(session, application, answer)
                 by_answer.setdefault(remark.answer_id, []).append(remark)
-            targets = [a.id for a in current if not by_answer or a.id in by_answer]
+            targets = [a.id for a in current if a.id in by_answer
+                       or (not by_answer and a.base_answer is None)]  # fmt: skip
             remaining = [aid for aid in targets if aid not in done]
             for aid in remaining:
                 shown = by_id[aid].edited_text or by_id[aid].text

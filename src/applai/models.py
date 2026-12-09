@@ -293,7 +293,9 @@ class DraftAnswer(Base):
     status is pending until the candidate's label
     (applai.correct); edited_text is the candidate's, when they edited it. An answer no fact
     backs has no sentence, an empty text, the status missing, and in missing what the facts do
-    not say, until the candidate writes its text.
+    not say, until the candidate writes its text. An answer code copied from a base answer of
+    the profile (a salary expected, a start date) has no sentence, cites no fact, and names
+    that base answer in base_answer.
     """
 
     __tablename__ = "draft_answers"
@@ -310,6 +312,7 @@ class DraftAnswer(Base):
     edited_text: Mapped[str | None]
     status: Mapped[str] = mapped_column(server_default="pending")  # accepted, edited, rejected
     missing: Mapped[str | None]  # what the facts do not say, for a missing answer
+    base_answer: Mapped[str | None]  # the base answer's name, for an answer copied from it
     # The judge's unsupported sentences, [{sentence, reason}]; None if it did not judge.
     judge_issues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)

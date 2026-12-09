@@ -210,7 +210,7 @@ def generate(
             answer = session.scalar(query) or DraftAnswer(
                 user_id=user_id, application_id=application_id, field_index=index)  # fmt: skip
             for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
-                         "judge_issues"):  # fmt: skip
+                         "base_answer", "judge_issues"):  # fmt: skip
                 setattr(answer, name, getattr(row, name))
             answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
             session.add(answer)
