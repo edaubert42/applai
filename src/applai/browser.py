@@ -1048,7 +1048,7 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
     """For the filling agent's hook (applai.chrome_hook): whether its tab is locked yet, its lock
     failed (the agent stops), or final validation lifted it (the agent may act no more). For
     the extension: once sent or dropped, the application ended, with the hosts its agents
-    were held to (none: an URL that is not a web page's)."""
+    were held to (none when its URL is not a web page's)."""
     with Session(request.app.state.engine) as session:
         app = session.get(Application, application_id)
         if app is None or app.user_id != LOCAL_USER_ID:
