@@ -9,7 +9,8 @@ starts it, nor the supervisor, which marks the application blocked. The agent ru
 in Chrome alone (AgentRunner.run_in_chrome) and the hook of applai.chrome, which holds it to the
 one tab it opens and has the extension lock that tab against sending. It opens the form's URL,
 or the offer's page and its « Postuler », reads every page of the form, turning pages without
-filling a field, and leaves its tab open. The form_filler agent fills the form it read
+filling a field, and leaves its tab open; its last browser call closes its tab group's blank
+tab, so the run leaves no group behind. The form_filler agent fills the form it read
 (applai.form_filler).
 
 Its fields are stored as the extension posts them: a form of one page as if read at once, a form
@@ -120,6 +121,10 @@ null; offer_url, the offer's page; tab_id, your tab when one is already open, el
    « Submit », « Envoyer la candidature »). When a page cannot be turned without filling it, stop
    there and return what you read.
 4. You never close your tab: it stays open for the filling. Never open another tab.
+5. After reading the last page, as your last browser call, close your group's blank tab with
+   tabs_close_mcp: the blank tab your first tabs_context_mcp listed, never your own tab. Never
+   close it earlier: Claude in Chrome would then lose your tab. When that call is refused or
+   fails, return your result as it is. After an error, close nothing.
 
 For each field, in the page's order:
 - label: its question or name as the page writes it, without its required mark (*);
