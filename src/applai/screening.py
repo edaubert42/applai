@@ -2,9 +2,10 @@
 
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
-`title_word:<word>`, `contract`, `years`, `location`, `fixed_term` or `seniority`, kept on the
-offer. A passing offer stays new (the next stage is another issue's); it may carry a note for
-Triage to mark it down.
+`title_word:<word>`, `contract`, `years`, `location`, `fixed_term`, `seniority` or
+`already_sent` (another offer of the same company and title has a sent application or Notion's
+sent status), kept on the offer. A passing offer stays new (the next stage is another issue's);
+it may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length and
 the seniority sought, so screen_triaged() runs the rules again after Triage, with a CDD shorter
@@ -24,11 +25,11 @@ from importlib.resources import files
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, or_, select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
-from applai.orchestrator import Actor, TransitionError, move
+from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState
+from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
 from applai.text import fold, has_words
 
@@ -41,6 +42,7 @@ _ILE_DE_FRANCE_DEPARTMENTS = {"75", "92", "93", "94"} | _GRANDE_COURONNE_DEPARTM
 
 FIXED_TERM = "fixed_term"
 SENIORITY = "seniority"
+ALREADY_SENT = "already_sent"  # another offer of the same company and title was sent
 # The levels of the profile sought, as Triage reads them, that set an offer aside, as the
 # same word in its title would.
 SCREENED_SENIORITIES = ("senior", "confirmed")
@@ -90,7 +92,7 @@ def screen_offer(session: Session, offer: Offer, profile: Profile) -> str | None
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
     """
-    rule = _rule_against(offer, profile)
+    rule = _rule_against(session, offer, profile)
     if rule:
         set_aside(session, offer, rule)
         return rule
@@ -111,7 +113,7 @@ def screen_triaged(
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
     """
-    rule = _rule_against(offer, profile)
+    rule = _rule_against(session, offer, profile)
     if rule is None and too_short(profile, fixed_term_months):
         rule = FIXED_TERM
     if rule is None and seniority in SCREENED_SENIORITIES:
@@ -122,7 +124,8 @@ def screen_triaged(
 
 
 def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
-    """Screen every triaged or later offer again when profile.yaml changed since the last time.
+    """Screen every triaged or later offer again when profile.yaml changed since the last time;
+    otherwise only already_sent, which a send since then can make true.
 
     The last time is kept in memory, per engine: at startup the file always counts as changed.
     A profile that cannot be read screens nothing and is tried again next time (a scan reports
@@ -132,8 +135,7 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
     path = Path(data_dir) / PROFILE_FILE
     try:
         stamp = path.stat().st_mtime_ns
-        if _profile_seen.get(engine) == stamp:
-            return 0
+        changed = _profile_seen.get(engine) != stamp
         profile = load_profile(data_dir)
     except (OSError, ProfileError):
         return 0
@@ -147,7 +149,10 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
             )
         ).all()
         for offer in waiting:
-            rule = _rule_against(offer, profile)
+            if changed:
+                rule = _rule_against(session, offer, profile)
+            else:  # only a send since the last time can set it aside
+                rule = ALREADY_SENT if _twin_sent(session, offer) else None
             if rule is None:
                 continue
             try:
@@ -180,7 +185,30 @@ def set_aside(session: Session, offer: Offer, rule: str) -> None:
     offer.screened_rule = rule
 
 
-def _rule_against(offer: Offer, profile: Profile) -> str | None:
+def _twin_sent(session: Session, offer: Offer) -> bool:
+    """Whether another offer of the user has the same company and title (mail.same_offer) and a
+    sent application or Notion's sent status; never for an offer without a company."""
+    # Here: details -> screening -> mail -> details, and notion -> scan -> screening, are cycles.
+    from applai.mail import same_offer
+    from applai.notion import SENT_STATUS
+
+    key = same_offer(offer.company, offer.title)
+    if key is None:
+        return False
+    sent = select(Application.offer_id).where(
+        Application.user_id == offer.user_id, Application.state == ApplicationState.SENT
+    )
+    rows = session.execute(
+        select(Offer.company, Offer.title).where(
+            Offer.user_id == offer.user_id,
+            Offer.id != offer.id,
+            or_(Offer.id.in_(sent), Offer.notion_status == SENT_STATUS),
+        )
+    )
+    return any(same_offer(company, title) == key for company, title in rows)
+
+
+def _rule_against(session: Session, offer: Offer, profile: Profile) -> str | None:
     for word in profile.triage.exclude_title_words:
         if has_words(offer.title, word):
             return f"title_word:{word}"
@@ -198,6 +226,8 @@ def _rule_against(offer: Offer, profile: Profile) -> str | None:
         department = _department(offer.location)
         if department and department not in _ILE_DE_FRANCE_DEPARTMENTS:
             return "location"
+    if _twin_sent(session, offer):
+        return ALREADY_SENT
     return None
 
 

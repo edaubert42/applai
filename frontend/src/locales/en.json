@@ -172,6 +172,7 @@
   "screened.rule.location": "location out of range",
   "screened.rule.fixed_term": "fixed-term contract too short",
   "screened.rule.seniority": "senior or confirmed profile sought",
+  "screened.rule.already_sent": "already applied to the same offer",
   "screened.rule.board": "posted only on untrusted sites",
   "screened.rescue": "Rescue",
   "applications.error": "The applications could not be loaded.",
