@@ -29,8 +29,8 @@ async function openScreen(
     "POST /api/scan": {},
   });
   render(<App />);
-  const first = await screen.findByRole("button", { name: /Ingénieur logiciel|Offre 1(?!\d)/ });
-  if (opened) fireEvent.click(first);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  if (opened) fireEvent.click(screen.getByRole("button", { name: /Ingénieur logiciel|Offre 1(?!\d)/ }));
   return calls;
 }
 
