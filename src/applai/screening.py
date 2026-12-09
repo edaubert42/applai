@@ -11,7 +11,7 @@ the seniority sought, so screen_triaged() runs the rules again after Triage, wit
 than the targets' minimum and a senior or confirmed profile sought as two more: the offer then
 moves described → screened_out, by Watch. A rule added
 to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
-scan, when the file changed.
+scan, when the file changed; already_applied, which a send can make true, at every scan.
 
 An excluded title word is not matched in a part of the title (split on a spaced hyphen, en
 dash or bar) that names the offer's company: « Brightlake Data & AI » is an entity, not a role.
@@ -128,7 +128,12 @@ def screen_triaged(
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
     """
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+
     rule = _rule_against(offer, profile)
+    # ApplAI's sends only: the old workflow's statuses come with the next rescreen_waiting().
+    if rule is None and already_applied(session, offer, ()):
+        rule = ALREADY_APPLIED
     if rule is None and too_short(profile, fixed_term_months):
         rule = FIXED_TERM
     if rule is None and seniority in SCREENED_SENIORITIES:
@@ -139,7 +144,8 @@ def screen_triaged(
 
 
 def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
-    """Screen every triaged or later offer again when profile.yaml changed since the last time.
+    """Screen every triaged or later offer again when profile.yaml changed since the last time;
+    otherwise for already_applied only, which a send since then can make true.
 
     The last time is kept in memory, per engine: at startup the file always counts as changed.
     A profile that cannot be read screens nothing and is tried again next time (a scan reports
@@ -149,11 +155,14 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
     path = Path(data_dir) / PROFILE_FILE
     try:
         stamp = path.stat().st_mtime_ns
-        if _profile_seen.get(engine) == stamp:
-            return 0
+        changed = _profile_seen.get(engine) != stamp
         profile = load_profile(data_dir)
     except (OSError, ProfileError):
         return 0
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+    from applai.notion import applied_statuses
+
+    statuses = applied_statuses(data_dir)
     set_aside_count = 0
     with Session(engine) as session:
         waiting = session.scalars(
@@ -164,7 +173,9 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
             )
         ).all()
         for offer in waiting:
-            rule = _rule_against(offer, profile)
+            rule = _rule_against(offer, profile) if changed else None
+            if rule is None and already_applied(session, offer, statuses):
+                rule = ALREADY_APPLIED
             if rule is None:
                 continue
             try:

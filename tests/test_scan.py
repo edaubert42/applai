@@ -25,7 +25,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.database import open_database
 from applai.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
-from applai.models import LinkedInRead, Offer, Scan
+from applai.models import Application, LinkedInRead, Offer, Scan
 from applai.scan import Scanner, Watch
 from applai.triage import AGENT as TRIAGE_AGENT
 from applai.triage import TRIAGE_MODEL
@@ -93,7 +93,7 @@ def _utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(tzinfo=None)
 
 
-def _seed(data_dir: Path, *rows: Scan | Offer | LinkedInRead) -> list[int]:
+def _seed(data_dir: Path, *rows: Scan | Offer | LinkedInRead | Application) -> list[int]:
     engine = open_database(data_dir)
     with Session(engine) as session:
         session.add_all(rows)
