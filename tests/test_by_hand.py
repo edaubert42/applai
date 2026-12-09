@@ -147,7 +147,7 @@ def test_a_page_that_cannot_be_read_asks_for_its_text_then_the_text_adds_it_once
     assert empty == (0, 0)
     assert (added.status_code, again.status_code) == (201, 409)
     assert added.json()["language"] == "en"
-    assert added.json()["cv_title"] is None  # a contract word: headline_problem refuses it
+    assert added.json()["cv_title"] == "Data engineer"  # the contract word is cut off
     application = _application(engine)
     with Session(engine) as session:
         offer = session.get_one(Offer, application.offer_id)
@@ -233,6 +233,36 @@ def test_the_board_gives_a_by_hand_row_the_language_and_cv_title_the_add_answere
     [row] = board["in_progress"]
     assert (row["language"], row["cv_title"]) == (added["language"], added["cv_title"])
     assert (row["language"], row["cv_title"]) == ("fr", "Data engineer")
+
+
+LONG_ROLE = "Senior Machine Learning Platform Engineer"
+
+
+@pytest.mark.parametrize(
+    ("title", "cv_title"),
+    [
+        ("CDI - AI Builder - (F/H/X)", "AI Builder"),
+        ("AI Engineer - CDI Paris - Brightlake Data & AI", "AI Engineer"),
+        ("AI Product Builder - AI Product Manager - H/F", "AI Product Builder"),
+        ("Forward Deployed Engineer, Mid-Market - Paris 🇫🇷", "Forward Deployed Engineer"),
+        ("[Northwind AI] - FDE", "FDE"),
+        ("Applied AI Engineer", "Applied AI Engineer"),
+        (f"{LONG_ROLE} - Paris", None),
+        ("CDI - H/F", None),
+    ],
+)
+def test_the_cv_title_proposed_is_the_role_cut_out_of_the_offers_title(
+    tmp_path: Path, engine: Engine, title: str, cv_title: str | None
+):
+    pasted = {**PASTED, "title": title, "company": "Brightlake"}
+
+    with _client(tmp_path, FakeBackend([]), _pages({})) as client:
+        added = _by_hand(client, **pasted)
+        board = client.get("/api/applications").json()
+
+    assert (added.status_code, added.json()["cv_title"]) == (201, cv_title)
+    [row] = board["in_progress"]
+    assert row["cv_title"] == cv_title  # applications.py gives the same defaults
 
 
 def test_two_calls_at_once_with_the_same_url_leave_one_offer_and_one_application(

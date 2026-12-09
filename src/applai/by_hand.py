@@ -14,6 +14,8 @@ Drafting's rules (applai.drafting.draft_items), each a field of its form_fields 
 read; its DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
 """
 
+import re
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -27,7 +29,12 @@ from applai import drafting
 from applai.agents import AgentError, AgentRunner
 from applai.correct import NotFound
 from applai.cv import Lang, RenderedCv, offer_language
-from applai.cv_tailoring import headline_problem, without_gender_marker
+from applai.cv_tailoring import (
+    CONTRACT_WORD,
+    GENDER_MARKER,
+    headline_problem,
+    without_gender_marker,
+)
 from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
 from applai.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.drafting_judge import judge_answers
@@ -35,6 +42,7 @@ from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
 from applai.profile import Profile
+from applai.text import names_company
 
 BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
@@ -47,7 +55,7 @@ UNREADABLE = (
 
 class Added(BaseModel):
     """The by-hand application, its offer's title and company, the offer's language, and the
-    CV's title: the offer's without its gender marker, none when it is no headline."""
+    CV's title: the role cut out of the offer's title (role_of), none when it is no headline."""
 
     application_id: int
     title: str
@@ -114,13 +122,37 @@ def add(
     )
 
 
+_TITLE_PARTS = re.compile(r"\s+[-\N{EN DASH}|]\s+|,\s+")
+_BRACKETED = re.compile(r"\(.*\)|\[.*\]")
+_EMOJI = {"So", "Cf"}  # symbols (flags included) and the joiner; "\N{VARIATION SELECTOR-16}" apart
+
+
+def role_of(title: str, company: str) -> str | None:
+    """The role cut out of an offer's title, none when it is no headline: the title without emoji,
+    split on a spaced hyphen, en dash or bar, and on a comma; its parts that are a contract word, a
+    gender marker, a tag in brackets or the company's name skipped; the first part left, without
+    its gender marker, when headline_problem accepts it."""
+    plain = "".join(
+        char for char in title if unicodedata.category(char) not in _EMOJI and char != "️"
+    )
+    for part in (part.strip() for part in _TITLE_PARTS.split(plain)):
+        if not (
+            CONTRACT_WORD.search(part)
+            or _BRACKETED.fullmatch(part)
+            or not GENDER_MARKER.sub("", part).strip(" ()[]")
+            or names_company(part, company)
+        ):
+            role = without_gender_marker(part)
+            return None if headline_problem(role, company) else role
+    return None
+
+
 def defaults(offer: Offer) -> tuple[Lang, str | None]:
-    """The offer's language, as Drafting's, and the CV's title: the offer's without its gender
-    marker, none when it is no headline."""
-    cv_title = without_gender_marker(offer.title)
+    """The offer's language, as Drafting's, and the CV's title: the role cut out of the offer's
+    title (role_of), none when it is no headline."""
     return (
         offer_language(offer.title, offer.description, ("fr", "en")),
-        None if headline_problem(cv_title, offer.company) else cv_title,
+        role_of(offer.title, offer.company),
     )
 
 
