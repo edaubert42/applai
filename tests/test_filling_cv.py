@@ -23,9 +23,9 @@ from test_filling import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
 )
 
-from applai.cv import offer_contract, offer_language
+from applai.cv import Lang, offer_contract, offer_language
 from applai.database import open_database
-from applai.filling import cv_name
+from applai.filling import LETTER_PDF, cv_name, file_path
 from applai.models import Application, Offer
 from applai.profile import Identity, ProfileError, load_profile
 
@@ -284,3 +284,21 @@ def test_the_cv_is_named_after_the_candidate_without_accents_spaces_or_apostroph
     )
 
     assert cv_name(identity) == expected
+
+
+@pytest.mark.parametrize(
+    ("lang", "name"),
+    [("fr", "Lettre_de_motivation_Jeanne_Dupont.pdf"), ("en", "Cover_letter_Jeanne_Dupont.pdf")],
+)
+def test_the_letter_is_served_to_the_form_filler_under_its_languages_name_and_the_cv_under_one(
+    data_dir: Path, lang: Lang, name: str
+):
+    directory = data_dir / "applications" / "7"
+    directory.mkdir(parents=True)
+    (directory / LETTER_PDF).write_bytes(b"%PDF-1.7 letter")
+
+    letter = file_path(data_dir, 7, "cover_letter", lang)
+    cv = file_path(data_dir, 7, "cv", lang)
+
+    assert letter == (directory / LETTER_PDF, name)
+    assert cv == (data_dir / "cv" / "jeanne-dupont.pdf", "CV_Jeanne_Dupont.pdf")

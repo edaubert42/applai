@@ -48,11 +48,13 @@ from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.browser import MAX_TEXT, form_filled
 from applai.capture import MAX_FIELDS, MAX_LABEL
 from applai.chrome import STATE, UPLOADS, WORKDIR, hook_settings
+from applai.cv import Lang
 from applai.filling import (
     CV,
     FillingError,
     choice_fields,
     file_path,
+    letter_language,
     offer_known,
     picks,
     with_saved,
@@ -178,13 +180,14 @@ def _fill(
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
+        letter_lang = letter_language(offer, application)
     choices = choice_fields(fields)
     result = None
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
         try:
             choosing, texts = _choosing(data_dir, offer, choices)
-            uploads = _uploads(data_dir, application_id, plan)
+            uploads = _uploads(data_dir, application_id, plan, letter_lang)
             settings = hook_settings(
                 directory, form_url, offer_url, application_id, address,
                 list(uploads.values()), copilot_tab_id=copilot_tab,
@@ -245,18 +248,18 @@ def _fill(
 
 
 def _uploads(
-    data_dir: Path, application_id: int, plan: list[dict[str, Any]]
+    data_dir: Path, application_id: int, plan: list[dict[str, Any]], letter_lang: Lang
 ) -> dict[str, tuple[Path, str]]:
     """The file and served name of each slot the plan attaches, a FillingError for one missing;
     and the CV's when the candidate has one, for a CV field on a page the form_reader did not
     reach."""
     found: dict[str, tuple[Path, str]] = {}
     for slot in sorted({a["value"] for a in plan if a["kind"] == "attach"}):
-        file = file_path(data_dir, application_id, slot)
+        file = file_path(data_dir, application_id, slot, letter_lang)
         if file is None:
             raise FillingError(f"No {slot} file.")
         found[slot] = file
-    if CV not in found and (cv := file_path(data_dir, application_id, CV)) is not None:
+    if CV not in found and (cv := file_path(data_dir, application_id, CV, letter_lang)) is not None:
         found[CV] = cv
     return found
 

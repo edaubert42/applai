@@ -22,6 +22,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import URL
+from sqlalchemy.orm import Session
 
 from applai.backup import BackupError, back_up_if_due, backup_directory
 from applai.profile import DATA_DIR_VARIABLE
@@ -63,6 +64,13 @@ def open_database(
         engine.dispose()
         raise
     return engine
+
+
+def hold_write_lock(session: Session) -> None:
+    """Take the database's write lock as the session's transaction begins, before it reads: what
+    it reads then holds until it commits, another connection's write waiting (BUSY_TIMEOUT_MS).
+    sqlite3 begins a transaction only at the first write, so a read before it may be stale."""
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def _no_data_dir() -> str:
