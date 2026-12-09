@@ -240,6 +240,20 @@ def test_a_row_carries_its_offers_logo_as_the_review_cards_do(engine: Engine, cl
     assert row["logo"] == "brindille-logistique.png"
 
 
+def test_a_row_without_a_logo_shows_the_one_kept_for_its_company(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    (tmp_path / "logos").mkdir()
+    (tmp_path / "logos" / "brindille-logistique.png").write_bytes(b"\x89PNG")
+    _application(engine, "chef-de-quai", "sent")
+    _old_workflow_offer(engine, "stage-agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8, 0))
+
+    board = _board(client)
+
+    logos = [row["logo"] for group in GROUPS for row in board[group]]
+    assert logos == ["brindille-logistique.png"] * 2
+
+
 def test_a_row_carries_its_offers_contract_type_as_the_review_cards_do(
     engine: Engine, client: TestClient
 ):
