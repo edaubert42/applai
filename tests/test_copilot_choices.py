@@ -149,6 +149,8 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
     assert answers[7].startswith("Dear Hiring Team,\n\n")
     assert answers[7].endswith("Kind regards,\nJeanne Dupont")
     assert (cv.status_code, letter.status_code) == (200, 200)
+    assert "CV_Jeanne_Dupont.pdf" in cv.headers["content-disposition"]
+    assert "Cover_letter_Jeanne_Dupont.pdf" in letter.headers["content-disposition"]
     text = " ".join(_text(cv.content).split())
     assert "Analytics engineer" in text and "Data engineer for six years" in text  # tailored, en
     assert "Subject:" in _text(letter.content)
@@ -347,7 +349,7 @@ def test_the_status_lists_no_file_before_tailoring_then_each_attached_file_and_i
     assert after["state"] == "answers_checked"
     assert [(f["slot"], f["name"], f["warning"]) for f in after["files"]] == [
         ("cv", "CV_Jeanne_Dupont.pdf", None),
-        ("cover_letter", "Lettre_de_motivation_Jeanne_Dupont.pdf", None),
+        ("cover_letter", "Cover_letter_Jeanne_Dupont.pdf", None),
     ]  # fmt: skip
     assert [(r.status_code, r.content[:4]) for r in served] == [(200, b"%PDF")] * 2
 

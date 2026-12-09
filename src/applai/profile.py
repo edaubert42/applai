@@ -26,6 +26,8 @@ from pydantic import (
 )
 from pydantic_core import ErrorDetails, PydanticCustomError
 
+from applai.text import fold
+
 DATA_DIR_VARIABLE = "APPLAI_DATA_DIR"
 PROFILE_FILE = "profile.yaml"
 BASE_LETTER_FILE = "letter/cover_letter_{lang}.md"  # inside the data directory, per language
@@ -143,6 +145,34 @@ class TriageRules(_Section):
     max_years_required: int
     stretch_locations: tuple[str, ...]  # pass, and Triage marks them down
     trusted_boards: tuple[str, ...] = ()  # boards ApplAI may read a Google offer from
+    # An excluded word, to the phrases that, also in the title, keep it from setting an offer
+    # aside for that word; matched as exclude_title_words are.
+    title_word_exceptions: Annotated[
+        Mapping[str, tuple[str, ...]],
+        AfterValidator(_ReadOnlyMapping),
+        WrapSerializer(_dumped_as_dict),
+    ] = _ReadOnlyMapping({})
+
+    @model_validator(mode="after")
+    def _exceptions_name_excluded_words(self) -> Self:
+        excluded = {fold(word) for word in self.exclude_title_words}
+        for word in self.title_word_exceptions:
+            if fold(word) not in excluded:
+                raise PydanticCustomError(
+                    "exception_for_a_word_not_excluded",
+                    "title_word_exceptions: {word} is not in exclude_title_words",
+                    {"word": word},
+                )
+        return self
+
+    def exceptions_to(self, word: str) -> tuple[str, ...]:
+        """The phrases that lift an excluded word, whichever way the profile writes its key."""
+        return tuple(
+            phrase
+            for key, phrases in self.title_word_exceptions.items()
+            if fold(key) == fold(word)
+            for phrase in phrases
+        )
 
 
 class Fact(_Section):

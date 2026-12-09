@@ -496,7 +496,7 @@ def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_ta
     with _client(data_dir) as client:
         done = _window(client, act)
 
-    assert done["names"] == ["CV_Jeanne_Dupont.pdf", "Lettre_de_motivation_Jeanne_Dupont.pdf"]
+    assert done["names"] == ["CV_Jeanne_Dupont.pdf", "Cover_letter_Jeanne_Dupont.pdf"]
     assert done["tabs"] == 2  # the window's page and the new tab
     [file] = [c for c in done["seen"].calls if c[1].endswith("/files/cv")]
     assert (file[0], file[1], file[3]) == (

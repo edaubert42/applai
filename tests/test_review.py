@@ -54,6 +54,7 @@ def _offer(
     source: str | None = None,
     title: str | None = None,
     contract: str | None = None,
+    logo: str | None = LOGO,
 ) -> int:
     """Store an offer of the fictional Pivoine Analytics, with a Triage card if it has a score."""
     with Session(engine) as session, session.begin():
@@ -65,7 +66,7 @@ def _offer(
             company="Pivoine Analytics",
             state=state,
             screened_rule=rule,
-            logo=LOGO,
+            logo=logo,
             source=source,
             created_at=datetime(2026, 11, day, 8, 30),
         )
@@ -126,6 +127,18 @@ def test_to_review_lists_the_triaged_offers_at_the_threshold_best_first(
         "Bi developer",
         "Data analyst",
     ]
+
+
+def test_a_card_without_a_logo_shows_the_one_kept_for_its_company(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    (tmp_path / "logos").mkdir()
+    (tmp_path / "logos" / LOGO).write_bytes(b"\x89PNG")
+    _offer(engine, "data-engineer", "triaged", score=82, logo=None)
+
+    [card] = client.get("/api/review", params={"view": "to_review"}).json()
+
+    assert card["logo"] == LOGO
 
 
 def test_a_card_has_the_triage_result_and_the_logo(engine: Engine, client: TestClient):

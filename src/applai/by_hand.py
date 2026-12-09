@@ -5,40 +5,54 @@ add() finds the offer by its exact URL, as POST /api/offers does, or adds it, or
 offer still new is described at once, from its page (applai.details.describe_offer) or from the
 text pasted; a page read only by the extension or LinkedIn's reader asks for its text. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
+An offer whose application ApplAI created and never got further with (created, no form read) is
+taken over: its application is only marked by_hand_at, no state moves, what its form step
+recorded stays; any other application answers Taken.
 No agent of the pipeline runs on it: each agent's entry point refuses it or skips it. The
 candidate applies outside ApplAI and records the send (applai.validation.mark_sent_outside;
 ADR 0003).
 
 Until then, generate() drafts its letter or a pasted question's answer, one at a time, with
 Drafting's rules (applai.drafting.draft_items), each a field of its form_fields as no form was
-read; its DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
+read, a question's within its max_chars, DEFAULT_CHARS when the candidate gives none. Each is
+sent the application's other texts, not to retell them (applai.drafting.prompt_written). Its
+DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
 """
 
+import re
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Engine, select
+from sqlalchemy import CursorResult, Engine, select, update
 from sqlalchemy.orm import Session
 
 from applai import drafting
 from applai.agents import AgentError, AgentRunner
 from applai.correct import NotFound
 from applai.cv import Lang, RenderedCv, offer_language
-from applai.cv_tailoring import headline_problem, without_gender_marker
+from applai.cv_tailoring import (
+    CONTRACT_WORD,
+    GENDER_MARKER,
+    headline_problem,
+    without_gender_marker,
+)
 from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
 from applai.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.drafting_judge import judge_answers
 from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
-from applai.orchestrator import Actor, move
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
+from applai.text import names_company
 
 BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
 LETTER_LABEL = "Lettre de motivation"  # its field's, a file, as Drafting reads a letter asked so
+DEFAULT_CHARS = 600  # a question's max_chars when the candidate gives none
 UNREADABLE = (
     "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
@@ -47,7 +61,7 @@ UNREADABLE = (
 
 class Added(BaseModel):
     """The by-hand application, its offer's title and company, the offer's language, and the
-    CV's title: the offer's without its gender marker, none when it is no headline."""
+    CV's title: the role cut out of the offer's title (role_of), none when it is no headline."""
 
     application_id: int
     title: str
@@ -79,7 +93,8 @@ def add(
     http: httpx2.Client | None,
     now: datetime,
 ) -> Added:
-    """Add the by-hand application of the offer at url; pasted: its title, company and text.
+    """Add the by-hand application of the offer at url, or take over its application still
+    created with no form read; pasted: its title, company and text.
     Writes in the caller's session and does not commit. Raises Unreadable, Taken, the
     orchestrator's TransitionError, or IntegrityError when the same URL was added meanwhile;
     then the caller rolls back and nothing is kept. Nothing is written before the page is read."""
@@ -87,7 +102,9 @@ def add(
     if offer is not None:
         application = session.scalar(select(Application).where(Application.offer_id == offer.id))
         if application is not None:
-            raise Taken(offer, application)
+            if not _taken_over(session, application, now):
+                raise Taken(offer, application)
+            return _added(application, offer)
     else:
         offer = Offer(user_id=user_id, url=url, title=url, company="", origin=OfferOrigin.MANUAL)
         session.add(offer)
@@ -104,6 +121,25 @@ def add(
     move(session, offer, OfferState.ACCEPTED, Actor.CANDIDATE)
     application = session.scalars(select(Application).where(Application.offer_id == offer.id)).one()
     application.by_hand_at = now
+    return _added(application, offer)
+
+
+def _taken_over(session: Session, application: Application, now: datetime) -> bool:
+    """Mark by hand at now an application ApplAI created and never got further with: created,
+    no form read, not by hand. One conditional UPDATE, so a take-over or a form stored
+    meanwhile wins; then the application is read again for Taken to name its state."""
+    result = session.execute(
+        update(Application)
+        .where(Application.id == application.id, Application.state == ApplicationState.CREATED,
+               Application.by_hand_at.is_(None), Application.form_fields.is_(None))
+        .values(by_hand_at=now)
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    session.refresh(application)
+    return cast(CursorResult[Any], result).rowcount == 1
+
+
+def _added(application: Application, offer: Offer) -> Added:
     language, cv_title = defaults(offer)
     return Added(
         application_id=application.id,
@@ -114,13 +150,37 @@ def add(
     )
 
 
+_TITLE_PARTS = re.compile(r"\s+[-\N{EN DASH}|]\s+|,\s+")
+_BRACKETED = re.compile(r"\(.*\)|\[.*\]")
+_EMOJI = {"So", "Cf"}  # symbols (flags included) and the joiner; "\N{VARIATION SELECTOR-16}" apart
+
+
+def role_of(title: str, company: str) -> str | None:
+    """The role cut out of an offer's title, none when it is no headline: the title without emoji,
+    split on a spaced hyphen, en dash or bar, and on a comma; its parts that are a contract word, a
+    gender marker, a tag in brackets or the company's name skipped; the first part left, without
+    its gender marker, when headline_problem accepts it."""
+    plain = "".join(
+        char for char in title if unicodedata.category(char) not in _EMOJI and char != "️"
+    )
+    for part in (part.strip() for part in _TITLE_PARTS.split(plain)):
+        if not (
+            CONTRACT_WORD.search(part)
+            or _BRACKETED.fullmatch(part)
+            or not GENDER_MARKER.sub("", part).strip(" ()[]")
+            or names_company(part, company)
+        ):
+            role = without_gender_marker(part)
+            return None if headline_problem(role, company) else role
+    return None
+
+
 def defaults(offer: Offer) -> tuple[Lang, str | None]:
-    """The offer's language, as Drafting's, and the CV's title: the offer's without its gender
-    marker, none when it is no headline."""
-    cv_title = without_gender_marker(offer.title)
+    """The offer's language, as Drafting's, and the CV's title: the role cut out of the offer's
+    title (role_of), none when it is no headline."""
     return (
         offer_language(offer.title, offer.description, ("fr", "en")),
-        None if headline_problem(cv_title, offer.company) else cv_title,
+        role_of(offer.title, offer.company),
     )
 
 
@@ -149,12 +209,13 @@ class NotByHand(Exception):
 
 
 def _with_item(fields: list[dict[str, Any]], item: Item) -> tuple[list[dict[str, Any]], int]:
-    """The fields with the item's, and its index: the letter's or the same question's, or new."""
+    """The fields with the item's, and its index: the letter's or the same question's, or new.
+    A question with no max_chars takes DEFAULT_CHARS; the letter, none."""
     letter = item.kind == COVER_LETTER
     field: dict[str, Any] = {"label": LETTER_LABEL if letter else item.label,
                              "type": "file" if letter else "textarea"}  # fmt: skip
-    if item.max_chars is not None:
-        field["max_chars"] = item.max_chars
+    if not letter:
+        field["max_chars"] = item.max_chars or DEFAULT_CHARS
     same = (i for i, f in enumerate(fields)
             if f["type"] == field["type"] and (letter or f["label"] == field["label"]))  # fmt: skip
     index = next(same, len(fields))
@@ -189,11 +250,13 @@ def generate(
             fields, index = _with_item(application.form_fields or [], item)
             rules = drafting.prompt_writing_rules(session, user_id)
             edits = drafting.prompt_edits(session, user_id)
+            written = drafting.prompt_written(session, application_id, index)
         letter = item.kind == COVER_LETTER
         items: tuple[list[int], int | None] = ([], index) if letter else ([index], None)
         try:
             [row] = drafting.draft_items(runner, database, offer.id, application_id, sent, fields,
-                                         profile, items, rules, edits, item.language)  # fmt: skip
+                                         profile, items, rules, edits, item.language,
+                                         written)  # fmt: skip
         except Exception as error:  # these messages hold no candidate data
             known = isinstance(error, AgentError | DraftingError)
             error_text = str(error) if known else type(error).__name__

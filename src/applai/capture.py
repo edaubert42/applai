@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from applai.database import hold_write_lock
 from applai.details import (
     PageError,
     lesjeudis_api_url,
@@ -135,15 +136,17 @@ class FormNotFound(Exception):
 def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
     """Record on the application its form's URL, or why it was not found; commits.
 
-    A URL the candidate pasted while the page was read is kept.
+    A URL the candidate pasted while the page was read is kept, and nothing is written on an
+    application taken over by hand meanwhile (applai.by_hand).
     """
     with Session(engine, expire_on_commit=False) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
         session.commit()  # no transaction is held while the page is read
         found, error = look_up(offer, http)
+        hold_write_lock(session)  # a paste or a take-over lands before or after, whole
         session.refresh(application)
-        if application.form_url is None:
+        if application.form_url is None and application.by_hand_at is None:
             application.form_url, application.form_url_error = found, error
         session.commit()
 

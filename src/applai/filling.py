@@ -18,7 +18,7 @@ cv_sources in the profile, the CV is rendered for the offer
 (applai.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
-Lettre_de_motivation_<first>_<last>.pdf. A failure is kept
+Lettre_de_motivation_<first>_<last>.pdf, or Cover_letter_... in English. A failure is kept
 as the application's fill_error, for a retry by hand.
 On a form read page by page, a page code fills alone (by_code_only) is planned by code as it
 is posted, before the answers gate (applai.browser).
@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.alerts import SITE_NAMES
-from applai.cv import CvError, offer_contract_type, offer_language, render_cv, source_dump
+from applai.cv import CvError, Lang, offer_contract_type, offer_language, render_cv, source_dump
 from applai.cv_tailoring import chosen_source, tailored_pdf
 from applai.drafting import COVER_LETTER, SOURCE_QUESTION, AnswerStatus, drafted_fields
 from applai.letter import render_letter
@@ -59,7 +59,7 @@ FILLING_EFFORT: Effort = "medium"
 CV = "cv"  # the file slots: CV and COVER_LETTER (file_path, the form_filler's uploads)
 type Slot = Literal["cv", "cover_letter"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
-LETTER_PREFIX = "Lettre_de_motivation"  # the served letter's name (file_path)
+LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 _CHOICES = ("select", "radio", "checkbox")
 
@@ -590,11 +590,22 @@ def cv_name(identity: Identity, prefix: str = "CV") -> str:
     return f"{prefix}_{parts[0]}_{parts[1]}.pdf"
 
 
-def file_path(data_dir: Path, application_id: int, slot: Slot) -> tuple[Path, str] | None:
+def letter_language(offer: Offer, application: Application) -> Lang:
+    """The language the application's letter is laid out in: the one chosen in the extension,
+    else the offer's."""
+    return offer_language(
+        offer.title, offer.description, ("fr", "en"), application.copilot_language
+    )
+
+
+def file_path(
+    data_dir: Path, application_id: int, slot: Slot, letter_lang: Lang
+) -> tuple[Path, str] | None:
     """The file of a slot with its name: the CV, or the application's cover letter PDF.
 
     The CV is the one rendered for the application, or the profile's fixed one. Both are
-    named after the candidate: CV_<first>_<last>.pdf, Lettre_de_motivation_<first>_<last>.pdf.
+    named after the candidate: CV_<first>_<last>.pdf, and the letter's by its language
+    (letter_lang): Lettre_de_motivation_<first>_<last>.pdf or Cover_letter_<first>_<last>.pdf.
     """
     directory = data_dir / "applications" / str(application_id)
     profile = load_profile(data_dir)
@@ -602,4 +613,4 @@ def file_path(data_dir: Path, application_id: int, slot: Slot) -> tuple[Path, st
         path = directory / CV_PDF if profile.cv_sources else cv_file(data_dir, profile)
         return (path, cv_name(profile.identity)) if path and path.is_file() else None
     path = directory / LETTER_PDF
-    return (path, cv_name(profile.identity, LETTER_PREFIX)) if path.is_file() else None
+    return (path, cv_name(profile.identity, LETTER_PREFIX[letter_lang])) if path.is_file() else None

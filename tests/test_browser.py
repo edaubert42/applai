@@ -27,6 +27,7 @@ NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
+WTTJ = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris"
 SITE = "https://jobs.example.org/pivoine-analytics/data-engineer"
 POSTING = {
     "@context": "https://schema.org",
@@ -138,6 +139,55 @@ def test_a_scan_leaves_a_jobteaser_offer_new_unread_and_lists_it_for_the_extensi
     states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
     assert states == {jobteaser: "new", other: "triaged"}
     assert pages.json() == [{"offer_id": jobteaser, "url": JOBTEASER}]
+
+
+def test_a_scan_leaves_a_welcome_to_the_jungle_offer_new_unread_without_error(
+    data_dir: Path, asked: list[str], app: FastAPI
+):
+    wttj, other = _seed(data_dir, WTTJ, SITE, scanned=False)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        app.state.scanner.wait()
+        pages = client.get("/api/browser/pages", headers=EXTENSION)
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert WTTJ not in asked
+    assert SITE in asked
+    assert not any(error.startswith("Offer ") for error in errors)
+    states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
+    assert states == {wttj: "new", other: "triaged"}
+    assert _offers(data_dir)[wttj].detail_error is None
+    assert pages.json() == [{"offer_id": wttj, "url": WTTJ}]
+
+
+def test_a_page_sent_for_a_welcome_to_the_jungle_offer_describes_it(
+    data_dir: Path, asked: list[str], app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, WTTJ)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    assert WTTJ not in asked
+    offer = _offers(data_dir)[offer_id]
+    assert offer.description == "Givre Énergie mesure ses réseaux de chaleur. Python et SQL."
+    assert offer.state == "triaged"  # described, then triaged in the background
+
+
+def test_a_welcome_to_the_jungle_offer_whose_page_was_refused_over_http_is_listed(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, WTTJ)
+    engine = open_database(data_dir)
+    with Session(engine) as session, session.begin():
+        session.get_one(Offer, offer_id).detail_error = "the page answered HTTP 403"
+    engine.dispose()
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION)
+
+    assert listed.json() == [{"offer_id": offer_id, "url": WTTJ}]
 
 
 def test_a_page_sent_by_the_extension_describes_the_offer_then_triages_it(

@@ -309,6 +309,31 @@ def test_a_base_answer_with_a_problem_is_located_by_its_position(tmp_path: Path)
     assert f"base_answers[{position}].en" in _refusal(tmp_path)
 
 
+def test_a_profile_without_title_word_exceptions_loads_with_none(tmp_path: Path):
+    assert "title_word_exceptions" not in DEMO_TEXT
+    _write(tmp_path, _edited(("triage", "max_years_required"), 3))
+
+    assert dict(load_profile(tmp_path).triage.title_word_exceptions) == {}
+
+
+def test_title_word_exceptions_are_read_for_an_excluded_word(tmp_path: Path):
+    _write(tmp_path, _edited(("triage", "title_word_exceptions"), {"lead": ["Tech Lead"]}))
+
+    exceptions = load_profile(tmp_path).triage.title_word_exceptions
+
+    assert dict(exceptions) == {"lead": ("Tech Lead",)}
+
+
+def test_an_exception_for_a_word_that_is_not_excluded_is_refused_naming_the_word(tmp_path: Path):
+    path = _write(tmp_path, _edited(("triage", "title_word_exceptions"), {"Marketing": ["Growth"]}))
+
+    message = _refusal(tmp_path)
+
+    assert str(path) in message
+    assert "title_word_exceptions" in message
+    assert "Marketing" in message
+
+
 def test_a_missing_profile_is_refused_naming_the_file(tmp_path: Path):
     assert str(tmp_path / "profile.yaml") in _refusal(tmp_path)
 

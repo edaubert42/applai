@@ -785,6 +785,15 @@ def test_a_linkedin_apply_link_that_redirects_is_stored_as_the_final_url(
 WTTJ_JOB = "https://www.welcometothejungle.com/fr/companies/brindille-logistique/jobs/chef-de-quai"
 
 
+@pytest.mark.parametrize("url", [WTTJ_JOB, f"{WTTJ_JOB}/apply"])
+def test_a_welcome_to_the_jungle_offer_is_its_own_form_though_the_extension_reads_its_page(
+    engine: Engine, client: TestClient, asked: list[str], url: str
+):
+    application = _application(engine, _accept(engine, client, url))
+
+    assert (application.form_url, application.form_url_error, asked) == (url, None, [])
+
+
 def test_a_linkedin_apply_link_landing_on_a_welcome_to_the_jungle_offer_is_stored_as_its_apply_page(
     engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
     redirects: dict[str, str],

@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
 from applai.capture import FIELDS_SCHEMA, MAX_FIELDS, WAITING, FormField, without_captcha
 from applai.chrome import STATE, hook_settings
+from applai.database import hold_write_lock
 from applai.drafting import draft_in_background
 from applai.filling import TAB_LEFT
 from applai.models import AgentRun, Application, Offer
@@ -238,9 +239,10 @@ def _read(
         return False
     _keep(kept, None)
     with Session(engine) as session, session.begin():
+        hold_write_lock(session)  # a paste or a take-over by hand lands before or after, whole
         application = session.get_one(Application, application_id)
         if not _still(application, (code, form_url)):
-            return False  # the candidate pasted a URL meanwhile
+            return False  # the candidate pasted a URL, or took it over by hand, meanwhile
         application.form_fields, application.form_url_error = fields, None
         application.form_agent_error = application.form_agent_reason = None
         application.read_in_chrome_at = (
@@ -300,8 +302,9 @@ def _record_error(
     reason: str | None = None,
 ) -> None:
     """Keep the code of a failed run on the application, with the reason the agent wrote, if it
-    wrote one, unless the candidate pasted a URL."""
+    wrote one, unless the candidate pasted a URL or took it over by hand."""
     with Session(engine) as session, session.begin():
+        hold_write_lock(session)
         application = session.get_one(Application, application_id)
         if _still(application, stopped_at):
             application.form_agent_error = ERRORS.get(outcome, "form_agent_failed")

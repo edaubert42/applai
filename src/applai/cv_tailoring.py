@@ -175,7 +175,7 @@ def chosen_source(
 # An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (applai.review_form).
 GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
 _BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
-_CONTRACT_WORD = re.compile(
+CONTRACT_WORD = re.compile(
     r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
     r"|apprenticeship|freelance)\b",
     re.IGNORECASE,
@@ -196,7 +196,7 @@ def headline_problem(headline: str, company: str) -> str | None:
     """Why a headline is refused, or None. company is the offer's."""
     if not headline:
         return "empty"
-    if _CONTRACT_WORD.search(headline):
+    if CONTRACT_WORD.search(headline):
         return "holds a contract word"
     name = company.strip()
     if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", headline, re.IGNORECASE):

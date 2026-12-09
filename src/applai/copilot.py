@@ -45,7 +45,7 @@ from applai.cv import Lang, offer_language
 from applai.cv_tailoring import UNTAILORED
 from applai.details import Details, PageError, describe_offer, read_page
 from applai.drafting import AnswerStatus
-from applai.filling import CV, Slot, file_path
+from applai.filling import CV, Slot, file_path, letter_language
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.notion import same_offer
 from applai.offer_reader import MAX_NAME
@@ -280,8 +280,9 @@ def status(
     application = applications.get(offer.id) if offer else None
     if application is None:
         raise Refused(404, NO_APPLICATION)
+    files = _files(data_dir, application, session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
-                  state=application.state, files=_files(data_dir, application),
+                  state=application.state, files=files,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
                   fill_error=application.fill_error,
@@ -456,7 +457,7 @@ def cv_languages(data_dir: Path) -> list[Lang]:
     return cast(list[Lang], list(sources.paths())) if sources else ["fr", "en"]
 
 
-def _files(data_dir: Path, application: Application) -> list[File]:
+def _files(data_dir: Path, application: Application, offer: Offer) -> list[File]:
     """The files the application's fill plan attaches, and its CV when the plan does not (the
     site keeps its own), served by applai.app; a CV the candidate's choices did not tailor says
     so (applai.cv_tailoring.tailored_pdf)."""
@@ -466,7 +467,7 @@ def _files(data_dir: Path, application: Application) -> list[File]:
     for slot in cast(list[Slot], [CV, "cover_letter"]):
         if slot != CV and slot not in attached:
             continue
-        found = file_path(data_dir, application.id, slot)
+        found = file_path(data_dir, application.id, slot, letter_language(offer, application))
         if found is None:
             continue
         warning = None
