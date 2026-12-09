@@ -368,6 +368,19 @@ def same_offer(a: str, b: str) -> bool:
     return same_form_url(a, b)
 
 
+def offer_at(
+    session: Session, user_id: int, url: str, other_than: int | None = None
+) -> Offer | None:
+    """The user's oldest offer that is the offer at url (same_offer), the exact URL first, or
+    None; other_than: an offer id to leave out."""
+    mine = [Offer.user_id == user_id, Offer.id != other_than]
+    if exact := session.scalar(select(Offer).where(*mine, Offer.url == url).order_by(Offer.id)):
+        return exact
+    rows = session.execute(select(Offer.id, Offer.url).where(*mine).order_by(Offer.id))
+    found = next((offer_id for offer_id, known in rows if same_offer(known, url)), None)
+    return session.get(Offer, found) if found is not None else None
+
+
 def _prop_text(page: dict[str, Any], name: str) -> str | None:
     prop = cast(dict[str, Any], page.get("properties") or {}).get(name)
     return _text(cast(dict[str, Any], prop)) if isinstance(prop, dict) else None

@@ -41,6 +41,7 @@ REMOTE_FACT = {"id": "F90", "text": "Wants to work from home two days a week.",
 def _page(picks: dict[str, Any]) -> AgentResult:
     """The form_filler's run: the fields the page shows, and its picks."""
     return _filled().model_copy(update={"output": {"fields": SHOWN, "error": None,
+                                                   "unread_fields": [],
                                                    "choices": picks}})  # fmt: skip
 
 

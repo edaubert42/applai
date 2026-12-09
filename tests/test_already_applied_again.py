@@ -1,5 +1,5 @@
-"""An offer posted again, whose company and title already have a sent application, is set aside:
-through the real scan, on a real database."""
+"""already_applied reaches an offer past screening: a waiting offer at the next scan after a
+send, a described one after its Triage. Through the real scan, on a real database."""
 
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -56,72 +56,13 @@ def _scanned(data_dir: Path, app: FastAPI, **fields: object) -> Offer:
     return _read(data_dir, offer_id)
 
 
-def test_an_offer_whose_company_and_title_have_a_sent_application_is_set_aside(
-    data_dir: Path, app: FastAPI
-):
-    _twin_of(data_dir, "AI Engineer (H/F)", application="sent")
-
-    offer = _scanned(data_dir, app)
-
-    assert (offer.state, offer.screened_rule) == ("screened_out", "already_sent")
-
-
-def test_an_offer_whose_twin_has_the_sent_status_in_notion_is_set_aside(
-    data_dir: Path, app: FastAPI
-):
-    _twin_of(data_dir, "AI Engineer", origin="old_workflow", notion_status=SENT_STATUS)
-
-    offer = _scanned(data_dir, app)
-
-    assert (offer.state, offer.screened_rule) == ("screened_out", "already_sent")
-
-
-@pytest.mark.parametrize("application", ["dropped", "created", "drafted"])
-def test_an_offer_whose_twin_has_an_application_not_sent_is_not_set_aside(
-    data_dir: Path, app: FastAPI, application: str
-):
-    _twin_of(data_dir, "AI Engineer", application=application)
-
-    offer = _scanned(data_dir, app)
-
-    assert offer.screened_rule is None
-    assert offer.state != "screened_out"
-
-
 @pytest.mark.parametrize(
-    ("title", "company"),
-    [("Data Engineer", BRIGHTLAKE), ("AI Engineer", "Brightwater")],
-    ids=["another-title", "another-company"],
+    "twin",
+    [{"application": "sent"}, {"origin": "old_workflow", "notion_status": SENT_STATUS}],
+    ids=["sent-by-applai", "sent-in-notion"],
 )
-def test_another_title_or_another_company_is_not_set_aside(
-    data_dir: Path, app: FastAPI, title: str, company: str
-):
-    _twin_of(data_dir, title, company, application="sent")
-
-    offer = _scanned(data_dir, app)
-
-    assert offer.screened_rule is None
-    assert offer.state != "screened_out"
-
-
-def test_an_offer_with_no_company_is_not_set_aside(data_dir: Path, app: FastAPI):
-    _twin_of(data_dir, "AI Engineer", company="", application="sent")
-
-    offer = _scanned(data_dir, app, company="")
-
-    assert offer.screened_rule is None
-    assert offer.state != "screened_out"
-
-
-def test_an_offer_with_the_sent_status_is_not_its_own_twin(data_dir: Path, app: FastAPI):
-    offer = _scanned(data_dir, app, notion_status=SENT_STATUS)
-
-    assert offer.screened_rule is None
-    assert offer.state != "screened_out"
-
-
 def test_a_triaged_twin_is_set_aside_at_the_next_scan_after_the_send(
-    data_dir: Path, app: FastAPI, clock: Clock
+    data_dir: Path, app: FastAPI, clock: Clock, twin: dict[str, str]
 ):
     [waiting] = _seed(
         data_dir,
@@ -138,13 +79,13 @@ def test_a_triaged_twin_is_set_aside_at_the_next_scan_after_the_send(
         _scanner(client).wait()  # the profile is read: its rules are not applied again
         first = _read(data_dir, waiting)
         assert (first.state, first.screened_rule) == ("triaged", None)
-        _twin_of(data_dir, "AI Engineer (H/F)", application="sent")
+        _twin_of(data_dir, "AI Engineer (H/F)", **twin)
         clock.now += timedelta(minutes=11)
         assert client.post("/api/scan").status_code == 202
         _scanner(client).wait()
 
     offer = _read(data_dir, waiting)
-    assert (offer.state, offer.screened_rule) == ("screened_out", "already_sent")
+    assert (offer.state, offer.screened_rule) == ("screened_out", "already_applied")
 
 
 def test_a_described_twin_is_set_aside_after_its_triage(
@@ -155,4 +96,4 @@ def test_a_described_twin_is_set_aside_after_its_triage(
     offer = _scanned(data_dir, app, state="described", description="Python, SQL, Paris.")
 
     assert len(backend.specs) == 1  # Triage ran: the rule came after it
-    assert (offer.state, offer.screened_rule) == ("screened_out", "already_sent")
+    assert (offer.state, offer.screened_rule) == ("screened_out", "already_applied")

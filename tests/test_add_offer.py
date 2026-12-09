@@ -1,6 +1,7 @@
 """The candidate adds an offer by its URL: the real app, a real database."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -138,3 +139,29 @@ def test_a_manual_offer_on_an_extension_host_waits_for_the_extension(data_dir: P
         pages = client.get("/api/browser/pages", headers=EXTENSION)
 
     assert pages.json() == [{"offer_id": added["id"], "url": JOBTEASER}]
+
+
+WATCH_LINKEDIN = "https://www.linkedin.com/comm/jobs/view/4100000001/"
+PASTED_LINKEDIN = "https://www.linkedin.com/jobs/view/4100000001/"
+
+
+def test_a_linkedin_offer_known_in_its_other_form_is_not_added_again(data_dir: Path, app: FastAPI):
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        first = client.post("/api/offers", json={"url": WATCH_LINKEDIN})
+        second = client.post("/api/offers", json={"url": PASTED_LINKEDIN})
+
+    [offer] = _offers(data_dir)
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert second.json() == {"id": offer.id, "url": WATCH_LINKEDIN, "state": "new", "added": False}
+
+
+def test_two_forms_of_a_linkedin_offer_posted_at_once_leave_one_offer(data_dir: Path, app: FastAPI):
+    forms = [WATCH_LINKEDIN, PASTED_LINKEDIN] * 3
+
+    with TestClient(app, base_url="http://127.0.0.1") as client, ThreadPoolExecutor(6) as pool:
+        calls = [pool.submit(client.post, "/api/offers", json={"url": url}) for url in forms]
+        answers = [call.result(30) for call in calls]
+
+    [offer] = _offers(data_dir)
+    assert sorted(answer.status_code for answer in answers) == [200] * 5 + [201]
+    assert {answer.json()["id"] for answer in answers} == {offer.id}

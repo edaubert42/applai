@@ -57,6 +57,8 @@ def _problem(
             return "cv_warning"
         if missing_required(fields, app.fill_choices):  # empty, left blank, or not attached
             return "required_empty"
+        if any(field["required"] for field in app.unread_fields or []):  # a page not read
+            return "required_empty"
         if app.review_problems != []:  # of any severity
             return "review_problem"
     errors = (application.form_url_error, application.draft_error, application.fill_error,

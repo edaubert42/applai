@@ -179,13 +179,15 @@ def read_new_offer(
     """Screen a new offer and read its page, except LinkedIn's and the extension's, which have
     their own readers; whether it is now described. A failure goes to errors, the offer staying
     new for the next scan; an offer another reader took meanwhile (applai.browser) is left to it."""
+    from applai.notion import applied_statuses  # here: notion -> drafting -> scan is a cycle
+
     with Session(engine) as session:
         offer = session.get_one(Offer, offer_id)
         if offer.state != OfferState.NEW:
             return False
         try:
             url = offer.url
-            if screen_offer(session, offer, profile) is None and not (
+            if screen_offer(session, offer, profile, applied_statuses(data_dir)) is None and not (
                 on_linkedin(url) or read_by_extension(url)
             ):
                 if offer.source:

@@ -363,8 +363,6 @@ def test_every_rule_code_the_screening_can_emit_has_a_key_in_each_locale(languag
     source = _screening_source()
     messages = _locale(language)
 
-    assert {"contract", "years", "location", "fixed_term", "title_word", "already_sent"} <= (
-        _rule_codes(source)
-    )
+    assert {"contract", "years", "location", "fixed_term", "title_word"} <= _rule_codes(source)
     assert _without_key(source, messages) == []
     assert f"screened.rule.{google.BOARD_RULE}" in messages

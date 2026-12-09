@@ -2,17 +2,16 @@
 
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
-`title_word:<word>`, `contract`, `years`, `location`, `fixed_term`, `seniority` or
-`already_sent` (another offer of the same company and title has a sent application or Notion's
-sent status), kept on the offer. A passing offer stays new (the next stage is another issue's);
-it may carry a note for Triage to mark it down.
+`title_word:<word>`, `contract`, `years`, `location`, `already_applied`, `fixed_term` or
+`seniority`, kept on the offer. A passing offer stays new (the next stage is another issue's); it
+may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length and
 the seniority sought, so screen_triaged() runs the rules again after Triage, with a CDD shorter
 than the targets' minimum and a senior or confirmed profile sought as two more: the offer then
 moves described → screened_out, by Watch. A rule added
 to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
-scan, when the file changed.
+scan, when the file changed; already_applied, which a send can make true, at every scan.
 
 An excluded title word is not matched in a part of the title (split on a spaced hyphen, en
 dash or bar) that names the offer's company: « Brightlake Data & AI » is an entity, not a role.
@@ -23,20 +22,24 @@ of a commune of Île-de-France (geo/idf_communes.csv), whole, accents and case i
 
 import csv
 import re
+from collections.abc import Collection
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import Engine, or_, select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState
-from applai.orchestrator import Actor, ApplicationState, TransitionError, move
+from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
+from applai.orchestrator import Actor, TransitionError, move
 from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
 from applai.text import fold, has_words, names_company
 
 REMOTE = "remote"
+ALREADY_APPLIED = (
+    "already_applied"  # the same title at the same company, applied to (applai.earlier)
+)
 CLOSED = "closed"  # the rule of an offer the site closed (applai.details, applai.closed)
 _profile_seen: WeakKeyDictionary[Engine, int] = WeakKeyDictionary()  # profile.yaml's mtime_ns
 GRANDE_COURONNE = "grande_couronne"
@@ -45,7 +48,6 @@ _ILE_DE_FRANCE_DEPARTMENTS = {"75", "92", "93", "94"} | _GRANDE_COURONNE_DEPARTM
 
 FIXED_TERM = "fixed_term"
 SENIORITY = "seniority"
-ALREADY_SENT = "already_sent"  # another offer of the same company and title was sent
 # The levels of the profile sought, as Triage reads them, that set an offer aside, as the
 # same word in its title would.
 SCREENED_SENIORITIES = ("senior", "confirmed")
@@ -89,13 +91,23 @@ def _department(location: str) -> str | None:
     return department[commune.group(1)] if commune else None
 
 
-def screen_offer(session: Session, offer: Offer, profile: Profile) -> str | None:
+def screen_offer(
+    session: Session,
+    offer: Offer,
+    profile: Profile,
+    applied_statuses: Collection[str] = (),
+) -> str | None:
     """Screen a new offer: set it aside with its rule, or let it through with its note.
 
-    Returns the rule that set the offer aside, None if it passes. Writes in the caller's
-    session and does not commit.
+    The old workflow's offers with a Notion status in applied_statuses count, with the ones
+    ApplAI sent, for already_applied. Returns the rule that set the offer aside, None if it
+    passes. Writes in the caller's session and does not commit.
     """
-    rule = _rule_against(session, offer, profile)
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+
+    rule = _rule_against(offer, profile)
+    if rule is None and already_applied(session, offer, applied_statuses):
+        rule = ALREADY_APPLIED
     if rule:
         set_aside(session, offer, rule)
         return rule
@@ -116,7 +128,12 @@ def screen_triaged(
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
     """
-    rule = _rule_against(session, offer, profile)
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+
+    rule = _rule_against(offer, profile)
+    # ApplAI's sends only: the old workflow's statuses come with the next rescreen_waiting().
+    if rule is None and already_applied(session, offer, ()):
+        rule = ALREADY_APPLIED
     if rule is None and too_short(profile, fixed_term_months):
         rule = FIXED_TERM
     if rule is None and seniority in SCREENED_SENIORITIES:
@@ -128,7 +145,7 @@ def screen_triaged(
 
 def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
     """Screen every triaged or later offer again when profile.yaml changed since the last time;
-    otherwise only already_sent, which a send since then can make true.
+    otherwise for already_applied only, which a send since then can make true.
 
     The last time is kept in memory, per engine: at startup the file always counts as changed.
     A profile that cannot be read screens nothing and is tried again next time (a scan reports
@@ -142,6 +159,10 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
         profile = load_profile(data_dir)
     except (OSError, ProfileError):
         return 0
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+    from applai.notion import applied_statuses
+
+    statuses = applied_statuses(data_dir)
     set_aside_count = 0
     with Session(engine) as session:
         waiting = session.scalars(
@@ -152,10 +173,9 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
             )
         ).all()
         for offer in waiting:
-            if changed:
-                rule = _rule_against(session, offer, profile)
-            else:  # only a send since the last time can set it aside
-                rule = ALREADY_SENT if _twin_sent(session, offer) else None
+            rule = _rule_against(offer, profile) if changed else None
+            if rule is None and already_applied(session, offer, statuses):
+                rule = ALREADY_APPLIED
             if rule is None:
                 continue
             try:
@@ -188,29 +208,6 @@ def set_aside(session: Session, offer: Offer, rule: str) -> None:
     offer.screened_rule = rule
 
 
-def _twin_sent(session: Session, offer: Offer) -> bool:
-    """Whether another offer of the user has the same company and title (mail.same_offer) and a
-    sent application or Notion's sent status; never for an offer without a company."""
-    # Here: details -> screening -> mail -> details, and notion -> scan -> screening, are cycles.
-    from applai.mail import same_offer
-    from applai.notion import SENT_STATUS
-
-    key = same_offer(offer.company, offer.title)
-    if key is None:
-        return False
-    sent = select(Application.offer_id).where(
-        Application.user_id == offer.user_id, Application.state == ApplicationState.SENT
-    )
-    rows = session.execute(
-        select(Offer.company, Offer.title).where(
-            Offer.user_id == offer.user_id,
-            Offer.id != offer.id,
-            or_(Offer.id.in_(sent), Offer.notion_status == SENT_STATUS),
-        )
-    )
-    return any(same_offer(company, title) == key for company, title in rows)
-
-
 _TITLE_SEPARATOR = re.compile(r" (?:-|\N{EN DASH}|\|) ")
 
 
@@ -223,7 +220,7 @@ def _title_without_company(offer: Offer) -> str:
     return " - ".join(part for part in parts if not names_company(part, offer.company))
 
 
-def _rule_against(session: Session, offer: Offer, profile: Profile) -> str | None:
+def _rule_against(offer: Offer, profile: Profile) -> str | None:
     title = _title_without_company(offer)
     for word in profile.triage.exclude_title_words:
         if has_words(title, word) and not any(
@@ -244,8 +241,6 @@ def _rule_against(session: Session, offer: Offer, profile: Profile) -> str | Non
         department = _department(offer.location)
         if department and department not in _ILE_DE_FRANCE_DEPARTMENTS:
             return "location"
-    if _twin_sent(session, offer):
-        return ALREADY_SENT
     return None
 
 
