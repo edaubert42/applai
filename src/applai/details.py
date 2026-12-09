@@ -15,8 +15,10 @@ server. So are those of EXTENSION_SITES, whose pages the ApplAI extension reads 
 candidate's Chrome.
 
 The logo is the posting's, else the page's og:image, else the site's icon, downloaded once per
-company into logos/ in the data directory; none found, the UI shows initials. A company's own
-site gives its icons before its og:image (site_logos, for applai.by_hand). Every request
+company into logos/ in the data directory; none found, the UI shows initials. A page of a job
+board (on_board) gives no og:image or icon, and an image equal to another company's file is not
+kept. A company's own site gives its icons before its og:image (site_logos, for applai.by_hand).
+Every request
 carries a generic User-Agent, never anything about the candidate.
 """
 
@@ -48,6 +50,8 @@ USER_AGENT = f"ApplAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
 EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr")
+# Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
+_BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
 MAX_PAGE_FAILURES = 2  # then the extension's offer is described from its alert (applai.browser)
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 # Raster images only: an SVG can hold scripts.
@@ -75,7 +79,8 @@ _BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquo
 
 @dataclass(frozen=True)
 class Details:
-    """What a page says about its offer; logos are candidate URLs, best first, as written."""
+    """What a page says about its offer; logos and page_logos are candidate URLs, best first, as
+    written: the posting's own logo, and the page's og:image and icons, which are the site's."""
 
     description: str
     title: str | None = None  # the posting's, else og:title, else the page's <title>
@@ -86,6 +91,7 @@ class Details:
     work_mode: str | None = None  # only remote: schema.org has no hybrid
     years_required: int | None = None
     logos: tuple[str, ...] = ()
+    page_logos: tuple[str, ...] = ()
     closed: bool = False  # the posting ended (validThrough) or the page says it is closed
     sign_in: bool = False  # no posting, and a password field outside header, nav and footer
 
@@ -148,6 +154,13 @@ def on_jobteaser(url: str) -> bool:
     return host == "jobteaser.com" or host.endswith(".jobteaser.com")
 
 
+def on_board(url: str) -> bool:
+    """Whether a page is one whose og:image and icons are a job board's or Google's, not the
+    company's."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    return any(host == site or host.endswith(f".{site}") for site in _BOARD_IMAGES)
+
+
 def read_by_extension(url: str) -> bool:
     """Whether an offer's page is read by the ApplAI extension, not over HTTP (applai.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
@@ -186,7 +199,9 @@ def describe_offer(
         # is not None: 0 years is a value; in (None, ""): an alert may give an empty company.
         if getattr(details, name) is not None and getattr(offer, name) in (None, ""):
             setattr(offer, name, getattr(details, name))
-    candidates = [urljoin(base, url) for url in (*details.logos, "/favicon.ico")]
+    # A job board's og:image and icons are the board's, not the company's.
+    site = () if on_board(base) else (*details.page_logos, "/favicon.ico")
+    candidates = [urljoin(base, url) for url in (*details.logos, *site)]
     offer.logo = download_logo(http, offer.company, candidates, data_dir / LOGOS_DIR)
     offer.detail_error = None
     if details.closed:  # a closed offer never reaches Triage
@@ -222,9 +237,12 @@ def read_page(html: str) -> Details:
     title = page.og_title or " ".join(page.title.split()) or None
     if posting is None:
         text = page.text()
-        logos = (*page.og_images, *page.icons)
         return Details(
-            text, title=title, logos=logos, closed=_closed(text, None), sign_in=page.password
+            text,
+            title=title,
+            page_logos=(*page.og_images, *page.icons),
+            closed=_closed(text, None),
+            sign_in=page.password,
         )
     organization = posting.get("hiringOrganization")
     logo = _at(organization, "logo")
@@ -238,7 +256,8 @@ def read_page(html: str) -> Details:
         salary=_salary(posting.get("baseSalary")) or _salary(posting.get("estimatedSalary")),
         work_mode=REMOTE if "TELECOMMUTE" in map(str.upper, _strings(location_type)) else None,
         years_required=_years(posting.get("experienceRequirements")),
-        logos=(*_strings(_at(logo, "url") or logo), *page.og_images, *page.icons),
+        logos=tuple(_strings(_at(logo, "url") or logo)),
+        page_logos=(*page.og_images, *page.icons),
         closed=_closed(page.text(), posting.get("validThrough")),
     )
 
@@ -346,10 +365,21 @@ def download_logo(
         kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
         size = len(response.content)
         if response.is_success and kind in IMAGE_TYPES and 0 < size <= MAX_LOGO_BYTES:
+            if _another_companys(logos, stem, response.content):
+                continue  # an image shared by companies is the site's, not a company's
             logos.mkdir(parents=True, exist_ok=True)
             (logos / f"{stem}{IMAGE_TYPES[kind]}").write_bytes(response.content)
             return f"{stem}{IMAGE_TYPES[kind]}"
     return None
+
+
+def _another_companys(logos: Path, stem: str, content: bytes) -> bool:
+    """Whether a file of logos, not stem's, holds exactly these bytes."""
+    return any(
+        file.stem != stem and file.stat().st_size == len(content) and file.read_bytes() == content
+        for file in logos.glob("*")
+        if file.is_file()
+    )
 
 
 def site_logos(http: httpx2.Client, site: str) -> list[str]:

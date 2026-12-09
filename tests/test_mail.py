@@ -108,6 +108,7 @@ class FakeMicrosoft:
             b"\x89PNG\r\n\x1a\nfictional",
             "image/png",
         )
+        self.unique_logos = False  # each logo URL gets its own bytes, as each company's does
         self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
@@ -118,6 +119,8 @@ class FakeMicrosoft:
         if request.url.host == "media.licdn.com":
             self.logo_requests.append(str(request.url))
             status, content, ctype = self.logo_response
+            if self.unique_logos:
+                content += request.url.path.encode()
             return httpx2.Response(status, content=content, headers={"Content-Type": ctype})
         if request.url.host == OFFER_SITE:
             return httpx2.Response(200, text="<h1>Offre</h1>")
@@ -530,6 +533,7 @@ def test_read_alerts_downloads_linkedin_logos_and_reuses_cached_company_logos(
 ):
     logo_bytes = b"\x89PNG\r\n\x1a\nlinkedin-logo-bytes"
     microsoft.logo_response = (200, logo_bytes, "image/png")
+    microsoft.unique_logos = True
     (tmp_path / "logos").mkdir()
     cached_bytes = b"\x89PNG\r\n\x1a\nalready-cached"
     (tmp_path / "logos" / "vistelle.png").write_bytes(cached_bytes)
@@ -545,7 +549,7 @@ def test_read_alerts_downloads_linkedin_logos_and_reuses_cached_company_logos(
     assert len(microsoft.logo_requests) == 5
     for offer in offers[1:]:
         assert offer.logo is not None
-        assert (tmp_path / "logos" / offer.logo).read_bytes() == logo_bytes
+        assert (tmp_path / "logos" / offer.logo).read_bytes().startswith(logo_bytes)
 
 
 @pytest.mark.parametrize(
