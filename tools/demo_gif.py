@@ -136,7 +136,7 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
             page.goto(base)
             page.get_by_role("note").evaluate("banner => banner.remove()")  # no « Démo » banner
-            page.get_by_role("button", name="À revoir").click()
+            page.get_by_role("button", name="Offres").click()
             page.get_by_role("button", name="Chercher les offres").click()
             page.get_by_text("Recherche en cours").first.wait_for()
             time.sleep(2)  # a few sites outlined
