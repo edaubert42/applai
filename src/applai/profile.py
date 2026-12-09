@@ -145,6 +145,8 @@ class TriageRules(_Section):
     max_years_required: int
     stretch_locations: tuple[str, ...]  # pass, and Triage marks them down
     trusted_boards: tuple[str, ...] = ()  # boards ApplAI may read a Google offer from
+    # An offer whose missions Triage reads as only managing (hands_on false) is set aside.
+    hands_on_only: bool = False
     # An excluded word, to the phrases that, also in the title, keep it from setting an offer
     # aside for that word; matched as exclude_title_words are.
     title_word_exceptions: Annotated[

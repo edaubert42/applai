@@ -6,7 +6,7 @@ location rules come from the profile: the targets' locations fit, the stretch lo
 marked down. triage_offer() runs it on a stored offer, keeps the card in triages with the agent
 run that wrote it, fills the offer's work mode and contract from the card where its source gave
 none and its years required where the card reads some (READ_FIELDS), then screens the offer
-again on these final fields and the CDD length and seniority the card gives
+again on these final fields and the CDD length, seniority and hands_on the card gives
 (applai.screening): it moves to screened_out when a rule sets it aside, else to triaged. An
 unknown value never sets an offer aside.
 
@@ -81,11 +81,13 @@ CARD_SCHEMA: dict[str, Any] = {
         "years_required": {"type": ["integer", "null"], "minimum": 0},
         "contract": {"enum": [*CARD_CONTRACTS, None]},
         "seniority": {"enum": [*SENIORITIES, None]},
+        "hands_on": {"enum": [True, False, None]},
     },
     "required": [
         *("score", "tags", "about", "mission", "pros", "cons", "fixed_term_months"),
         *READ_FIELDS,
         "seniority",
+        "hands_on",
     ],
     "additionalProperties": False,
 }
@@ -171,6 +173,12 @@ writes none.
   « profil confirmé » or « niveau : confirmé » is "confirmed"; « Senior (5 à 10 ans) » is
   "senior"; « junior » or « débutant accepté » is "junior". A senior colleague or manager
   named in the text is not the profile sought. null when the offer does not say.
+- hands_on: true when building is a real part of the missions, done by the person hired:
+  code, agents, workflows, proofs of concept, prototypes that run. A mixed job is true as soon
+  as building is a mission of its own, not one line among ten. false when the person hired
+  frames, prioritises and coordinates, and others build: « cadrer les besoins, rédiger les
+  spécifications, suivre les prestataires » is false. Mock-ups and specs are not building.
+  null when the description does not say.
 - contract: "cdi", "cdd", "stage", "alternance" or "freelance", the contract the offer says:
   « Contrat à durée indéterminée » is "cdi"; « contrat d'apprentissage » or « contrat de
   professionnalisation » is "alternance". null when it does not say: « temps plein » alone
@@ -287,7 +295,10 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
             cons=_with_code_cons(card["cons"], _fixed_term_cons(profile, offer.contract, months)),
         )
         session.add(triage)
-        if screen_triaged(session, offer, profile, months, card["seniority"]) is None:
+        rule = screen_triaged(
+            session, offer, profile, months, card["seniority"], card["hands_on"]
+        )
+        if rule is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
     return triage
 
@@ -365,7 +376,7 @@ def retriage_offer(
             offer.description, offer.page_failures = description, 0
             offer.reread_requested_at = offer.reread_error = offer.reread_failed_at = None
         if offer.state == OfferState.TRIAGED:  # a rule on the new text sets it aside
-            screen_triaged(session, offer, profile, months, card["seniority"])
+            screen_triaged(session, offer, profile, months, card["seniority"], card["hands_on"])
     return triage
 
 

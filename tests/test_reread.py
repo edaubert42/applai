@@ -74,6 +74,7 @@ class Env:
                 "years_required": None,
                 "contract": None,
                 "seniority": None,
+                "hands_on": None,
             }
             | self.read
         )  # none left: it fails

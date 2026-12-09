@@ -34,7 +34,7 @@ TAGS = {
 CARD: dict[str, Any] = {
     "score": 81, "tags": TAGS, "about": "Pivoine, des pipelines.", "mission": ["SQL", "Python"],
     "pros": ["Data"], "cons": [], "fixed_term_months": None, "work_mode": None,
-    "years_required": None, "contract": None, "seniority": None,
+    "years_required": None, "contract": None, "seniority": None, "hands_on": None,
 }  # fmt: skip
 
 
