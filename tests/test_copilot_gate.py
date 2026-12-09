@@ -78,7 +78,8 @@ def _drafted(engine: Engine, data_dir: Path, *results: AgentResult) -> int:
 def _fill_result(error: str | None = None) -> AgentResult:
     fields = [{"value": None, "file": None, "unfilled": None, **f} for f in FILLED]
     usage = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
-    return AgentResult(output={"fields": [] if error else fields, "error": error}, usage=usage)
+    output = {"fields": [] if error else fields, "error": error, "unread_fields": []}
+    return AgentResult(output=output, usage=usage)
 
 
 def _agents(engine: Engine, application_id: int) -> list[str]:

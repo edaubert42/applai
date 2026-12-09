@@ -148,7 +148,7 @@ def _fills(*values: str) -> AgentResult:
     """The form_filler's answer: the name and the answer filled as given."""
     usage = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
     fields = [{**FILLED[0], "value": values[0]}, {**FILLED[1], "value": values[1]}, FILLED[2]]
-    return AgentResult(output={"fields": fields, "error": None}, usage=usage)
+    return AgentResult(output={"fields": fields, "error": None, "unread_fields": []}, usage=usage)
 
 
 def test_a_retry_fills_the_saved_values_and_the_drafted_answer_of_a_field_never_saved(
