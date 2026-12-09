@@ -144,7 +144,7 @@ def test_pages_1_and_2_make_20_new_offers_then_none_read_again(data_dir: Path, a
     offers = _offers(data_dir)
     assert len(offers) == 20
     assert {offer.source for offer in offers} == {"alert_wttj"}
-    assert {offer.state for offer in offers} == {"triaged"}  # screened, read, then triaged
+    assert {offer.state for offer in offers} == {"new"}  # the extension reads their pages
 
 
 def test_a_card_already_known_from_linkedin_creates_no_offer(data_dir: Path, app: FastAPI):
@@ -213,22 +213,25 @@ def test_a_page_the_extension_could_not_read_is_recorded_and_waits_for_the_next_
     assert "wttj_not_read" in errors
 
 
-def test_an_offer_page_that_fails_leaves_the_offer_new_and_a_second_post_adds_none(
+def test_an_offer_page_is_left_to_the_extension_whatever_the_site_answers_over_http(
     data_dir: Path, network: Network, app: FastAPI
 ):
     _seed(data_dir, _done())
-    network.failing.add(f"{WTTJ}/fr/companies/ferrolis/jobs/data-engineer_lyon")
+    network.status = 403  # CloudFront refuses every request of ours
+    network.failing = {
+        f"{WTTJ}/fr/companies/{c.lower()}/jobs/data-engineer_lyon" for c in COMPANIES
+    }
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         first, again = _sent(client, 1, _page(1)), _sent(client, 1, _page(1))
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
 
     assert (first["new_offers"], again["new_offers"]) == (10, 0)
     offers = _offers(data_dir)
-    failed = next(offer for offer in offers if offer.company == "Ferrolis")
-    assert (failed.state, failed.detail_error) == ("new", "the page answered HTTP 500")
-    assert sum(offer.state == "triaged" for offer in offers) == 9
-    assert any(f"Offer {failed.id}" in error for error in errors)
+    assert {(offer.state, offer.detail_error) for offer in offers} == {("new", None)}
+    assert not any(error.startswith("Offer ") for error in errors)
+    assert [page["offer_id"] for page in listed] == [offer.id for offer in offers]
 
 
 def test_the_extension_reads_nothing_without_a_running_scan(data_dir: Path, app: FastAPI):

@@ -41,6 +41,13 @@ test("it asks ApplAI, fetches each page with the browser's session, and posts it
   ]);
 });
 
+test("it fetches a Welcome to the Jungle offer's page with the browser's session, and posts its HTML", async () => {
+  const wttj = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris";
+  const calls = await readWith([{ offer_id: 9, url: wttj }]);
+
+  assert.deepEqual(calls.map(([url]) => url), [`${APPLAI}/api/browser/pages`, wttj, `${APPLAI}/api/browser/pages/9`]);
+});
+
 const LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000";
 
 test("it reads the waiting offers of LinkedIn as well as JobTeaser's, never another site's", async () => {

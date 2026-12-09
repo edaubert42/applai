@@ -45,7 +45,8 @@ LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
 USER_AGENT = f"ApplAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
-EXTENSION_SITES = ("jobteaser.com", "google.com", "google.fr")  # Chrome reads them with its session
+# Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
+EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr")
 MAX_PAGE_FAILURES = 2  # then the extension's offer is described from its alert (applai.browser)
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 # Raster images only: an SVG can hold scripts.
