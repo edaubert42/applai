@@ -9,6 +9,7 @@ import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
 import { reloadExtension } from "./ReloadExtension";
 import { Logo } from "./ReviewCard";
+import SentPanel from "./SentPanel";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 import TraceScreen from "./TraceScreen";
@@ -106,6 +107,9 @@ export default function ApplicationsScreen({ landing = false, onLanded }: { land
   return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
+/** The sent application whose panel is open; opened is counted, so opening it again loads it again. */
+type Viewing = { row: Row; opened: number };
+
 // waiting is shown in in_progress, marked your turn: one group for every unsent step.
 const SHOWN = ["in_progress", "sent", "dropped", "archived"] as const;
 const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
@@ -129,6 +133,16 @@ function Board({
   const reload = useCallback(() => setLoads((count) => count + 1), []);
   // The application whose drop panel is open: one at a time, as the panel listens to the keys.
   const [dropping, setDropping] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
+  const view = useCallback((row: Row, from: HTMLElement) => {
+    opener.current = from;
+    setViewing((old) => ({ row, opened: (old?.opened ?? 0) + 1 }));
+  }, []);
+  const closeView = useCallback(() => {
+    setViewing(null);
+    opener.current?.focus();
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -164,7 +178,8 @@ function Board({
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
 
   return (
-    <div className="mx-auto max-w-215 space-y-7">
+    <div className={`mx-auto flex items-start gap-6 ${viewing ? "max-w-350" : "max-w-215"}`}>
+    <div className="min-w-0 flex-1 space-y-7">
       {failed && <p role="alert" className="text-minus">{t("applications.error")}</p>}
       {groups && (
         <div className="flex justify-end">
@@ -192,6 +207,8 @@ function Board({
                       extensionConnected={extensionConnected || demo}
                       onCorrect={onCorrect}
                       onValidate={onValidate}
+                      onView={view}
+                      selected={row.id !== null && row.id === viewing?.row.id}
                       onTrace={onTrace}
                       onStale={reload}
                       dropping={row.id !== null && row.id === dropping}
@@ -208,6 +225,8 @@ function Board({
           </section>
         ))}
     </div>
+    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} onClose={closeView} />}
+    </div>
   );
 }
 
@@ -217,6 +236,8 @@ function ApplicationRow({
   extensionConnected,
   onCorrect,
   onValidate,
+  onView,
+  selected,
   onTrace,
   onStale,
   dropping,
@@ -228,6 +249,8 @@ function ApplicationRow({
   extensionConnected: boolean;
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
+  onView: (row: Row, from: HTMLElement) => void;
+  selected: boolean;
   onTrace: (row: Row) => void;
   onStale: () => void;
   dropping: boolean;
@@ -444,7 +467,10 @@ function ApplicationRow({
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
+    <li
+      aria-current={selected ? "true" : undefined}
+      className={`flex flex-wrap items-center gap-4 rounded-block bg-surface p-4 ${selected ? "ring-2 ring-link" : ""}`}
+    >
       <Logo card={row} className="size-10 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 basis-60">
         <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
@@ -512,7 +538,7 @@ function ApplicationRow({
           </button>
         )}
         {row.id !== null && row.state === "sent" && (
-          <button type="button" onClick={() => onValidate(row)} className={button}>
+          <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
             {t("validation.open_sent")}
           </button>
         )}

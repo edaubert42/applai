@@ -301,7 +301,7 @@ export function aBench(overrides: Partial<BenchResults> = {}): BenchResults {
 export function aReviewedField(overrides: Partial<ReviewedField> = {}): ReviewedField {
   return {
     field: 0, label: "E-mail", type: "email", required: true,
-    value: "camille@example.org", file: null, unfilled: null, slot: null, ...overrides,
+    value: "camille@example.org", file: null, unfilled: null, slot: null, drafted: null, ...overrides,
   };
 }
 

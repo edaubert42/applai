@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { api, type FormReview, type ReviewedField, type Row } from "./api";
+import FastApplyMark from "./FastApplyMark";
+import Paragraphs from "./Paragraphs";
+import PdfDialog from "./PdfDialog";
+import { FieldList, PdfCard, Questions, SentFields, type Slot } from "./SentParts";
+import { serverMessage } from "./server-message";
+import { useSettings } from "./settings";
+import { button } from "./styles";
+
+type Tab = "answers" | "cv" | "letter" | "fields" | "capture";
+
+const asText = (value: ReviewedField["value"]) => (Array.isArray(value) ? value.join(", ") : (value ?? ""));
+
+/** What a sent application shows, tab by tab: from the fields filled for one sent by ApplAI, from what
+ * was kept for one sent outside it, which has no fields. */
+function contents(review: FormReview) {
+  const outside = review.answers !== null || review.fields.length === 0;
+  // A field changed in Chrome before the send shows the value sent; none read: the value filled.
+  const sent = (field: ReviewedField) =>
+    review.send_corrections.find((c) => c.label === field.label && c.sent !== null)?.sent ?? asText(field.value);
+  const drafted = (kind: ReviewedField["drafted"]) => review.fields.filter((field) => field.drafted === kind);
+  const files: Slot[] = outside
+    ? review.sent_files
+    : review.fields.flatMap((field) => (field.slot && field.file ? [field.slot] : []));
+  // An attached letter is shown as its PDF; one pasted in the form, as its text.
+  const letter = files.includes("cover_letter")
+    ? null
+    : outside ? (review.answers?.letter ?? null) : (drafted("letter").map(sent).find(Boolean) ?? null);
+  const questions = outside
+    ? (review.answers?.questions ?? [])
+    : drafted("question").map((field) => ({ label: field.label, answer: sent(field) }));
+  const others = review.fields
+    .filter((field) => !field.drafted && !field.slot)
+    .map((field) => ({ label: field.label, value: sent(field) || (field.file ?? ""), unfilled: field.unfilled }));
+  const hasFields = outside ? (review.answers?.fields.length ?? 0) + (review.answers?.notes.length ?? 0) > 0 : others.length > 0;
+  const tabs: Tab[] = [
+    ...(questions.length > 0 ? ["answers" as const] : []),
+    ...(files.includes("cv") ? ["cv" as const] : []),
+    ...(files.includes("cover_letter") || letter ? ["letter" as const] : []),
+    ...(hasFields ? ["fields" as const] : []),
+    ...(review.has_screenshot ? ["capture" as const] : []),
+  ];
+  return { outside, files, letter, questions, others, tabs };
+}
+
+/** The panel at the right of the board for a sent application: its answers, CV, letter, fields and the
+ * screenshot taken before sending, one tab each. A new key reloads it (a failed load tries again). */
+export default function SentPanel({ row, onClose }: { row: Row; onClose: () => void }) {
+  const { t, lookup, formatTime } = useSettings();
+  const id = row.id as number;
+  const [review, setReview] = useState<FormReview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState<Tab | null>(null);
+  // The PDF shown in a dialog, and the button to give the focus back to.
+  const [preview, setPreview] = useState<{ slot: Slot; name: string } | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const closePreview = useCallback(() => {
+    setPreview(null);
+    from.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    api.formReview(id).then(
+      (loaded) => current && setReview(loaded),
+      () => current && setFailed(true),
+    );
+    return () => { current = false; };
+  }, [id]);
+
+  useEffect(() => closeButton.current?.focus(), []);
+  useEffect(() => {
+    // The PDF dialog closes with Escape on its own: not the panel behind it.
+    const onKey = (event: globalThis.KeyboardEvent) =>
+      event.key === "Escape" && !document.querySelector('[role="dialog"]') && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const shown = review && contents(review);
+  const tab = shown && (selected && shown.tabs.includes(selected) ? selected : shown.tabs[0]);
+  function move(event: KeyboardEvent, tabs: Tab[], at: number) {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const next = tabs[(at + step + tabs.length) % tabs.length] as Tab;
+    setSelected(next);
+    document.getElementById(`sent-tab-${next}`)?.focus();
+  }
+
+  return (
+    <aside aria-labelledby="sent-panel-title" className="sticky top-4 w-full max-w-130 min-w-0 shrink-0 space-y-4 rounded-block border border-border bg-surface p-5 lg:w-130">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="sent-panel-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{row.title}</h2>
+          <p className="text-sm text-muted [overflow-wrap:anywhere]">
+            {[row.company, formatTime(row.changed_at)].join(" · ")}
+          </p>
+          {review?.fast_apply_at && (
+            <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-link">
+              <FastApplyMark />
+              {t("validation.sent_by_fast_apply")}
+            </p>
+          )}
+        </div>
+        <button ref={closeButton} type="button" aria-label={t("validation.preview.close")} onClick={onClose} className={`${button} px-4`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="size-5">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </header>
+
+      {review?.send_read_error && (
+        <p role="note" className="text-sm text-unknown">{serverMessage(review.send_read_error, lookup)}</p>
+      )}
+      {failed && <p role="alert" className="text-sm text-minus">{t("validation.error")}</p>}
+      {shown && tab && (
+        <>
+          <div role="tablist" aria-label={t("validation.sent.tabs")} className="flex flex-wrap gap-2 border-b border-border pb-2">
+            {shown.tabs.map((name, at) => (
+              <button
+                key={name} id={`sent-tab-${name}`} type="button" role="tab" aria-selected={name === tab}
+                aria-controls="sent-tabpanel" tabIndex={name === tab ? 0 : -1}
+                onClick={() => setSelected(name)} onKeyDown={(event) => move(event, shown.tabs, at)}
+                className={`min-h-11 cursor-pointer rounded-pill px-4 font-semibold focus-visible:outline-2 focus-visible:outline-link ${name === tab ? "bg-raised text-link" : "text-muted hover:bg-raised"}`}
+              >
+                {t(`validation.sent.tab.${name}`, { n: shown.questions.length })}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id="sent-tabpanel" aria-labelledby={`sent-tab-${tab}`} className="space-y-4">
+            {tab === "answers" && <Questions questions={shown.questions} />}
+            {(tab === "cv" || (tab === "letter" && shown.letter === null)) && (
+              <PdfCard
+                id={id} slot={tab === "cv" ? "cv" : "cover_letter"}
+                onFullScreen={(slot, name, opener) => { from.current = opener; setPreview({ slot, name }); }}
+              />
+            )}
+            {tab === "letter" && shown.letter !== null && (
+              <Paragraphs text={shown.letter} className="max-h-110 overflow-auto rounded-block bg-raised p-4 text-sm" />
+            )}
+            {tab === "fields" && (shown.outside && review.answers ? <SentFields answers={review.answers} /> : <FieldList fields={shown.others} />)}
+            {tab === "capture" && (
+              <img src={`/api/applications/${id}/screenshot`} alt={t("validation.screenshot.alt")} className="w-full rounded-block border border-border" />
+            )}
+          </div>
+        </>
+      )}
+      {preview && <PdfDialog id={id} slot={preview.slot} name={preview.name} onClose={closePreview} />}
+    </aside>
+  );
+}

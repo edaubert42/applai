@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.cv import CvError, offer_language, source_dump
 from applai.cv_tailoring import GENDER_MARKER, chosen_source
-from applai.drafting import COVER_LETTER, AnswerStatus
+from applai.drafting import COVER_LETTER, AnswerStatus, drafted_fields
 from applai.filling import CV, Slot
 from applai.letter import letter_subject
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
@@ -97,6 +97,8 @@ class ReviewedField(BaseModel):
     file: str | None = None
     unfilled: str | None = None
     slot: Literal["cv", "cover_letter"] | None = None
+    # What Drafting answered here (applai.drafting.drafted_fields); set by read_review only.
+    drafted: Literal["question", "letter"] | None = None
 
 
 class SentCorrection(BaseModel):
@@ -288,7 +290,7 @@ def review_form(
                 "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
             },
             "checked_answers": answers,
-            "filled_fields": [f.model_dump() for f in fields],
+            "filled_fields": [f.model_dump(exclude={"drafted"}) for f in fields],
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         unread = app.unread_fields
@@ -370,10 +372,14 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
     offer = session.get_one(Offer, app.offer_id)
     raw = app.review_problems
     problems = None if raw is None else [ReviewProblem.model_validate(p) for p in raw]
+    fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+    questions, letter = drafted_fields(app.fields_to_fill)  # the add-another copies are none
+    for index, field in enumerate(fields):
+        field.drafted = "letter" if index == letter else "question" if index in questions else None
     return FormReview(
         application_id=app.id, offer_id=offer.id, title=offer.title, company=offer.company,
         url=offer.url, form_url=app.form_url, state=app.state,
-        fields=merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan),
+        fields=fields,
         choices=None if app.fill_choices is None else [
             FillChoice.model_validate(choice) for choice in app.fill_choices],
         problems=problems, review_error=app.review_error,
