@@ -44,7 +44,8 @@ CV_NAME, TAB = "CV_Jeanne_Dupont.pdf", 102
 PNG, LAST = b"\x89PNG\r\n\x1a\nfirst", b"\xff\xd8\xfflast"  # Claude in Chrome's may be JPEG
 FILLED = [{"field": 0, "value": "Jeanne Dupont", "file": None, "unfilled": None},
           {"field": 1, "value": None, "file": CV_NAME, "unfilled": None}]  # fmt: skip
-LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
+REPOSITORY = Path(__file__).parents[1]
+LOCALES = REPOSITORY / "frontend" / "src" / "locales"
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +77,18 @@ def _hook(settings: Path, event: str, tool: str, tool_input: Any = None, respons
     done = subprocess.run(shlex.split(hooks[0]["command"]), input=json.dumps(call), text=True,
                           capture_output=True)  # fmt: skip
     assert done.returncode == 0, done.stderr
+
+
+def _path_refused(settings: Path, path: str) -> bool:
+    """Whether the settings' hook refuses the agent's upload of the file at path in its tab for
+    its path. Nothing answers at ADDRESS: a path it lets through is refused for the tab's lock."""
+    hooks = json.loads(settings.read_text())["hooks"]["PreToolUse"][0]["hooks"]
+    call = {"hook_event_name": "PreToolUse", "tool_name": "mcp__claude-in-chrome__file_upload",
+            "tool_input": {"paths": [path], "ref": "ref_7", "tabId": TAB}}  # fmt: skip
+    done = subprocess.run(shlex.split(hooks[0]["command"]), input=json.dumps(call), text=True,
+                          capture_output=True)  # fmt: skip
+    assert done.returncode == 2, done.stderr
+    return "with the paths you were given" in done.stderr
 
 
 def open_its_tab(settings: Path) -> None:
@@ -161,7 +174,15 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     tmp_path: Path, engine: Engine, form_url: str | None, offer_url: str, host: str
 ):
     application_id = _checked(engine, offer_url, form_url=form_url)
-    backend = Chrome(_filled())
+    refused: list[bool] = []
+
+    def during(settings: Path) -> None:  # the agent tries its copy, then any other file
+        open_its_tab(settings)
+        copy = json.loads((settings.parent / STATE).read_text())["uploads"][0]
+        others = (tmp_path / "cv.pdf", settings.parent / STATE, Path(copy).parent.parent / "x")
+        refused.extend(_path_refused(settings, str(path)) for path in (copy, *others))
+
+    backend = Chrome(_filled(), during=during)
 
     with _client(tmp_path, backend) as client:
         planned = _plan(client, application_id)
@@ -169,7 +190,7 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
 
     [spec] = [spec for spec in backend.specs if spec.name == "form_filler"]
     [hook] = backend.hooks
-    sent, uploaded = json.loads(spec.input), hook["state"]["uploads"]
+    sent, uploaded, cwd = json.loads(spec.input), hook["state"]["uploads"], hook["cwd"]
     assert (planned, served) == (202, [])  # never served to the extension
     assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
     assert sent["offer_url"].startswith(offer_url)
@@ -178,9 +199,14 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
         {"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
         {"field": 1, "label": "CV", "kind": "attach", "value": uploaded[0]}]  # fmt: skip
     assert Path(uploaded[0]).name == CV_NAME  # a copy in the run's directory, the hook allows
-    # The CLI may read the directory of that copy, which holds it alone: no hook state,
-    # settings or screenshot, and no other directory.
-    assert hook["readable"] == {str(Path(uploaded[0]).parent): [CV_NAME]}
+    # The CLI works in a directory of the run that holds that copy alone, under uploads/: its
+    # Read tool reaches no hook state, settings or screenshot, nothing of the repository or of
+    # the data directory.
+    assert Path(uploaded[0]).parent == cwd / "uploads" and cwd.is_absolute()
+    assert hook["readable"] == [f"uploads/{CV_NAME}"]
+    for root in (REPOSITORY, tmp_path):
+        assert not cwd.is_relative_to(root) and not root.is_relative_to(cwd)
+    assert refused == [False, True, True, True]  # the hook refuses any other path
     assert (hook["state"]["hosts"], hook["state"]["tab"]) == ([host], None)  # a new tab
     assert "never click a send button" in spec.system_prompt.lower()
 
@@ -288,7 +314,7 @@ def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without
     assert "(LinkedIn)" not in prompt
 
 
-def test_a_run_that_attaches_no_file_may_read_no_directory(tmp_path: Path, engine: Engine):
+def test_a_run_that_attaches_no_file_may_read_no_file(tmp_path: Path, engine: Engine):
     at = datetime.now(UTC).replace(tzinfo=None)
     application_id = _application(engine, state="answers_checked", form_fields=[NAME],
                                   read_in_chrome_at=at)  # fmt: skip
@@ -299,30 +325,39 @@ def test_a_run_that_attaches_no_file_may_read_no_directory(tmp_path: Path, engin
         _fills(client)
 
     [hook] = backend.hooks
-    assert (hook["state"]["uploads"], hook["readable"]) == ([], {})
+    assert (hook["state"]["uploads"], hook["cwd"], hook["readable"]) == ([], None, None)
 
 
-def test_a_refused_upload_is_kept_on_its_field_and_the_review_flags_it(
+def test_a_refused_upload_is_kept_on_its_field_the_review_flags_it_and_it_is_filled_again(
     tmp_path: Path, engine: Engine
 ):
     application_id = _checked(engine)
     refused = [FILLED[0], {"field": 1, "value": None, "file": None, "unfilled": "refused"}]
     usage = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
+    no_problem = AgentResult(output={"problems": []}, usage=usage)
     backend = Chrome(AgentResult(output={"fields": refused, "error": None}, usage=usage),
-                     AgentResult(output={"problems": []}, usage=usage),
-                     during=opens_its_tab(engine))  # fmt: skip
+                     no_problem, _filled(), no_problem, during=opens_its_tab(engine))  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
+        stayed = _get(engine, application_id)
+        again = client.post(f"/api/applications/{application_id}/fill-again").status_code
+        _fills(client)  # « Remplir à nouveau »: the next ask runs the agent once more
+        reviewed = client.get(f"/api/applications/{application_id}/review").json()
 
-    application = _get(engine, application_id)
-    assert (application.state, application.filled_fields) == ("reviewed", refused)
+    assert (stayed.state, stayed.filled_fields) == ("reviewed", refused)
     [cv] = [field for field in review["fields"] if field["label"] == "CV"]
     assert (cv["unfilled"], cv["file"]) == ("refused", None)
     assert review["problems"] == [
         {"severity": "blocking", "field": "CV", "message": "required_empty"}]  # fmt: skip
+    assert again == 204
+    assert [spec.name for spec in backend.specs] == ["form_filler", "review"] * 2
+    assert all(hook["readable"] == [f"uploads/{CV_NAME}"] for hook in backend.hooks)
+    application = _get(engine, application_id)
+    assert (application.state, application.filled_fields) == ("reviewed", FILLED)
+    assert (reviewed["problems"], application.fill_error) == ([], None)
 
 
 def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_validation(

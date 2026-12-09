@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -80,15 +80,16 @@ class Chrome(FakeBackend):
         self.during, self.hooks = during, list[dict[str, Any]]()
 
     def run_in_chrome(
-        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+        self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult:
         state = json.loads((settings.parent / "chrome-hook-state.json").read_text())
-        files = {str(d): sorted(f.name for f in d.iterdir()) for d in readable}  # what it may read
+        files = None if cwd is None else sorted(  # what its Read tool may read
+            str(f.relative_to(cwd)) for f in cwd.rglob("*") if not f.is_dir())  # fmt: skip
         self.hooks.append({"settings": json.loads(settings.read_text()), "state": state,
-                           "readable": files})  # fmt: skip
+                           "cwd": cwd, "readable": files})  # fmt: skip
         if self.during is not None:
             self.during(settings)
-        return super().run_in_chrome(spec, settings, readable)
+        return super().run_in_chrome(spec, settings, cwd)
 
 
 @pytest.fixture
@@ -286,7 +287,8 @@ def test_a_linkedin_page_with_no_link_runs_the_form_reader_in_chrome_once_with_i
     host = "www.linkedin.com"
     assert (hook["state"]["hosts"], hook["state"]["application_id"]) == ([host], application_id)
     assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
-    assert (hook["state"]["uploads"], hook["readable"]) == ([], {})  # no file to read
+    # No file to read: no Read tool, no working directory of its own (`--tools ""`).
+    assert (hook["state"]["uploads"], hook["cwd"], hook["readable"]) == ([], None, None)
     assert "applai.chrome_hook" in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "never close your tab" in spec.system_prompt
     assert _get(engine, application_id).state == "form_captured"

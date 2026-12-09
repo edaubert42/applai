@@ -23,7 +23,7 @@ from demo_profile import profile_without_cv_sources
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.chrome import hook_settings
+from applai.chrome import UPLOADS, WORKDIR, hook_settings
 from applai.database import open_database
 from applai.filling import CV, LETTER_PDF, file_path
 from applai.models import Application, Offer
@@ -510,18 +510,22 @@ def test_a_run_attaches_only_the_cv_and_letter_it_copied_under_their_served_name
     run = tmp_path / "run"
     agent = Agent(run, applai, uploads=[f for f in files if f is not None])
     agent.open_tab()
-    cv, served_letter = run / "uploads" / CV_NAME, run / "uploads" / LETTER_NAME
+    uploads = run / WORKDIR / UPLOADS
+    cv, served_letter = uploads / CV_NAME, uploads / LETTER_NAME
 
     assert cv.read_bytes() == b"%PDF-1.7 CV de Jeanne Dupont"
     assert served_letter.read_bytes() == letter.read_bytes()
-    assert sorted(f.name for f in (run / "uploads").iterdir()) == [CV_NAME, LETTER_NAME]
+    # The CLI's working directory holds the copies alone, under uploads/.
+    assert [f.name for f in (run / WORKDIR).iterdir()] == [UPLOADS]
+    assert sorted(f.name for f in uploads.iterdir()) == [CV_NAME, LETTER_NAME]
     assert allowed(agent.call("file_upload", upload(str(cv), str(served_letter))))
     assert allowed(agent.call("file_upload", upload(str(cv))))
     for tool_input in (
         upload(str(data / "cv" / "jeanne-dupont.pdf")),  # the original, outside the run
         upload(str(cv), str(data / "profile.yaml")),
-        upload(str(run / "uploads" / ".." / "uploads" / CV_NAME)),
+        upload(str(uploads / ".." / UPLOADS / CV_NAME)),
         upload(str(run / CV_NAME)),
+        upload(str(run / WORKDIR / CV_NAME)),
         upload(str(run / "chrome-hook-state.json")),
         upload(str(run / "chrome-settings.json")),
         upload(),

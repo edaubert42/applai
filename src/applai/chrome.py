@@ -8,8 +8,10 @@ JobTeaser offer or a form without URL (its « Postuler » opens it in the page),
 page's host, where its « Postuler » is. The hook tells ApplAI, at
 the address given by the caller, the tab the agent opens for its application, which the
 extension locks against sending (applai.browser). It lets the agent upload only the files the
-run was given, copied into its directory's UPLOADS (a filling agent's CV and letter; the form
-reader gets none), and keeps in its directory the screenshots the agent takes in its tab.
+run was given, copied into WORKDIR / UPLOADS in its directory (a filling agent's CV and letter;
+the form reader gets none), and keeps in its directory the screenshots the agent takes in its tab.
+WORKDIR holds the copies alone: the CLI of a run that attaches a file works there, and its Read
+tool reaches nothing else (applai.agents.AgentRunner.run_in_chrome).
 """
 
 import json
@@ -24,7 +26,8 @@ from applai.chrome_hook import PREFIX, new_state
 from applai.details import on_jobteaser, on_linkedin
 
 STATE = "chrome-hook-state.json"  # the hook state's name in a run's directory
-UPLOADS = "uploads"  # the directory, in a run's, of the copies of the files it may attach
+WORKDIR = "cwd"  # the CLI's working directory, in a run's: it holds UPLOADS alone
+UPLOADS = "uploads"  # the directory, in WORKDIR, of the copies of the files it may attach
 
 
 def _host(url: str) -> str:
@@ -55,9 +58,9 @@ def hook_settings(
 ) -> Path:
     """Write the settings and hook state of a run for the application in directory; return the
     settings' path. uploads: the files the agent may attach with their served names, as
-    applai.filling.file_path gives them; each is copied to directory / UPLOADS / its name, whose
-    absolute path is the one the agent is given for it. That directory holds nothing else: the
-    run may let the CLI read it (applai.agents.AgentRunner.run_in_chrome)."""
+    applai.filling.file_path gives them; each is copied to directory / WORKDIR / UPLOADS / its
+    name, whose absolute path is the one the agent is given for it. WORKDIR holds nothing else:
+    the run may work there (applai.agents.AgentRunner.run_in_chrome)."""
     _host(applai)
     hosts = allowed_hosts(form_url, offer_url, copilot_tab_id is not None)
     directory.mkdir(parents=True, exist_ok=True)
@@ -65,8 +68,8 @@ def hook_settings(
     for source, name in uploads:
         if Path(name).name != name or not name.endswith(".pdf"):
             raise ValueError(f"not a served PDF's file name: {name!r}")
-        (directory / UPLOADS).mkdir(exist_ok=True)
-        target = directory.absolute() / UPLOADS / name
+        (directory / WORKDIR / UPLOADS).mkdir(parents=True, exist_ok=True)
+        target = directory.absolute() / WORKDIR / UPLOADS / name
         shutil.copyfile(source, target)
         paths.append(str(target))
     state = directory / STATE
