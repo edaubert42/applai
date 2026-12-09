@@ -99,7 +99,7 @@ describe("the demo", () => {
     expect(screen.queryByText("1 en panne")).toBeNull();
   });
 
-  it("opens on À revoir outside the demo", async () => {
+  it("opens on Offres outside the demo", async () => {
     renderApp(false);
 
     await heading1(fr["nav.review"]);

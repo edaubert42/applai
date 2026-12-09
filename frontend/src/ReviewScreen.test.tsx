@@ -444,42 +444,40 @@ describe("the list of offers", () => {
     expect(within(rowOf(/Ingénieur logiciel/)).getByText(expected)).toBeTruthy();
   });
 
-  it("sorts by score by default and switches to newest date first when Date is chosen in the sort menu", async () => {
+  it("sorts by newest date by default and switches to score first when Score is chosen in the sort menu", async () => {
     const olderBest = aCard({ id: 1, title: "Ingénieur logiciel", score: 92, seen_at: "2026-11-20T09:00:00Z" });
     const newerLower = aCard({ id: 2, title: "Développeuse web", score: 65, seen_at: "2026-11-24T12:00:00Z" });
     const middle = aCard({ id: 3, title: "Data engineer", score: 80, seen_at: "2026-11-22T15:00:00Z" });
     await openScreen(reviewRoutes({ to_review: [olderBest, middle, newerLower] }), false);
 
     const sortMenu = () => screen.getByRole("button", { name: menuName(fr["review.sort.label"]) });
-    expect(sortMenu().textContent).toBe(fr["review.sort.score"]);
+    const byNewest = [
+      expect.stringContaining("Développeuse web"),
+      expect.stringContaining("Data engineer"),
+      expect.stringContaining("Ingénieur logiciel"),
+    ];
+    const byScore = [
+      expect.stringContaining("Ingénieur logiciel"),
+      expect.stringContaining("Data engineer"),
+      expect.stringContaining("Développeuse web"),
+    ];
+    expect(sortMenu().textContent).toBe(fr["review.sort.date"]);
+    expect(rows().map((row) => row.textContent)).toEqual(byNewest);
     fireEvent.click(sortMenu());
     expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
-      fr["review.sort.score"],
       fr["review.sort.date"],
-    ]);
-    expect(rows().map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Ingénieur logiciel"),
-      expect.stringContaining("Data engineer"),
-      expect.stringContaining("Développeuse web"),
+      fr["review.sort.score"],
     ]);
 
-    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.date"] }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.score"] }));
 
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(sortMenu().textContent).toBe(fr["review.sort.date"]);
-    expect(rows().map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Développeuse web"),
-      expect.stringContaining("Data engineer"),
-      expect.stringContaining("Ingénieur logiciel"),
-    ]);
+    expect(sortMenu().textContent).toBe(fr["review.sort.score"]);
+    expect(rows().map((row) => row.textContent)).toEqual(byScore);
 
     fireEvent.click(sortMenu());
-    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.score"] }));
-    expect(rows().map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Ingénieur logiciel"),
-      expect.stringContaining("Data engineer"),
-      expect.stringContaining("Développeuse web"),
-    ]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.date"] }));
+    expect(rows().map((row) => row.textContent)).toEqual(byNewest);
 
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 0 }) }));
     expect(screen.queryByRole("button", { name: menuName(fr["review.sort.label"]) })).toBeNull();
