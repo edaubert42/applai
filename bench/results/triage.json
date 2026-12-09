@@ -1,0 +1,10 @@
+{
+  "claude-haiku-5-5": {
+    "cases": 41,
+    "cost_per_offer_usd": 0.002126,
+    "date": "2026-12-09",
+    "precision": 0.607143,
+    "recall": 1.0,
+    "runs": 123
+  }
+}
