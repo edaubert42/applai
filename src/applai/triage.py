@@ -4,10 +4,11 @@ triage_spec() builds what the agent is sent from the offer's text, the summary i
 (SUMMARY_FIELDS) and the profile, with no database, so the bench runs the same agent. Its
 location rules come from the profile: the targets' locations fit, the stretch locations are
 marked down. triage_offer() runs it on a stored offer, keeps the card in triages with the agent
-run that wrote it, fills the offer's work mode, years required and contract from the card where
-its source gave none (READ_FIELDS), then screens the offer again on these final fields and the
-CDD length the card gives (applai.screening): it moves to screened_out when a rule sets it
-aside, else to triaged. An unknown value never sets an offer aside.
+run that wrote it, fills the offer's work mode and contract from the card where its source gave
+none and its years required where the card reads some (READ_FIELDS), then screens the offer
+again on these final fields and the CDD length and seniority the card gives
+(applai.screening): it moves to screened_out when a rule sets it aside, else to triaged. An
+unknown value never sets an offer aside.
 
 Only validated facts whose diffusion is not never reach the agent (ADR 0008). The card is
 checked against CARD_SCHEMA by run_agent; a card outside it is never stored.
@@ -46,6 +47,8 @@ WORK_MODES = ("remote", "hybrid", "onsite")  # offers.work_mode's values
 READ_FIELDS = ("work_mode", "years_required", "contract")
 # The card's contract: words screening.CONTRACTS and cv.offer_contract_type read.
 CARD_CONTRACTS = ("cdi", "cdd", "stage", "alternance", "freelance")
+# The level of the profile the offer seeks; screening sets aside SCREENED_SENIORITIES.
+SENIORITIES = ("senior", "confirmed", "junior")
 
 _TEXT: dict[str, Any] = {"type": "string", "minLength": 1}
 
@@ -77,10 +80,12 @@ CARD_SCHEMA: dict[str, Any] = {
         "work_mode": {"enum": [*WORK_MODES, None]},
         "years_required": {"type": ["integer", "null"], "minimum": 0},
         "contract": {"enum": [*CARD_CONTRACTS, None]},
+        "seniority": {"enum": [*SENIORITIES, None]},
     },
     "required": [
         *("score", "tags", "about", "mission", "pros", "cons", "fixed_term_months"),
         *READ_FIELDS,
+        "seniority",
     ],
     "additionalProperties": False,
 }
@@ -140,8 +145,10 @@ company, description, and some of location, contract, salary, work_mode, years_r
 the candidate's targets, and the facts about the candidate you may rely on. Write the offer's
 card. Every text in the card is in French.
 
-The offer's location, contract, salary, work_mode and years_required come from the summary of
-the offer's page: they win over what the description says.
+The offer's location, contract, salary and work_mode come from the summary of the offer's
+page: they win over what the description says. Not years_required: a number the description
+writes wins over years_required in the summary, which counts only when the description
+writes none.
 
 - score: 0 to 100, how well the offer fits the targets and the facts.
 - tags: location, work_mode (on site, hybrid, remote), contract, experience (the experience
@@ -157,8 +164,13 @@ the offer's page: they win over what the description says.
 - work_mode: "remote", "hybrid" or "onsite", how the offer says the job is done; null when
   it does not say.
 - years_required: the years of experience the offer requires, a whole number: "3 à 5 ans" is
-  3, the lowest number written; "5 ans et plus" is 5. null when no number is written, as with
-  "junior", "senior" or "confirmé".
+  3, the lowest number written; "5 ans et plus" is 5. Words around the number change nothing:
+  « Confirmé (3 à 6 ans) » is 3, « 4 ans hors alternance » is 4. null when no number is
+  written, as with "junior", "senior" or "confirmé".
+- seniority: "senior", "confirmed" or "junior", the level of the profile the offer seeks:
+  « profil confirmé » or « niveau : confirmé » is "confirmed"; « Senior (5 à 10 ans) » is
+  "senior"; « junior » or « débutant accepté » is "junior". A senior colleague or manager
+  named in the text is not the profile sought. null when the offer does not say.
 - contract: "cdi", "cdd", "stage", "alternance" or "freelance", the contract the offer says:
   « Contrat à durée indéterminée » is "cdi"; « contrat d'apprentissage » or « contrat de
   professionnalisation » is "alternance". null when it does not say: « temps plein » alone
@@ -275,15 +287,16 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
             cons=_with_code_cons(card["cons"], _fixed_term_cons(profile, offer.contract, months)),
         )
         session.add(triage)
-        if screen_triaged(session, offer, profile, months) is None:
+        if screen_triaged(session, offer, profile, months, card["seniority"]) is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
     return triage
 
 
 def _fill_read_fields(offer: Offer, card: Mapping[str, Any]) -> None:
-    """The source wins: Triage fills only the READ_FIELDS it left empty."""
+    """The source wins: Triage fills only the READ_FIELDS it left empty, but the years the
+    card reads, from the description, win over the source's."""
     for name in READ_FIELDS:
-        if getattr(offer, name) is None:
+        if getattr(offer, name) is None or (name == "years_required" and card[name] is not None):
             setattr(offer, name, card[name])
 
 
@@ -352,7 +365,7 @@ def retriage_offer(
             offer.description, offer.page_failures = description, 0
             offer.reread_requested_at = offer.reread_error = offer.reread_failed_at = None
         if offer.state == OfferState.TRIAGED:  # a rule on the new text sets it aside
-            screen_triaged(session, offer, profile, months)
+            screen_triaged(session, offer, profile, months, card["seniority"])
     return triage
 
 
