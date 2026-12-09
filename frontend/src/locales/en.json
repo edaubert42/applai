@@ -406,6 +406,7 @@
   "correct.status.rejected": "Rejected",
   "correct.status.missing": "To complete",
   "correct.status.cleared": "Left blank",
+  "correct.base_answer": "Your base answer",
   "correct.missing": "To complete: {missing}",
   "correct.missing_text": "Your answer",
   "correct.clear": "Leave blank",
