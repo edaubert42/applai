@@ -171,6 +171,13 @@ def test_red_ci_1_h_01_old_with_nothing_after_it_starts_the_fixer():
     assert github.started[2:] == [("fixer", 607)]
 
 
+def test_a_red_screenshots_run_starts_the_fixer_too():
+    runs = {7: [_run(601, "Screenshots")]}
+    github = FakeGitHub([_pr(7)], {7: [_verdict()]}, runs)
+    assert _sweep(github) == 0
+    assert github.started == [("fixer", 601)]
+
+
 def test_both_agents_due_start_the_fixer_only_and_share_the_day_s_count():
     earlier = _comment(BOT, _again("reviewer", 1), timedelta(hours=3))
     runs = {7: [_run(501, "Agent reviewer"), _run(601, "CI")]}
