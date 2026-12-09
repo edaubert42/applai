@@ -11,7 +11,9 @@ ADR 0003).
 
 Until then, generate() drafts its letter or a pasted question's answer, one at a time, with
 Drafting's rules (applai.drafting.draft_items), each a field of its form_fields as no form was
-read; its DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
+read, a question's within its max_chars, DEFAULT_CHARS when the candidate gives none. Each is
+sent the application's other texts, not to retell them (applai.drafting.prompt_written). Its
+DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
 """
 
 import re
@@ -47,6 +49,7 @@ from applai.text import names_company
 BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
 LETTER_LABEL = "Lettre de motivation"  # its field's, a file, as Drafting reads a letter asked so
+DEFAULT_CHARS = 600  # a question's max_chars when the candidate gives none
 UNREADABLE = (
     "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
@@ -181,12 +184,13 @@ class NotByHand(Exception):
 
 
 def _with_item(fields: list[dict[str, Any]], item: Item) -> tuple[list[dict[str, Any]], int]:
-    """The fields with the item's, and its index: the letter's or the same question's, or new."""
+    """The fields with the item's, and its index: the letter's or the same question's, or new.
+    A question with no max_chars takes DEFAULT_CHARS; the letter, none."""
     letter = item.kind == COVER_LETTER
     field: dict[str, Any] = {"label": LETTER_LABEL if letter else item.label,
                              "type": "file" if letter else "textarea"}  # fmt: skip
-    if item.max_chars is not None:
-        field["max_chars"] = item.max_chars
+    if not letter:
+        field["max_chars"] = item.max_chars or DEFAULT_CHARS
     same = (i for i, f in enumerate(fields)
             if f["type"] == field["type"] and (letter or f["label"] == field["label"]))  # fmt: skip
     index = next(same, len(fields))
@@ -221,11 +225,13 @@ def generate(
             fields, index = _with_item(application.form_fields or [], item)
             rules = drafting.prompt_writing_rules(session, user_id)
             edits = drafting.prompt_edits(session, user_id)
+            written = drafting.prompt_written(session, application_id, index)
         letter = item.kind == COVER_LETTER
         items: tuple[list[int], int | None] = ([], index) if letter else ([index], None)
         try:
             [row] = drafting.draft_items(runner, database, offer.id, application_id, sent, fields,
-                                         profile, items, rules, edits, item.language)  # fmt: skip
+                                         profile, items, rules, edits, item.language,
+                                         written)  # fmt: skip
         except Exception as error:  # these messages hold no candidate data
             known = isinstance(error, AgentError | DraftingError)
             error_text = str(error) if known else type(error).__name__

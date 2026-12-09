@@ -203,6 +203,14 @@ language, when given, is the language the candidate chose for this application (
 "en"): write every answer and the cover letter in it, whatever the language of the question
 or of the offer.
 """
+# Added only when the application already has other texts, as a by-hand one may
+# (applai.by_hand): without it the prompt is the bench's.
+WRITTEN_PROMPT = """
+written, when given: the texts this application already has, each with its field's label.
+Do not retell a project or a figure they tell, unless the question asks for it: choose other
+facts. When no other fact answers the question, use the same fact in one sentence. A text
+written is not a fact: it never allows a sentence without a valid fact from the fact list.
+"""
 # Added only when a question has a limit, as a by-hand question may (applai.by_hand).
 CHARS_PROMPT = """
 max_chars, when a question has it: its answer's text, sentences joined by a space, is at most
@@ -379,6 +387,20 @@ def prompt_edits(session: Session, user_id: int) -> list[dict[str, str]]:
     return [edit for _, edit in edits[:EDITS]]
 
 
+def prompt_written(session: Session, application_id: int, field_index: int) -> list[dict[str, str]]:
+    """The application's texts but the one at field_index, in the form's order, as Drafting's
+    input receives them (written): each with its label and its last version, the candidate's
+    edit or the text drafted. A text still empty, missing or cleared, is none."""
+    query = (
+        select(DraftAnswer)
+        .where(DraftAnswer.application_id == application_id,
+               DraftAnswer.field_index != field_index)
+        .order_by(DraftAnswer.field_index)
+    )  # fmt: skip
+    return [{"label": a.label, "text": text} for a in session.scalars(query)
+            if (text := a.edited_text or a.text)]  # fmt: skip
+
+
 def drafting_spec(
     offer: dict[str, str | None],
     fields: list[dict[str, Any]],
@@ -390,11 +412,13 @@ def drafting_spec(
     writing_rules: list[dict[str, str]] | None = None,
     edits: list[dict[str, str]] | None = None,
     language: str | None = None,
+    written: list[dict[str, str]] | None = None,
 ) -> AgentSpec:
     """What the Drafting agent is sent: the offer, the fields to draft, the profile's parts,
     the base letter in the letter's language when a letter is asked and the profile has one,
     any writing rules and recent edits, the text the candidate rejected, with their reason,
-    when one field is drafted again, and the language the candidate chose, if any."""
+    when one field is drafted again, the language the candidate chose, if any, and the texts
+    a by-hand application already has (prompt_written), if any."""
     sent: dict[str, Any] = {
         "offer": {name: value for name, value in offer.items() if value},
         "questions": [_question(i, fields[i]) for i in questions],
@@ -421,7 +445,11 @@ def drafting_spec(
         sent["edits"] = edits
     if language:
         sent["language"] = language
+    if written:
+        sent["written"] = written
     prompt = SYSTEM_PROMPT + LANGUAGE_PROMPT if language else SYSTEM_PROMPT
+    if written:
+        prompt += WRITTEN_PROMPT
     if any("max_chars" in question for question in sent["questions"]):
         prompt += CHARS_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
@@ -551,9 +579,11 @@ def draft_items(
     writing_rules: list[dict[str, str]] | None = None,
     edits: list[dict[str, str]] | None = None,
     language: str | None = None,
+    written: list[dict[str, str]] | None = None,
 ) -> list[DraftAnswer]:
     """The answers drafted, not stored yet, of items (questions' indices, the letter's), in the
-    language chosen, if any; none, with no run, for none. A question a base answer answers
+    language chosen, if any, knowing the texts written, if any (prompt_written); none, with no
+    run, for none. A question a base answer answers
     (base_answer) gets its text copied by code, citing no fact, and is not sent to the agent.
     Raises DraftingError when refused, and then no answer is kept, copied ones neither."""
     questions, letter = items
@@ -568,7 +598,7 @@ def draft_items(
     if asked or letter is not None:
         drafted = _draft_by_agent(runner, database, offer_id, application_id, offer, fields,
                                   profile, (asked, letter), writing_rules, edits,
-                                  language)  # fmt: skip
+                                  language, written)  # fmt: skip
         rows |= {row.field_index: row for row in drafted}
     return [rows[i] for i in [*questions, *([] if letter is None else [letter])]]
 
@@ -585,11 +615,12 @@ def _draft_by_agent(
     writing_rules: list[dict[str, str]] | None,
     edits: list[dict[str, str]] | None,
     language: str | None,
+    written: list[dict[str, str]] | None,
 ) -> list[DraftAnswer]:
     """draft_items' answers the agent drafts, in one run: at least one item."""
     questions, letter = items
     spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
-                         edits=edits, language=language)  # fmt: skip
+                         edits=edits, language=language, written=written)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -744,7 +775,8 @@ def redraft_answer(
     """Draft one answer again with the candidate's reason, remarks or instruction, pending, or
     missing when no fact answers its question.
 
-    The application's other answers are not sent nor touched. Citations are checked as in a
+    The application's other answers are not touched, nor sent but on a by-hand application,
+    whose texts are drafted one at a time (prompt_written). Citations are checked as in a
     full Drafting (ADR 0008), then the judge reads the new text; on failure the answer keeps
     its previous version. No session is held open while the agents run: the answer is replaced
     only if it was not changed meanwhile. on_replace runs in the same transaction as the update.
@@ -768,9 +800,11 @@ def redraft_answer(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language = application.copilot_language
+        by_hand = application.by_hand_at is not None  # the pipeline's drafts all in one run
+        written = prompt_written(session, application_id, index) if by_hand else None
     questions, letter = ([], index) if is_letter else ([index], None)
     spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules,
-                         edits=edits, language=language)  # fmt: skip
+                         edits=edits, language=language, written=written)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )

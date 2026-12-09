@@ -1,6 +1,7 @@
 """Générer: on a by-hand application, the candidate generates the letter, or one answer, then
 rewrites it as in Correct. The real app on a real database; the models are mocked."""
 
+import hashlib
 import io
 import json
 import threading
@@ -22,11 +23,12 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.by_hand import NOT_BY_HAND
+from applai.by_hand import LETTER_LABEL, NOT_BY_HAND
 from applai.database import open_database
-from applai.drafting import CHARS_PROMPT, DRAFTING_MODEL
+from applai.drafting import CHARS_PROMPT, DRAFTING_MODEL, WRITTEN_PROMPT, drafting_spec
 from applai.drafting_judge import JUDGE_MODEL
 from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
+from applai.profile import load_profile
 from applai.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0)
@@ -151,8 +153,8 @@ def test_a_question_gets_an_answer_within_its_limit_a_second_adds_one_the_same_r
     assert [r.status_code for r in (first, second, again)] == [200, 200, 200]
     why, specs = {"field": 0, "label": WHY, "max_chars": 300}, backend.specs[::2]  # not the judge
     asked = [json.loads(spec.input)["questions"] for spec in specs]
-    assert asked == [[why], [{"field": 1, "label": project}], [why]]
-    assert [CHARS_PROMPT in spec.system_prompt for spec in specs] == [True, False, True]
+    assert asked == [[why], [{"field": 1, "label": project, "max_chars": 600}], [why]]
+    assert [CHARS_PROMPT in spec.system_prompt for spec in specs] == [True, True, True]
     answers = _answers(engine, application_id)
     assert [(a.label, a.text) for a in answers] == [(WHY, OTHER), (project, F1)]
     assert len(answers[0].text) <= 300
@@ -228,6 +230,162 @@ def test_a_failure_records_the_error_keeps_the_previous_version_and_a_retry_runs
     with Session(engine) as session:
         query = select(AgentRun.outcome).where(AgentRun.agent == "drafting")
         assert list(session.scalars(query.order_by(AgentRun.id))) == ["ok", outcome, "ok"]
+
+
+def test_a_question_with_no_limit_is_stored_and_sent_with_600_characters(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    backend = FakeBackend([_answer(0, F3), _judge(True)])
+
+    with _client(tmp_path, backend) as client:
+        generated = _generate(client, application_id, kind="question", label=WHY, language="fr")
+
+    assert generated.status_code == 200, generated.text
+    [field] = _get(engine, application_id).form_fields or []
+    assert field == {"label": WHY, "type": "textarea", "max_chars": 600}
+    [spec] = [spec for spec in backend.specs if spec.name == "drafting"]
+    assert json.loads(spec.input)["questions"] == [{"field": 0, "label": WHY, "max_chars": 600}]
+    assert spec.system_prompt.endswith(CHARS_PROMPT)
+
+
+def test_an_answer_over_the_default_limit_is_refused_keeps_the_previous_and_a_retry_runs(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    ask = {"kind": "question", "label": WHY, "language": "fr"}
+    backend = FakeBackend([_answer(0, F3), _judge(True), _answer(0, "x" * 601), _answer(0, OTHER),
+                           _judge(True)])  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        first = _generate(client, application_id, **ask)
+        failed = _generate(client, application_id, **ask)
+        shown = client.get(f"/api/applications/{application_id}/draft").json()
+        kept = [a.text for a in _answers(engine, application_id)]
+        retried = _generate(client, application_id, **ask)
+
+    assert (first.status_code, failed.status_code, retried.status_code) == (200, 502, 200)
+    assert "601 characters, more than 600" in failed.json()["detail"]
+    assert shown["draft_error"] == failed.json()["detail"] and kept == [F3]
+    assert retried.json()["draft_error"] is None
+    assert [(a.label, a.text) for a in _answers(engine, application_id)] == [(WHY, OTHER)]
+    with Session(engine) as session:
+        query = select(AgentRun.outcome).where(AgentRun.agent == "drafting")
+        assert list(session.scalars(query.order_by(AgentRun.id))) == ["ok", "answer_too_long", "ok"]
+
+
+def test_a_question_keeps_its_own_limit_and_the_letter_takes_none(tmp_path: Path, engine: Engine):
+    application_id = _application(engine)
+    backend = FakeBackend([_answer(0, F3), _judge(True), _letter(*LETTER),
+                           _judge(True, True, True)])  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        asked = _generate(client, application_id, **ASK_WHY)
+        letter = _generate(client, application_id, **ASK_LETTER)
+
+    assert (asked.status_code, letter.status_code) == (200, 200)
+    assert _get(engine, application_id).form_fields == [
+        {"label": WHY, "type": "textarea", "max_chars": 300},
+        {"label": LETTER_LABEL, "type": "file"},
+    ]
+    specs = [spec for spec in backend.specs if spec.name == "drafting"]
+    assert json.loads(specs[0].input)["questions"] == [{"field": 0, "label": WHY, "max_chars": 300}]
+    assert CHARS_PROMPT not in specs[1].system_prompt
+
+
+def test_a_question_is_sent_the_applications_other_texts_their_last_version(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine, state="drafted")  # where an answer takes an edit
+    project, tools = "Votre plus belle réalisation ?", "Quels outils d'IA utilisez-vous ?"
+    edited = "J'ai réduit de moitié le temps de calcul des prévisions."
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), _answer(1, F3), _judge(True),
+                           _answer(2, F1, "F1"), _judge(True)])  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
+        answered = _generate(client, application_id, kind="question", label=project, language="fr")
+        [_, answer] = answered.json()["answers"]
+        decided = client.post(f"/api/applications/{application_id}/draft/{answer['id']}",
+                              json={"decision": "edit", "text": edited})  # fmt: skip
+        third = _generate(client, application_id, kind="question", label=tools, language="fr")
+
+    assert (decided.status_code, third.status_code) == (200, 200)
+    spec = [spec for spec in backend.specs if spec.name == "drafting"][-1]
+    assert json.loads(spec.input)["written"] == [
+        {"label": LETTER_LABEL, "text": letter["text"]},
+        {"label": project, "text": edited},
+    ]
+    assert WRITTEN_PROMPT in spec.system_prompt
+
+
+@pytest.mark.parametrize("ask", [ASK_LETTER, ASK_WHY], ids=["letter", "question"])
+def test_the_first_text_of_an_application_is_sent_nothing_written(
+    tmp_path: Path, engine: Engine, ask: dict[str, Any]
+):
+    application_id = _application(engine)
+    drafted = _letter(*LETTER) if ask is ASK_LETTER else _answer(0, F3)
+    backend = FakeBackend([drafted, _judge(True, True, True)])
+
+    with _client(tmp_path, backend) as client:
+        assert _generate(client, application_id, **ask).status_code == 200
+
+    [spec] = [spec for spec in backend.specs if spec.name == "drafting"]
+    assert "written" not in json.loads(spec.input)
+    assert WRITTEN_PROMPT not in spec.system_prompt
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_drafting_spec_as_the_bench_and_the_pipeline_call_it_is_todays_byte_for_byte():
+    profile = load_profile(Path(__file__).parents[1] / "demo" / "candidate")
+    offer: dict[str, str | None] = {
+        "title": "Data engineer H/F",
+        "company": "Pivoine Analytics",
+        "description": "Pivoine Analytics aide les bibliothèques.",
+    }
+    fields = [{"label": WHY, "type": "textarea"}, {"label": "Poste actuel", "type": "text"},
+              {"label": "Lettre de motivation", "type": "file"}]  # fmt: skip
+    edits = [{"label": WHY, "before": F3, "after": OTHER}]
+    rules = [{"passage": "", "text": "Sois bref."}]
+
+    bench = drafting_spec(offer, fields, [0, 1], 2, profile, edits=edits)
+    pipeline = drafting_spec(offer, fields, [0, 1], 2, profile, writing_rules=rules, edits=edits,
+                             language="en")  # fmt: skip
+
+    assert [_digest(bench.system_prompt), _digest(bench.input)] == [
+        "f185000e4dce2c7334de1e683a61166b701c20a62f254bdb09353bbd143c4a47",
+        "4e15ee030ccc0bf89d2286f76a23fe8af17dfbf55295cc9d1982cb3bc63f9e96",
+    ]
+    assert [_digest(pipeline.system_prompt), _digest(pipeline.input)] == [
+        "6a72aeee2146f91146910bb891f1bea84f4102c2e1ca67a46fdc7e21c52941d3",
+        "b12e5f90a3c0a3bbbbf1b3f3819175bcf32f35f156e0d0a04cc599001d0a9af6",
+    ]
+
+
+def test_a_rewrite_of_an_answer_keeps_its_limit_and_is_sent_the_other_texts(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine)
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), _answer(1, F3), _judge(True),
+                           _answer(1, OTHER), _judge(True)])  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
+        answered = _generate(client, application_id, kind="question", label=WHY, language="fr")
+        [_, answer] = answered.json()["answers"]
+        body = {"remarks": [{"answer_id": answer["id"], "passage": "120", "text": "trop vague"}]}
+        rewrite = client.post(f"/api/applications/{application_id}/rewrite", json=body)
+
+    assert rewrite.status_code == 200, rewrite.text
+    spec = [spec for spec in backend.specs if spec.name == "drafting"][-1]
+    sent = json.loads(spec.input)
+    assert sent["questions"] == [{"field": 1, "label": WHY, "max_chars": 600}]
+    assert sent["written"] == [{"label": LETTER_LABEL, "text": letter["text"]}]
+    assert CHARS_PROMPT in spec.system_prompt and WRITTEN_PROMPT in spec.system_prompt
+    assert _answers(engine, application_id)[1].text == OTHER
 
 
 def test_two_generations_at_once_run_one_and_refuse_the_other(tmp_path: Path, engine: Engine):
