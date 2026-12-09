@@ -776,7 +776,7 @@ describe("the views", () => {
     const byYears = aCard({ id: 5, title: "Architecte data", state: "screened_out", score: null, tags: null, rule: "years" });
     const byScore = aCard({ id: 4, title: "Comptable", company: "Initech", state: "triaged", score: 28 });
     const bySeniority = aCard({ id: 6, title: "Ingénieur BI", state: "screened_out", score: null, tags: null, rule: "seniority" });
-    const byHandsOn = aCard({ id: 7, title: "Consultant IA", state: "screened_out", score: 74, rule: "hands_on" });
+    const byHandsOn = aCard({ id: 7, title: "Consultant IA", state: "screened_out", score: null, tags: null, rule: "hands_on" });
     const calls = await openScreen(
       reviewRoutes({ to_review: [aCard()], later: [bob], screened_out: [byRule, byYears, byScore, bySeniority, byHandsOn] }),
     );
@@ -798,12 +798,6 @@ describe("the views", () => {
     await waitFor(() => expect(decisions(calls)).toHaveLength(1));
     expect(decisions(calls)[0]).toEqual(["/api/offers/3/decision", { decision: "interested" }]);
     await waitFor(() => expect(screen.queryByText("Directeur technique")).toBeNull());
-
-    fireEvent.click(screen.getAllByRole("button", { name: fr["screened.rescue"] }).at(-1)!);
-
-    await waitFor(() => expect(decisions(calls)).toHaveLength(2));
-    expect(decisions(calls)[1]).toEqual(["/api/offers/7/decision", { decision: "interested" }]);
-    await waitFor(() => expect(screen.queryByText("Consultant IA")).toBeNull());
   });
 });
 

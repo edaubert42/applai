@@ -662,9 +662,9 @@ def _hands_on_only(tmp_path: Path) -> Profile:
     shutil.copytree(DEMO_DIR, data_dir)
     path = data_dir / "profile.yaml"
     text = path.read_text(encoding="utf-8")
-    assert "  max_years_required: 3\n" in text
-    text = text.replace("  max_years_required: 3\n", "  max_years_required: 3\n  hands_on_only: true\n")
-    path.write_text(text, encoding="utf-8")
+    years = "  max_years_required: 3\n"
+    assert years in text
+    path.write_text(text.replace(years, f"{years}  hands_on_only: true\n"), encoding="utf-8")
     return load_profile(data_dir)
 
 

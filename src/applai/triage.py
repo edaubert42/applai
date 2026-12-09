@@ -295,9 +295,7 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
             cons=_with_code_cons(card["cons"], _fixed_term_cons(profile, offer.contract, months)),
         )
         session.add(triage)
-        rule = screen_triaged(
-            session, offer, profile, months, card["seniority"], card["hands_on"]
-        )
+        rule = screen_triaged(session, offer, profile, months, card["seniority"], card["hands_on"])
         if rule is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
     return triage
