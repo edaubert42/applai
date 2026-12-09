@@ -506,7 +506,7 @@ def test_a_run_attaches_only_the_cv_and_letter_it_copied_under_their_served_name
     letter = data / "applications" / str(applai.application_id) / LETTER_PDF
     letter.parent.mkdir(parents=True)
     letter.write_bytes(b"%PDF-1.7 Lettre de Jeanne Dupont")
-    files = [file_path(data, applai.application_id, slot) for slot in (CV, "cover_letter")]
+    files = [file_path(data, applai.application_id, slot, "fr") for slot in (CV, "cover_letter")]
     run = tmp_path / "run"
     agent = Agent(run, applai, uploads=[f for f in files if f is not None])
     agent.open_tab()

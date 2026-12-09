@@ -63,7 +63,15 @@ from applai.drafting import (
     redraft_answer,
     redraft_short_letter,
 )
-from applai.filling import CV, LETTER_PREFIX, Slot, cv_name, file_path, plan_in_background
+from applai.filling import (
+    CV,
+    LETTER_PREFIX,
+    Slot,
+    cv_name,
+    file_path,
+    letter_language,
+    plan_in_background,
+)
 from applai.models import (
     LOCAL_USER_ID,
     Application,
@@ -1100,7 +1108,9 @@ def application_file(
         if slot != CV:  # the CV is shown even when the site keeps its own (copilot.status)
             raise HTTPException(404, f"The fill plan attaches no {slot}.")
     try:
-        found = file_path(request.app.state.data_dir, application_id, slot)
+        offer = session.get_one(Offer, application.offer_id)
+        found = file_path(request.app.state.data_dir, application_id, slot,
+                          letter_language(offer, application))  # fmt: skip
     except ProfileError as error:
         raise HTTPException(500, str(error)) from None
     if found is None:
@@ -1121,7 +1131,8 @@ def _by_hand_letter(session: Session, application: Application, request: Request
         raise HTTPException(404, "No cover_letter file.")
     if rendered.checks.pages != 1:
         raise HTTPException(422, f"La lettre fait {rendered.checks.pages} pages : raccourcis-la.")
-    name = cv_name(profile.identity, LETTER_PREFIX)
+    offer = session.get_one(Offer, application.offer_id)
+    name = cv_name(profile.identity, LETTER_PREFIX[letter_language(offer, application)])
     return Response(rendered.pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"'})  # fmt: skip
 

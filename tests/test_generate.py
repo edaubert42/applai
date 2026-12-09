@@ -131,10 +131,22 @@ def test_a_letter_is_stored_citing_validated_facts_with_the_judges_warnings_and_
     assert (sent["language"], sent["questions"]) == ("en", [])
     assert sent["writing_rules"] == [{"passage": "", "text": "Sois bref."}]
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    assert "Cover_letter_Jeanne_Dupont.pdf" in pdf.headers["content-disposition"]
     text = PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
     assert "Subject: Data engineer" in text and "20 November 2026" in text
     application = _get(engine, application_id)
     assert (application.state, application.copilot_language) == ("created", "en")
+
+
+def test_a_french_letter_is_served_as_lettre_de_motivation(tmp_path: Path, engine: Engine):
+    application_id = _application(engine)
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+
+    with _client(tmp_path, backend) as client:
+        _generate(client, application_id, **ASK_LETTER)
+        pdf = client.get(f"/api/applications/{application_id}/files/cover_letter")
+
+    assert "Lettre_de_motivation_Jeanne_Dupont.pdf" in pdf.headers["content-disposition"]
 
 
 def test_a_question_gets_an_answer_within_its_limit_a_second_adds_one_the_same_replaces_it(
