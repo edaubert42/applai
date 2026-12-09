@@ -297,6 +297,23 @@ def test_a_field_asking_both_names_gets_the_full_name(data_dir: Path):
     assert _by_code(data_dir, *labels) == dict.fromkeys(range(3), "Jeanne Dupont")
 
 
+def test_a_full_name_label_that_goes_on_still_gets_the_full_name(data_dir: Path):
+    # A hint in brackets or an asterisk after the label does not make it a first-name field.
+    labels = ("Full Name (first name - last name)", "Full name *", "Nom complet (prénom et nom)")
+
+    for label in labels:
+        assert _by_code(data_dir, label) == {0: "Jeanne Dupont"}
+    assert _by_code(data_dir, *labels, "Nom") == {
+        0: "Jeanne Dupont", 1: "Jeanne Dupont", 2: "Jeanne Dupont", 3: "Jeanne Dupont",
+    }  # fmt: skip
+
+
+def test_first_and_last_name_fields_and_a_school_name_are_unchanged(data_dir: Path):
+    assert _by_code(data_dir, "First name") == {0: "Jeanne"}
+    assert _by_code(data_dir, "Last name") == {0: "Dupont"}
+    assert _by_code(data_dir, "Nom de l'école") == {}
+
+
 def test_a_first_name_field_still_gets_the_first_name_and_a_name_beside_it_the_last(
     data_dir: Path,
 ):
