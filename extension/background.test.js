@@ -957,15 +957,21 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
   const fetch = async (url, options) => {
     if (url === `${APPLAI}/api/browser/locks`) return Response.json(listed);
     const status = url.match(/\/api\/browser\/locks\/(\d+)$/)?.[1];
-    if (status) return Response.json({ status: statuses[status], tab_id: null });
+    if (status) {
+      const answer = statuses[status];
+      return typeof answer === "number" ? new Response(null, { status: answer })
+        : Response.json(typeof answer === "object" ? answer : { status: answer, tab_id: null });
+    }
     posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]);
     return new Response(null, { status: 204 });
   };
-  const moved = [], tab = (id) => tabs.find((t) => t.id === id);
+  const moved = [], closed = [], tab = (id) => tabs.find((t) => t.id === id);
   const browser = {
     runtime: { getManifest: () => manifest },
     tabs: {
       get: async (id) => tab(id) ?? Promise.reject(new Error(`No tab ${id}`)),
+      query: async ({ groupId }) => tabs.filter((t) => t.groupId === groupId),
+      remove: async (id) => { closed.push(id); }, // the tab stays listed: a second close would show
       group: async ({ groupId, tabIds }) => {
         moved.push(["group", groupId, tabIds]);
         for (const id of tabIds) tab(id).groupId = groupId;
@@ -980,7 +986,7 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
       return [{}];
     } },
   };
-  return { sync: () => syncLocks(fetch, browser, known), posted, ran, moved, stored, known, browser, fetch };
+  return { sync: () => syncLocks(fetch, browser, known), posted, ran, moved, closed, stored, known, browser, fetch };
 }
 
 const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
@@ -1058,10 +1064,10 @@ test("a locked tab gone, or whose loaded page cannot run the lock, is reported f
   assert.deepEqual(locks.posted, [["/api/browser/locks/3/failure", { tab_id: 7 }], ["/api/browser/locks/4/failure", { tab_id: 8 }]]);
 });
 
-test("final validation lifts the lock: the tab ApplAI no longer lists is unlocked in every frame, and its send clicks", async () => {
+test("final validation lifts the lock: the tab ApplAI no longer lists is unlocked in every frame, kept lifted, and its send clicks", async () => {
   const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: { tabs: { 7: 3 } }, statuses: { 3: "lifted" } });
   await locks.sync();
-  assert.deepEqual([locks.ran, locks.stored["send-locks"]], [[[EVERY_FRAME(7), "unlockPage"]], {}]);
+  assert.deepEqual([locks.ran, locks.stored["send-locks"]], [[[EVERY_FRAME(7), "unlockPage"]], { 7: { ...LOCKED(3), lifted: true } }]);
   const real = globalThis.applaiSendLock;
   try {
     globalThis.applaiSendLock = { state: "locked", asks: 2, installed: true };
@@ -1153,7 +1159,7 @@ test("syncLocks propagates send: candidate as reads mode and re-runs lock.js on 
   const retry = locksWith([{ application_id: 3, tab_id: 7, set: true }], tabs, { known, statuses: { 4: "lifted" } });
   await retry.sync();
   assert.deepEqual([retry.stored["send-locks"], retry.ran], [
-    { 7: LOCKED(3, false) }, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "unlockPage"]],
+    { 7: LOCKED(3, false), 8: { ...LOCKED(4), lifted: true } }, [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "unlockPage"]],
   ]);
 });
 
@@ -1218,11 +1224,11 @@ test("a copilot lock's group blank tab: the candidate's tab moves into its group
 test("once filled (send: candidate), the candidate's tab leaves the agent's group with tabs.ungroup, and keeps its lock", async () => {
   const known = { tabs: null };
   const tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }, { id: 8, url: LEVER, status: "complete", groupId: 400 }, BLANK];
-  const filling = locksWith([{ application_id: 3, tab_id: 7, set: true, group_tab_id: 50, working: true }], tabs, { known });
+  const filling = locksWith([{ application_id: 3, tab_id: 7, set: true, group_tab_id: 50, working: true, copilot: true }], tabs, { known });
   await filling.sync();
   tabs.splice(tabs.indexOf(BLANK), 1); // the agent closed the blank tab: the group stays, with the candidate's tab
-  const filled = [{ application_id: 3, tab_id: 7, set: true, send: "candidate", group_tab_id: 50 },
-    { application_id: 4, tab_id: 8, set: true, send: "candidate" }]; // a group of the candidate's own
+  const filled = [{ application_id: 3, tab_id: 7, set: true, send: "candidate", group_tab_id: 50, copilot: true },
+    { application_id: 4, tab_id: 8, set: true, send: "candidate", copilot: true }]; // a group of the candidate's own
   const done = locksWith(filled, tabs, { known });
   await done.sync();
   const later = locksWith(filled, tabs, { known });
@@ -1252,6 +1258,149 @@ test("while an agent works in a copilot tab, the tab shows the frame; it is remo
     { known, statuses: { 5: "failed" } });
   await quiet.sync();
   assert.deepEqual(frames(quiet), []);
+});
+
+// Once its application is sent or dropped (#762), an agent's tab closes, with its group's blank tab.
+const ENDED = { status: "lifted", tab_id: null, ended: true, hosts: ["jobs.lever.co"] };
+const LIFTED = (applicationId, group) => ({ ...LOCKED(applicationId), lifted: true, ...(group === undefined ? {} : { group }) });
+const AGENT_TAB = () => ({ id: 7, url: LEVER, status: "complete", groupId: 300 }); // in its agent's group
+
+// Application 3's agent locks tab 7; final validation lifts it (two syncs); then ApplAI answers end.
+async function validatedThen(end, tabs, meanwhile = () => {}) {
+  const known = { tabs: null };
+  await locksWith([{ application_id: 3, tab_id: 7, set: true }], tabs, { known }).sync();
+  const validated = locksWith([], tabs, { known, statuses: { 3: "lifted" } });
+  await validated.sync();
+  await validated.sync();
+  meanwhile();
+  const ended = locksWith([], tabs, { known, statuses: { 3: end } });
+  await ended.sync();
+  return { validated, ended, known };
+}
+
+test("an agent's tab stays open and unlocked from final validation to the send, then the next sync closes it", async () => {
+  const { validated, ended } = await validatedThen(ENDED, [AGENT_TAB()]);
+  assert.deepEqual([validated.stored["send-locks"], validated.ran, validated.closed],
+    [{ 7: LIFTED(3, 300) }, [[EVERY_FRAME(7), "unlockPage"]], []]);
+  assert.deepEqual([ended.closed, ended.stored["send-locks"], ended.posted, ended.ran], [[7], {}, [], []]);
+  const worker = await startWorker();
+  try { // a page the tab loads before the send is not locked again
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": validated.stored["send-locks"] });
+    const answers = [];
+    worker.listeners.message({ type: "applai-lock" }, { id: "applai-extension", tab: { id: 7 } }, (a) => answers.push(a));
+    await worker.settle();
+    assert.deepEqual(answers, [{ locked: false }]);
+  } finally { worker.done(); }
+});
+
+test("an agent's tab dropped after final validation closes the same; one dropped while locked closes, never unlocked", async () => {
+  const { ended } = await validatedThen(ENDED, [AGENT_TAB()]); // ApplAI answers dropped as sent
+  assert.deepEqual([ended.closed, ended.stored["send-locks"]], [[7], {}]);
+  const known = { tabs: null }, tabs = [{ id: 8, url: LEVER, status: "complete", groupId: 301 }];
+  await locksWith([{ application_id: 4, tab_id: 8, set: true }], tabs, { known }).sync();
+  const dropped = locksWith([], tabs, { known, statuses: { 4: ENDED } });
+  await dropped.sync();
+  assert.deepEqual([dropped.closed, dropped.ran, dropped.stored["send-locks"]], [[8], [], {}]);
+});
+
+test("the blank tab of the agent's group closes with it, even when Chrome hides its URL; no other tab does", async () => {
+  const tabs = [AGENT_TAB(), { id: 50, url: "about:blank", status: "complete", groupId: 300 },
+    { id: 51, status: "complete", groupId: 300 }, // blank: without the tabs permission, Chrome shows no URL
+    { id: 52, url: "https://www.example.org/", status: "complete", groupId: 300 },
+    { id: 53, status: "loading", pendingUrl: "https://www.example.org/", groupId: 300 },
+    { id: 54, url: "about:blank", status: "complete", groupId: 400 }, { id: 55, url: "about:blank", status: "complete", groupId: -1 }];
+  const { validated, ended } = await validatedThen(ENDED, tabs);
+  assert.deepEqual([validated.closed, ended.closed], [[], [7, 50, 51]]);
+});
+
+test("a tab the candidate took off the lock's hosts is never closed and no longer tracked; one still locked is unlocked", async () => {
+  const tabs = [AGENT_TAB(), BLANK];
+  const { ended, known } = await validatedThen(ENDED, tabs, () => { tabs[0].url = "https://www.example.org/actualites"; });
+  assert.deepEqual([ended.closed, ended.ran, known.tabs], [[], [], {}]);
+  const copilot = { tabs: null }, mine = [{ id: 8, url: LEVER, status: "complete", groupId: -1 }];
+  await locksWith([{ application_id: 4, tab_id: 8, set: true, send: "candidate", copilot: true }], mine, { known: copilot }).sync();
+  mine[0].url = "https://www.example.org/merci";
+  const sent = locksWith([], mine, { known: copilot, statuses: { 4: ENDED } });
+  await sent.sync();
+  assert.deepEqual([sent.closed, sent.ran, copilot.tabs], [[], [[EVERY_FRAME(8), "unlockPage"]], {}]);
+});
+
+test("a copilot tab closes once sent, with its agent's blank tab; the candidate's own tabs never do", async () => {
+  const known = { tabs: null };
+  const tabs = [{ id: 7, url: LEVER, status: "complete", groupId: 400 }, // the candidate's, in a group of their own
+    { id: 9, url: "about:blank", status: "complete", groupId: 400 }, { id: 10, status: "complete", groupId: 400 },
+    { id: 8, url: LEVER, status: "complete", groupId: -1 }, BLANK];
+  const listed = [{ application_id: 3, tab_id: 7, set: true, copilot: true, working: true }, // its group never reported
+    { application_id: 4, tab_id: 8, set: true, copilot: true, working: true, group_tab_id: 50 }];
+  await locksWith(listed, tabs, { known }).sync();
+  await locksWith(listed.map(({ working, ...lock }) => ({ ...lock, send: "candidate" })), tabs, { known }).sync();
+  const sent = locksWith([], tabs, { known, statuses: { 3: ENDED, 4: ENDED } });
+  await sent.sync();
+  assert.deepEqual([sent.closed, known.tabs], [[7, 8, 50], {}]);
+});
+
+test("a tab the candidate closed already: nothing fails, no lock failure is reported, its entry is dropped", async () => {
+  const known = { tabs: { 7: LIFTED(3, 300), 8: LIFTED(4) } };
+  const locks = locksWith([], [], { known, statuses: { 3: "lifted", 4: ENDED } });
+  await locks.sync();
+  assert.deepEqual([locks.posted, locks.closed, known.tabs], [[], [], {}]);
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: LIFTED(3, 300) } });
+    worker.listeners.removed(7);
+    await worker.settle();
+    assert.deepEqual(worker.asked, []);
+  } finally { worker.done(); }
+});
+
+test("ApplAI stopped or answering an error: nothing is closed, and the entry is kept for the next sync", async () => {
+  const entry = { 7: LIFTED(3, 300) }, known = { tabs: { ...entry } }, tabs = [AGENT_TAB()];
+  const locks = locksWith([], tabs, { known, statuses: { 3: ENDED } });
+  await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, locks.browser, known);
+  await syncLocks(async () => new Response(null, { status: 500 }), locks.browser, known);
+  const failing = locksWith([], tabs, { known, statuses: { 3: 500 } });
+  await failing.sync();
+  assert.deepEqual([locks.closed, failing.closed, known.tabs], [[], [], entry]);
+  await locks.sync();
+  assert.deepEqual([locks.closed, known.tabs], [[7], {}]);
+});
+
+test("two overlapping syncs close an ended tab once, and neither drops the tab the other locked", async () => {
+  const known = { tabs: null }, tabs = [AGENT_TAB(), { id: 9, url: LEVER, status: "complete" }];
+  const locks = locksWith([], tabs, { known, statuses: { 3: ENDED } });
+  locks.stored["send-locks"] = { 7: LIFTED(3, 300) };
+  let lists = 0, reads = 0;
+  const fetch = async (url, options) => (url === `${APPLAI}/api/browser/locks`
+    ? Response.json(lists++ === 0 ? [] : [{ application_id: 5, tab_id: 9, set: true }])
+    : locks.fetch(url, options));
+  const origGet = locks.browser.storage.local.get;
+  locks.browser.storage.local.get = async (k) => {
+    const read = await origGet(k); // the later run reads the locks before the earlier one writes them
+    return k === "send-locks" && reads++ === 1 ? new Promise((d) => setTimeout(() => d(read), 20)) : read;
+  };
+  await Promise.all([syncLocks(fetch, locks.browser, known), syncLocks(fetch, locks.browser, known)]);
+  assert.deepEqual([locks.closed, known.tabs], [[7], { 9: LOCKED(5) }]);
+});
+
+test("after a Chrome restart, no tab is closed from an entry of the previous session, nor its lock reported failed", async () => {
+  const worker = await startWorker();
+  try {
+    let stored = { "send-locks": { 7: LIFTED(3, 300), 9: LOCKED(4) } };
+    const closed = [];
+    globalThis.chrome.storage.local.get = async (k) => ({ [k]: stored[k] });
+    globalThis.chrome.storage.local.set = async (v) => { stored = { ...stored, ...v }; };
+    globalThis.chrome.tabs.get = async (id) => ({ id, url: LEVER, status: "complete", groupId: 300 }); // ids reused
+    globalThis.chrome.tabs.remove = async (id) => { closed.push(id); };
+    globalThis.fetch = async (url) => {
+      worker.asked.push(url.replace(APPLAI, ""));
+      return url.endsWith("/failure") ? new Response(null, { status: 204 }) : Response.json(url.endsWith("/locks/3") ? ENDED : []);
+    };
+    worker.listeners.startup();
+    await worker.settle();
+    worker.listeners.updated(7, { status: "complete" });
+    await worker.settle();
+    assert.deepEqual([closed, stored["send-locks"], worker.asked], [[], {}, ["/api/browser/locks/4/failure", "/api/browser/locks"]]);
+  } finally { worker.done(); }
 });
 
 test("lockAnswer returns reads: true only for copilot candidate-send tabs and handles legacy numeric entries", async () => {
