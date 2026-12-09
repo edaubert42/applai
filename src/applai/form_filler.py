@@ -10,7 +10,8 @@ directory, which holds them alone (its Read tool lets Claude in Chrome's file up
 them), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
 the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
-final validation; the send path is unchanged.
+final validation; the send path is unchanged. Its last browser call closes its tab group's blank
+tab, so the run leaves no group behind; a close refused or failed changes nothing of its result.
 
 It picks the form's choice fields (applai.filling.choice_fields) from the offer it knows
 (applai.filling.offer_known) and the candidate's city, targets, base answers and facts: each
@@ -113,6 +114,10 @@ pick on a choice field is its action: "choose" the options you pick.
    candidature »): the candidate sends, not you.
 4. On the last page you reach, take a screenshot of your tab showing the filled fields. You
    never close your tab: it stays open for the candidate. Never open another tab.
+5. After the screenshot, as your last browser call, close your group's blank tab with
+   tabs_close_mcp: the blank tab your first tabs_context_mcp listed, never your own tab. Never
+   close it earlier: Claude in Chrome would then lose your tab. When that call is refused or
+   fails, return your result as it is. After an error, close nothing.
 
 fields: for each field of fields, its number and what the page shows once you are done: value,
 the text or the option shown (the options ticked, as a list, for a checkbox); file, the name of
