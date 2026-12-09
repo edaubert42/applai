@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, pageHref, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -981,6 +981,10 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
     },
     storage: { local: { get: async (k) => ({ [k]: stored[k] }), set: async (v) => { Object.assign(stored, v); } } },
     scripting: { executeScript: async ({ target, files, func, args }) => {
+      if (func === pageHref) { // the probe of a tab whose URL Chrome hides
+        if (tab(target.tabId).restricted) throw new Error("Cannot access a chrome:// page.");
+        return [{ result: "about:blank" }];
+      }
       ran.push([target, files?.[0] ?? func.name, ...(args ? [args] : [])]);
       if (!scriptable) throw new Error("Cannot access contents of the page.");
       return [{}];
@@ -1306,6 +1310,7 @@ test("an agent's tab dropped after final validation closes the same; one dropped
 test("the blank tab of the agent's group closes with it, even when Chrome hides its URL; no other tab does", async () => {
   const tabs = [AGENT_TAB(), { id: 50, url: "about:blank", status: "complete", groupId: 300 },
     { id: 51, status: "complete", groupId: 300 }, // blank: without the tabs permission, Chrome shows no URL
+    { id: 56, status: "complete", groupId: 300, restricted: true }, // a chrome:// page: no URL, no script runs
     { id: 52, url: "https://www.example.org/", status: "complete", groupId: 300 },
     { id: 53, status: "loading", pendingUrl: "https://www.example.org/", groupId: 300 },
     { id: 54, url: "about:blank", status: "complete", groupId: 400 }, { id: 55, url: "about:blank", status: "complete", groupId: -1 }];

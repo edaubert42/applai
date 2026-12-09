@@ -279,7 +279,15 @@ const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, read
 // Chrome shows a tab's URL only with the "tabs" permission or host permissions for its page: with
 // <all_urls>, a tab whose URL it hides shows no web page, as a group's blank tab.
 const BLANK_URLS = ["about:blank", "chrome://newtab/"];
-const blankTab = (tab) => BLANK_URLS.includes(tab.url) || (!tab.url && !tab.pendingUrl);
+export const pageHref = () => location.href;
+// A tab whose URL Chrome hides is blank only when a script runs in it and sees a blank page: a
+// chrome://, extension or file:// page refuses the script, and stays the candidate's.
+async function blankTab(tab, browser) {
+  if (BLANK_URLS.includes(tab.url)) return true;
+  if (tab.url || tab.pendingUrl) return false;
+  const [seen] = (await browser.scripting.executeScript({ target: { tabId: tab.id }, func: pageHref }).catch(() => [])) ?? [];
+  return BLANK_URLS.includes(seen?.result);
+}
 const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
 
 // The tab group of a copilot agent's blank tab, which its hook reports; undefined when none.
@@ -517,7 +525,9 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
       continue;
     }
     const grouped = group === undefined ? [] : (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
-    for (const id of [tabId, ...grouped.filter((t) => t.id !== tabId && blankTab(t)).map((t) => t.id)]) {
+    const blanks = [];
+    for (const t of grouped) if (t.id !== tabId && await blankTab(t, browser)) blanks.push(t.id);
+    for (const id of [tabId, ...blanks]) {
       await browser.tabs.remove(id).catch(() => {}); // the candidate closed it already
     }
   }
