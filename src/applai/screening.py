@@ -198,7 +198,9 @@ def _title_without_company(offer: Offer) -> str:
 def _rule_against(offer: Offer, profile: Profile) -> str | None:
     title = _title_without_company(offer)
     for word in profile.triage.exclude_title_words:
-        if has_words(title, word):
+        if has_words(title, word) and not any(
+            has_words(title, phrase) for phrase in profile.triage.exceptions_to(word)
+        ):
             return f"title_word:{word}"
     # Folded on both sides: fold turns fixed_term into "fixed term".
     targeted = {fold(contract) for contract in profile.targets.contracts}
