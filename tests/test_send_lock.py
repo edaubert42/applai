@@ -116,7 +116,9 @@ def test_a_lifted_lock_says_when_its_application_ended_sent_or_dropped_and_its_h
 
     assert client.get(f"/api/browser/locks/{sent}").json() == lifted
     assert client.post(f"/api/browser/sends/{sent}", json={}).status_code == 204
-    drop = client.post(f"/api/applications/{dropped}/drop", json={"reasons": ["salary"]}, headers=page)
+    drop = client.post(
+        f"/api/applications/{dropped}/drop", json={"reasons": ["salary"]}, headers=page
+    )
     assert drop.status_code == 204
 
     ended = lifted | {"ended": True, "hosts": ["jobs.example.org"]}

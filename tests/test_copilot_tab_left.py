@@ -147,7 +147,8 @@ def test_a_left_site_report_counts_only_while_an_agent_works_in_a_copilot_tab(
                  left(copilot, TAB, "elsewhere")]  # fmt: skip
 
     assert [sorted(lock) for lock in listed] == [
-        ["application_id", "copilot", "set", "tab_id"], ["application_id", "set", "tab_id"]
+        ["application_id", "copilot", "set", "tab_id"],
+        ["application_id", "set", "tab_id"],
     ]
     assert codes == [409, 409, 409, 422]
     for aid, tab in ((copilot, TAB), (plain, TAB2)):
@@ -174,5 +175,6 @@ def test_a_copilot_lock_says_working_while_an_agent_works_in_its_tab_even_withou
                        "copilot": True},
                       {"application_id": plain, "tab_id": TAB2, "set": True}]  # fmt: skip
     assert [sorted(lock) for lock in after] == [
-        ["application_id", "copilot", "set", "tab_id"], ["application_id", "set", "tab_id"]
+        ["application_id", "copilot", "set", "tab_id"],
+        ["application_id", "set", "tab_id"],
     ]
