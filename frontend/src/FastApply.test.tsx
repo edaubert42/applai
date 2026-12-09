@@ -191,7 +191,7 @@ describe("a fast-apply application's card", () => {
 });
 
 describe("a sent fast-apply application", () => {
-  it("shows on the sent-application screen as sent by fast apply", async () => {
+  it("shows in the sent-application panel as sent by fast apply", async () => {
     const sent = (fast_apply_at: string | null) => aFormReview({
       application_id: 1, state: "sent", fields: [], problems: null, has_screenshot: false, fast_apply_at,
     });
@@ -208,13 +208,13 @@ describe("a sent fast-apply application", () => {
       fireEvent.click((await screen.findAllByRole("button", { name: fr["validation.open_sent"] }))[index] as HTMLElement);
 
     await open(0);
-    await screen.findByRole("heading", { name: "Chef de quai" });
-    const note = screen.getByText(fr["validation.sent_by_fast_apply"]).closest("p");
+    const panel = within(await screen.findByRole("complementary"));
+    expect(panel.getByRole("heading", { name: "Chef de quai" })).toBeTruthy();
+    const note = (await panel.findByText(fr["validation.sent_by_fast_apply"])).closest("p");
     expect(note?.querySelector("svg[data-icon='lightning']")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: fr["correct.back"] }));
     await open(1);
-    await screen.findByRole("heading", { name: "Agent de transit" });
+    await screen.findByRole("heading", { name: "Agent de transit", level: 2 });
     expect(screen.queryByText(fr["validation.sent_by_fast_apply"])).toBeNull();
   });
 });

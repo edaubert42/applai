@@ -283,6 +283,8 @@ export type FileSlot = "cv" | "cover_letter";
 export interface ReviewedField {
   field: number; label: string; type: string; required: boolean;
   value: string | string[] | null; file: string | null; unfilled: string | null; slot: FileSlot | null;
+  /** What Drafting answered in this field: an open question, or the cover letter. */
+  drafted: "question" | "letter" | null;
 }
 
 /** The form_filler's pick on a choice field, what it rests on (a fact's id, offer.contract_type,
