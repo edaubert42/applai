@@ -41,9 +41,9 @@ CARD = {
              for tag in ("location", "work_mode", "contract", "experience", "salary")},
     "about": "Givre Énergie mesure ses réseaux de chaleur.",
     "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": ["Data engineering"],
+    "pros": [{"text": "Data engineering", "topic": "job"}],
     "cons": [],
-    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": None,
+    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": "cdi",
     "seniority": None, "hands_on": None,
 }  # fmt: skip
 

@@ -19,12 +19,12 @@ CARD: dict[str, Any] = {
         "work_mode": {"text": "Hybride", "verdict": "+"},
         "contract": {"text": "CDI", "verdict": "+"},
         "experience": {"text": "3 ans", "verdict": "+"},
-        "salary": {"text": "Non précisé", "verdict": "?"},
+        "salary": None,
     },
     "about": "Pivoine Analytics aide les réseaux de bibliothèques à suivre leurs prêts.",
     "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": ["Data engineering au cœur du poste", "CDI"],
-    "cons": [{"text": "Salaire non précisé", "verdict": "?"}],
+    "pros": [{"text": "Data engineering au cœur du poste", "topic": "job"}],
+    "cons": [{"text": "Taille de l'équipe inconnue", "verdict": "?", "topic": "job"}],
 }
 LOGO = "pivoine-analytics.png"
 

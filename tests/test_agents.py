@@ -255,7 +255,7 @@ def test_every_agent_pins_its_effort():
         "claude-opus-5-5",
         "high",
     )
-    assert triage.TRIAGE_EFFORT == "low"
+    assert triage.TRIAGE_EFFORT == "high"
     assert form_reader.FORM_READER_EFFORT == "medium"
     assert filling.FILLING_EFFORT == "medium"
     assert review_form.REVIEW_EFFORT == "medium"

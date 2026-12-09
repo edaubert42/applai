@@ -29,9 +29,9 @@ NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 EXT = {"Origin": f"chrome-extension://{(EXT_ID := 'kfbcmpgnoaljdhiekfbcmpgnoaljdhie')}"}
 GOOGLE_URL = "https://www.google.com/search?q=Data+engineer&udm=8&htidocid=abc123"
 CARD = {
-    "score": 80, "about": "Givre.", "pros": ["Data"], "cons": [], "mission": ["SQL", "Python"],
-    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": None,
-    "seniority": None, "hands_on": None,
+    "score": 80, "about": "Givre.", "pros": [{"text": "Data", "topic": "job"}], "cons": [],
+    "mission": ["SQL", "Python"], "fixed_term_months": None, "work_mode": None,
+    "years_required": None, "contract": "cdi", "seniority": None, "hands_on": None,
     "tags": {k: {"text": "?", "verdict": "?"}
              for k in ("location", "work_mode", "contract", "experience", "salary")},
 }  # fmt: skip
