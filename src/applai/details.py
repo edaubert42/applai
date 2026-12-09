@@ -15,7 +15,8 @@ server. So are those of EXTENSION_SITES, whose pages the ApplAI extension reads 
 candidate's Chrome.
 
 The logo is the posting's, else the page's og:image, else the site's icon, downloaded once per
-company into logos/ in the data directory; none found, the UI shows initials. Every request
+company into logos/ in the data directory; none found, the UI shows initials. A company's own
+site gives its icons before its og:image (site_logos, for applai.by_hand). Every request
 carries a generic User-Agent, never anything about the candidate.
 """
 
@@ -340,7 +341,7 @@ def download_logo(
     for url in dict.fromkeys(candidates):
         try:
             response = http.get(url)
-        except httpx2.HTTPError:
+        except (httpx2.HTTPError, httpx2.InvalidURL):  # InvalidURL: a page's broken link
             continue
         kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
         size = len(response.content)
@@ -349,6 +350,30 @@ def download_logo(
             (logos / f"{stem}{IMAGE_TYPES[kind]}").write_bytes(response.content)
             return f"{stem}{IMAGE_TYPES[kind]}"
     return None
+
+
+def site_logos(http: httpx2.Client, site: str) -> list[str]:
+    """The logo URLs to try on a company's site, its icons before its og:image, often a banner:
+    its home page's icon links, /apple-touch-icon.png, /favicon.ico, then its og:image. A home
+    page that cannot be read leaves the two fixed paths."""
+    parts = urlsplit(site)
+    base, page = f"{parts.scheme}://{parts.netloc}/", _Page()
+    try:
+        response = http.get(base)
+        if response.is_success:
+            base, page = str(response.url), _Page.of(response.text)
+    except httpx2.HTTPError:
+        pass  # the fixed paths may still answer
+    found = (*page.icons, "/apple-touch-icon.png", "/favicon.ico", *page.og_images)
+    return [joined for url in found if (joined := _joined(base, url))]
+
+
+def _joined(base: str, url: str) -> str | None:
+    """url read from base's page, none when malformed (urljoin raises on a broken IPv6 host)."""
+    try:
+        return urljoin(base, url)
+    except ValueError:
+        return None
 
 
 def cached_logo(company: str, logos: Path) -> str | None:

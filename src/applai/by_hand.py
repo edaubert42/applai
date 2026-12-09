@@ -3,7 +3,9 @@ themselves, ApplAI only generating its texts.
 
 add() finds the offer by its exact URL, as POST /api/offers does, or adds it, origin manual. An
 offer still new is described at once, from its page (applai.details.describe_offer) or from the
-text pasted; a page read only by the extension or LinkedIn's reader asks for its text. The offer
+text pasted; a page read only by the extension or LinkedIn's reader asks for its text. A pasted
+offer with no logo, whose company has none in logos/, gets one from its company's site
+(company_site); none when the text names no such site or no download works. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
 An offer whose application ApplAI created and never got further with (created, no form read) is
 taken over: its application is only marked by_hand_at, no state moves, what its form step
@@ -33,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from applai import drafting
 from applai.agents import AgentError, AgentRunner
+from applai.capture import ATS_HOSTS, BOARD_HOSTS
 from applai.correct import NotFound
 from applai.cv import Lang, RenderedCv, offer_language
 from applai.cv_tailoring import (
@@ -41,14 +44,25 @@ from applai.cv_tailoring import (
     headline_problem,
     without_gender_marker,
 )
-from applai.details import PageError, describe_offer, on_linkedin, read_by_extension
+from applai.details import (
+    EXTENSION_SITES,
+    LOGOS_DIR,
+    PageError,
+    cached_logo,
+    describe_offer,
+    download_logo,
+    on_linkedin,
+    read_by_extension,
+    site_logos,
+)
 from applai.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.drafting_judge import judge_answers
+from applai.google import is_ats_host
 from applai.letter import render_letter
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
-from applai.text import names_company
+from applai.text import names_company, slugify
 
 BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
@@ -58,6 +72,11 @@ UNREADABLE = (
     "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
 )
+# Hosts of a pasted text that are no company's site, besides LinkedIn's and the ATS's.
+JOB_BOARDS = (*EXTENSION_SITES, *BOARD_HOSTS, *ATS_HOSTS, "lnkd.in", "indeed.com", "indeed.fr",
+              "glassdoor.com", "glassdoor.fr", "apec.fr", "francetravail.fr", "pole-emploi.fr",
+              "lesjeudis.com", "cadremploi.fr", "monster.fr", "monster.com")  # fmt: skip
+_SITE = re.compile(r"\bhttps?://[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.IGNORECASE)  # up to its host
 
 
 class Added(BaseModel):
@@ -115,6 +134,7 @@ def add(
     if offer.state in (None, OfferState.NEW):  # None: not yet inserted, new by default
         if pasted is not None:
             offer.title, offer.company, offer.description = pasted
+            _site_logo(offer, data_dir, http)
         elif http is None or on_linkedin(url) or read_by_extension(url):
             raise Unreadable(url)
         else:
@@ -132,6 +152,31 @@ def add(
     application = session.scalars(select(Application).where(Application.offer_id == offer.id)).one()
     application.by_hand_at = now
     return _added(application, offer)
+
+
+def company_site(text: str, company: str) -> str | None:
+    """The company's site in a pasted text, its scheme and host: the text's first URL that is not
+    LinkedIn's, a job board's or an ATS's, when its host holds the company's slug (pigment.com
+    for Pigment); else none, never another company's logo."""
+    slug = slugify(company)
+    for match in _SITE.finditer(text):
+        site = match[0].lower()
+        host = site.split("://", 1)[1]
+        if on_linkedin(site) or is_ats_host(host):
+            continue
+        if not any(host == board or host.endswith(f".{board}") for board in JOB_BOARDS):
+            return site if slug and slug in host else None
+    return None
+
+
+def _site_logo(offer: Offer, data_dir: Path, http: httpx2.Client | None) -> None:
+    """Download a pasted offer's logo from its company's site (company_site), unless it has one
+    or its company has one in logos/. A download that fails leaves it none."""
+    logos = data_dir / LOGOS_DIR
+    site = company_site(offer.description or "", offer.company)
+    if http is None or offer.logo or site is None or cached_logo(offer.company, logos):
+        return
+    offer.logo = download_logo(http, offer.company, site_logos(http, site), logos)
 
 
 def _taken_over(session: Session, application: Application, now: datetime) -> bool:
