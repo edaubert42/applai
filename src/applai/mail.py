@@ -232,8 +232,12 @@ def known_offers(session: Session, user_id: int) -> set[str]:
 def same_offer(company: str, title: str) -> str | None:
     """What makes two listings one offer, whatever the site or the place: the same company and
     the same title, without case, accents or gender marks (H/F). None without a company."""
-    words = _GENDER_MARK.sub("", f" {fold(title)} ").strip()
-    return f"{fold(company)}|{words}" if fold(company) else None
+    return f"{fold(company)}|{title_words(title)}" if fold(company) else None
+
+
+def title_words(title: str) -> str:
+    """A title folded, less its gender marks (H/F)."""
+    return _GENDER_MARK.sub("", f" {fold(title)} ").strip()
 
 
 def _sender(message: dict[str, Any]) -> str:

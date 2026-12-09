@@ -170,6 +170,7 @@
   "screened.rule.contract": "contract not targeted",
   "screened.rule.years": "too much experience asked",
   "screened.rule.location": "location out of range",
+  "screened.rule.already_applied": "already applied to this title at this company",
   "screened.rule.fixed_term": "fixed-term contract too short",
   "screened.rule.seniority": "senior or confirmed profile sought",
   "screened.rule.board": "posted only on untrusted sites",

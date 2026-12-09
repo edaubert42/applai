@@ -120,6 +120,7 @@ from applai.details import (
 )
 from applai.google import describe_google_offer, jobs_search_url, on_google
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
+from applai.notion import applied_statuses
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.scan import SCAN_ERRORS_LOCK, Clock, Scanner, Watch, read_new_offer
@@ -224,7 +225,8 @@ def pages(request: Request) -> list[PageToRead]:
         reread.expire(session, utc(request.app.state.clock()))
         new = session.scalars(select(Offer).where(Offer.state == OfferState.NEW).order_by(Offer.id))
         listed = [o for o in new if _waiting(o, last_scan)]
-        waiting = [o for o in listed if not screen_offer(session, o, profile)]
+        statuses = applied_statuses(request.app.state.data_dir)
+        waiting = [o for o in listed if not screen_offer(session, o, profile, statuses)]
         session.commit()  # the offers screening set aside, the asks that ended
         asked = reread.asked(session)
         again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
@@ -296,7 +298,7 @@ def _receive(
             profile = load_profile(data_dir)
         except ProfileError as error:
             raise HTTPException(409, f"Offer {offer_id} was not screened: {error}") from None
-        if screen_offer(session, offer, profile):
+        if screen_offer(session, offer, profile, applied_statuses(data_dir)):
             session.commit()
             raise HTTPException(409, f"Offer {offer_id} was set aside by screening.")
         try:
