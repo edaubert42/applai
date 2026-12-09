@@ -286,3 +286,41 @@ def test_two_calls_at_once_with_the_same_url_leave_one_offer_and_one_application
     assert retried.status_code == 409
     assert (_count(engine, Offer), _count(engine, Application)) == (1, 1)
     assert _application(engine).by_hand_at is not None
+
+
+WATCH_LINKEDIN = "https://www.linkedin.com/comm/jobs/view/4100000001/"
+PASTED_LINKEDIN = "https://www.linkedin.com/jobs/view/4100000001/"
+
+
+def test_a_linkedin_offer_known_in_its_other_form_becomes_by_hand_without_a_second_offer(
+    tmp_path: Path, engine: Engine
+):
+    known = _offer(engine, WATCH_LINKEDIN, "triaged")
+
+    with _client(tmp_path, FakeBackend([]), _pages({})) as client:
+        added = _by_hand(client, PASTED_LINKEDIN, **PASTED)
+        again = _by_hand(client, PASTED_LINKEDIN, **PASTED)
+
+    assert (added.status_code, again.status_code) == (201, 409)
+    assert again.json()["detail"]["taken"]["offer_id"] == known.id
+    assert _application(engine).offer_id == known.id
+    assert (_count(engine, Offer), _count(engine, Application)) == (1, 1)
+
+
+def test_two_forms_of_a_url_added_by_hand_at_once_leave_one_offer_and_one_application(
+    tmp_path: Path, engine: Engine
+):
+    both_read = threading.Barrier(2, timeout=10)
+    pages = _pages({URL: PAGE})
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        both_read.wait()  # neither writes before both have read the page
+        return pages(request)
+
+    other_case = URL.replace("jobs.example.org", "Jobs.Example.org")
+    with _client(tmp_path, FakeBackend([]), serve) as client, ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(_by_hand, client, url) for url in (URL, other_case)]
+        answers = sorted(call.result(30).status_code for call in calls)
+
+    assert answers == [201, 409]
+    assert (_count(engine, Offer), _count(engine, Application)) == (1, 1)

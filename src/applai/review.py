@@ -31,10 +31,11 @@ from sqlalchemy.orm import Session
 
 from applai.cv import offer_contract_type
 from applai.details import ALERT_ONLY, MAX_PAGE_FAILURES
+from applai.earlier import earlier_offers
 from applai.glassdoor import Rating
-from applai.models import Application, Label, Offer, OfferOrigin, OfferState, StateChange, Triage
+from applai.models import Label, Offer, OfferState, Triage
 from applai.notion import SENT_STATUS, company_names
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import Actor, move
 from applai.quota import Quota
 from applai.reread import rereadable
 
@@ -225,31 +226,7 @@ def _cards(session: Session, user_id: int, view: View, min_score: int) -> list[C
 def _mark_earlier(
     session: Session, user_id: int, applied_statuses: Collection[str], found: list[Card]
 ) -> None:
-    last_change = (
-        select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
-        .group_by(StateChange.application_id)
-        .subquery()
-    )
-    sent = session.execute(
-        select(Offer, func.coalesce(last_change.c.at, Application.created_at))
-        .join(Application, Application.offer_id == Offer.id)
-        .outerjoin(last_change, last_change.c.application_id == Application.id)
-        .where(Application.user_id == user_id, Application.state == ApplicationState.SENT)
-    )
-    old_workflow = session.scalars(
-        select(Offer).where(
-            Offer.user_id == user_id,
-            Offer.origin == OfferOrigin.OLD_WORKFLOW,
-            Offer.notion_status.in_(applied_statuses),
-        )
-    )
-    # By offer id: (when, offer id, offer, status); an old workflow offer has no application.
-    earlier = {
-        offer.id: (changed_at, offer.id, offer, str(ApplicationState.SENT))
-        for offer, changed_at in sent
-    }
-    for offer in old_workflow:
-        earlier.setdefault(offer.id, (offer.updated_at, offer.id, offer, offer.notion_status or ""))
+    earlier = earlier_offers(session, user_id, applied_statuses)
     names = {offer_id: company_names(entry[2].company) for offer_id, entry in earlier.items()}
     for card in found:
         mine = company_names(card.company)

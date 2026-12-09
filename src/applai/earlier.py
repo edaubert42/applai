@@ -1,0 +1,68 @@
+"""The offers the candidate already applied to: one sent by ApplAI, or one of the old workflow's
+with a Notion status in applied_statuses (applai.notion.applied_statuses). Shown on a card
+(applai.review) and, for the same title at the same company, a reason to screen a new offer out
+(applai.screening)."""
+
+import re
+from collections.abc import Collection
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from applai.mail import title_words
+from applai.models import Application, Offer, OfferOrigin, StateChange
+from applai.notion import company_names
+from applai.orchestrator import ApplicationState
+
+_PARENTHESISED = re.compile(r"\([^)]*\)")
+
+# By offer id: (when, offer id, offer, status); an old workflow offer has no application.
+type Earlier = dict[int, tuple[datetime, int, Offer, str]]
+
+
+def earlier_offers(session: Session, user_id: int, applied_statuses: Collection[str]) -> Earlier:
+    last_change = (
+        select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
+        .group_by(StateChange.application_id)
+        .subquery()
+    )
+    sent = session.execute(
+        select(Offer, func.coalesce(last_change.c.at, Application.created_at))
+        .join(Application, Application.offer_id == Offer.id)
+        .outerjoin(last_change, last_change.c.application_id == Application.id)
+        .where(Application.user_id == user_id, Application.state == ApplicationState.SENT)
+    )
+    old_workflow = session.scalars(
+        select(Offer).where(
+            Offer.user_id == user_id,
+            Offer.origin == OfferOrigin.OLD_WORKFLOW,
+            Offer.notion_status.in_(applied_statuses),
+        )
+    )
+    earlier: Earlier = {
+        offer.id: (changed_at, offer.id, offer, str(ApplicationState.SENT))
+        for offer, changed_at in sent
+    }
+    for offer in old_workflow:
+        earlier.setdefault(offer.id, (offer.updated_at, offer.id, offer, offer.notion_status or ""))
+    return earlier
+
+
+def folded_title(title: str) -> str:
+    """A title without case, accents, punctuation, gender mark nor parenthesised part."""
+    return title_words(_PARENTHESISED.sub(" ", title))
+
+
+def already_applied(session: Session, offer: Offer, applied_statuses: Collection[str]) -> bool:
+    """Whether the candidate applied to an offer with the same title at the same company
+    (company_names, folded_title), whatever its site."""
+    mine, title = company_names(offer.company), folded_title(offer.title)
+    if not (mine and title):
+        return False
+    earlier = earlier_offers(session, offer.user_id, applied_statuses)
+    return any(
+        mine & company_names(known.company) and folded_title(known.title) == title
+        for _, offer_id, known, _ in earlier.values()
+        if offer_id != offer.id
+    )

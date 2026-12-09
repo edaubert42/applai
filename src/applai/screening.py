@@ -2,9 +2,9 @@
 
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
-`title_word:<word>`, `contract`, `years`, `location`, `fixed_term` or `seniority`, kept on the
-offer. A passing offer stays new (the next stage is another issue's); it may carry a note for
-Triage to mark it down.
+`title_word:<word>`, `contract`, `years`, `location`, `already_applied`, `fixed_term` or
+`seniority`, kept on the offer. A passing offer stays new (the next stage is another issue's); it
+may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length and
 the seniority sought, so screen_triaged() runs the rules again after Triage, with a CDD shorter
@@ -22,6 +22,7 @@ of a commune of Île-de-France (geo/idf_communes.csv), whole, accents and case i
 
 import csv
 import re
+from collections.abc import Collection
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -36,6 +37,9 @@ from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
 from applai.text import fold, has_words, names_company
 
 REMOTE = "remote"
+ALREADY_APPLIED = (
+    "already_applied"  # the same title at the same company, applied to (applai.earlier)
+)
 CLOSED = "closed"  # the rule of an offer the site closed (applai.details, applai.closed)
 _profile_seen: WeakKeyDictionary[Engine, int] = WeakKeyDictionary()  # profile.yaml's mtime_ns
 GRANDE_COURONNE = "grande_couronne"
@@ -87,13 +91,23 @@ def _department(location: str) -> str | None:
     return department[commune.group(1)] if commune else None
 
 
-def screen_offer(session: Session, offer: Offer, profile: Profile) -> str | None:
+def screen_offer(
+    session: Session,
+    offer: Offer,
+    profile: Profile,
+    applied_statuses: Collection[str] = (),
+) -> str | None:
     """Screen a new offer: set it aside with its rule, or let it through with its note.
 
-    Returns the rule that set the offer aside, None if it passes. Writes in the caller's
-    session and does not commit.
+    The old workflow's offers with a Notion status in applied_statuses count, with the ones
+    ApplAI sent, for already_applied. Returns the rule that set the offer aside, None if it
+    passes. Writes in the caller's session and does not commit.
     """
+    from applai.earlier import already_applied  # here: earlier -> notion -> details -> screening
+
     rule = _rule_against(offer, profile)
+    if rule is None and already_applied(session, offer, applied_statuses):
+        rule = ALREADY_APPLIED
     if rule:
         set_aside(session, offer, rule)
         return rule

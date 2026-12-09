@@ -170,6 +170,7 @@
   "screened.rule.contract": "contrat non visé",
   "screened.rule.years": "trop d’expérience demandée",
   "screened.rule.location": "lieu hors zone",
+  "screened.rule.already_applied": "déjà postulé à ce poste dans cette entreprise",
   "screened.rule.fixed_term": "CDD trop court",
   "screened.rule.seniority": "profil senior ou confirmé demandé",
   "screened.rule.board": "annonce publiée uniquement sur des sites non fiables",

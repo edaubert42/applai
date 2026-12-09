@@ -177,10 +177,9 @@ class OfferAdded(BaseModel):
 @api.post("/offers", status_code=201)
 def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdded:
     """Add an offer the candidate found elsewhere, new and with origin manual: the next scan
-    reads its page (the extension, for its hosts) and triages it. A URL already known is not
-    added twice: 200, and the answer names the offer it belongs to."""
-    known = select(Offer).where(Offer.user_id == LOCAL_USER_ID, Offer.url == body.url)
-    offer = session.scalar(known)
+    reads its page (the extension, for its hosts) and triages it. A URL already known (a LinkedIn
+    offer in either form) is not added twice: 200, and the answer names the offer it belongs to."""
+    offer = notion.offer_at(session, LOCAL_USER_ID, body.url)
     added = offer is None
     if offer is None:
         # The page gives the company; until it is read, the URL is the title.
@@ -188,10 +187,18 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
         offer.origin = OfferOrigin.MANUAL
         session.add(offer)
         try:
-            session.commit()
+            session.flush()
+            # SQLite lets one writer through: the same offer in another form, added at the same
+            # time, is seen here.
+            rival = notion.offer_at(session, LOCAL_USER_ID, body.url, other_than=offer.id)
         except IntegrityError:  # the same URL added at the same time
             session.rollback()
-            offer, added = session.scalars(known).one(), False
+            rival = notion.offer_at(session, LOCAL_USER_ID, body.url)
+        if rival is None:
+            session.commit()
+        else:
+            session.rollback()
+            offer, added = session.get_one(Offer, rival.id), False
     if not added:
         response.status_code = 200
     return OfferAdded(id=offer.id, url=offer.url, state=OfferState(offer.state), added=added)
