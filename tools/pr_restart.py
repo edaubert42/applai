@@ -2,9 +2,9 @@
 
 The hourly sweep reads each open PR from an `agent/*` branch of this repository (no fork, no draft):
 
-  fixer     the latest CI or Frontend run on the head failed over 1 hour ago, with no commit and
-            no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit (the fixer's
-            own repair): the sweep dispatches agent-fixer.yml with the run's id.
+  fixer     the latest CI, Frontend or Screenshots run on the head failed over 1 hour ago, with
+            no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
+            (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
             with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
@@ -43,7 +43,7 @@ VERDICT = "Verdict:"
 CHANGES = "Verdict: changes needed"
 MAX_REVIEWS = 3
 CI_REPAIR = "Fix CI:"  # the fixer's own repair commits
-CHECKS = ("CI", "Frontend")  # the workflows agent-fixer.yml repairs
+CHECKS = ("CI", "Frontend", "Screenshots")  # the workflows agent-fixer.yml repairs
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
 REFUSED = "Sweep: {} not started again"
