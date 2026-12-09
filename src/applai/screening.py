@@ -13,6 +13,9 @@ moves described → screened_out, by Watch. A rule added
 to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
 scan, when the file changed.
 
+An excluded title word is not matched in a part of the title (split on a spaced hyphen, en
+dash or bar) that names the offer's company: « Brightlake Data & AI » is an entity, not a role.
+
 Locations are free text as the source gives them. A postcode is found first, else the name
 of a commune of Île-de-France (geo/idf_communes.csv), whole, accents and case ignored.
 """
@@ -30,7 +33,7 @@ from sqlalchemy.orm import Session
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, TransitionError, move
 from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
-from applai.text import fold, has_words
+from applai.text import fold, has_words, names_company
 
 REMOTE = "remote"
 CLOSED = "closed"  # the rule of an offer the site closed (applai.details, applai.closed)
@@ -180,9 +183,22 @@ def set_aside(session: Session, offer: Offer, rule: str) -> None:
     offer.screened_rule = rule
 
 
+_TITLE_SEPARATOR = re.compile(r" (?:-|\N{EN DASH}|\|) ")
+
+
+def _title_without_company(offer: Offer) -> str:
+    """The title, less each part between separators that names the offer's company; a title
+    with no separator is kept whole."""
+    parts = _TITLE_SEPARATOR.split(offer.title)
+    if len(parts) == 1:
+        return offer.title
+    return " - ".join(part for part in parts if not names_company(part, offer.company))
+
+
 def _rule_against(offer: Offer, profile: Profile) -> str | None:
+    title = _title_without_company(offer)
     for word in profile.triage.exclude_title_words:
-        if has_words(offer.title, word):
+        if has_words(title, word):
             return f"title_word:{word}"
     # Folded on both sides: fold turns fixed_term into "fixed term".
     targeted = {fold(contract) for contract in profile.targets.contracts}

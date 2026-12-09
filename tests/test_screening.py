@@ -1,5 +1,6 @@
 import ast
 import json
+import shutil
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
@@ -168,6 +169,85 @@ def test_a_word_of_the_title_is_matched_whole_not_inside_another_word(
 
 def test_years_up_to_the_maximum_pass(engine: Engine, profile: Profile):
     assert _screen(engine, profile, years_required=3).state == "new"
+
+
+@pytest.fixture
+def words_profile(profile: Profile) -> Profile:
+    rules = profile.triage.model_copy(update={"exclude_title_words": ("Data", "Senior")})
+    return profile.model_copy(update={"triage": rules})
+
+
+@pytest.mark.parametrize(
+    ("title", "company", "rule"),
+    [
+        ("AI Engineer - CDI Paris - Brightlake Data & AI", "Brightlake", None),
+        ("AI Engineer \N{EN DASH} Brightlake Data & AI", "Brightlake SAS", None),
+        ("AI Engineer | Brightlake Data & AI", "Brightlake", None),
+        ("Data Engineer - CDI Paris - Brightlake", "Brightlake", "title_word:Data"),
+        ("AI Engineer - Senior", "Brightlake", "title_word:Senior"),
+        ("AI Engineer - Senior - Brightlake Data & AI", "Brightlake", "title_word:Senior"),
+        ("Data Engineer Brightlake", "Brightlake", "title_word:Data"),  # no separator: whole
+        ("AI Engineer - Brightlake Data & AI", "", "title_word:Data"),  # no company: whole
+        ("AI Engineer-Brightlake Data", "Brightlake", "title_word:Data"),  # not a separator
+    ],
+)
+def test_an_excluded_title_word_is_not_matched_in_the_part_of_the_title_naming_the_company(
+    engine: Engine, words_profile: Profile, title: str, company: str, rule: str | None
+):
+    offer = _screen(engine, words_profile, title=title, company=company)
+
+    assert offer.screened_rule == rule
+    assert offer.state == ("new" if rule is None else "screened_out")
+
+
+def _store(engine: Engine, state: str, **fields: object) -> int:
+    values: dict[str, object] = {
+        "title": "AI Engineer - CDI Paris - Brightlake Data & AI",
+        "company": "Brightlake",
+    } | fields
+    with Session(engine) as session:
+        offer = Offer(
+            user_id=1,
+            url=f"https://jobs.example.org/brightlake/{next(_urls)}",
+            state=state,
+            **values,
+        )
+        session.add(offer)
+        session.commit()
+        return offer.id
+
+
+def test_screen_triaged_follows_the_same_rule(engine: Engine, words_profile: Profile):
+    kept = _store(engine, "triaged")
+    other = _store(engine, "triaged", title="Data Engineer - Brightlake")
+    with Session(engine) as session:
+        rules = [
+            screening.screen_triaged(
+                session, session.get_one(Offer, offer_id), words_profile, None, None
+            )
+            for offer_id in (kept, other)
+        ]
+        session.commit()
+
+    assert rules == [None, "title_word:Data"]
+
+
+def test_rescreen_waiting_follows_the_same_rule(engine: Engine, tmp_path: Path):
+    shutil.copytree(DEMO_DIR, tmp_path, dirs_exist_ok=True)
+    path = tmp_path / "profile.yaml"
+    text = path.read_text(encoding="utf-8")
+    old = "exclude_title_words: [Senior, Lead, Staff, Data Scientist, MLOps, Research]"
+    assert old in text
+    path.write_text(text.replace(old, "exclude_title_words: [Data, Senior]"), encoding="utf-8")
+    kept = _store(engine, "triaged")
+    other = _store(engine, "later", title="Data Engineer - Brightlake")
+
+    assert screening.rescreen_waiting(engine, tmp_path) == 1
+
+    with Session(engine) as session:
+        assert session.get_one(Offer, kept).state == "triaged"
+        offer = session.get_one(Offer, other)
+        assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:Data")
 
 
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
