@@ -47,6 +47,18 @@ export interface Point {
   verdict: "+" | "−" | "?";
 }
 
+/** What a pro or a con is about; a card triaged before topics has none. */
+export type Topic = "job" | "place" | "terms" | "profile" | "start";
+
+export interface Pro {
+  text: string;
+  topic?: Topic;
+}
+
+export interface Con extends Point {
+  topic?: Topic;
+}
+
 export interface Card {
   id: number;
   url: string;
@@ -56,11 +68,11 @@ export interface Card {
   source: string | null;
   state: string;
   score: number | null;
-  tags: Record<string, Point> | null;
+  tags: Record<string, Point | null> | null; // null: the offer does not give it
   about: string | null;
   mission: string[] | null;
-  pros: string[] | null;
-  cons: Point[] | null;
+  pros: Pro[] | null;
+  cons: Con[] | null;
   rule: string | null;
   full_text_read: boolean; // false: described from its job alert only
   can_reread: boolean; // the button "Relire l'offre" shows

@@ -56,7 +56,10 @@ export function aCard(overrides: Partial<Card> = {}): Card {
     },
     about: "Acme Robotics fabrique des robots de cuisine.",
     mission: ["Écrire le service de commandes", "Relire le code de l’équipe"],
-    pros: ["Le poste est en Python", "Télétravail deux jours par semaine"],
+    pros: [
+      { text: "Le poste est en Python", topic: "job" },
+      { text: "Revue de code en binôme", topic: "job" },
+    ],
     cons: [
       { text: "Le salaire n’est pas indiqué", verdict: "−" },
       { text: "L’équipe compte trois personnes", verdict: "?" },

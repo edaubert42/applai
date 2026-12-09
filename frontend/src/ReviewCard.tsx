@@ -278,7 +278,7 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
           }
           tone="border-plus-border bg-plus-bg"
         >
-          {card.pros && <Points points={card.pros.map((text) => ({ text, verdict: "+" as const }))} />}
+          {card.pros && <Points points={card.pros.map(({ text }) => ({ text, verdict: "+" as const }))} />}
         </Block>
         <Block
           title={

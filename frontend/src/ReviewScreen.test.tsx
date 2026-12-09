@@ -224,6 +224,27 @@ describe("a card", () => {
     expect(facts[1]!.className).toMatch(/\bbg-minus-bg\b/);
   });
 
+  it("shows no line for a key fact served as null, and each pro's text with or without its topic", async () => {
+    const tags = {
+      location: { text: "Lyon", verdict: "+" as const },
+      work_mode: null,
+      contract: { text: "CDI", verdict: "+" as const },
+      experience: null,
+      salary: null,
+    };
+    const pros = [{ text: "Pipelines en Python", topic: "job" as const }, { text: "Carte d’avant les thèmes" }];
+    await openScreen(reviewRoutes({ to_review: [aCard({ tags, pros }), bob] }), false);
+    const article = screen.getByRole("article");
+    const facts = Array.from(article.querySelectorAll("[data-tag]"));
+    const pour = within(article).getByText(fr["card.pros"]).closest("section")!;
+
+    expect(facts.map((fact) => fact.getAttribute("data-tag"))).toEqual(["location", "contract"]);
+    expect(within(pour).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "+Pipelines en Python",
+      "+Carte d’avant les thèmes",
+    ]);
+  });
+
   it("keeps the decision buttons at the bottom of the panel, outside the part of the card that scrolls", async () => {
     await openScreen();
     const panel = screen.getByRole("article", { name: /Ingénieur logiciel/ });
