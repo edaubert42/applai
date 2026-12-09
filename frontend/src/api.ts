@@ -227,6 +227,7 @@ export interface Answer {
   missing: string | null; // what the facts do not say: the candidate writes the text
   optional: boolean; // its field is not required: a missing answer can stay blank
   warnings: string[]; // the judge's, shown without blocking
+  base_answer: string | null; // the profile's base answer code copied it from, citing no fact
 }
 
 /** One change CV tailoring kept on the CV: a reorder, a reword, a drop or the intro (old_text: the contract's). */

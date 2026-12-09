@@ -122,6 +122,22 @@ describe("the Correct screen", () => {
     expect(notes("Disponibilité ?")).toEqual([]);
   });
 
+  it.each(["fr", "en"] as const)("marks an answer copied from a base answer, with no fact, editable, in %s", async (language) => {
+    const salary = anAnswer({
+      label: "Prétentions salariales",
+      sentences: [],
+      text: "Entre 52 000 et 56 000 euros bruts par an.",
+      base_answer: "salary_expectation",
+    });
+    const { words } = await openCorrect({}, language, aDraft([salary, second]));
+
+    const question = answerNamed("Prétentions salariales");
+    expect(question.getByText(words["correct.base_answer"])).toBeTruthy();
+    expect(question.queryByText(words["correct.facts"])).toBeNull();
+    expect(question.getByRole("button", { name: words["correct.edit"] })).toBeTruthy();
+    expect(answerNamed("Lettre de motivation").queryByText(words["correct.base_answer"])).toBeNull();
+  });
+
   it("keeps the same keys in French and English", () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
   });

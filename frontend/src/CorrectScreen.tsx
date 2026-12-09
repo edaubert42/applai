@@ -202,6 +202,7 @@ function AnswerCard({
         <h3 id={titleId} className="min-w-0 flex-1 basis-60 font-semibold [overflow-wrap:anywhere]">
           {answer.label}
         </h3>
+        {answer.base_answer !== null && <span className={pill}>{t("correct.base_answer")}</span>}
         <span className={pill}>{t(`correct.status.${answer.status}`)}</span>
       </div>
       {answer.warnings.map((warning) => (
