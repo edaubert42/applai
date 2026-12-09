@@ -4,8 +4,10 @@ review_form() compares what is sent against the offer, validated facts (ADR 0008
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
 an empty required field (a required choice the form_filler left blank too), a CV attached
 whose title line was not tailored, and the offer's gender marker in any text sent; the form
-gate refuses them (applai.validation). No tools, never sends (ADR 0003). A form filled again is
-reviewed again, from reviewed (applai.browser).
+gate refuses them (applai.validation). A required field the form_filler met on a page the
+form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
+in the tab, and the form gate takes a note saying so. No tools, never sends (ADR 0003). A form
+filled again is reviewed again, from reviewed (applai.browser).
 """
 
 import json
@@ -35,6 +37,7 @@ AGENT, REVIEW_MODEL, SCREENSHOT = "review", "claude-sonnet-5-5", "filled.png"
 REVIEW_EFFORT: Effort = "medium"
 # The problems code finds, each blocking; the page words them ("message.<code>").
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
+UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 SYSTEM_PROMPT = """\
 You review a filled job application form before the candidate checks and sends it.
 You receive JSON: the offer, identity, targets, validated facts, checked answers, filled fields,
@@ -215,15 +218,19 @@ def attachments(
 def code_problems(
     fields: list[ReviewedField], answers: list[dict[str, Any]], attached: dict[str, Any],
     tailoring: bool, choices: list[dict[str, Any]] | None = None,
+    unread: list[dict[str, Any]] | None = None,
 ) -> list[ReviewProblem]:  # fmt: skip
     """Deterministic code checks, each blocking: an empty required field, a required choice
     left blank among choices (missing_required); with tailoring
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
-    Each names its field, never the value."""
+    Each field of unread, on a page the form_reader did not reach, is one too, with its page:
+    blocking when required, else a warning. Each names its field, never the value."""
     labels = {f.slot: f.label for f in fields if f.slot}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
     found = missing_required(fields, choices)
+    found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
+                            message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
@@ -262,7 +269,7 @@ def review_form(
             raise ReviewError(f"Application {application_id} is {app.state}.")
         if app.copilot_at is not None:  # the candidate checks the filled form in their tab
             raise ReviewError(f"Application {application_id} is copilot's: it is not reviewed.")
-        reviewed = app.state, app.filled_fields
+        reviewed = app.state, app.filled_fields, app.unread_fields
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -284,6 +291,7 @@ def review_form(
             "filled_fields": [f.model_dump() for f in fields],
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
+        unread = app.unread_fields
         sent_offer = (offer.company, offer.title, offer.description, offer.contract)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
         language = app.copilot_language
@@ -304,19 +312,20 @@ def review_form(
         known = isinstance(error, AgentError | ReviewError | CvError)
         with Session(database) as session, session.begin():
             app = session.get_one(Application, application_id)
-            if (app.state, app.filled_fields) == reviewed:
+            if (app.state, app.filled_fields, app.unread_fields) == reviewed:
                 app.review_error = str(error) if known else type(error).__name__
         raise
 
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
-    for p in [*code_problems(fields, answers, attached, tailoring, choices), *agent_problems]:
+    found = code_problems(fields, answers, attached, tailoring, choices, unread)
+    for p in [*found, *agent_problems]:
         if p not in problems:  # once each, the code's first
             problems.append(p)
 
     with Session(database) as session, session.begin():
         app = session.get_one(Application, application_id)
-        if (app.state, app.filled_fields) != reviewed:
+        if (app.state, app.filled_fields, app.unread_fields) != reviewed:
             raise ReviewError(f"Application {application_id} moved while being reviewed.")
         app.review_problems = [p.model_dump() for p in problems]
         app.review_agent_run_id, app.review_error = res.run_id, None

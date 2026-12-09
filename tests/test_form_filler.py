@@ -66,7 +66,8 @@ def _checked(engine: Engine, offer_url: str = OFFER, read: bool = True, **values
 
 def _filled(error: str | None = None) -> AgentResult:
     usage = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
-    return AgentResult(output={"fields": [] if error else FILLED, "error": error}, usage=usage)
+    output = {"fields": [] if error else FILLED, "error": error, "unread_fields": []}
+    return AgentResult(output=output, usage=usage)
 
 
 def _hook(settings: Path, event: str, tool: str, tool_input: Any = None, response: Any = None):
@@ -143,7 +144,8 @@ def filled_in_chrome(
             tzinfo=None)  # fmt: skip
     usage = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
     complete = [{"value": None, "file": None, "unfilled": None, **f} for f in fields]
-    filled = AgentResult(output={"fields": complete, "error": None}, usage=usage)
+    output = {"fields": complete, "error": None, "unread_fields": []}
+    filled = AgentResult(output=output, usage=usage)
     backend = Chrome(filled, *reviews, during=opens_its_tab(engine))
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
@@ -194,7 +196,8 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     assert (planned, served) == (202, [])  # never served to the extension
     assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
     assert sent["offer_url"].startswith(offer_url)
-    assert sent.keys() == {"form_url", "offer_url", "actions", "fields"}  # no choice: no facts
+    assert sent.keys() == {"form_url", "offer_url", "actions", "fields", "cv"}  # no choice
+    assert sent["cv"] == uploaded[0]  # the same copy, for a CV field on a page not read
     assert sent["actions"] == [
         {"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
         {"field": 1, "label": "CV", "kind": "attach", "value": uploaded[0]}]  # fmt: skip
@@ -314,7 +317,10 @@ def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without
     assert "(LinkedIn)" not in prompt
 
 
-def test_a_run_that_attaches_no_file_may_read_no_file(tmp_path: Path, engine: Engine):
+def test_a_run_that_attaches_no_file_for_a_candidate_without_a_cv_may_read_no_file(
+    tmp_path: Path, engine: Engine
+):
+    write_profile_without_cv_sources(tmp_path)  # and no fixed CV either
     at = datetime.now(UTC).replace(tzinfo=None)
     application_id = _application(engine, state="answers_checked", form_fields=[NAME],
                                   read_in_chrome_at=at)  # fmt: skip
@@ -326,6 +332,7 @@ def test_a_run_that_attaches_no_file_may_read_no_file(tmp_path: Path, engine: En
 
     [hook] = backend.hooks
     assert (hook["state"]["uploads"], hook["cwd"], hook["readable"]) == ([], None, None)
+    assert json.loads(backend.specs[0].input)["cv"] is None
 
 
 def test_a_refused_upload_is_kept_on_its_field_the_review_flags_it_and_it_is_filled_again(
@@ -335,7 +342,8 @@ def test_a_refused_upload_is_kept_on_its_field_the_review_flags_it_and_it_is_fil
     refused = [FILLED[0], {"field": 1, "value": None, "file": None, "unfilled": "refused"}]
     usage = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
     no_problem = AgentResult(output={"problems": []}, usage=usage)
-    backend = Chrome(AgentResult(output={"fields": refused, "error": None}, usage=usage),
+    backend = Chrome(AgentResult(output={"fields": refused, "error": None, "unread_fields": []},
+                             usage=usage),
                      no_problem, _filled(), no_problem, during=opens_its_tab(engine))  # fmt: skip
 
     with _client(tmp_path, backend) as client:
