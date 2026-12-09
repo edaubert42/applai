@@ -89,7 +89,8 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("button", name=re.compile("Voir l.envoi")).first.click()
         page.get_by_role("tablist", name=re.compile("Contenu de l.envoi")).wait_for()
     elif screen == "review":
-        page.get_by_role("button", name="À revoir").click()
+        # main still names the tab « À revoir » when the before shot is taken
+        page.get_by_role("button", name=re.compile("^(Offres|À revoir)$")).click()
         page.locator("[data-row-id]").first.or_(page.get_by_text("Aucune offre ici.")).wait_for()
     elif screen == "trace":
         total = page.get_by_test_id("trace-total")
