@@ -154,6 +154,8 @@ def _reply(
     if method == "POST" and path == "/v1/file_uploads":
         if notion.upload_answer:
             return notion.upload_answer
+        if body.get("content_type") == "image/x-icon":  # Notion refuses this name for .ico
+            return 400, {"object": "error", "code": "validation_error"}
         uid = f"fu-{len(notion.uploads) + 1}"
         notion.uploads[uid] = b""
         return 200, {"object": "file_upload", "id": uid, "status": "pending"}
@@ -817,6 +819,50 @@ def test_offer_with_logo_sets_page_icon_and_without_logo_writes_none(
 
     write_sent_in_background(engine, data_dir, ids[1], base_url=notion.url)
     assert "icon" not in notion.rows[1] and len(notion.rows) == 2
+
+
+def test_ico_logo_is_uploaded_as_microsoft_icon_and_other_types_keep_theirs(
+    data_dir: Path, engine: Engine, notion: FakeNotion
+):
+    notion.rows.clear()
+    (data_dir / "logos").mkdir()
+    (data_dir / "logos" / "verger-numerique.ico").write_bytes(b"\x00\x00\x01\x00fictional-ico")
+    (data_dir / "logos" / "atelier-casoar.png").write_bytes(b"\x89PNG\r\n\x1a\nfictional")
+    with Session(engine) as s:
+        ico = Offer(
+            user_id=1,
+            url=ML_ENGINEER,
+            title="ML engineer",
+            company="Verger Numérique",
+            logo="verger-numerique.ico",
+        )
+        png = Offer(
+            user_id=1,
+            url=ANALYST,
+            title="Analyste données",
+            company="Atelier Casoar",
+            logo="atelier-casoar.png",
+        )
+        s.add_all([ico, png])
+        s.flush()
+        apps = [
+            Application(user_id=1, offer_id=ico.id, state=ApplicationState.SENT),
+            Application(user_id=1, offer_id=png.id, state=ApplicationState.SENT),
+        ]
+        s.add_all(apps)
+        s.commit()
+        ids = [a.id for a in apps]
+
+    for app_id in ids:
+        write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
+
+    created = [b["content_type"] for p, _, b in notion.requests if p == "/v1/file_uploads"]
+    assert created == ["image/vnd.microsoft.icon", "image/png"]
+    assert b"Content-Type: image/vnd.microsoft.icon" in notion.uploads["fu-1"]
+    assert [r["icon"] for r in notion.rows] == [
+        {"type": "file_upload", "file_upload": {"id": "fu-1"}},
+        {"type": "file_upload", "file_upload": {"id": "fu-2"}},
+    ]
 
 
 def test_offer_without_logo_takes_its_companys_logo_file(
