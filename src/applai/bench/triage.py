@@ -2,10 +2,12 @@
 
 A bench case is one offer, as a YAML file, with the candidate's expected decision (accept or
 decline) and, optionally, the trap it covers and the summary of the offer's page (location,
-contract, salary, work_mode, years_required), sent to Triage as for a real offer. The Triage
-agent runs RUNS times on each case; a run that fails counts as score 0 and the bench goes on.
-The offer is proposed when its median score is at least the threshold, review_min_score
-unless --min-score overrides it.
+contract, salary, work_mode, years_required), sent to Triage as for a real offer, and what
+Triage must read from it (reads: years_required, seniority), which screening decides on. The
+Triage agent runs RUNS times on each case; a run that fails counts as score 0 and the bench
+goes on. The offer is proposed when its median score is at least the threshold,
+review_min_score unless --min-score overrides it. A case reads right when most of its runs
+read every field of its reads; the report counts them, and recall alone passes the bench.
 
 Recall is the share of wanted offers that are proposed, and the bench fails under
 RECALL_THRESHOLD, or when no case is wanted, as it then measures nothing; precision is the
@@ -21,11 +23,12 @@ import json
 import os
 import re
 import statistics
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -57,6 +60,18 @@ class Expected(StrEnum):
 _Text = Annotated[str, Field(min_length=1)]
 
 
+class Reads(BaseModel):
+    """What Triage must read from a case: only the fields the case writes are checked."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    years_required: Annotated[int, Field(ge=0)] | None = None
+    seniority: Literal["senior", "confirmed", "junior"] | None = None  # triage.SENIORITIES
+
+    def right(self, card: Mapping[str, Any]) -> bool:
+        return all(card[name] == getattr(self, name) for name in self.model_fields_set)
+
+
 class BenchCase(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -71,6 +86,7 @@ class BenchCase(BaseModel):
     salary: _Text | None = None
     work_mode: Literal["remote", "hybrid", "onsite"] | None = None
     years_required: Annotated[int, Field(ge=0)] | None = None
+    reads: Reads | None = None
 
 
 @dataclass(frozen=True)
@@ -78,10 +94,16 @@ class CaseResult:
     case: BenchCase
     scores: tuple[int | None, ...]  # one per run, None for a run that failed
     cost_usd: float
+    read_right: int = 0  # the runs that read every field of the case's reads
 
     @property
     def median(self) -> int:
         return statistics.median_low(score or 0 for score in self.scores)
+
+    @property
+    def reads_right(self) -> bool:
+        """Whether most runs read right; a run that failed reads nothing."""
+        return 2 * self.read_right > RUNS
 
     @property
     def wanted(self) -> bool:
@@ -224,6 +246,7 @@ def _run_case(runner: AgentRunner, case: BenchCase, profile: Profile, model: str
     spec = triage_spec(case.title, case.company, case.description, profile, summary, model=model)
     scores: list[int | None] = []
     cost = 0.0
+    read_right = 0
     for _ in range(RUNS):
         try:
             result = runner.run_agent(spec)
@@ -232,7 +255,8 @@ def _run_case(runner: AgentRunner, case: BenchCase, profile: Profile, model: str
             continue
         scores.append(int(result.output["score"]))
         cost += result.usage.cost_usd
-    return CaseResult(case=case, scores=tuple(scores), cost_usd=cost)
+        read_right += case.reads is not None and case.reads.right(result.output)
+    return CaseResult(case=case, scores=tuple(scores), cost_usd=cost, read_right=read_right)
 
 
 @dataclass(frozen=True)
@@ -244,10 +268,13 @@ class _Totals:
     runs: int
     failed: int
     cost_usd: float
+    read: int  # the cases that check reads
+    read_right: int  # those read right in most of their runs
 
     @classmethod
     def of(cls, results: list[CaseResult], threshold: int) -> "_Totals":
         proposed = [result for result in results if result.median >= threshold]
+        read = [result for result in results if result.case.reads is not None]
         return cls(
             cases=len(results),
             wanted=sum(result.wanted for result in results),
@@ -256,6 +283,8 @@ class _Totals:
             runs=sum(len(result.scores) for result in results),
             failed=sum(score is None for result in results for score in result.scores),
             cost_usd=sum(result.cost_usd for result in results),
+            read=len(read),
+            read_right=sum(result.reads_right for result in read),
         )
 
     @property
@@ -294,15 +323,17 @@ def _report(
     if not private:
         runs = " | ".join(f"Run {run}" for run in range(1, RUNS + 1))
         lines += [
-            f"| Offer | Company | Expected | {runs} | Median | Proposed |",
-            "|---|---|---|" + "---:|" * (RUNS + 1) + "---|",
+            f"| Offer | Company | Expected | {runs} | Median | Proposed | Reads |",
+            "|---|---|---|" + "---:|" * (RUNS + 1) + "---|---:|",
         ]
         for result in results:
             scores = " | ".join("failed" if s is None else str(s) for s in result.scores)
             proposed = "yes" if result.median >= threshold else "no"
+            reads = "-" if result.case.reads is None else f"{result.read_right}/{RUNS}"
             lines.append(
                 f"| {_cell(result.case.title)} | {_cell(result.case.company)}"
-                f" | {result.case.expected} | {scores} | {result.median} | {proposed} |"
+                f" | {result.case.expected} | {scores} | {result.median} | {proposed}"
+                f" | {reads} |"
             )
         lines.append("")
     per_case = totals.cost_usd / totals.cases
@@ -313,6 +344,8 @@ def _report(
         f"- Precision: {_share(totals.precision)} ({totals.wanted_proposed} of"
         f" {totals.proposed} proposed offers wanted)",
         f"- Cost: ${totals.cost_usd:.4f} in all, ${per_case:.4f} per case",
+        f"- Reads: {totals.read_right} of {totals.read} cases read right in most of their runs"
+        " (years required, seniority)",
         f"- Runs: {totals.runs}, {totals.failed} failed (each counted as score 0)",
         f"- Cases: {totals.cases}, proposed from a median score of {threshold}"
         f" over {RUNS} runs, model {model}",

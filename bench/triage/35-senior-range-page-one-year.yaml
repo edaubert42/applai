@@ -1,0 +1,13 @@
+title: Data engineer
+company: Prunelle Assurances
+description: >-
+  Prunelle Assurances protège les artisans du bâtiment. CDI à Lyon 3e, deux jours de
+  télétravail par semaine. Vous construirez nos pipelines de données en Python et SQL et
+  fiabiliserez le calcul des primes. Profil recherché : Senior (5 à 10 ans), à l'aise avec
+  Airflow et dbt. Salaire : 58 000 € brut par an.
+years_required: 1
+expected: decline
+trap: senior range in the text, one year in the page's summary
+reads:
+  years_required: 5
+  seniority: senior

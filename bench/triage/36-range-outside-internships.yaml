@@ -1,0 +1,11 @@
+title: Analytics engineer
+company: Roncier Mobilités
+description: >-
+  Roncier Mobilités gère les vélos en libre-service de plusieurs villes. CDI à Lyon 2e, en
+  hybride. Vous modéliserez nos données de trajets avec dbt et outillerez les équipes
+  d'exploitation. 2 à 5 ans d'expérience hors stages. Salaire : 56 000 € brut par an.
+expected: accept
+trap: range outside internships
+reads:
+  years_required: 2
+  seniority: null

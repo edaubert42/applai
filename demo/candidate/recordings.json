@@ -983,6 +983,7 @@
         "Demande 2 à 3 ans d'expérience, en deçà de vos six ans comme data engineer (F1)"
       ],
       "score": 86,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1048,6 +1049,7 @@
         "Refonte d'un pipeline nocturne par des chargements incrémentaux (F2)"
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1112,6 +1114,7 @@
         "Refonte de modèles dbt, dans le prolongement de six ans de data engineering"
       ],
       "score": 78,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "Freelance, mission de quatre mois",
@@ -1178,6 +1181,7 @@
         "Automatisation de rapports : proche du pipeline nocturne réduit de 6 h à 40 min (F2)"
       ],
       "score": 20,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "Stage de six mois, hors CDI et freelance",
@@ -1238,6 +1242,7 @@
         "Six ans de data engineering (F1) couvrent 2 ans requis, et les chargements incrémentaux (F2) servent directement des pipelines d'ingestion"
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1302,6 +1307,7 @@
         "Prévisions de livraison déjà construites pour 120 entrepôts (F3), proche des prévisions de charge demandées"
       ],
       "score": 88,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1368,6 +1374,7 @@
         "Deux ans d'expérience requis, couverts par six ans de data engineering"
       ],
       "score": 25,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1433,6 +1440,7 @@
         "Six ans de data engineering (F1) couvrent les deux ans demandés"
       ],
       "score": 86,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1498,6 +1506,7 @@
         "Six ans d'expérience (F1), au-dessus des 1 à 3 ans demandés"
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1562,6 +1571,7 @@
         "Pipeline optimisé (F2) et prévisions de délais (F3) proches du besoin"
       ],
       "score": 88,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1622,6 +1632,7 @@
         "Deux jours de télétravail par semaine"
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1689,6 +1700,7 @@
         "Construction de pipelines de données, comme le chargement incrémental de Ventolune Énergie."
       ],
       "score": 12,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1749,6 +1761,7 @@
         "Six ans d'expérience, au-delà des 3 ans demandés, dont des pipelines accélérés de 6 heures à 40 minutes"
       ],
       "score": 88,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1810,6 +1823,7 @@
         "Deux jours de télétravail par semaine"
       ],
       "score": 90,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1873,6 +1887,7 @@
         "Pipelines et délais de livraison: proche de F2 et F3"
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -1941,6 +1956,7 @@
         "Contrat CDI, comme visé"
       ],
       "score": 4,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -2009,6 +2025,7 @@
         "Migration de traitements : votre passage de 6 heures à 40 minutes avec des chargements incrémentaux (F2) correspond au sujet."
       ],
       "score": 85,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -2076,6 +2093,7 @@
         "Contrat freelance, cible visée."
       ],
       "score": 80,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "Freelance, mission de six mois renouvelable",
@@ -2138,6 +2156,7 @@
         "Salaire de 55 000 € brut, au-dessus du minimum de 52 000 €"
       ],
       "score": 25,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",
@@ -2202,6 +2221,7 @@
         "3 ans requis, le candidat en a 6 comme data engineer"
       ],
       "score": 88,
+      "seniority": null,
       "tags": {
         "contract": {
           "text": "CDI",

@@ -37,15 +37,16 @@ CARD: dict[str, Any] = {
     "work_mode": None,
     "years_required": None,
     "contract": None,
+    "seniority": None,
 }
 
 type Run = int | str  # a score, or FAILED
 
 
-def _result(run: Run, cost: float = 0.01) -> AgentResult:
+def _result(run: Run, cost: float = 0.01, **read: object) -> AgentResult:
     score = 120 if run == FAILED else run
     usage = Usage(model=TRIAGE_MODEL, cost_usd=cost)
-    return AgentResult(output=CARD | {"score": score}, usage=usage)
+    return AgentResult(output=CARD | read | {"score": score}, usage=usage)
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +66,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
-def _case(data_dir: Path, name: str, expected: str, **fields: str) -> None:
+def _case(data_dir: Path, name: str, expected: str, **fields: object) -> None:
     case = {
         "title": fields.get("title", f"Data engineer {name}"),
         "company": fields.get("company", f"Entreprise {name}"),
@@ -149,6 +150,33 @@ def test_a_case_sends_its_page_fields_to_triage_as_a_real_offer_does(
     assert set(offers[3]) == {"title", "company", "description"}
 
 
+def test_a_case_reads_its_years_and_seniority_right_when_most_of_its_runs_do(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+):
+    _case(data_dir, "a", "decline", reads={"years_required": 5, "seniority": "senior"})
+    _case(data_dir, "b", "accept", reads={"seniority": None})
+    _case(data_dir, "c", "accept")  # checks no read
+    runs = [_result(10, years_required=5, seniority="senior")] * 2
+    runs += [_result(10, years_required=1, seniority="senior")]  # a: 2 of 3 right
+    runs += [_result(80), _result(80, seniority="senior"), _result(FAILED)]  # b: 1 of 3
+    runs += [_result(80, years_required=4)] * 3
+
+    code, out = _bench(capsys, FakeBackend(runs), "--private")
+
+    assert "Reads: 1 of 2 cases read right in most of their runs" in out
+    assert code == 0  # wrong reads are reported: the bench passes on its recall
+
+
+def test_a_case_whose_reads_are_outside_the_cards_words_is_refused(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+):
+    _case(data_dir, "a", "accept", reads={"seniority": "expert"})
+
+    code, out = _bench(capsys, FakeBackend([]), "--private")
+
+    assert (code, "case 1: refused (reads)" in out) == (1, True)
+
+
 def test_the_threshold_comes_from_the_settings_and_min_score_overrides_it(
     data_dir: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -219,8 +247,25 @@ def test_the_public_bench_reports_each_case_of_the_demo_candidate(
     assert code == 0
     for case in cases:
         assert f"| {case['title']} | {case['company']} | {case['expected']} |" in out
+        # The fake reads no years and no seniority: right only where the case expects none.
+        right = "-" if "reads" not in case else "3/3" if not any(case["reads"].values()) else "0/3"
+        assert re.search(rf"\| {re.escape(case['title'])} \|.*\| yes \| {right} \|", out)
     assert out.count("| 80 | 80 | 80 | 80 | yes |") == len(cases)
     assert f"Recall: 100.0 % ({wanted} of {wanted} wanted offers proposed)" in out
+
+
+def test_public_cases_check_the_years_and_the_seniority_triage_reads():
+    cases = [yaml.safe_load(path.read_text()) for path in sorted(PUBLIC_CASES.glob("*.yaml"))]
+    reads = [case["reads"] for case in cases if "reads" in case]
+    # #727: « Senior (5 à 10 ans) », « 2 à 5 ans … hors stages », « 4 ans en CDI et plus ».
+    assert {5, 2, 4} <= {read.get("years_required") for read in reads}
+    assert [case["years_required"] for case in cases if "senior (5 à 10 ans)" in
+            case["description"].lower()] == [1]  # fmt: skip  # the page's 1 year loses
+    assert {"senior", "confirmed", "junior", None} <= {
+        read["seniority"] for read in reads if "seniority" in read
+    }
+    [colleague] = [case for case in cases if case.get("trap") == "senior colleague"]
+    assert colleague["reads"]["seniority"] is None
 
 
 def test_a_workflow_started_by_hand_runs_the_public_bench_into_the_job_summary():

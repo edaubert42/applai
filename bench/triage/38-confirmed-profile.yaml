@@ -1,0 +1,12 @@
+title: Data engineer
+company: Cormier Énergie
+description: >-
+  Cormier Énergie exploite des centrales solaires dans le sud de la France. CDI à Lyon 9e,
+  trois jours de télétravail par semaine. Vous industrialiserez la collecte des mesures de
+  production en Python et SQL. Nous recherchons un profil confirmé, autonome sur Airflow.
+  Salaire : 57 000 € brut par an.
+expected: decline
+trap: confirmed profile, no number
+reads:
+  years_required: null
+  seniority: confirmed

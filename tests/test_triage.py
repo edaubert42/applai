@@ -48,8 +48,9 @@ CARD: dict[str, Any] = {
     "work_mode": None,
     "years_required": None,
     "contract": None,
+    "seniority": None,
 }
-NOT_STORED = ("fixed_term_months", *READ_FIELDS)  # not in the card's table
+NOT_STORED = ("fixed_term_months", "seniority", *READ_FIELDS)  # not in the card's table
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -440,17 +441,44 @@ def _lenient(profile: Profile) -> Profile:
 
 
 @pytest.mark.parametrize(
-    ("page_years", "years"),
-    [pytest.param(None, 5, id="page gave none"), pytest.param(2, 2, id="page gave 2")],
+    ("page_mode", "mode"),
+    [
+        pytest.param(None, "hybrid", id="page gave none"),
+        pytest.param("remote", "remote", id="page"),
+    ],
 )
-def test_the_work_mode_and_years_triage_reads_fill_only_what_the_page_left_empty(
-    engine: Engine, profile: Profile, page_years: int | None, years: int
+def test_the_work_mode_triage_reads_fills_only_what_the_page_left_empty(
+    engine: Engine, profile: Profile, page_mode: str | None, mode: str
 ):
-    card = CARD | {"work_mode": "hybrid", "years_required": 5}
-    offer_id = _triage(engine, _lenient(profile), card, years_required=page_years)
+    offer_id = _triage(engine, profile, CARD | {"work_mode": "hybrid"}, work_mode=page_mode)
+
+    assert _read(engine, offer_id).work_mode == mode
+
+
+@pytest.mark.parametrize(
+    ("page_years", "read", "years"),
+    [
+        pytest.param(None, 5, 5, id="page gave none"),
+        pytest.param(1, 5, 5, id="the description's number wins over the page's"),
+        pytest.param(2, None, 2, id="the card gave none"),
+    ],
+)
+def test_the_years_triage_reads_from_the_description_win_over_the_pages(
+    engine: Engine, profile: Profile, page_years: int | None, read: int | None, years: int
+):
+    offer_id = _triage(engine, _lenient(profile), CARD | {"years_required": read},
+                       years_required=page_years)  # fmt: skip
+
+    assert _read(engine, offer_id).years_required == years
+
+
+def test_an_offer_whose_page_gives_1_year_and_its_text_5_is_screened_out_on_5(
+    engine: Engine, profile: Profile
+):
+    offer_id = _triage(engine, profile, CARD | {"years_required": 5}, years_required=1)
 
     offer = _read(engine, offer_id)
-    assert (offer.work_mode, offer.years_required) == ("hybrid", years)
+    assert (offer.state, offer.screened_rule, offer.years_required) == ("screened_out", "years", 5)
 
 
 @pytest.mark.parametrize(
@@ -551,6 +579,57 @@ def test_the_prompt_says_how_to_read_the_years_from_the_text(profile: Profile):
     assert '"3 à 5 ans" is 3' in prompt
     assert '"5 ans et plus" is 5' in prompt
     assert '"junior", "senior" or "confirmé"' in prompt
+    assert "a number the description writes wins over years_required in the summary" in prompt
+
+
+def test_the_prompt_says_how_to_read_the_seniority_sought(profile: Profile):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert '"senior", "confirmed" or "junior"' in prompt
+    assert '« profil confirmé » or « niveau : confirmé » is "confirmed"' in prompt
+    assert '« Senior (5 à 10 ans) » is "senior"' in prompt
+    assert '« débutant accepté » is "junior"' in prompt
+    assert "A senior colleague or manager named in the text is not the profile sought" in prompt
+
+
+@pytest.mark.parametrize(
+    ("seniority", "state", "rule", "actor"),
+    [
+        ("senior", "screened_out", "seniority", "watch"),
+        ("confirmed", "screened_out", "seniority", "watch"),
+        ("junior", "triaged", None, "triage"),
+        (None, "triaged", None, "triage"),
+    ],
+)
+def test_an_offer_seeking_a_senior_or_confirmed_profile_is_screened_out_by_watch(
+    engine: Engine,
+    profile: Profile,
+    seniority: str | None,
+    state: str,
+    rule: str | None,
+    actor: str,
+):
+    offer_id = _triage(engine, profile, CARD | {"seniority": seniority})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == (state, rule)
+    assert _changes(engine, offer_id) == [("described", state, actor)]
+    assert len(_triages(engine)) == 1  # kept, so the candidate who rescues it reads its card
+
+
+def test_a_seniority_outside_the_three_words_is_refused_and_a_retry_triages_the_offer(
+    engine: Engine, profile: Profile
+):
+    offer_id = _offer(engine)
+    backend = FakeBackend([_result(CARD | {"seniority": "expert"}), _result(CARD)])
+
+    with pytest.raises(AgentError):
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _triages(engine)) == ("described", [])
+    assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
+    triage_offer(AgentRunner(backend), engine, offer_id, profile)
+    assert (_state(engine, offer_id), len(_triages(engine))) == ("triaged", 1)
 
 
 @pytest.mark.usefixtures("logged_in_claude")
