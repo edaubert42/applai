@@ -63,7 +63,7 @@ function Shell() {
         </nav>
         {!demo && <ServicesChip scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} />}
       </header>
-      <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6">
+      <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6 has-[[data-wide]]:max-w-350">
         <h1 className="mb-4 text-2xl font-semibold">{t(`nav.${page}`)}</h1>
         {page === "review" ? (
           <ReviewScreen onScanEnded={scanEnded} />

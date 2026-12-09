@@ -35,8 +35,12 @@ async function openScreen(language: "fr" | "en" = "fr") {
   await screen.findAllByRole("region");
 }
 
-const filter = (words: typeof fr = fr) => screen.getByRole("group", { name: words["review.contract.label"] });
-const choice = (name: string) => within(filter()).getByRole("button", { name });
+const menuName = (label: string) => new RegExp(`^${label} \\(`);
+const filter = (words: typeof fr = fr) => screen.getByRole("button", { name: menuName(words["review.contract.label"]) });
+const pick = (name: string) => {
+  fireEvent.click(filter());
+  fireEvent.click(screen.getByRole("menuitemradio", { name }));
+};
 const titles = () => screen.queryAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
 
 describe("the contract filter of the Applications dashboard", () => {
@@ -58,44 +62,45 @@ describe("the contract filter of the Applications dashboard", () => {
   it.each([
     ["fr", fr, ["Tous (5)", "CDI (2)", "CDD (1)", "Stage (1)", "Alternance (0)"]],
     ["en", en, ["All (5)", "Permanent (2)", "Fixed-term (1)", "Internship (1)", "Apprenticeship (0)"]],
-  ] as const)("has the toggle group of the Review screen, with each type's count over every group, in %s", async (language, words, names) => {
+  ] as const)("has the menu of the Review screen, with each type's count over every group, in %s", async (language, words, names) => {
     await openScreen(language);
 
-    const buttons = within(filter(words)).getAllByRole("button");
-    expect(buttons.map((button) => button.textContent)).toEqual(names);
-    expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(filter(words));
+    const items = screen.getAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent)).toEqual(names);
+    expect(items[0]!.getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows only the applications of the chosen type in every group, and every one again with Tous", async () => {
     await openScreen();
 
-    fireEvent.click(choice("CDI (2)"));
+    pick("CDI (2)");
     expect(titles()).toEqual(["Chef de quai", "Agent de transit"]);
-    expect(choice("CDI (2)").getAttribute("aria-pressed")).toBe("true");
+    expect(filter().textContent).toBe("CDI (2)");
     expect(screen.getByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 1 }) })).toBeTruthy();
 
-    fireEvent.click(choice("Alternance (0)"));
+    pick("Alternance (0)");
     expect(titles()).toEqual([]);
 
-    fireEvent.click(choice("Tous (5)"));
+    pick("Tous (5)");
     expect(titles()).toHaveLength(5);
   });
 
   it("is shared with the Review screen, in both directions, and kept across reloads", async () => {
     await openScreen();
-    fireEvent.click(choice("CDD (1)"));
+    pick("CDD (1)");
     fireEvent.click(screen.getByRole("button", { name: fr["nav.review"] }));
     await screen.findByRole("button", { name: /Développeuse web/ });
-    expect(choice("CDD (1)").getAttribute("aria-pressed")).toBe("true");
+    expect(filter().textContent).toBe("CDD (1)");
     expect(screen.queryByRole("button", { name: /Ingénieur logiciel/ })).toBeNull();
 
-    fireEvent.click(choice("CDI (1)"));
+    pick("CDI (1)");
     cleanup();
     fakeApi({ ...offers, ...board() });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
-    expect(choice("CDI (2)").getAttribute("aria-pressed")).toBe("true");
+    expect(filter().textContent).toBe("CDI (2)");
     expect(titles()).toEqual(["Chef de quai", "Agent de transit"]);
   });
 });
