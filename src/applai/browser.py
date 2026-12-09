@@ -1,5 +1,5 @@
-"""JobTeaser's and Google's pages, and the applications' forms filled and sent, through the
-ApplAI extension in the candidate's own Chrome (ADR 0005).
+"""JobTeaser's, Welcome to the Jungle's and Google's pages, and the applications' forms filled and
+sent, through the ApplAI extension in the candidate's own Chrome (ADR 0005).
 
 Those sites refuse ApplAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.details). Every minute the extension (extension/) asks for them, fetches each page with
