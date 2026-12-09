@@ -442,7 +442,10 @@ def _lenient(profile: Profile) -> Profile:
 
 @pytest.mark.parametrize(
     ("page_mode", "mode"),
-    [pytest.param(None, "hybrid", id="page gave none"), pytest.param("remote", "remote", id="page")],
+    [
+        pytest.param(None, "hybrid", id="page gave none"),
+        pytest.param("remote", "remote", id="page"),
+    ],
 )
 def test_the_work_mode_triage_reads_fills_only_what_the_page_left_empty(
     engine: Engine, profile: Profile, page_mode: str | None, mode: str
@@ -583,7 +586,7 @@ def test_the_prompt_says_how_to_read_the_seniority_sought(profile: Profile):
     prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
 
     assert '"senior", "confirmed" or "junior"' in prompt
-    assert "« profil confirmé » or « niveau : confirmé » is \"confirmed\"" in prompt
+    assert '« profil confirmé » or « niveau : confirmé » is "confirmed"' in prompt
     assert '« Senior (5 à 10 ans) » is "senior"' in prompt
     assert '« débutant accepté » is "junior"' in prompt
     assert "A senior colleague or manager named in the text is not the profile sought" in prompt
