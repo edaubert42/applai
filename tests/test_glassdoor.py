@@ -50,6 +50,14 @@ def _cards(*companies: tuple[str, str, int]) -> str:
 
 
 SEARCH_PAGE = _cards(("Acme Robotics", "3,9", 100), ("Acme Bakery", "2,0", 200))
+# Glassdoor's markup since December 2026: the link is inside the card, the logo before the name.
+TODAY_PAGE = (
+    '<html><body><div data-test="companies-module"><div data-test="company-card">'
+    '<a href="/Présentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm">'
+    '<div aria-label="Acme Robotics logo"><div><img src="/logo.png" alt="avatar"></div></div>'
+    "<div><div><span>Acme Robotics</span><span>3,9<span>★</span></span></div>"
+    "<div>Informatique</div></div></a></div></div></body></html>"
+)
 
 
 class Network:
@@ -199,6 +207,15 @@ def test_the_first_card_whose_name_matches_gives_the_rating_and_the_page(
     assert (row.rating, row.url) == (3.9, PROFILE.format("Acme-Robotics", 100))
     expected = {"rating": 3.9, "url": PROFILE.format("Acme-Robotics", 100)}
     assert _review(running) == {"Acme Robotics": expected, "ACME Robotics SAS": expected}
+
+
+def test_a_card_holding_its_link_gives_the_rating_and_the_page(running: TestClient, data_dir: Path):
+    _offer(data_dir, "Acme Robotics", "robots-1")
+
+    _read(running, _ask(running)["company"], TODAY_PAGE)
+
+    url = "https://www.glassdoor.fr/Présentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm"
+    assert _review(running) == {"Acme Robotics": {"rating": 3.9, "url": url}}
 
 
 def test_a_company_with_no_matching_card_has_no_rating_and_no_error_until_30_days_pass(
