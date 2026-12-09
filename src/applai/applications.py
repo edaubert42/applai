@@ -206,6 +206,10 @@ def _cause(
     agent runs on it, so no form is not yet a cause."""
     if a.state in (_S.SENT, _S.DROPPED):
         return None
+    if a.by_hand_at is not None:  # no agent runs on it: a form step taken over is no cause
+        if closed:
+            return Cause(code="closed")
+        return Cause(code="step_failed") if a.draft_error else None  # a text not generated
     created = a.state == _S.CREATED
     if a.state == _S.DRAFTED:
         missing = sum(x.status == AnswerStatus.MISSING for x in answers)

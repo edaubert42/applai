@@ -542,7 +542,8 @@ class ApplyPageToRead(BaseModel):
 
 
 def _waiting_apply_page(session: Session, application_id: int) -> Application:
-    """An application waiting for its LinkedIn or JobTeaser offer's page; 404, or 409 once not."""
+    """An application waiting for its LinkedIn or JobTeaser offer's page; 404, or 409 once not,
+    or by hand (applai.by_hand)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -550,6 +551,7 @@ def _waiting_apply_page(session: Session, application_id: int) -> Application:
         application.state != ApplicationState.CREATED
         or application.form_url is not None
         or application.form_url_error not in WAITING
+        or application.by_hand_at is not None
     ):
         raise HTTPException(409, f"Application {application_id} is not waiting for a page.")
     return application
