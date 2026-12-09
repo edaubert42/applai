@@ -266,3 +266,18 @@ def test_an_instruction_alone_rewrites_the_drafted_answers_not_the_base_answer(
     assert (based.text, based.base_answer, why.text) == (
         profile.base_answers["availability"].fr, "availability", rewritten,
     )  # fmt: skip
+
+
+def test_a_base_answer_over_its_fields_max_chars_is_not_copied_but_goes_to_the_agent(
+    engine: Engine, profile: Profile
+):
+    field = {**_field("Prétentions salariales", "text"), "max_chars": 10}
+    application_id = _application(engine, [field])
+    missing = _drafting({"0": {"missing": "Les faits ne donnent pas de salaire."}})
+    backend = FakeBackend([missing])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    [answer] = _answers(engine)
+    assert _asked(backend) == ["Prétentions salariales"]
+    assert (answer.status, answer.base_answer, answer.text) == ("missing", None, "")

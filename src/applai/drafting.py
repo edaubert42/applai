@@ -558,7 +558,8 @@ def draft_items(
     Raises DraftingError when refused, and then no answer is kept, copied ones neither."""
     questions, letter = items
     copied = {i: found for i in questions
-              if (found := base_answer(fields[i]["label"], profile, language))}  # fmt: skip
+              if (found := base_answer(fields[i]["label"], profile, language))
+              and len(found[1]) <= (fields[i].get("max_chars") or len(found[1]))}  # fmt: skip
     rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
                            label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
                            base_answer=name, missing=None, edited_text=None, judge_issues=[])
