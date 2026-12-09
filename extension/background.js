@@ -274,19 +274,18 @@ const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, read
   : raw && typeof raw.applicationId === "number"
     ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
       ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}),
-      ...(raw.lifted === true ? { lifted: true } : {}) }
+      ...(raw.lifted === true ? { lifted: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
     : null);
 // Chrome shows a tab's URL only with the "tabs" permission or host permissions for its page: with
-// <all_urls>, a tab whose URL it hides shows no web page, as a group's blank tab.
+// <all_urls>, a tab whose URL it hides shows no web page. It runs no script in a blank tab nor in a
+// chrome:// one, so it cannot tell them apart: the group's blank tabs are those showing no page when
+// the agent's tab is first locked (blanks), or the one the hook reports (group_tab_id).
 const BLANK_URLS = ["about:blank", "chrome://newtab/"];
-export const pageHref = () => location.href;
-// A tab whose URL Chrome hides is blank only when a script runs in it and sees a blank page: a
-// chrome://, extension or file:// page refuses the script, and stays the candidate's.
-async function blankTab(tab, browser) {
-  if (BLANK_URLS.includes(tab.url)) return true;
-  if (tab.url || tab.pendingUrl) return false;
-  const [seen] = (await browser.scripting.executeScript({ target: { tabId: tab.id }, func: pageHref }).catch(() => [])) ?? [];
-  return BLANK_URLS.includes(seen?.result);
+const noPage = (tab) => BLANK_URLS.includes(tab.url) || (!tab.url && !tab.pendingUrl);
+const blanksOf = (ids) => Array.isArray(ids) && ids.length > 0 && ids.every(Number.isInteger);
+async function groupBlanks(group, tabId, browser) {
+  const grouped = (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
+  return grouped.filter((t) => t.id !== tabId && noPage(t)).map((t) => t.id);
 }
 const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
 
@@ -453,8 +452,12 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
       // A filling agent's tab opens in its agent's group; a copilot tab is the candidate's, in theirs.
       const own = copilot || !(tab.groupId >= 0) ? undefined : tab.groupId;
       const group = into ?? (was?.applicationId === application_id ? was.group : undefined) ?? own;
+      // Taken once, as the lock starts: a tab opened in the group later is the candidate's.
+      const blanks = typeof group_tab_id === "number" ? [group_tab_id]
+        : was?.applicationId === application_id ? was.blanks : own === undefined ? [] : await groupBlanks(own, tab_id, browser);
       locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts),
-        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }) };
+        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }),
+        ...(blanksOf(blanks) ? { blanks } : {}) };
       shown.push([tab, application_id, set, into, Boolean(was?.working)]);
     }
   }
@@ -469,8 +472,9 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     if (!open) continue;
     if (lock?.status === "lifted" && lock.ended === true) ended.push([Number(tabId), entry, lock.hosts]);
     else if (lock?.status === "lifted") {
-      const { applicationId, group } = entry;
-      locked[tabId] = { applicationId, reads: false, lifted: true, ...(group === undefined ? {} : { group }) };
+      const { applicationId, group, blanks } = entry;
+      locked[tabId] = { applicationId, reads: false, lifted: true, ...(group === undefined ? {} : { group }),
+        ...(blanks ? { blanks } : {}) };
       if (!entry.lifted) lifted.push(Number(tabId));
     } else {
       locked[tabId] = !lock || entry.lifted ? entry : { applicationId: entry.applicationId, reads: false };
@@ -517,16 +521,18 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   for (const tabId of relock) {
     await browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["lock.js"] }).catch(() => {});
   }
-  for (const [tabId, { lifted: wasLifted, group }, hosts] of closing) {
+  for (const [tabId, { lifted: wasLifted, group, blanks: seenBlank = [] }, hosts] of closing) {
     const tab = await browser.tabs.get(tabId).catch(() => null);
     if (!tab) continue; // closed meanwhile
     if (!onLockHosts(tab.url, hosts)) { // the candidate reused it: kept open, unlocked
       if (!wasLifted) lifted.push(tabId);
       continue;
     }
-    const grouped = group === undefined ? [] : (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
-    const blanks = [];
-    for (const t of grouped) if (t.id !== tabId && await blankTab(t, browser)) blanks.push(t.id);
+    const blanks = []; // still in the agent's group, still showing no web page
+    for (const id of seenBlank) {
+      const blank = await browser.tabs.get(id).catch(() => null);
+      if (blank && group !== undefined && blank.groupId === group && noPage(blank)) blanks.push(id);
+    }
     for (const id of [tabId, ...blanks]) {
       await browser.tabs.remove(id).catch(() => {}); // the candidate closed it already
     }

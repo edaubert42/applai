@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, pageHref, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -981,10 +981,6 @@ function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, st
     },
     storage: { local: { get: async (k) => ({ [k]: stored[k] }), set: async (v) => { Object.assign(stored, v); } } },
     scripting: { executeScript: async ({ target, files, func, args }) => {
-      if (func === pageHref) { // the probe of a tab whose URL Chrome hides
-        if (tab(target.tabId).restricted) throw new Error("Cannot access a chrome:// page.");
-        return [{ result: "about:blank" }];
-      }
       ran.push([target, files?.[0] ?? func.name, ...(args ? [args] : [])]);
       if (!scriptable) throw new Error("Cannot access contents of the page.");
       return [{}];
@@ -1222,7 +1218,7 @@ test("a copilot lock's group blank tab: the candidate's tab moves into its group
   const again = locksWith(listed, tabs, { known });
   await again.sync();
   assert.deepEqual([first.moved, again.moved], [[["group", 300, [7]]], []]);
-  assert.deepEqual(again.stored["send-locks"][7], { ...LOCKED(3), group: 300 });
+  assert.deepEqual(again.stored["send-locks"][7], { ...LOCKED(3), group: 300, blanks: [50] });
 });
 
 test("once filled (send: candidate), the candidate's tab leaves the agent's group with tabs.ungroup, and keeps its lock", async () => {
@@ -1238,7 +1234,7 @@ test("once filled (send: candidate), the candidate's tab leaves the agent's grou
   const later = locksWith(filled, tabs, { known });
   await later.sync();
   assert.deepEqual([filling.moved, done.moved, later.moved], [[["group", 300, [7]]], [["ungroup", 7]], []]);
-  assert.deepEqual(later.stored["send-locks"], { 7: { ...LOCKED(3, true), group: 300 }, 8: LOCKED(4, true) });
+  assert.deepEqual(later.stored["send-locks"], { 7: { ...LOCKED(3, true), group: 300, blanks: [50] }, 8: LOCKED(4, true) });
   assert.deepEqual(done.ran.filter(([, script]) => script !== "hideOverlay"), [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]]);
   assert.equal(tabs[1].groupId, 400);
 });
@@ -1308,13 +1304,19 @@ test("an agent's tab dropped after final validation closes the same; one dropped
 });
 
 test("the blank tab of the agent's group closes with it, even when Chrome hides its URL; no other tab does", async () => {
+  // Chrome hides the URL of a blank tab, and of a chrome:// one, without the tabs permission.
   const tabs = [AGENT_TAB(), { id: 50, url: "about:blank", status: "complete", groupId: 300 },
-    { id: 51, status: "complete", groupId: 300 }, // blank: without the tabs permission, Chrome shows no URL
-    { id: 56, status: "complete", groupId: 300, restricted: true }, // a chrome:// page: no URL, no script runs
+    { id: 51, status: "complete", groupId: 300 }, // blank as the lock starts: no URL shown
+    { id: 57, status: "complete", groupId: 300 }, // blank as the lock starts, then the candidate opens a web page in it
+    { id: 58, status: "complete", groupId: 300 }, // blank as the lock starts, then dragged out of the group
     { id: 52, url: "https://www.example.org/", status: "complete", groupId: 300 },
     { id: 53, status: "loading", pendingUrl: "https://www.example.org/", groupId: 300 },
     { id: 54, url: "about:blank", status: "complete", groupId: 400 }, { id: 55, url: "about:blank", status: "complete", groupId: -1 }];
-  const { validated, ended } = await validatedThen(ENDED, tabs);
+  const { validated, ended } = await validatedThen(ENDED, tabs, () => {
+    tabs.push({ id: 56, status: "complete", groupId: 300 }); // a chrome:// page opened in the group once locked
+    tabs.find((t) => t.id === 57).url = "https://www.example.org/";
+    tabs.find((t) => t.id === 58).groupId = -1;
+  });
   assert.deepEqual([validated.closed, ended.closed], [[], [7, 50, 51]]);
 });
 
