@@ -31,12 +31,12 @@ CARD: dict[str, Any] = {
     },
     "about": "Une entreprise lyonnaise.",
     "mission": ["Construire les pipelines", "Écrire du SQL"],
-    "pros": ["Data engineering"],
+    "pros": [{"text": "Data engineering", "topic": "job"}],
     "cons": [],
     "fixed_term_months": None,
     "work_mode": None,
     "years_required": None,
-    "contract": None,
+    "contract": "cdi",
     "seniority": None,
     "hands_on": None,
 }
@@ -248,8 +248,9 @@ def test_the_public_bench_reports_each_case_of_the_demo_candidate(
     assert code == 0
     for case in cases:
         assert f"| {case['title']} | {case['company']} | {case['expected']} |" in out
-        # The fake reads no years and no seniority: right only where the case expects none.
-        right = "-" if "reads" not in case else "3/3" if not any(case["reads"].values()) else "0/3"
+        # The fake reads no years, no seniority and a CDI: right only where the case expects it.
+        reads = case.get("reads")
+        right = "-" if reads is None else "3/3" if CARD | reads == CARD else "0/3"
         assert re.search(rf"\| {re.escape(case['title'])} \|.*\| yes \| {right} \|", out)
     assert out.count("| 80 | 80 | 80 | 80 | yes |") == len(cases)
     assert f"Recall: 100.0 % ({wanted} of {wanted} wanted offers proposed)" in out
@@ -267,6 +268,35 @@ def test_public_cases_check_the_years_and_the_seniority_triage_reads():
     }
     [colleague] = [case for case in cases if case.get("trap") == "senior colleague"]
     assert colleague["reads"]["seniority"] is None
+
+
+def test_public_cases_check_that_an_offer_silent_on_its_contract_is_read_as_a_cdi():
+    cases = [yaml.safe_load(path.read_text()) for path in sorted(PUBLIC_CASES.glob("*.yaml"))]
+    read = {case["description"]: case["reads"]["contract"]
+            for case in cases if "contract" in case.get("reads", {})}  # fmt: skip
+    assert sorted(read.values()) == ["alternance", "cdd", "cdi", "cdi", "stage"]
+    written = {"cdd": "CDD de 6 mois", "stage": "stage", "alternance": "alternance"}
+    for description, contract in read.items():
+        if contract == "cdi":  # « Temps plein » or nothing: no contract is written
+            assert not re.search(r"\b(cdi|cdd|stage|alternance|freelance)\b", description, re.I)
+        else:
+            assert written[contract] in description
+    assert sum("Temps plein" in description for description in read) == 1
+
+
+def test_a_case_reads_its_contract_right_when_most_of_its_runs_do(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+):
+    _case(data_dir, "a", "accept", reads={"contract": "cdi"})
+    _case(data_dir, "b", "decline", reads={"contract": "stage"})
+    runs = [_result(80)] * 3  # a: the fake reads a CDI, 3 of 3
+    runs += [_result(10)] * 2 + [_result(10, contract="stage")]  # b: 1 of 3
+
+    code, out = _bench(capsys, FakeBackend(runs), "--private")
+
+    assert "Reads: 1 of 2 cases read right in most of their runs" in out
+    assert "(years required, seniority, contract)" in out
+    assert code == 0
 
 
 def test_a_workflow_started_by_hand_runs_the_public_bench_into_the_job_summary():
