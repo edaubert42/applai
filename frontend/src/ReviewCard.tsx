@@ -91,24 +91,12 @@ function Block({ title, tone, children }: { title: ReactNode; tone: string; chil
 }
 
 /** The framed header of a card: the logo, the title, the company, the score, the tags. */
-export function Header({ card, compact = false, onClose }: { card: Card; compact?: boolean; onClose?: () => void }) {
+export function Header({ card, compact = false }: { card: Card; compact?: boolean }) {
   const { t, language } = useSettings();
   const sourceName = useSourceName();
   const quotaText = useQuotaText();
   return (
-    <header
-      onClick={
-        onClose
-          ? (event) => {
-              if ((event.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
-              onClose();
-            }
-          : undefined
-      }
-      className={`rounded-[22px] border border-border bg-raised p-5 ${
-        onClose ? "group cursor-pointer transition hover:border-outline" : ""
-      }`}
-    >
+    <header className="rounded-[22px] border border-border bg-raised p-5">
       <div className="flex items-center gap-4">
         <Logo card={card} className={`${compact ? "size-10" : "size-14"} shrink-0 rounded-2xl`} />
         <div className="min-w-0 flex-1">
@@ -139,29 +127,6 @@ export function Header({ card, compact = false, onClose }: { card: Card; compact
             <span className="rounded-pill bg-primary px-4 py-1 font-semibold text-on-primary">
               {t("card.score", { n: card.score })}
             </span>
-          )}
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t("card.collapse")}
-              aria-expanded="true"
-              title={t("card.collapse")}
-              className={`flex size-11 cursor-pointer items-center justify-center rounded-pill border border-border bg-background text-muted transition hover:border-outline hover:text-text group-hover:border-outline group-hover:text-text ${focus}`}
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-4"
-              >
-                <path d="M5 12.5 10 7.5l5 5" />
-              </svg>
-            </button>
           )}
         </div>
       </div>
@@ -209,21 +174,18 @@ export function Header({ card, compact = false, onClose }: { card: Card; compact
 }
 
 /** An offer as a compact row: the logo, the title with its source logo and age, the company with its contract type, and the score. */
-export function OfferRow({ card, onOpen }: { card: Card; onOpen: () => void }) {
+export function OfferRow({ card, selected, onSelect }: { card: Card; selected: boolean; onSelect: () => void }) {
   const { t, lookup, formatAgo } = useSettings();
   const contract = card.contract_type && lookup(`contract.${card.contract_type}`);
   return (
     <button
       type="button"
       data-row-id={card.id}
-      aria-expanded="false"
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter") return;
-        event.preventDefault(); // the click a browser adds to Enter would open the card twice
-        onOpen();
-      }}
-      className={`flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-block bg-surface p-4 text-left hover:bg-raised ${focus}`}
+      aria-current={selected ? "true" : undefined}
+      onClick={onSelect}
+      className={`flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-block bg-surface p-4 text-left hover:bg-raised ${focus} ${
+        selected ? "ring-2 ring-link" : ""
+      }`}
     >
       <Logo card={card} className="size-10 shrink-0 rounded-xl" />
       <span className="min-w-0 flex-1 basis-60">
@@ -256,36 +218,12 @@ export function OfferRow({ card, onOpen }: { card: Card; onOpen: () => void }) {
 
 const button = `min-h-13 flex-1 cursor-pointer rounded-pill px-6 font-semibold ${focus}`;
 
-/**
- * An offer's card, with its decisions, and « Déjà postulé » as a decline in one click.
- * « Candidature express » accepts it and authorizes its send in advance (ADR 0012): not in the demo, which sends nothing.
- */
-export function ReviewCard({
-  card,
-  accepted = card.state === "accepted",
-  onInterested,
-  onFastApply,
-  onNotInterested,
-  onLater,
-  onAlreadyApplied,
-  onReread,
-  onClose,
-}: {
-  card: Card;
-  accepted?: boolean;
-  onInterested: () => void;
-  onFastApply: () => void;
-  onNotInterested: () => void;
-  onLater: () => void;
-  onAlreadyApplied: () => void;
-  onReread: () => void;
-  onClose?: () => void;
-}) {
+/** An offer's card without its decisions: the header, the read again line, about, missions, pros and cons. */
+export function CardBody({ card, onReread }: { card: Card; onReread: () => void }) {
   const { t, lookup } = useSettings();
-  const demo = useDemo();
   return (
     <>
-      <Header card={card} onClose={onClose} />
+      <Header card={card} />
       {(card.can_reread || card.rereading || card.reread_error) && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {card.can_reread && (
@@ -337,34 +275,61 @@ export function ReviewCard({
           {card.cons && <Points points={card.cons} />}
         </Block>
       </div>
-      <div className="flex flex-wrap gap-3">
-        <button type="button" onClick={onNotInterested} className={`${button} border border-outline hover:bg-raised`}>
-          {t("card.notInterested")}
-        </button>
-        <button type="button" onClick={onAlreadyApplied} className={`${button} border border-outline hover:bg-raised`}>
-          {t("card.alreadyApplied")}
-        </button>
-        {card.state !== "later" && (
-          <button type="button" onClick={onLater} className={`${button} bg-raised hover:bg-border`}>
-            {t("card.later")}
-          </button>
-        )}
-        {!accepted && !demo && (
-          <button
-            type="button"
-            onClick={onFastApply}
-            className={`${button} inline-flex items-center justify-center gap-2 border border-outline text-link hover:bg-raised`}
-          >
-            <FastApplyMark />
-            {t("card.fastApply")}
-          </button>
-        )}
-        {!accepted && (
-          <button type="button" onClick={onInterested} className={`${button} bg-primary text-on-primary hover:brightness-90`}>
-            {t("card.interested")}
-          </button>
-        )}
-      </div>
     </>
+  );
+}
+
+/**
+ * An offer's decisions, and « Déjà postulé » as a decline in one click.
+ * « Candidature express » accepts it and authorizes its send in advance (ADR 0012): not in the demo, which sends nothing.
+ */
+export function Decisions({
+  card,
+  accepted = card.state === "accepted",
+  onInterested,
+  onFastApply,
+  onNotInterested,
+  onLater,
+  onAlreadyApplied,
+}: {
+  card: Card;
+  accepted?: boolean;
+  onInterested: () => void;
+  onFastApply: () => void;
+  onNotInterested: () => void;
+  onLater: () => void;
+  onAlreadyApplied: () => void;
+}) {
+  const { t } = useSettings();
+  const demo = useDemo();
+  return (
+    <div className="flex flex-wrap gap-3">
+      <button type="button" onClick={onNotInterested} className={`${button} border border-outline hover:bg-raised`}>
+        {t("card.notInterested")}
+      </button>
+      <button type="button" onClick={onAlreadyApplied} className={`${button} border border-outline hover:bg-raised`}>
+        {t("card.alreadyApplied")}
+      </button>
+      {card.state !== "later" && (
+        <button type="button" onClick={onLater} className={`${button} bg-raised hover:bg-border`}>
+          {t("card.later")}
+        </button>
+      )}
+      {!accepted && !demo && (
+        <button
+          type="button"
+          onClick={onFastApply}
+          className={`${button} inline-flex items-center justify-center gap-2 border border-outline text-link hover:bg-raised`}
+        >
+          <FastApplyMark />
+          {t("card.fastApply")}
+        </button>
+      )}
+      {!accepted && (
+        <button type="button" onClick={onInterested} className={`${button} bg-primary text-on-primary hover:brightness-90`}>
+          {t("card.interested")}
+        </button>
+      )}
+    </div>
   );
 }

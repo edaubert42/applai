@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { ReviewCard } from "./ReviewCard";
+import { Decisions } from "./ReviewCard";
 import { DECISION, REVIEW, aCard, aScan, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
@@ -38,34 +38,44 @@ const manyOffers = (n: number) =>
   Array.from({ length: n }, (_, index) =>
     aCard({ id: index + 1, title: `Offre ${index + 1}`, company: `Société ${index + 1}`, logo: null }),
   );
-const rows = () =>
-  screen.queryAllByRole("button", { expanded: false }).filter((row) => row.textContent !== fr["review.add.open"]);
+const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-row-id]"));
 const rowOf = (title: RegExp | string) => screen.getByRole("button", { name: title });
+const selectedRow = () => rows().filter((row) => row.getAttribute("aria-current") === "true");
 
 function decisions(calls: { method: string; path: string; body: unknown }[]) {
   return calls.filter((call) => call.path.endsWith("/decision")).map((c) => [c.path, c.body]);
 }
 
 describe("the scroll", () => {
-  it("puts the top of the card back on screen when « Pas intéressé » opens, and on the next offer", async () => {
+  it("puts the top of the card back on screen when « Pas intéressé » opens in the Later view", async () => {
     const scrolls: [string, unknown][] = [];
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
       scrolls.push([this.id, options]);
     };
     try {
-      await openScreen();
+      fakeApi(reviewRoutes({ to_review: [], later: [{ ...bob, state: "later" }] }));
+      render(<App />);
+      fireEvent.click(await screen.findByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
       scrolls.length = 0;
       fireEvent.click(screen.getByRole("button", { name: fr["card.notInterested"] }));
-      expect(scrolls).toEqual([["offer-1", { block: "start" }]]);
-
-      scrolls.length = 0;
-      fireEvent.keyDown(document, { key: "1" });
-      fireEvent.keyDown(document, { key: "Enter" });
-      await screen.findByRole("article", { name: /Développeuse web/ });
       expect(scrolls).toEqual([["offer-2", { block: "start" }]]);
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
+  });
+
+  it("shows each offer's card from its top in the panel: a new offer or the decline panel is a fresh scroll", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
+    const body = () => screen.getByRole("heading", { name: "Ingénieur logiciel" }).closest(".overflow-y-auto");
+    const before = body();
+    expect(before).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+    expect(body()).not.toBe(before);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(rowOf(/Développeuse web/));
+
+    expect(screen.getByRole("heading", { name: "Développeuse web" }).closest(".overflow-y-auto")).not.toBe(before);
   });
 });
 
@@ -172,6 +182,20 @@ describe("a card", () => {
     expect(screen.getByRole("main").className).toMatch(/\bmin-w-0\b|\boverflow-x-clip\b/);
   });
 
+  it("keeps the decision buttons at the bottom of the panel, outside the part of the card that scrolls", async () => {
+    await openScreen();
+    const panel = screen.getByRole("article", { name: /Ingénieur logiciel/ });
+    const scrolling = panel.querySelector(".overflow-y-auto");
+
+    expect(panel.className).toMatch(/\bmax-h-/);
+    expect(scrolling?.contains(screen.getByRole("heading", { name: "Ingénieur logiciel" }))).toBe(true);
+    expect(scrolling?.contains(screen.getByText(fr["card.about"]))).toBe(true);
+    for (const key of ["card.interested", "card.notInterested", "card.later", "card.alreadyApplied"] as const) {
+      const button = within(panel).getByRole("button", { name: fr[key] });
+      expect(scrolling?.contains(button)).toBe(false);
+    }
+  });
+
   it("gives the card's decision buttons cursor: pointer and a hover class", async () => {
     await openScreen();
     const card = within(screen.getByRole("article", { name: /Ingénieur logiciel/ }));
@@ -187,13 +211,39 @@ describe("a card", () => {
 });
 
 describe("the list of offers", () => {
-  it("shows every offer as a row with its logo, title, company, score and contract, and no card open", async () => {
+  it("selects the first row and shows its card in the panel, and opening an offer does not move the list", async () => {
+    const more = manyOffers(18).map((card) => ({ ...card, id: card.id + 10, title: `Autre ${card.id}` }));
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob, ...more] }), false);
+    const titles = () => rows().map((row) => row.textContent);
+    const before = titles();
+
+    expect(rows()).toHaveLength(20);
+    expect(selectedRow()).toEqual([rowOf(/Ingénieur logiciel/)]);
+    expect(within(screen.getByRole("article")).getByRole("heading", { name: "Ingénieur logiciel" })).toBeTruthy();
+
+    fireEvent.click(rowOf(/Développeuse web/));
+
+    expect(titles()).toEqual(before);
+    expect(selectedRow()).toEqual([rowOf(/Développeuse web/)]);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
+  });
+
+  it("puts the rows in a column at the left of the panel", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
+
+    const list = rows()[0]!.closest("ul")!;
+    const panel = screen.getByRole("article");
+    expect(list.contains(panel)).toBe(false);
+    expect(list.parentElement).toBe(panel.parentElement);
+    expect(panel.parentElement?.className).toMatch(/\bflex\b/);
+  });
+
+  it("shows every offer as a row with its logo, title, company, score and contract", async () => {
     const more = manyOffers(18).map((card) => ({ ...card, id: card.id + 10, title: `Autre ${card.id}` }));
     await openScreen(reviewRoutes({ to_review: [aCard(), bob, ...more] }), false);
 
     expect(rows()).toHaveLength(20);
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
     const row = within(rowOf(/Ingénieur logiciel/));
     for (const text of ["Ingénieur logiciel", "Acme Robotics", fill(fr["card.score"], { n: 87 }), "CDI"]) {
       expect(row.getByText(text)).toBeTruthy();
@@ -338,66 +388,71 @@ describe("the list of offers", () => {
     expect(card.getByText("Hybride")).toBeTruthy();
   });
 
-  it("opens the card of a row by a click, and by Enter, in place of the row", async () => {
+  it("selects an offer by a click on its row, and its card replaces the one in the panel", async () => {
     await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
 
     fireEvent.click(rowOf(/Développeuse web/));
+
     expect(within(screen.getByRole("article")).getByRole("button", { name: fr["card.interested"] })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
-    expect(rows()).toHaveLength(1);
-
-    fireEvent.keyDown(rowOf(/Ingénieur logiciel/), { key: "Enter" });
-    expect(screen.getByRole("heading", { name: "Ingénieur logiciel" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
+    expect(rows()).toHaveLength(2);
+    expect(selectedRow()).toEqual([rowOf(/Développeuse web/)]);
   });
 
-  it("keeps one card open: opening another closes the first, Escape closes it", async () => {
+  it("selects the next and the previous offer with ↓ and ↑, stops at both ends, and does not decide", async () => {
+    const calls = await openScreen(reviewRoutes({ to_review: manyOffers(3) }), false);
+    const shown = () => screen.getByRole("article").getAttribute("aria-labelledby");
+
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(shown()).toBe("offer-1-title");
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(shown()).toBe("offer-2-title");
+    expect(selectedRow()).toEqual([rowOf(/Offre 2/)]);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(shown()).toBe("offer-3-title");
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(shown()).toBe("offer-2-title");
+    expect(screen.getByRole("heading", { name: "Offre 2" })).toBeTruthy();
+
+    expect(rows()).toHaveLength(3);
+    expect(decisions(calls)).toEqual([]);
+  });
+
+  it("does not select a row when ↑ ↓ are typed in the note of the decline panel", async () => {
+    await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+
+    fireEvent.keyDown(screen.getByLabelText(fr["decline.note"]), { key: "ArrowDown" });
+
+    expect(screen.getByText(fr["decline.title"])).toBeTruthy();
+    expect(selectedRow()).toEqual([rowOf(/Offre 1/)]);
+  });
+
+  it("has no collapse button, and Escape closes nothing", async () => {
     await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
-
-    fireEvent.click(rowOf(/Ingénieur logiciel/));
-    fireEvent.click(rowOf(/Développeuse web/));
-
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
-    expect(rows()).toHaveLength(1);
 
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(rows()).toHaveLength(2);
-    expect(document.activeElement).toBe(rowOf(/Développeuse web/));
+    expect(screen.queryByRole("button", { name: /Réduire/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Ingénieur logiciel" })).toBeTruthy();
+    expect(selectedRow()).toHaveLength(1);
   });
 
-  it("collapses an open card when clicking its framed header or collapse button, without intercepting the original link", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
-
-    fireEvent.click(rowOf(/Ingénieur logiciel/));
-    const article = screen.getByRole("article", { name: /Ingénieur logiciel/ });
-    const link = within(article).getByRole("link", { name: fr["card.original"] });
-    fireEvent.click(link);
-    expect(screen.getByRole("article")).toBeTruthy();
-
-    fireEvent.click(within(article).getByText("Acme Robotics"));
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(rows()).toHaveLength(2);
-    expect(document.activeElement).toBe(rowOf(/Ingénieur logiciel/));
-
-    fireEvent.click(rowOf(/Développeuse web/));
-    fireEvent.click(screen.getByRole("button", { name: fr["card.collapse"] }));
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(document.activeElement).toBe(rowOf(/Développeuse web/));
-  });
-
-  it("does not show a collapse button or collapse on header click in the Later view", async () => {
-    const parked = [aCard({ id: 3, title: "Plombier", state: "later" })];
+  it("keeps the Later and Screened-out tabs as they were: cards, no rows, no panel", async () => {
+    const parked = [aCard({ id: 3, title: "Plombier", state: "later" }), { ...bob, state: "later" }];
     await openScreen(reviewRoutes({ to_review: [aCard()], later: parked }), false);
-    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 2 }) }));
 
-    expect(screen.queryByRole("button", { name: fr["card.collapse"] })).toBeNull();
-    fireEvent.click(screen.getByRole("heading", { name: "Plombier" }));
-    expect(screen.getByRole("article", { name: /Plombier/ })).toBeTruthy();
+    expect(rows()).toHaveLength(0);
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Plombier" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Réduire/ })).toBeNull();
   });
 
-  it("removes the row of a decision and opens the next one", async () => {
+  it("removes the row of a decision and shows the next offer", async () => {
     const calls = await openScreen(reviewRoutes({ to_review: manyOffers(3) }), false);
     expect(rows()).toHaveLength(3);
     fireEvent.click(rowOf(/Offre 2/));
@@ -407,50 +462,57 @@ describe("the list of offers", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Offre 3" })).toBeTruthy());
     expect(decisions(calls)).toEqual([["/api/offers/2/decision", { decision: "later" }]]);
     expect(screen.queryByRole("button", { name: /Offre 2/ })).toBeNull();
-    expect(rows()).toHaveLength(1); // Offre 1 only: Offre 3 is the open card
+    expect(rows()).toHaveLength(2);
+    expect(selectedRow()).toEqual([rowOf(/Offre 3/)]);
   });
 
-  it("opens the previous row when the last card is decided, and none when the list is empty", async () => {
+  it("selects the previous row when the last offer is decided, and says there is nothing to review when none is left", async () => {
     await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
     fireEvent.click(rowOf(/Offre 2/));
 
     fireEvent.keyDown(document, { key: "ArrowRight" });
     await waitFor(() => expect(screen.getByRole("heading", { name: "Offre 1" })).toBeTruthy());
+    expect(selectedRow()).toEqual([rowOf(/Offre 1/)]);
     fireEvent.keyDown(document, { key: "ArrowRight" });
 
     await waitFor(() => expect(screen.getByText(fr["review.empty"])).toBeTruthy());
     expect(screen.queryByRole("article")).toBeNull();
+    expect(rows()).toHaveLength(0);
   });
 
-  it("moves the focus between rows with the up and down arrows, and does not decide", async () => {
-    const calls = await openScreen(reviewRoutes({ to_review: manyOffers(3) }), false);
-
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(rowOf(/Offre 1/));
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(rowOf(/Offre 2/));
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(rowOf(/Offre 3/));
-    fireEvent.keyDown(document, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(rowOf(/Offre 2/));
-    fireEvent.keyDown(document, { key: "ArrowUp" });
-    fireEvent.keyDown(document, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(rowOf(/Offre 1/));
-
-    expect(decisions(calls)).toEqual([]);
-    expect(screen.queryByRole("article")).toBeNull();
-  });
-
-  it("decides only on an open card: the arrows do nothing on closed rows", async () => {
+  it("opens the decline panel inside the panel with ←, and ↓ no longer means Plus tard", async () => {
     const calls = await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
 
-    fireEvent.keyDown(document, { key: "ArrowRight" });
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(decisions(calls)).toEqual([]);
+    expect(selectedRow()).toEqual([rowOf(/Offre 2/)]);
+    expect(rows()).toHaveLength(2);
+
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+    const panel = screen.getByRole("article");
+    expect(within(panel).getByText(fr["decline.title"])).toBeTruthy();
+    expect(within(panel).getByRole("heading", { name: "Offre 2" })).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+    expect(decisions(calls)).toEqual([]);
+  });
+
+  it("selects another offer from the decline panel by a click on its row, and the decline panel closes", async () => {
+    await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
     fireEvent.keyDown(document, { key: "ArrowLeft" });
 
-    expect(decisions(calls)).toEqual([]);
+    fireEvent.click(rowOf(/Offre 2/));
+
     expect(screen.queryByText(fr["decline.title"])).toBeNull();
-    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Offre 2" })).toBeTruthy();
+  });
+
+  it("keeps Plus tard as a button, and its decision selects the next offer", async () => {
+    const calls = await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
+
+    fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: fr["card.later"] }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Offre 2" })).toBeTruthy());
+    expect(decisions(calls)).toEqual([["/api/offers/1/decision", { decision: "later" }]]);
   });
 });
 
@@ -475,12 +537,14 @@ describe("a decision", () => {
 
     fireEvent.keyDown(document, { key: "ArrowRight" });
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(document, { key: "ArrowDown" }); // moves on: no longer « Plus tard »
+    expect(decisions(calls)).toEqual([["/api/offers/1/decision", { decision: "interested" }]]);
+    fireEvent.keyDown(document, { key: "ArrowRight" });
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Développeuse web" })).toBeNull());
 
     expect(decisions(calls)).toEqual([
       ["/api/offers/1/decision", { decision: "interested" }],
-      ["/api/offers/2/decision", { decision: "later" }],
+      ["/api/offers/2/decision", { decision: "interested" }],
     ]);
   });
 
@@ -489,7 +553,7 @@ describe("a decision", () => {
     const afterCommit = new MutationObserver(() => {
       if (screen.queryByRole("heading", { name: "Ingénieur logiciel" })) return;
       afterCommit.disconnect();
-      fireEvent.keyDown(document, { key: "ArrowDown" }); // in the same task as the commit, before its effects
+      fireEvent.keyDown(document, { key: "ArrowRight" }); // in the same task as the commit, before its effects
     });
     afterCommit.observe(document.body, { childList: true, subtree: true });
 
@@ -498,7 +562,7 @@ describe("a decision", () => {
 
     expect(decisions(calls)).toEqual([
       ["/api/offers/1/decision", { decision: "interested" }],
-      ["/api/offers/2/decision", { decision: "later" }],
+      ["/api/offers/2/decision", { decision: "interested" }],
     ]);
   });
 
@@ -949,14 +1013,13 @@ describe("accepting an offer and loading counts", () => {
     cleanup();
     render(
       <SettingsProvider>
-        <ReviewCard
+        <Decisions
           card={aCard({ state: "accepted" })}
           onInterested={() => {}}
           onFastApply={() => {}}
           onNotInterested={() => {}}
           onLater={() => {}}
           onAlreadyApplied={() => {}}
-          onReread={() => {}}
         />
       </SettingsProvider>,
     );
