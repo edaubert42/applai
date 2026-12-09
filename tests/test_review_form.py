@@ -467,6 +467,7 @@ def test_the_system_prompt_states_the_consistency_rule_and_the_three_checks():
         "contradicts the offer", "company", "job title", "contract", "length", "start date",
         "place", "language", "title line", "generic", "translated", "masculine",
         "CV_<First>_<Last>.pdf", "Lettre_de_motivation_<First>_<Last>.pdf",
+        "Cover_letter_<First>_<Last>.pdf",
     ):  # fmt: skip
         assert words in SYSTEM_PROMPT
 
