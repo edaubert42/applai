@@ -972,6 +972,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Modéliser les données produit avec dbt",
         "Outiller les équipes finance"
@@ -1036,6 +1037,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les pipelines de stocks",
         "Construire les pipelines de commandes",
@@ -1102,6 +1104,7 @@
       ],
       "contract": "freelance",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Refondre les modèles dbt de l'entreprise",
         "Refondre les tableaux de bord de réservations"
@@ -1171,6 +1174,7 @@
       ],
       "contract": "stage",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Automatiser les rapports d'occupation des résidences étudiantes",
         "Stage de six mois en data engineering, à Lyon, sur site"
@@ -1230,6 +1234,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Faire tourner les pipelines d'ingestion sur Snowflake et dbt",
         "Maintenir un haut niveau de qualité des données"
@@ -1295,6 +1300,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les pipelines de données de livraison",
         "Construire les prévisions de charge des entrepôts"
@@ -1364,6 +1370,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les modèles de données d'activité",
         "Construire les indicateurs destinés aux directions"
@@ -1427,6 +1434,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire l'entrepôt de données",
         "Concevoir les indicateurs utilisés par les agronomes",
@@ -1493,6 +1501,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les pipelines de commandes",
         "Construire les pipelines de tournées",
@@ -1559,6 +1568,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Modéliser les données de flotte avec dbt",
         "Construire les tableaux de bord des équipes d'exploitation"
@@ -1620,6 +1630,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les flux temps réel de production avec Kafka et Python.",
         "Travailler sur les données des centrales solaires pilotées par l'entreprise."
@@ -1689,6 +1700,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les pipelines de nos données de jeu.",
         "Les autres missions, outils et l'équipe ne sont pas précisés dans l'offre."
@@ -1749,6 +1761,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Faire évoluer la plateforme de données sur AWS",
         "Faire évoluer les pipelines d'activité"
@@ -1810,6 +1823,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Fiabiliser les données de billetterie",
         "Fiabiliser les données de ponctualité",
@@ -1876,6 +1890,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Construire les pipelines qui alimentent les estimations de délais de livraison",
         "Assurer la fiabilité de ces pipelines"
@@ -1948,6 +1963,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Développer un portefeuille de clients grands comptes",
         "Négocier leurs campagnes publicitaires"
@@ -2013,6 +2029,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Migrer les traitements de sinistres vers une plateforme cloud.",
         "Le reste des missions n'est pas détaillé dans l'annonce."
@@ -2082,6 +2099,7 @@
       ],
       "contract": "freelance",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Migrer les chargements de données existants vers des traitements incrémentaux.",
         "Mission freelance de six mois, renouvelable."
@@ -2146,6 +2164,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Développer les API en Java et Spring Boot",
         "Autres missions : non précisées dans l'offre"
@@ -2209,6 +2228,7 @@
       ],
       "contract": "cdi",
       "fixed_term_months": null,
+      "hands_on": null,
       "mission": [
         "Industrialiser la collecte des mesures des chaufferies",
         "Réduire le temps des traitements nocturnes"

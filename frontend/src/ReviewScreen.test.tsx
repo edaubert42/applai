@@ -776,20 +776,22 @@ describe("the views", () => {
     const byYears = aCard({ id: 5, title: "Architecte data", state: "screened_out", score: null, tags: null, rule: "years" });
     const byScore = aCard({ id: 4, title: "Comptable", company: "Initech", state: "triaged", score: 28 });
     const bySeniority = aCard({ id: 6, title: "Ingénieur BI", state: "screened_out", score: null, tags: null, rule: "seniority" });
+    const byHandsOn = aCard({ id: 7, title: "Consultant IA", state: "screened_out", score: null, tags: null, rule: "hands_on" });
     const calls = await openScreen(
-      reviewRoutes({ to_review: [aCard()], later: [bob], screened_out: [byRule, byYears, byScore, bySeniority] }),
+      reviewRoutes({ to_review: [aCard()], later: [bob], screened_out: [byRule, byYears, byScore, bySeniority, byHandsOn] }),
     );
 
     expect(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 4 }) }));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 5 }) }));
 
     expect(screen.getByText("Premier tri : « Senior » dans le titre")).toBeTruthy();
     expect(screen.getByText("Premier tri : trop d’expérience demandée")).toBeTruthy();
     expect(screen.getByText("Premier tri : profil senior ou confirmé demandé")).toBeTruthy();
+    expect(screen.getByText("Premier tri : poste sans réalisation concrète")).toBeTruthy();
     expect(screen.getByText(fill(fr["card.score"], { n: 28 }))).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
     const rescues = screen.getAllByRole("button", { name: fr["screened.rescue"] });
-    expect(rescues).toHaveLength(4);
+    expect(rescues).toHaveLength(5);
 
     fireEvent.click(rescues[0]!);
 

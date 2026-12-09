@@ -1,10 +1,12 @@
 import json
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -17,11 +19,19 @@ from applai.agents import (
     FakeBackend,
     Usage,
 )
+from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, Offer, StateChange, Triage
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.review import View, cards
-from applai.triage import READ_FIELDS, TRIAGE_MODEL, TriageError, triage_offer, triage_spec
+from applai.triage import (
+    CARD_SCHEMA,
+    READ_FIELDS,
+    TRIAGE_MODEL,
+    TriageError,
+    triage_offer,
+    triage_spec,
+)
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 TITLE = "Data engineer"
@@ -49,8 +59,9 @@ CARD: dict[str, Any] = {
     "years_required": None,
     "contract": None,
     "seniority": None,
+    "hands_on": None,
 }
-NOT_STORED = ("fixed_term_months", "seniority", *READ_FIELDS)  # not in the card's table
+NOT_STORED = ("fixed_term_months", "seniority", "hands_on", *READ_FIELDS)  # not in the table
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -630,6 +641,108 @@ def test_a_seniority_outside_the_three_words_is_refused_and_a_retry_triages_the_
     assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     assert (_state(engine, offer_id), len(_triages(engine))) == ("triaged", 1)
+
+
+def test_the_card_and_the_prompt_define_whether_the_person_hired_builds(profile: Profile):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert CARD_SCHEMA["properties"]["hands_on"] == {"enum": [True, False, None]}
+    assert "hands_on" in CARD_SCHEMA["required"]
+    assert "- hands_on: true when building is a real part of the missions" in prompt
+    assert "code, agents, workflows, proofs of concept, prototypes that run" in prompt
+    assert "a mission of its own, not one line among ten" in prompt
+    assert "false when the person hired frames, prioritises and coordinates" in prompt
+    assert "Mock-ups and specs are not building" in prompt
+    assert "null when the description does not say" in prompt
+
+
+def _hands_on_only(tmp_path: Path) -> Profile:
+    """The demo profile, with triage.hands_on_only: true in its profile.yaml."""
+    data_dir = tmp_path / "data"
+    shutil.copytree(DEMO_DIR, data_dir)
+    path = data_dir / "profile.yaml"
+    text = path.read_text(encoding="utf-8")
+    years = "  max_years_required: 3\n"
+    assert years in text
+    path.write_text(text.replace(years, f"{years}  hands_on_only: true\n"), encoding="utf-8")
+    return load_profile(data_dir)
+
+
+@pytest.mark.parametrize(
+    ("hands_on", "state", "rule", "actor"),
+    [
+        (False, "screened_out", "hands_on", "watch"),
+        (True, "triaged", None, "triage"),
+        (None, "triaged", None, "triage"),
+    ],
+)
+def test_an_offer_that_only_manages_is_screened_out_for_a_hands_on_only_profile(
+    engine: Engine,
+    tmp_path: Path,
+    hands_on: bool | None,
+    state: str,
+    rule: str | None,
+    actor: str,
+):
+    offer_id = _triage(engine, _hands_on_only(tmp_path), CARD | {"hands_on": hands_on})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == (state, rule)
+    assert _changes(engine, offer_id) == [("described", state, actor)]
+    assert len(_triages(engine)) == 1  # kept, so the candidate who rescues it reads its card
+
+
+def test_an_offer_that_only_manages_passes_for_a_profile_without_hands_on_only(
+    engine: Engine, profile: Profile
+):
+    assert profile.triage.hands_on_only is False
+    offer_id = _triage(engine, profile, CARD | {"hands_on": False})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == ("triaged", None)
+
+
+def test_an_offer_set_aside_by_hands_on_shows_with_its_rule_and_can_be_rescued(
+    engine: Engine, tmp_path: Path
+):
+    offer_id = _triage(engine, _hands_on_only(tmp_path), CARD | {"hands_on": False})
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        [card] = client.get("/api/review", params={"view": "screened_out"}).json()
+        assert (card["id"], card["rule"], card["score"]) == (offer_id, "hands_on", CARD["score"])
+        decision = {"decision": "interested"}
+        assert client.post(f"/api/offers/{offer_id}/decision", json=decision).status_code == 201
+
+    assert ("screened_out", "accepted", "candidate") in _changes(engine, offer_id)
+    assert _state(engine, offer_id) == "accepted"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(AgentError("triage", FailureKind.API_ERROR), id="failed run"),
+        pytest.param(
+            _result({name: value for name, value in CARD.items() if name != "hands_on"}),
+            id="card without hands_on",
+        ),
+    ],
+)
+def test_a_failed_triage_sets_nothing_aside_and_a_retry_screens_the_offer(
+    engine: Engine, tmp_path: Path, failure: AgentResult | AgentError
+):
+    profile = _hands_on_only(tmp_path)
+    offer_id = _offer(engine)
+    backend = FakeBackend([failure, _result(CARD | {"hands_on": False})])
+
+    with pytest.raises(AgentError) as raised:
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _triages(engine)) == ("described", [])
+    assert [run.outcome for run in _runs(engine)] == [raised.value.kind]  # seen by the owner
+    triage_offer(AgentRunner(backend), engine, offer_id, profile)
+    assert (_read(engine, offer_id).screened_rule, len(_triages(engine))) == ("hands_on", 1)
+    assert _changes(engine, offer_id) == [("described", "screened_out", "watch")]
 
 
 @pytest.mark.usefixtures("logged_in_claude")
