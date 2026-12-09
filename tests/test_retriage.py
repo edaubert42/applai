@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx2
 import pytest
+import yaml
 from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -63,10 +64,14 @@ class Setup:
         self.http = httpx2.Client(transport=httpx2.MockTransport(serve))
 
     def answer(
-        self, *scores: int, contract: str | None = None, seniority: str | None = None
+        self,
+        *scores: int,
+        contract: str | None = None,
+        seniority: str | None = None,
+        hands_on: bool | None = None,
     ) -> None:
         usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300, cost_usd=0.004)
-        card = CARD | {"contract": contract, "seniority": seniority}
+        card = CARD | {"contract": contract, "seniority": seniority, "hands_on": hands_on}
         self.backend._results.extend(  # pyright: ignore[reportPrivateUsage]
             AgentResult(output=card | {"score": score}, usage=usage) for score in scores
         )
@@ -266,6 +271,22 @@ def test_a_triaged_offer_whose_new_text_seeks_a_confirmed_profile_is_screened_ou
 
     offer, triage = setup.stored(offer_id)
     assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "seniority", 77)
+
+
+def test_a_triaged_offer_whose_new_text_only_manages_is_screened_out_if_hands_on_only(
+    setup: Setup,
+):
+    path = setup.root / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile["triage"]["hands_on_only"] = True
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True), encoding="utf-8")
+    offer_id = setup.offer(_url("1"))
+    setup.answer(77, contract="cdi", hands_on=False)
+
+    setup.retriage(MISSING_CONTRACT)
+
+    offer, triage = setup.stored(offer_id)
+    assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "hands_on", 77)
 
 
 def test_a_failed_run_is_counted_with_its_error_the_next_is_triaged_and_a_rerun_is_safe(
