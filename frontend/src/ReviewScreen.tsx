@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Quota, type View } from "./api";
 import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
 import DeclinePanel from "./DeclinePanel";
-import { Header, Logo, OfferRow, ReviewCard, useQuotaText, useSourceName } from "./ReviewCard";
+import { CardBody, Decisions, Header, Logo, OfferRow, useQuotaText, useSourceName } from "./ReviewCard";
 import ScanBar from "./ScanBar";
 import { useSettings } from "./settings";
 
@@ -23,7 +23,8 @@ function asQuota(detail: unknown): Quota | null {
 
 /**
  * The To review screen: the scan, the three views, and the offers with their decisions.
- * To review lists its offers as rows and opens one card at a time; Later shows its cards.
+ * To review lists its offers as rows at the left and shows the selected offer's card in a panel at the right;
+ * Later shows its cards.
  * onScanEnded tells the page that a scan ended, so it asks for the services' state again.
  */
 export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void }) {
@@ -39,8 +40,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const [rereadFailed, setRereadFailed] = useState(false);
   const [declining, setDeclining] = useState<number | null>(null);
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
-  const [open, setOpen] = useState<number | null>(null); // the card open among the rows of To review
-  const refocus = useRef<number | null>(null); // the row to give the focus back to once its card closed
+  const [chosen, setChosen] = useState<number | null>(null); // the row picked among those of To review
   const deciding = useRef(false);
   const visible = useRef(new Map<number, number>()); // the share of each card on screen
 
@@ -77,35 +77,26 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }, [lists, view, sort, contract]);
   const decliningCard = shown.find((card) => card.id === declining);
   const asRows = view === "to_review";
-  const openCard = asRows ? shown.find((card) => card.id === open) : undefined;
+  // The selected offer: the one picked, the first when none is or the one picked left the list.
+  const selected = asRows ? (shown.find((card) => card.id === chosen) ?? shown[0]) : undefined;
 
-  function openOnly(id: number | null) {
-    setOpen(id);
+  function select(id: number | null) {
+    setChosen(id);
     setDeclining(null);
   }
 
-  function closeCard(card: Card) {
-    refocus.current = card.id;
-    openOnly(null);
-  }
-
+  // In Later the decline panel is far shorter than its card: show the top again. In the panel of To review the
+  // card is drawn afresh, its scroll at the top.
   useEffect(() => {
-    if (open === null && refocus.current !== null) {
-      document.querySelector<HTMLElement>(`[data-row-id="${refocus.current}"]`)?.focus();
-      refocus.current = null;
-    }
-  }, [open]);
-
-  // The decline panel is far shorter than its card, and the next card far taller: show the top again.
-  useEffect(() => {
-    const id = declining ?? open;
-    if (id !== null) document.getElementById(`offer-${id}`)?.scrollIntoView?.({ block: "start" });
-  }, [open, declining]);
+    if (!asRows && declining !== null) document.getElementById(`offer-${declining}`)?.scrollIntoView?.({ block: "start" });
+  }, [asRows, declining]);
 
   function moveBetweenRows(step: 1 | -1) {
-    const all = Array.from(document.querySelectorAll<HTMLElement>("[data-row-id]"));
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    all[Math.min(Math.max(at + step, 0), all.length - 1)]?.focus();
+    const at = shown.findIndex((card) => card.id === selected?.id);
+    const next = shown[Math.min(Math.max(at + step, 0), shown.length - 1)];
+    if (!next) return;
+    select(next.id);
+    document.querySelector<HTMLElement>(`[data-row-id="${next.id}"]`)?.focus();
   }
 
   // The card in view: the one most on screen, the first when none is known.
@@ -138,9 +129,9 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
     try {
       await api.decide(card.id, decision);
-      if (asRows && open === card.id) {
+      if (selected?.id === card.id) {
         const at = shown.indexOf(card);
-        openOnly((shown[at + 1] ?? shown[at - 1])?.id ?? null); // the next offer, or the one above the last
+        select((shown[at + 1] ?? shown[at - 1])?.id ?? null); // the next offer, or the one above the last
       }
       setLists((now) => {
         if (!now) return now;
@@ -184,71 +175,81 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (declining !== null || view === "screened_out" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (target && ["TEXTAREA", "INPUT", "SELECT"].includes(target.tagName)) return;
-      if (asRows && !openCard) {
-        if (event.key === "ArrowDown") moveBetweenRows(1);
-        else if (event.key === "ArrowUp") moveBetweenRows(-1);
+      if (asRows && event.key === "ArrowDown") moveBetweenRows(1);
+      else if (asRows && event.key === "ArrowUp") moveBetweenRows(-1);
+      else {
+        const card = selected ?? inView();
+        if (!card) return;
+        if (event.key === "ArrowRight") void decide(card, { decision: "interested" });
+        else if (event.key === "ArrowLeft") setDeclining(card.id);
         else return;
-        event.preventDefault();
-        return;
       }
-      if (openCard && event.key === "Escape") {
-        closeCard(openCard);
-        event.preventDefault();
-        return;
-      }
-      const card = openCard ?? inView();
-      if (!card) return;
-      if (event.key === "ArrowRight") void decide(card, { decision: "interested" });
-      else if (event.key === "ArrowLeft") setDeclining(card.id);
-      else if (event.key === "ArrowDown" && card.state !== "later") void decide(card, { decision: "later" });
-      else return;
       event.preventDefault();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
 
-  function fullCard(card: Card) {
+  /**
+   * An offer's card. In Later the cards follow one another; in To review the card is the panel at the right of the
+   * rows: its decisions stay at the bottom while the rest scrolls, and a new body starts at the top.
+   */
+  function fullCard(card: Card, panel = false) {
+    const declined = card.id === decliningCard?.id;
+    const body = declined ? (
+      <>
+        <Header card={card} compact />
+        <DeclinePanel
+          reasons={REASONS}
+          onCancel={() => setDeclining(null)}
+          onSave={(reasons, note) => void decide(card, { decision: "not_interested", reasons, ...(note ? { note } : {}) })}
+        />
+      </>
+    ) : (
+      <CardBody card={card} onReread={() => void reread(card)} />
+    );
+    const decisions = declined ? null : (
+      <Decisions
+        card={card}
+        accepted={card.state === "accepted" || acceptingId === card.id}
+        onInterested={() => void decide(card, { decision: "interested" })}
+        onFastApply={() => void decide(card, { decision: "fast_apply" })}
+        onNotInterested={() => setDeclining(card.id)}
+        onLater={() => void decide(card, { decision: "later" })}
+        onAlreadyApplied={() => void decide(card, { decision: "not_interested", reasons: ["already_applied"] })}
+      />
+    );
     return (
       <article
         key={card.id}
         id={`offer-${card.id}`}
         data-offer-id={card.id}
         aria-labelledby={`offer-${card.id}-title`}
-        className="scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
+        className={
+          panel
+            ? "sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col rounded-card border border-border bg-surface"
+            : "scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
+        }
       >
-        {card.id === decliningCard?.id ? (
+        {panel ? (
           <>
-            <Header card={card} compact />
-            <DeclinePanel
-              reasons={REASONS}
-              onCancel={() => setDeclining(null)}
-              onSave={(reasons, note) =>
-                void decide(card, { decision: "not_interested", reasons, ...(note ? { note } : {}) })
-              }
-            />
+            <div key={`${card.id}-${declined}`} className="space-y-5.5 overflow-y-auto p-7">
+              {body}
+            </div>
+            {decisions && <div className="border-t border-border p-4">{decisions}</div>}
           </>
         ) : (
-          <ReviewCard
-            card={card}
-            accepted={card.state === "accepted" || acceptingId === card.id}
-            onInterested={() => void decide(card, { decision: "interested" })}
-            onFastApply={() => void decide(card, { decision: "fast_apply" })}
-            onNotInterested={() => setDeclining(card.id)}
-            onLater={() => void decide(card, { decision: "later" })}
-            onAlreadyApplied={() =>
-              void decide(card, { decision: "not_interested", reasons: ["already_applied"] })
-            }
-            onReread={() => void reread(card)}
-            onClose={asRows ? () => closeCard(card) : undefined}
-          />
+          <>
+            {body}
+            {decisions}
+          </>
         )}
       </article>
     );
   }
 
   return (
-    <div className="mx-auto max-w-215 space-y-7">
+    <div className={`mx-auto space-y-7 ${asRows ? "max-w-350" : "max-w-215"}`}>
       <ScanBar onScanned={scanned} onAdded={reload} />
       {lists && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -261,7 +262,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                 aria-selected={name === view}
                 onClick={() => {
                   setView(name);
-                  openOnly(null);
+                  select(null);
                 }}
                 className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
                   name === view ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
@@ -282,7 +283,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
               choice={contract}
               onChoose={(type) => {
                 setContract(type);
-                openOnly(null);
+                select(null);
               }}
             />
             {view !== "screened_out" && (
@@ -313,24 +314,30 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
       ) : (
         <>
-          {lists && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
           {asRows ? (
-            <ul className="space-y-3">
-              {shown.map((card) => (
-                <li key={card.id}>
-                  {card.id === openCard?.id ? (
-                    fullCard(card)
-                  ) : (
-                    <OfferRow card={card} onOpen={() => openOnly(card.id)} />
-                  )}
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-col items-start gap-6 lg:flex-row">
+              <ul className="w-full shrink-0 space-y-3 lg:w-105">
+                {shown.map((card) => (
+                  <li key={card.id}>
+                    <OfferRow card={card} selected={card.id === selected?.id} onSelect={() => select(card.id)} />
+                  </li>
+                ))}
+              </ul>
+              {selected && fullCard(selected, true)}
+              {lists && !selected && (
+                <p className="w-full min-w-0 flex-1 rounded-card border border-border bg-surface p-7 text-center text-muted">
+                  {t("review.empty")}
+                </p>
+              )}
+            </div>
           ) : (
-            shown.map(fullCard)
+            <>
+              {lists && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
+              {shown.map((card) => fullCard(card))}
+            </>
           )}
           {shown.length > 0 && (
-            <p className="text-center text-sm text-muted">{t(asRows && !openCard ? "review.keys.rows" : "review.keys")}</p>
+            <p className="text-center text-sm text-muted">{t(asRows ? "review.keys.rows" : "review.keys")}</p>
           )}
         </>
       )}
