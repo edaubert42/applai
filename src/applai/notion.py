@@ -63,7 +63,9 @@ _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
 _JOBTEASER_OFFER = re.compile(
     r"/job-offers/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE
 )
-_LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())}
+_LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())} | {
+    ".ico": "image/vnd.microsoft.icon"  # Notion refuses image/x-icon
+}
 _LEGAL_SUFFIXES = frozenset({"sas", "sa", "sarl", "inc", "ltd", "gmbh"})
 _PAREN = re.compile(r"\(([^)]*)\)")
 _DOT_ABBREV = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
