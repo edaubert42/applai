@@ -38,7 +38,7 @@ _FILE_SCREENS = (
     ("SettingsScreen.tsx", "settings"), ("InsightsScreen.tsx", "insights"),
     ("TraceScreen.tsx", "trace"), ("ReviewScreen.tsx", "review"),
     ("CorrectScreen.tsx", "correct"), ("CvBlock.tsx", "correct"),
-    ("FinalValidationScreen.tsx", "validation"), ("SentApplication.tsx", "sent"),
+    ("FinalValidationScreen.tsx", "validation"), ("SentPanel.tsx", "sent"),
     ("GenerateScreen.tsx", "generate"),
 )  # fmt: skip
 VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
@@ -87,7 +87,7 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("heading", name="Points signalés par la Relecture").wait_for()
     elif screen == "sent":
         page.get_by_role("button", name=re.compile("Voir l.envoi")).first.click()
-        page.get_by_role("heading", name="Fichiers envoyés").wait_for()
+        page.get_by_role("tablist", name=re.compile("Contenu de l.envoi")).wait_for()
     elif screen == "review":
         page.get_by_role("button", name="À revoir").click()
         page.locator("[data-row-id]").first.or_(page.get_by_text("Aucune offre ici.")).wait_for()

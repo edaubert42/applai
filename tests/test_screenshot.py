@@ -105,9 +105,9 @@ def test_a_pr_without_a_filled_screen_gets_the_screen_of_its_changed_files():
         ("frontend/src/CorrectScreen.tsx\n", "correct"),
         ("frontend/src/CvBlock.tsx\n", "correct"),
         ("frontend/src/FinalValidationScreen.tsx\n", "validation"),
-        ("frontend/src/SentApplication.tsx\n", "sent"),
+        ("frontend/src/SentPanel.tsx\n", "sent"),
         # Several match: the first in the order of the list.
-        ("frontend/src/SentApplication.tsx\nfrontend/src/SettingsScreen.tsx\n", "settings"),
+        ("frontend/src/SentPanel.tsx\nfrontend/src/SettingsScreen.tsx\n", "settings"),
         ("frontend/src/CvBlock.tsx\nfrontend/src/TraceScreen.tsx\n", "trace"),
         ("src/applai/app.py\nREADME.md\n", "applications"),
         ("", "applications"),
@@ -150,11 +150,11 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     assert "sent" in screenshot.SCREENS
     assert "sent" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
     page = tmp_path / "page.html"
-    show = "document.body.insertAdjacentHTML('beforeend', '<h3>{}</h3>')"
+    show = "document.body.insertAdjacentHTML('beforeend', '<div role=tablist aria-label=&quot;{}&quot;><button role=tab>CV</button></div>')"
     page.write_text(
         "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
         "<h2>En cours · 1</h2>"
-        f'<button onclick="{show.format("Fichiers envoyés")}">Voir l&rsquo;envoi</button>'
+        f'<button onclick="{show.format("Contenu de l’envoi")}">Voir l&rsquo;envoi</button>'
         f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></body></html>',
         encoding="utf-8",
     )
@@ -163,7 +163,7 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     screenshot.capture_screen("sent", out, base=page.as_uri())
 
     assert _png_size(out.read_bytes())[0] == 1280
-    # Without a sent application the screen never reaches its heading: a failure, no PNG.
+    # Without a sent application the screen never reaches its tabs: a failure, no PNG.
     broken, none = tmp_path / "broken.html", tmp_path / "none.png"
     broken.write_text(page.read_text().replace("Voir l&rsquo;envoi", "Autre"), encoding="utf-8")
     with pytest.raises(screenshot.ScreenshotError, match="sent"):
