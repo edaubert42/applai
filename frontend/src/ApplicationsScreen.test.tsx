@@ -336,6 +336,20 @@ describe("the Applications dashboard", () => {
     expect(row.getByRole("button", { name: words["applications.form_url.save"] })).toBeTruthy();
   });
 
+  it("offers neither the paste box nor Retry on a created card taken over by hand", async () => {
+    // its reader failed before the take-over, and a generation failed since: the server's step_failed
+    const taken = aRow({
+      id: 7, offer_id: 7, state: "created", by_hand_at: "2026-12-09T09:30:00Z", form_url: "https://jobs.lever.co/brindille-logistique/chef-de-quai",
+      form_url_error: "form_not_allowed", form_agent_error: "form_agent_failed", draft_error: "agent drafting failed: timeout", cause: stepFailed,
+    });
+    await openScreen(applicationsRoutes({ in_progress: [taken] }), "fr");
+
+    const row = within(await screen.findByRole("listitem"));
+    expect(row.queryByLabelText(fr["applications.form_url.label"])).toBeNull();
+    expect(row.queryByRole("button", { name: fr["applications.retry"] })).toBeNull();
+    expect(row.getByText(fr["applications.method.by_hand"])).toBeTruthy();
+  });
+
   it("still offers to paste another URL on a created card whose form URL has no error", async () => {
     const waiting = aRow({ id: 7, offer_id: 7, state: "created", form_url: "https://jobs.lever.co/brindille-logistique/chef-de-quai" });
     await openScreen(applicationsRoutes({ in_progress: [waiting] }), "fr");
