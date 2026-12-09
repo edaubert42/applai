@@ -9,8 +9,10 @@ The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) run
 with Claude in Chrome's tools alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`,
 --tools "" kept), held to its one tab by the hook its settings file runs (applai.chrome). It is
 traced as run_agent is, and may wait CHROME_TIMEOUT_S: each call can wait for the send lock.
-Its readable directories, each an `--add-dir`, are the only ones outside its working directory
-whose files Claude in Chrome's file upload may read: those of the files it attaches.
+Claude in Chrome's file upload sends only files the session may read, and with --tools "" it
+may read none: given a working directory, the run gets the built-in Read tool alone
+(--tools "Read", never in --allowedTools) and works there, so it may read the files under it,
+those it attaches, and no other.
 
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
@@ -35,7 +37,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager, suppress
 from enum import StrEnum
 from pathlib import Path
@@ -167,7 +169,7 @@ class Backend(Protocol):
 @runtime_checkable
 class ChromeBackend(Protocol):
     def run_in_chrome(
-        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+        self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult: ...
 
 
@@ -250,21 +252,22 @@ class AgentRunner:
         spec: AgentSpec,
         settings: Path,
         *,
-        readable: Sequence[Path] = (),
+        cwd: Path | None = None,
         database: Engine | None = None,
         offer_id: int | None = None,
         application_id: int | None = None,
     ) -> AgentResult:
         """Run the agent with Claude in Chrome and the hook settings names (ADR 0011), recorded
-        as run_agent records it; it may read the files in the readable directories, absolute,
-        and none outside them. A backend that cannot raises an AgentError."""
-        if any(not directory.is_absolute() for directory in readable):
-            raise ValueError("a readable directory is given by its absolute path")
+        as run_agent records it. Given cwd, absolute, it works there and may read the files under
+        it, none elsewhere; without, it may read no file. A backend that cannot raises an
+        AgentError."""
+        if cwd is not None and not cwd.is_absolute():
+            raise ValueError("a working directory is given by its absolute path")
 
         def call() -> AgentResult:
             if not isinstance(self.backend, ChromeBackend):
                 raise AgentError(spec.name, FailureKind.NO_CHROME)
-            return self.backend.run_in_chrome(spec, settings, tuple(readable))
+            return self.backend.run_in_chrome(spec, settings, cwd)
 
         return self._traced(spec, call, database, offer_id, application_id)
 
@@ -389,14 +392,14 @@ class ClaudeCLI:
         self.executable = executable
         self.timeout_s, self.chrome_timeout_s = timeout_s, chrome_timeout_s
 
-    def command(self, spec: AgentSpec) -> list[str]:
+    def command(self, spec: AgentSpec, tools: Literal["", "Read"] = "") -> list[str]:
         return [
             self.executable,
             "-p",
             "--output-format",
             "json",
             "--tools",
-            "",
+            tools,
             "--system-prompt",
             spec.system_prompt,
             "--json-schema",
@@ -412,14 +415,15 @@ class ClaudeCLI:
         return self._call(spec, self.command(spec), self.timeout_s)
 
     def run_in_chrome(
-        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+        self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult:
-        """Claude in Chrome's tools alone, built-in ones still off, and the hook of settings; its
-        file upload may read the readable directories."""
-        added = [arg for directory in readable for arg in ("--add-dir", str(directory))]
-        chrome = [*added, "--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
+        """Claude in Chrome's tools alone and the hook of settings; given cwd, the built-in Read
+        tool too, never allowed without asking, and the run works there: its file upload may
+        read the files under cwd."""
+        command = self.command(spec, "" if cwd is None else "Read")
+        chrome = ["--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
         env = {name: v for name, v in os.environ.items() if name not in CHROME_DROPPED_ENV}
-        return self._call(spec, [*self.command(spec), *chrome], self.chrome_timeout_s, env)
+        return self._call(spec, [*command, *chrome], self.chrome_timeout_s, env, cwd)
 
     def _call(
         self,
@@ -427,11 +431,13 @@ class ClaudeCLI:
         command: list[str],
         timeout_s: float,
         env: dict[str, str] | None = None,  # None: the whole environment
+        cwd: Path | None = None,  # None: ApplAI's
     ) -> AgentResult:
         try:
             done = subprocess.run(
                 command,
                 env=env,
+                cwd=cwd,
                 input=spec.input,
                 capture_output=True,
                 text=True,
@@ -510,13 +516,13 @@ class FakeBackend:
         self.started = threading.Event()
         self.specs: list[AgentSpec] = []
         self.settings: list[Path] = []  # those of the runs in Chrome
-        self.readable: list[tuple[Path, ...]] = []  # likewise, the directories each may read
+        self.cwd: list[Path | None] = []  # likewise, the working directory of each
 
     def run_in_chrome(
-        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+        self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult:
         self.settings.append(settings)
-        self.readable.append(tuple(readable))
+        self.cwd.append(cwd)
         return self.run(spec)
 
     def run(self, spec: AgentSpec) -> AgentResult:
@@ -594,7 +600,7 @@ class ReplayBackend:
         return recorded
 
     def run_in_chrome(
-        self, spec: AgentSpec, settings: Path, readable: Sequence[Path] = ()
+        self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult:
         """The demo replays no run in Chrome."""
         raise AgentError(spec.name, FailureKind.NO_RECORDING)

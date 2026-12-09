@@ -5,8 +5,9 @@ The extension fills no form: once one is planned (applai.filling), each ask of t
 for the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
 for final validation, runs included (applai.settings, applai.browser). With
-the hook of applai.chrome and copies of the files the plan attaches, in the one directory the
-CLI lets Claude in Chrome's file upload read (--add-dir), the agent opens a new tab
+the hook of applai.chrome and copies of the files the plan attaches, under the CLI's working
+directory, which holds them alone (its Read tool lets Claude in Chrome's file upload read
+them), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
 the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
 final validation; the send path is unchanged.
@@ -40,7 +41,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.browser import MAX_TEXT, form_filled
 from applai.capture import MAX_FIELDS, MAX_LABEL
-from applai.chrome import STATE, UPLOADS, hook_settings
+from applai.chrome import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.filling import FillingError, choice_fields, file_path, offer_known, picks, with_saved
 from applai.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.models import AgentRun, Application, Offer
@@ -162,12 +163,12 @@ def _fill(
                 directory, form_url, offer_url, application_id, address,
                 list(uploads.values()), copilot_tab_id=copilot_tab,
             )  # fmt: skip
-            copies = directory.absolute() / UPLOADS  # the CLI may read them, and nothing else
-            paths = {slot: str(copies / n) for slot, (_, n) in uploads.items()}
+            workdir = directory.absolute() / WORKDIR  # the CLI may read them, and nothing else
+            paths = {slot: str(workdir / UPLOADS / n) for slot, (_, n) in uploads.items()}
             sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
-            result = runner.run_in_chrome(spec, settings, readable=[copies] if uploads else [],
+            result = runner.run_in_chrome(spec, settings, cwd=workdir if uploads else None,
                                           database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
             tab = json.loads((directory / STATE).read_text())["tab"]

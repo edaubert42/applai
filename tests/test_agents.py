@@ -57,7 +57,8 @@ from pathlib import Path
 
 here = Path(__file__).parent
 scenario = json.loads((here / "scenario.json").read_text())
-call = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "env": dict(os.environ)}
+call = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "env": dict(os.environ),
+        "cwd": os.getcwd()}
 (here / "calls").mkdir(exist_ok=True)
 (here / "calls" / f"{os.getpid()}.json").write_text(json.dumps(call))
 if scenario.get("hold"):
@@ -363,8 +364,9 @@ def test_an_agent_in_chrome_gets_claude_in_chrome_s_tools_alone_with_the_hook_an
     argv: list[str] = call["argv"]
     assert argv == [*ClaudeCLI(str(cli.executable)).command(SPEC)[1:], "--chrome", "--settings",
                     str(settings), "--allowedTools", "mcp__claude-in-chrome__*"]  # fmt: skip
-    assert argv[argv.index("--tools") + 1] == ""  # no built-in tool
+    assert argv[argv.index("--tools") + 1] == ""  # no built-in tool: it may read no file
     assert "--strict-mcp-config" in argv and "--mcp-config" not in argv
+    assert "--add-dir" not in argv and call["cwd"] == os.getcwd()  # no directory of its own
     assert call["stdin"] == SPEC.input
     assert result.output == OUTPUT
     [run] = trace(engine, offer_id).runs
@@ -373,22 +375,26 @@ def test_an_agent_in_chrome_gets_claude_in_chrome_s_tools_alone_with_the_hook_an
     assert (run.duration_ms, run.cost_usd) == (2345, 0.0123)
 
 
-def test_an_agent_in_chrome_may_read_the_directories_it_is_given_and_no_other(
+def test_an_agent_in_chrome_given_a_working_directory_runs_there_with_the_read_tool_alone(
     cli: FakeCLI, tmp_path: Path
 ):
-    settings, uploads = tmp_path / "run" / "chrome-settings.json", tmp_path / "run" / "uploads"
+    settings, cwd = tmp_path / "run" / "chrome-settings.json", tmp_path / "run" / "cwd"
+    cwd.mkdir(parents=True)
 
-    _runner(cli).run_in_chrome(SPEC, settings, readable=[uploads])
-    with pytest.raises(ValueError, match="absolute"):  # never read as another option
-        _runner(cli).run_in_chrome(SPEC, settings, readable=[Path("uploads")])
+    _runner(cli).run_in_chrome(SPEC, settings, cwd=cwd)
+    with pytest.raises(ValueError, match="absolute"):
+        _runner(cli).run_in_chrome(SPEC, settings, cwd=Path("cwd"))
 
     [call] = cli.calls()
     argv: list[str] = call["argv"]
-    assert argv == [*ClaudeCLI(str(cli.executable)).command(SPEC)[1:], "--add-dir", str(uploads),
-                    "--chrome", "--settings", str(settings), "--allowedTools",
-                    "mcp__claude-in-chrome__*"]  # fmt: skip
-    assert argv.count("--add-dir") == 1
-    assert argv[argv.index("--tools") + 1] == ""  # still no built-in tool
+    plain = ClaudeCLI(str(cli.executable)).command(SPEC)[1:]
+    # Claude in Chrome's file upload sends only the files the session may read: with Read, those
+    # under its working directory. Read is never allowed without asking, so nothing else.
+    assert argv == [*plain[: plain.index("--tools") + 1], "Read",
+                    *plain[plain.index("--tools") + 2:], "--chrome", "--settings",
+                    str(settings), "--allowedTools", "mcp__claude-in-chrome__*"]  # fmt: skip
+    assert "--add-dir" not in argv
+    assert Path(call["cwd"]) == cwd
 
 
 def test_an_agent_in_chrome_waits_up_to_900_s_and_a_longer_run_is_a_traced_timeout(
@@ -460,7 +466,7 @@ def test_the_fake_backend_runs_in_chrome_and_a_replay_or_another_backend_cannot(
     backend = FakeBackend([_result()])
 
     assert AgentRunner(backend).run_in_chrome(SPEC, settings) == _result()
-    assert (backend.specs, backend.settings, backend.readable) == ([SPEC], [settings], [()])
+    assert (backend.specs, backend.settings, backend.cwd) == ([SPEC], [settings], [None])
     for other, kind in ((ReplayBackend({}), "no_recording"), (_NoChrome(), "no_chrome")):
         with pytest.raises(AgentError) as caught:
             AgentRunner(other).run_in_chrome(SPEC, settings)
