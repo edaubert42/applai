@@ -8,9 +8,9 @@ import { serviceName } from "./service-state";
 import { useSettings } from "./settings";
 
 const MARKS = {
-  "+": { text: "text-plus", frame: "border-plus-border" },
-  "−": { text: "text-minus", frame: "border-minus-border" },
-  "?": { text: "text-unknown", frame: "border-unknown-border" },
+  "+": { text: "text-plus" },
+  "−": { text: "text-minus" },
+  "?": { text: "text-unknown" },
 } as const;
 
 const SIGN = { plus: "+ ", minus: "− " };
@@ -81,12 +81,50 @@ function Points({ points }: { points: Point[] }) {
   );
 }
 
+// The key facts, always in this order, each with its icon (Lucide's, ISC): where, how, which contract, what experience, how much.
+const TAG_ICONS = [
+  ["location", <><path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></>],
+  ["work_mode", <><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4" /></>],
+  ["contract", <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8" /></>],
+  ["experience", <><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" /></>],
+  ["salary", <><rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></>],
+] as const;
+// A fact's chip: tinted green when it fits the targets, red when it does not, plain when the offer leaves it open.
+const FACT_TONES = {
+  "+": { chip: "border-plus-border bg-plus-bg text-plus", word: "card.fact.plus" },
+  "−": { chip: "border-minus-border bg-minus-bg text-minus", word: "card.fact.minus" },
+  "?": { chip: "border-border bg-raised text-text", word: "card.fact.unknown" },
+} as const;
+// shortcut: cards triaged before the agent left silent tags out still say « Non précisé »; drop once none is left.
+const SILENT = /^non (précis|indiqu|communiqu|renseign)/i;
+
 function Block({ title, tone, children }: { title: ReactNode; tone: string; children: ReactNode }) {
   return (
-    <section className={`flex-1 basis-70 min-w-0 rounded-block border p-5 ${tone}`}>
+    <section className={`min-w-0 rounded-block border p-5 ${tone}`}>
       <h3 className="mb-3 font-semibold">{title}</h3>
       {children}
     </section>
+  );
+}
+
+// From the best score to the lowest, solid like the primary pill, white text readable in both themes:
+// blue from 75, green from 65, amber from 55, grey below.
+const SCORE_TONES = [
+  [75, "bg-primary"],
+  [65, "bg-[#188038]"],
+  [55, "bg-[#B06000]"],
+  [0, "bg-[#5F6368]"],
+] as const;
+
+/** The score in a pill coloured by its level, the number only; « Score 87 » for screen readers. */
+function ScorePill({ score }: { score: number }) {
+  const { t } = useSettings();
+  const tone = SCORE_TONES.find(([from]) => score >= from)![1];
+  return (
+    <span data-score className={`shrink-0 rounded-pill px-3.5 py-1 font-semibold text-on-primary tabular-nums ${tone}`}>
+      <span aria-hidden="true">{score}</span>
+      <span className="sr-only">{t("card.score", { n: score })}</span>
+    </span>
   );
 }
 
@@ -122,13 +160,7 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
             )}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {card.score !== null && (
-            <span className="rounded-pill bg-primary px-4 py-1 font-semibold text-on-primary">
-              {t("card.score", { n: card.score })}
-            </span>
-          )}
-        </div>
+        {card.score !== null && <ScorePill score={card.score} />}
       </div>
       {card.earlier_application && (
         <p className="mt-4 rounded-2xl border border-unknown-border bg-background px-4 py-2 text-sm font-semibold text-unknown [overflow-wrap:anywhere]">
@@ -146,16 +178,21 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
         </p>
       )}
       {!compact && card.tags && (
-        <ul className="mt-4 flex flex-wrap gap-2">
-          {Object.values(card.tags).map((tag) => (
-            <li
-              key={tag.text}
-              className={`flex gap-1.5 rounded-pill border bg-background px-3 py-1 text-sm ${MARKS[tag.verdict].frame}`}
-            >
-              <Mark verdict={tag.verdict} />
-              <span>{tag.text}</span>
-            </li>
-          ))}
+        <ul className="mt-4 flex flex-wrap gap-2 text-sm">
+          {TAG_ICONS.flatMap(([key, icon]) => {
+            const tag = card.tags?.[key];
+            if (!tag || SILENT.test(tag.text)) return [];
+            const tone = FACT_TONES[tag.verdict];
+            return [
+              <li key={key} data-tag={key} className={`inline-flex items-center gap-1.5 rounded-pill border px-3 py-1 font-medium ${tone.chip}`}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0">
+                  {icon}
+                </svg>
+                {tag.text}
+                <span className="sr-only">{t(tone.word)}</span>
+              </li>,
+            ];
+          })}
         </ul>
       )}
       {!compact && (
@@ -175,7 +212,7 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
 
 /** An offer as a compact row: the logo, the title with its source logo and age, the company with its contract type, and the score. */
 export function OfferRow({ card, selected, onSelect }: { card: Card; selected: boolean; onSelect: () => void }) {
-  const { t, lookup, formatAgo } = useSettings();
+  const { lookup, formatAgo } = useSettings();
   const contract = card.contract_type && lookup(`contract.${card.contract_type}`);
   return (
     <button
@@ -183,12 +220,12 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
       data-row-id={card.id}
       aria-current={selected ? "true" : undefined}
       onClick={onSelect}
-      className={`flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-block bg-surface p-4 text-left hover:bg-raised ${focus} ${
+      className={`flex min-h-11 w-full items-center gap-4 rounded-block bg-surface p-4 text-left hover:bg-raised ${focus} ${
         selected ? "ring-2 ring-link" : ""
       }`}
     >
       <Logo card={card} className="size-10 shrink-0 rounded-xl" />
-      <span className="min-w-0 flex-1 basis-60">
+      <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="font-semibold [overflow-wrap:anywhere]">{card.title}</span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted">
@@ -207,18 +244,14 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
           )}
         </span>
       </span>
-      {card.score !== null && (
-        <span className="rounded-pill bg-primary px-4 py-1 font-semibold text-on-primary">
-          {t("card.score", { n: card.score })}
-        </span>
-      )}
+      {card.score !== null && <ScorePill score={card.score} />}
     </button>
   );
 }
 
 const button = `min-h-13 flex-1 cursor-pointer rounded-pill px-6 font-semibold ${focus}`;
 
-/** An offer's card without its decisions: the header, the read again line, about, missions, pros and cons. */
+/** An offer's card without its decisions: the header, the read again line, pros and cons, then about and missions folded. */
 export function CardBody({ card, onReread }: { card: Card; onReread: () => void }) {
   const { t, lookup } = useSettings();
   return (
@@ -235,23 +268,7 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
           {card.reread_error && <span role="alert" className="text-minus">{t("card.rereadError", { reason: serverMessage(card.reread_error, lookup) })}</span>}
         </div>
       )}
-      {card.about && (
-        <div>
-          <h3 className={label}>{t("card.about")}</h3>
-          <p>{card.about}</p>
-        </div>
-      )}
-      {card.mission && (
-        <div>
-          <h3 className={label}>{t("card.mission")}</h3>
-          <ul className="list-disc space-y-1 pl-5">
-            {card.mission.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-col gap-4">
         <Block
           title={
             <span className="text-plus">
@@ -275,6 +292,36 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
           {card.cons && <Points points={card.cons} />}
         </Block>
       </div>
+      {(card.about || card.mission) && (
+        <details className="group">
+          <summary
+            className={`inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-pill border border-border px-4 font-semibold text-link hover:border-link [&::-webkit-details-marker]:hidden ${focus}`}
+          >
+            {t("card.readOffer")}
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 transition-transform group-open:rotate-180">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
+          <div className="mt-3 space-y-5.5">
+          {card.about && (
+            <div>
+              <h3 className={label}>{t("card.about")}</h3>
+              <p>{card.about}</p>
+            </div>
+          )}
+          {card.mission && (
+            <div>
+              <h3 className={label}>{t("card.mission")}</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {card.mission.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          </div>
+        </details>
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Quota, type View } from "./api";
-import ContractFilter, { matches, useContractChoice } from "./ContractFilter";
+import ContractFilter, { Picker, matches, useContractChoice } from "./ContractFilter";
 import DeclinePanel from "./DeclinePanel";
 import { CardBody, Decisions, Header, Logo, OfferRow, useQuotaText, useSourceName } from "./ReviewCard";
 import ScanBar from "./ScanBar";
@@ -12,6 +12,20 @@ const SORTS: readonly Sort[] = ["date", "score"];
 
 const focus = "focus-visible:outline-2 focus-visible:outline-link";
 const REREAD_POLL_MS = 5000;
+const WIDE = "(min-width: 64rem)"; // Tailwind's lg: the panel stands beside the rows from there on
+
+/** Whether the window is wide enough for the panel beside the rows. */
+function useWide() {
+  const [wide, setWide] = useState(() => typeof matchMedia === "undefined" || matchMedia(WIDE).matches);
+  useEffect(() => {
+    if (typeof matchMedia === "undefined") return;
+    const query = matchMedia(WIDE);
+    const changed = () => setWide(query.matches);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
+  return wide;
+}
 
 /** The quota a 409 carries as its detail, when it is one. */
 function asQuota(detail: unknown): Quota | null {
@@ -77,8 +91,14 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }, [lists, view, sort, contract]);
   const decliningCard = shown.find((card) => card.id === declining);
   const asRows = view === "to_review";
+  const wide = useWide();
   // The selected offer: the one picked, the first when none is or the one picked left the list.
   const selected = asRows ? (shown.find((card) => card.id === chosen) ?? shown[0]) : undefined;
+
+  // On a narrow window the card opens under its row, and the card above may have just closed: bring the row back up.
+  useEffect(() => {
+    if (!wide && chosen !== null) document.querySelector(`[data-row-id="${chosen}"]`)?.scrollIntoView?.({ block: "start" });
+  }, [wide, chosen]);
 
   function select(id: number | null) {
     setChosen(id);
@@ -227,13 +247,16 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         aria-labelledby={`offer-${card.id}-title`}
         className={
           panel
-            ? "sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col rounded-card border border-border bg-surface"
+            ? "sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface"
             : "scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
         }
       >
         {panel ? (
           <>
-            <div key={`${card.id}-${declined}`} className="space-y-5.5 overflow-y-auto p-7">
+            <div
+              key={`${card.id}-${declined}`}
+              className="space-y-5.5 overflow-y-auto p-7 [scrollbar-color:var(--ui-border)_transparent] [scrollbar-width:thin]"
+            >
               {body}
             </div>
             {decisions && <div className="border-t border-border p-4">{decisions}</div>}
@@ -249,7 +272,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }
 
   return (
-    <div className={`mx-auto space-y-7 ${asRows ? "max-w-350" : "max-w-215"}`}>
+    <div data-wide={asRows || undefined} className={`mx-auto space-y-7 ${asRows ? "max-w-350" : "max-w-215"}`}>
       <ScanBar onScanned={scanned} onAdded={reload} />
       {lists && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -273,11 +296,6 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {view !== "screened_out" && (
-              <p className="text-muted">
-                {t(shown.length === 1 ? "review.summary.one" : "review.summary.other", { n: shown.length })}
-              </p>
-            )}
             <ContractFilter
               items={lists[view]}
               choice={contract}
@@ -287,21 +305,13 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
               }}
             />
             {view !== "screened_out" && (
-              <div role="group" aria-label={t("review.sort.label")} className="flex gap-1 rounded-pill bg-surface p-1">
-                {SORTS.map((by) => (
-                  <button
-                    key={by}
-                    type="button"
-                    aria-pressed={by === sort}
-                    onClick={() => setSort(by)}
-                    className={`min-h-11 cursor-pointer rounded-pill px-4 font-medium ${focus} ${
-                      by === sort ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
-                    }`}
-                  >
-                    {t(`review.sort.${by}`)}
-                  </button>
-                ))}
-              </div>
+              <Picker
+                label={t("review.sort.short")}
+                name={t("review.sort.label")}
+                value={sort}
+                onChoose={setSort}
+                options={SORTS.map((by) => ({ value: by, text: t(`review.sort.${by}`) }))}
+              />
             )}
           </div>
         </div>
@@ -320,10 +330,11 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                 {shown.map((card) => (
                   <li key={card.id}>
                     <OfferRow card={card} selected={card.id === selected?.id} onSelect={() => select(card.id)} />
+                    {!wide && card.id === selected?.id && <div className="mt-3">{fullCard(card)}</div>}
                   </li>
                 ))}
               </ul>
-              {selected && fullCard(selected, true)}
+              {wide && selected && fullCard(selected, true)}
               {lists && !selected && (
                 <p className="w-full min-w-0 flex-1 rounded-card border border-border bg-surface p-7 text-center text-muted">
                   {t("review.empty")}

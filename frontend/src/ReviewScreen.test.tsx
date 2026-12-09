@@ -29,8 +29,8 @@ async function openScreen(
     "POST /api/scan": {},
   });
   render(<App />);
-  const first = await screen.findByRole("button", { name: /Ingénieur logiciel|Offre 1(?!\d)/ });
-  if (opened) fireEvent.click(first);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  if (opened) fireEvent.click(screen.getByRole("button", { name: /Ingénieur logiciel|Offre 1(?!\d)/ }));
   return calls;
 }
 
@@ -40,6 +40,7 @@ const manyOffers = (n: number) =>
   );
 const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-row-id]"));
 const rowOf = (title: RegExp | string) => screen.getByRole("button", { name: title });
+const menuName = (label: string) => new RegExp(`^${label} \\(`);
 const selectedRow = () => rows().filter((row) => row.getAttribute("aria-current") === "true");
 
 function decisions(calls: { method: string; path: string; body: unknown }[]) {
@@ -91,9 +92,10 @@ describe("a card", () => {
 
     expect(card.getByText("Acme Robotics")).toBeTruthy();
     expect(card.getByText(fill(words["card.score"], { n: 87 }))).toBeTruthy();
-    for (const tag of ["Paris 11e", "Hybride", "CDI", "3 ans et plus", "Non indiqué"]) {
+    for (const tag of ["Paris 11e", "Hybride", "CDI", "3 ans et plus"]) {
       expect(card.getByText(tag)).toBeTruthy();
     }
+    expect(card.queryByText("Non indiqué")).toBeNull();
     expect(card.getByText("Acme Robotics fabrique des robots de cuisine.")).toBeTruthy();
     expect(card.getByText(words["card.about"])).toBeTruthy();
     expect(card.getByText(words["card.mission"])).toBeTruthy();
@@ -172,14 +174,54 @@ describe("a card", () => {
     expect(screen.getByText(fr["card.rereadRefused"])).toBeTruthy();
   });
 
-  it("stacks Pour and Contre on a phone: they wrap, and nothing is wider than the screen", async () => {
+  it("puts Pour over the whole width and Contre under it, and nothing is wider than the screen", async () => {
     await openScreen();
-    const pour = screen.getAllByText(fr["card.pros"])[0]?.closest("section");
-    const contre = screen.getAllByText(fr["card.cons"])[0]?.closest("section");
+    const pour = screen.getAllByText(fr["card.pros"])[0]!.closest("section")!;
+    const contre = screen.getAllByText(fr["card.cons"])[0]!.closest("section")!;
 
-    for (const block of [pour, contre]) expect(block?.className).toMatch(/basis-70\b.*min-w-0/);
-    expect(pour?.parentElement?.className).toMatch(/\bflex-wrap\b/);
+    expect(pour.parentElement).toBe(contre.parentElement);
+    expect(pour.parentElement?.className).toMatch(/\bflex-col\b/);
+    expect(pour.compareDocumentPosition(contre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("main").className).toMatch(/\bmin-w-0\b|\boverflow-x-clip\b/);
+  });
+
+  it("shows the key facts in a fixed order, each with its icon, whatever order they come in", async () => {
+    const tags = {
+      salary: { text: "45 000 € par an", verdict: "+" as const },
+      contract: { text: "CDI", verdict: "+" as const },
+      location: { text: "Lyon", verdict: "+" as const },
+      experience: { text: "2 ans", verdict: "+" as const },
+      work_mode: { text: "Hybride", verdict: "?" as const },
+    };
+    await openScreen(reviewRoutes({ to_review: [aCard({ tags }), bob] }), false);
+    const facts = Array.from(screen.getByRole("article").querySelectorAll("[data-tag]"));
+
+    expect(facts.map((fact) => fact.getAttribute("data-tag"))).toEqual(["location", "work_mode", "contract", "experience", "salary"]);
+    expect(facts.map((fact) => fact.textContent)).toEqual([
+      `Lyon${fr["card.fact.plus"]}`,
+      `Hybride${fr["card.fact.unknown"]}`,
+      `CDI${fr["card.fact.plus"]}`,
+      `2 ans${fr["card.fact.plus"]}`,
+      `45 000 € par an${fr["card.fact.plus"]}`,
+    ]);
+    for (const fact of facts) expect(fact.querySelector("svg[aria-hidden]")).toBeTruthy();
+    expect(facts[0]!.className).toMatch(/\bbg-plus-bg\b/);
+    expect(facts[1]!.className).toMatch(/\bbg-raised\b/);
+  });
+
+  it("leaves out a key fact the offer does not give", async () => {
+    const tags = {
+      location: { text: "Lyon", verdict: "+" as const },
+      contract: { text: "Non précisé (temps plein)", verdict: "?" as const },
+      experience: { text: "Non précisée", verdict: "?" as const },
+      salary: { text: "Non indiqué", verdict: "?" as const },
+      work_mode: { text: "Télétravail", verdict: "−" as const },
+    };
+    await openScreen(reviewRoutes({ to_review: [aCard({ tags }), bob] }), false);
+    const facts = Array.from(screen.getByRole("article").querySelectorAll("[data-tag]"));
+
+    expect(facts.map((fact) => fact.getAttribute("data-tag"))).toEqual(["location", "work_mode"]);
+    expect(facts[1]!.className).toMatch(/\bbg-minus-bg\b/);
   });
 
   it("keeps the decision buttons at the bottom of the panel, outside the part of the card that scrolls", async () => {
@@ -227,6 +269,80 @@ describe("the list of offers", () => {
     expect(selectedRow()).toEqual([rowOf(/Développeuse web/)]);
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
+  });
+
+  it("on a narrow window, opens the offer right under its row and scrolls that row to the top", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const scrolled: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("data-row-id"));
+    };
+    try {
+      await openScreen(reviewRoutes({ to_review: [aCard(), bob, ...manyOffers(4).map((c) => ({ ...c, id: c.id + 10 }))] }), false);
+      scrolled.length = 0;
+
+      fireEvent.click(rowOf(/Développeuse web/));
+
+      const card = screen.getByRole("article", { name: /Développeuse web/ });
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+      expect(rowOf(/Développeuse web/).closest("li")?.contains(card)).toBe(true);
+      expect(scrolled).toEqual(["2"]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("lets the page take its wide width while To review shows rows and a panel", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
+
+    expect(document.querySelector("[data-wide]")?.className).toMatch(/\bmax-w-350\b/);
+    expect(screen.getByRole("main").className).toMatch(/has-\[\[data-wide\]\]:max-w-350/);
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 0 }) }));
+    expect(document.querySelector("[data-wide]")).toBeNull();
+  });
+
+  it("shows the score as its number alone, in a pill coloured from blue for the best to grey for the lowest", async () => {
+    const offers = [
+      aCard({ id: 1, title: "Excellente", company: "Acme", logo: null, score: 75 }),
+      aCard({ id: 2, title: "Bonne", company: "Globex", logo: null, score: 74 }),
+      aCard({ id: 3, title: "Moyenne", company: "Initech", logo: null, score: 55 }),
+      aCard({ id: 4, title: "Faible", company: "Umbrella", logo: null, score: 54 }),
+    ];
+    await openScreen(reviewRoutes({ to_review: offers }), false);
+    const pill = (title: RegExp) => rowOf(title).querySelector<HTMLElement>("[data-score]")!;
+
+    expect(pill(/Excellente/).className).toMatch(/\bbg-primary\b/);
+    expect(pill(/Bonne/).className).toMatch(/bg-\[#188038\]/);
+    expect(pill(/Moyenne/).className).toMatch(/bg-\[#B06000\]/);
+    expect(pill(/Faible/).className).toMatch(/bg-\[#5F6368\]/);
+    expect(pill(/Excellente/).querySelector("[aria-hidden]")?.textContent).toBe("75");
+    expect(within(pill(/Excellente/)).getByText(fill(fr["card.score"], { n: 75 }))).toBeTruthy();
+    expect(within(screen.getByRole("article")).getByText(fill(fr["card.score"], { n: 75 }))).toBeTruthy();
+  });
+
+  it("folds the offer's text behind a « Lire l’offre » button with a chevron, not the browser's triangle", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
+    const summary = within(screen.getByRole("article")).getByText(fr["card.readOffer"]).closest("summary")!;
+
+    expect(summary.className).toMatch(/\blist-none\b/);
+    expect(summary.querySelector("svg")).toBeTruthy();
+  });
+
+  it("shows Pour and Contre before the offer's text, which stays folded under « Lire l’offre »", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
+    const card = screen.getByRole("article");
+    const pros = within(card).getByText(fr["card.pros"]);
+    const folded = within(card).getByText(fr["card.readOffer"]).closest("details");
+
+    expect(folded?.open).toBe(false);
+    expect(folded?.contains(within(card).getByText("Acme Robotics fabrique des robots de cuisine."))).toBe(true);
+    expect(folded?.contains(within(card).getByText("Écrire le service de commandes"))).toBe(true);
+    expect(pros.compareDocumentPosition(folded!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("puts the rows in a column at the left of the panel", async () => {
@@ -328,38 +444,43 @@ describe("the list of offers", () => {
     expect(within(rowOf(/Ingénieur logiciel/)).getByText(expected)).toBeTruthy();
   });
 
-  it("sorts by newest date by default and switches to score first when Par score is chosen", async () => {
+  it("sorts by newest date by default and switches to score first when Score is chosen in the sort menu", async () => {
     const olderBest = aCard({ id: 1, title: "Ingénieur logiciel", score: 92, seen_at: "2026-11-20T09:00:00Z" });
     const newerLower = aCard({ id: 2, title: "Développeuse web", score: 65, seen_at: "2026-11-24T12:00:00Z" });
     const middle = aCard({ id: 3, title: "Data engineer", score: 80, seen_at: "2026-11-22T15:00:00Z" });
     await openScreen(reviewRoutes({ to_review: [olderBest, middle, newerLower] }), false);
 
-    const byScore = screen.getByRole("button", { name: fr["review.sort.score"] });
-    const byDate = screen.getByRole("button", { name: fr["review.sort.date"] });
+    const sortMenu = () => screen.getByRole("button", { name: menuName(fr["review.sort.label"]) });
     const byNewest = [
       expect.stringContaining("Développeuse web"),
       expect.stringContaining("Data engineer"),
       expect.stringContaining("Ingénieur logiciel"),
     ];
-    expect(byDate.getAttribute("aria-pressed")).toBe("true");
-    expect(byScore.getAttribute("aria-pressed")).toBe("false");
-    expect(rows().map((row) => row.textContent)).toEqual(byNewest);
-
-    fireEvent.click(byScore);
-
-    expect(byScore.getAttribute("aria-pressed")).toBe("true");
-    expect(byDate.getAttribute("aria-pressed")).toBe("false");
-    expect(rows().map((row) => row.textContent)).toEqual([
+    const byScore = [
       expect.stringContaining("Ingénieur logiciel"),
       expect.stringContaining("Data engineer"),
       expect.stringContaining("Développeuse web"),
+    ];
+    expect(sortMenu().textContent).toBe(fr["review.sort.date"]);
+    expect(rows().map((row) => row.textContent)).toEqual(byNewest);
+    fireEvent.click(sortMenu());
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      fr["review.sort.date"],
+      fr["review.sort.score"],
     ]);
 
-    fireEvent.click(byDate);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.score"] }));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(sortMenu().textContent).toBe(fr["review.sort.score"]);
+    expect(rows().map((row) => row.textContent)).toEqual(byScore);
+
+    fireEvent.click(sortMenu());
+    fireEvent.click(screen.getByRole("menuitemradio", { name: fr["review.sort.date"] }));
     expect(rows().map((row) => row.textContent)).toEqual(byNewest);
 
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 0 }) }));
-    expect(screen.queryByRole("group", { name: fr["review.sort.label"] })).toBeNull();
+    expect(screen.queryByRole("button", { name: menuName(fr["review.sort.label"]) })).toBeNull();
   });
 
   it("opens the next offer in date order when deciding while sorted by date, and labels the sort in English", async () => {
@@ -369,7 +490,8 @@ describe("the list of offers", () => {
     const middle = aCard({ id: 3, title: "Data engineer", score: 80, seen_at: "2026-11-22T15:00:00Z" });
     await openScreen(reviewRoutes({ to_review: [olderBest, middle, newerLower] }), false);
 
-    fireEvent.click(screen.getByRole("button", { name: en["review.sort.date"] }));
+    fireEvent.click(screen.getByRole("button", { name: menuName(en["review.sort.label"]) }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: en["review.sort.date"] }));
     fireEvent.click(rowOf(/Développeuse web/));
     fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: en["card.later"] }));
 
@@ -874,42 +996,47 @@ describe("the contract filter", () => {
   });
   const routes = () =>
     reviewRoutes({ to_review: [cdi, cdd, stage, unknown], later: [laterCdi], screened_out: [screened] });
-  const filter = (words: typeof fr) => screen.getByRole("group", { name: words["review.contract.label"] });
-  const choice = (name: string) => within(filter(fr)).getByRole("button", { name });
+  const filter = (words: typeof fr) => screen.getByRole("button", { name: menuName(words["review.contract.label"]) });
+  const pick = (name: string) => {
+    fireEvent.click(filter(fr));
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+  };
   const titles = () => rows().map((row) => row.textContent ?? "");
 
   it.each([
     ["fr", fr, ["Tous (4)", "CDI (1)", "CDD (1)", "Stage (1)", "Alternance (0)"]],
     ["en", en, ["All (4)", "Permanent (1)", "Fixed-term (1)", "Internship (1)", "Apprenticeship (0)"]],
-  ] as const)("is a group of buttons next to the sort, with each type's count, in %s", async (language, words, names) => {
+  ] as const)("is a menu next to the sort, with each type's count, in %s", async (language, words, names) => {
     if (language === "en") localStorage.setItem("applai.language", "en");
     await openScreen(routes(), false);
 
-    const buttons = within(filter(words)).getAllByRole("button");
-    expect(buttons.map((button) => button.textContent)).toEqual(names);
-    expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
-    expect(buttons[1]!.getAttribute("aria-pressed")).toBe("false");
-    expect(filter(words).parentElement).toBe(screen.getByRole("group", { name: words["review.sort.label"] }).parentElement);
+    const sortMenu = screen.getByRole("button", { name: menuName(words["review.sort.label"]) });
+    expect(filter(words).parentElement?.parentElement).toBe(sortMenu.parentElement?.parentElement);
+    fireEvent.click(filter(words));
+    const items = screen.getAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent)).toEqual(names);
+    expect(items[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(items[1]!.getAttribute("aria-checked")).toBe("false");
   });
 
   it("shows only the offers of the chosen type, and every offer again with Tous, in every view", async () => {
     await openScreen(routes(), false);
 
-    fireEvent.click(choice("CDD (1)"));
+    pick("CDD (1)");
     expect(titles()).toEqual([expect.stringContaining("Développeuse web")]);
-    expect(choice("CDD (1)").getAttribute("aria-pressed")).toBe("true");
+    expect(filter(fr).textContent).toBe("CDD (1)");
 
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
     expect(screen.queryByRole("heading", { name: "Chef de projet" })).toBeNull();
     expect(screen.getByText(fr["review.empty"])).toBeTruthy();
 
-    fireEvent.click(choice("Alternance (0)"));
+    pick("Alternance (0)");
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 1 }) }));
     expect(screen.queryByText("Stagiaire RH")).toBeNull();
-    fireEvent.click(choice("Stage (1)"));
+    pick("Stage (1)");
     expect(screen.getByText("Stagiaire RH")).toBeTruthy();
 
-    fireEvent.click(choice("Tous (1)"));
+    pick("Tous (1)");
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.to_review"], { n: 4 }) }));
     expect(titles()).toHaveLength(4);
     expect(screen.getByRole("button", { name: /Comptable/ })).toBeTruthy();
@@ -917,15 +1044,15 @@ describe("the contract filter", () => {
 
   it("keeps the choice across reloads, and shows a type with no offer, with 0", async () => {
     await openScreen(routes(), false);
-    fireEvent.click(choice("Alternance (0)"));
+    pick("Alternance (0)");
     expect(localStorage.getItem("applai.contract")).toBe("apprenticeship");
     expect(titles()).toEqual([]);
     cleanup();
 
     fakeApi(routes());
     render(<App />);
-    await screen.findByRole("button", { name: "Tous (4)" });
-    expect(choice("Alternance (0)").getAttribute("aria-pressed")).toBe("true");
+    await screen.findByRole("button", { name: `${fr["review.contract.label"]} (Alternance (0))` });
+    expect(filter(fr).textContent).toBe("Alternance (0)");
     expect(titles()).toEqual([]);
   });
 
@@ -933,7 +1060,7 @@ describe("the contract filter", () => {
     localStorage.setItem("applai.contract", "freelance");
     await openScreen(routes(), false);
 
-    expect(choice("Tous (4)").getAttribute("aria-pressed")).toBe("true");
+    expect(filter(fr).textContent).toBe("Tous (4)");
     expect(titles()).toHaveLength(4);
   });
 });
