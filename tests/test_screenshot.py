@@ -150,11 +150,14 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     assert "sent" in screenshot.SCREENS
     assert "sent" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
     page = tmp_path / "page.html"
-    show = "document.body.insertAdjacentHTML('beforeend', '<div role=tablist aria-label=&quot;{}&quot;><button role=tab>CV</button></div>')"
+    show = (
+        "document.body.insertAdjacentHTML('beforeend',"
+        " '<div role=tablist aria-label=&quot;{}&quot;><button role=tab>CV</button></div>')"
+    )
     page.write_text(
         "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
         "<h2>En cours · 1</h2>"
-        f'<button onclick="{show.format("Contenu de l’envoi")}">Voir l&rsquo;envoi</button>'
+        f'<button onclick="{show.format("Contenu de l&rsquo;envoi")}">Voir l&rsquo;envoi</button>'
         f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></body></html>',
         encoding="utf-8",
     )
