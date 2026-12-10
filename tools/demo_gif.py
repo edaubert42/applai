@@ -11,6 +11,7 @@ is refused and OUT is left as it was.
 
 import importlib
 import io
+import json
 import os
 import re
 import socket
@@ -32,6 +33,15 @@ MAX_SECONDS = 30
 MAX_BYTES = 5 * 1024 * 1024
 VIEWPORT = ViewportSize(width=1200, height=960)
 START_WITHIN = 30  # seconds the demo has to answer
+
+
+def ui_labels(tool: str) -> dict[str, re.Pattern[str]]:
+    """The texts `tool` looks up on screen (tools/ui_labels.json); a frontend test checks them."""
+    labels = json.loads((ROOT / "tools" / "ui_labels.json").read_text(encoding="utf-8"))[tool]
+    return {name: re.compile(label, re.I) for name, label in labels.items()}
+
+
+LABELS = ui_labels("demo_gif")
 
 
 class GifError(Exception):
@@ -136,9 +146,9 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
             page.goto(base)
             page.get_by_role("note").evaluate("banner => banner.remove()")  # no « Démo » banner
-            page.get_by_role("button", name="Offres").click()
-            page.get_by_role("button", name="Chercher les offres").click()
-            page.get_by_text("Recherche en cours").first.wait_for()
+            page.get_by_role("button", name=LABELS["offers_tab"]).click()
+            page.get_by_role("button", name=LABELS["search"]).click()
+            page.get_by_text(LABELS["searching"]).first.wait_for()
             time.sleep(2)  # a few sites outlined
             shot(
                 page,
@@ -146,13 +156,13 @@ def _record(base: str) -> list[tuple[bytes, float]]:
                 5,
             )
             page.get_by_text("Tilleul Transports").first.click()
-            decide = page.get_by_role("button", name="Déjà postulé")  # with the other decisions
+            decide = page.get_by_role("button", name=LABELS["already_applied"])  # other decisions
             decide.wait_for()
             _scroll_to(page, decide, 845)
             shot(page, "2 · L\u2019offre en bref, ses + et ses \u2212, puis vous décidez", 6)
-            page.get_by_role("button", name="Candidatures").click()
-            back = page.get_by_role("button", name="Retour")
-            waiting = page.get_by_role("heading", name=re.compile("^En cours"))
+            page.get_by_role("button", name=LABELS["applications_tab"]).click()
+            back = page.get_by_role("button", name=LABELS["back"])
+            waiting = page.get_by_role("heading", name=LABELS["waiting"])
             waiting.or_(back).first.wait_for()
             if back.is_visible():  # the demo may land on a trace
                 back.click()
@@ -160,18 +170,18 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             _scroll_to(page, waiting)
             shot(page, "3 · Chaque candidature montre son étape, de l\u2019offre à l\u2019envoi", 5)
             card = page.get_by_role("listitem").filter(has_text="Glycine Réseaux")
-            card.get_by_role("button", name="Vérifier").click()
-            page.get_by_text("Points signalés par la Relecture").wait_for()
+            card.get_by_role("button", name=LABELS["check"]).click()
+            page.get_by_text(LABELS["problems"]).wait_for()
             shot(page, "4 · Sonnet relit le formulaire rempli, avec un regard neuf", 4.5)
             # The demo hides « Tout est bon, envoyer »: it authorizes no send (ADR 0003).
-            resume = page.get_by_role("button", name="Reprendre la candidature")
+            resume = page.get_by_role("button", name=LABELS["resume"])
             resume.evaluate("button => button.scrollIntoView({block: 'center'})")
             shot(
                 page,
                 "5 · Vous vérifiez le formulaire tel que l\u2019extension l\u2019a rempli",
                 4.5,
             )
-            page.get_by_role("button", name="Retour").click()
+            page.get_by_role("button", name=LABELS["back"]).click()
             waiting.wait_for()
             _scroll_to(page, waiting)
             shot(

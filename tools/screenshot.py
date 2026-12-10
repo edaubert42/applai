@@ -20,7 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
-from demo_gif import ROOT, running_demo
+from demo_gif import ROOT, running_demo, ui_labels
 from playwright.sync_api import Browser, Page, ViewportSize
 from playwright.sync_api import Error as PlaywrightError
 from questions import BOT, comments
@@ -50,10 +50,11 @@ _SETTLE_JS = (
     "async () => { await document.fonts.ready; await Promise.all(Array.from(document.images)"
     ".map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))); }"
 )
+LABELS = ui_labels("screenshot")
 _TAB_WAIT = {
-    "insights": ("Insights", ("Autonomie", "Coût")),
-    "settings": ("Réglages", ("Apparence",)),
-    "generate": ("Générer", ("Générer un CV",)),
+    "insights": (LABELS["insights_tab"], (LABELS["autonomy"], LABELS["costs"])),
+    "settings": (LABELS["settings_tab"], (LABELS["appearance"],)),
+    "generate": (LABELS["generate_tab"], (LABELS["generate_cv"],)),
 }
 
 
@@ -71,33 +72,33 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
     page.on("pageerror", lambda err: errors.append(err))
     page.goto(base, wait_until="domcontentloaded")
     page.get_by_role("navigation").wait_for()
-    waiting = page.get_by_role("heading", name=re.compile("^En cours"))
+    waiting = page.get_by_role("heading", name=LABELS["waiting"])
     if screen in ("applications", "correct", "validation", "sent"):
-        page.get_by_role("button", name="Candidatures").click()
-        back = page.get_by_role("button", name="Retour")
+        page.get_by_role("button", name=LABELS["applications_tab"]).click()
+        back = page.get_by_role("button", name=LABELS["back"])
         waiting.or_(back).first.wait_for()
         if back.is_visible():
             back.click()
         waiting.wait_for()
     if screen == "correct":
-        page.get_by_role("button", name="Corriger").first.click()
-        page.get_by_role("button", name="Valider les réponses").wait_for()
+        page.get_by_role("button", name=LABELS["correct"]).first.click()
+        page.get_by_role("button", name=LABELS["validate_answers"]).wait_for()
     elif screen == "validation":
-        page.get_by_role("button", name="Vérifier").first.click()
-        page.get_by_role("heading", name="Points signalés par la Relecture").wait_for()
+        page.get_by_role("button", name=LABELS["check"]).first.click()
+        page.get_by_role("heading", name=LABELS["problems"]).wait_for()
     elif screen == "sent":
-        page.get_by_role("button", name=re.compile("Voir l.envoi")).first.click()
-        page.get_by_role("tablist", name=re.compile("Contenu de l.envoi")).wait_for()
+        page.get_by_role("button", name=LABELS["see_sent"]).first.click()
+        page.get_by_role("tablist", name=LABELS["sent_tabs"]).wait_for()
     elif screen == "review":
         # main still names the tab « À revoir » when the before shot is taken
-        page.get_by_role("button", name=re.compile("^(Offres|À revoir)$")).click()
-        page.locator("[data-row-id]").first.or_(page.get_by_text("Aucune offre ici.")).wait_for()
+        page.get_by_role("button", name=LABELS["review_tab"]).click()
+        page.locator("[data-row-id]").first.or_(page.get_by_text(LABELS["no_offer"])).wait_for()
     elif screen == "trace":
         total = page.get_by_test_id("trace-total")
         total.or_(waiting).first.wait_for()
         if not total.is_visible():
-            page.get_by_label("Plus d\u2019actions").first.click()
-            page.get_by_role("button", name="Trace").first.click()
+            page.get_by_label(LABELS["more"]).first.click()
+            page.get_by_role("button", name=LABELS["trace"]).first.click()
             total.wait_for()
     elif screen in _TAB_WAIT:
         tab, headings = _TAB_WAIT[screen]
