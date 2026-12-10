@@ -161,6 +161,30 @@ def test_an_old_workflow_offer_with_an_applied_status_counts_by_its_update_date(
     assert _card(client)["quota"]["used"] == 1
 
 
+def test_an_undone_refusal_does_not_restart_the_age_of_the_send(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    (tmp_path / "company_limits.yaml").write_text(LIMIT)
+    _earlier(engine, "old", "sent", 100)
+    with Session(engine) as session, session.begin():
+        application = session.scalars(select(Application)).one()
+        for from_state, to_state, days in (("sent", "refused", 50), ("refused", "sent", 2)):
+            session.add(
+                StateChange(
+                    user_id=1,
+                    offer_id=application.offer_id,
+                    application_id=application.id,
+                    from_state=from_state,
+                    to_state=to_state,
+                    actor="candidate",
+                    changed_at=_ago(days),
+                )
+            )
+    _to_review(engine)
+
+    assert _card(client)["quota"]["used"] == 0
+
+
 def test_a_full_quota_refuses_accept_with_the_next_free_date_and_later_still_works(
     engine: Engine, client: TestClient, tmp_path: Path
 ):

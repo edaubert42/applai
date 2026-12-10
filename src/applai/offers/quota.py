@@ -169,7 +169,11 @@ def _application_dates(
     """(company, when) of every application that takes a place, by offer."""
     became_sent = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
-        .where(StateChange.to_state == ApplicationState.SENT)
+        .where(
+            StateChange.to_state == ApplicationState.SENT,
+            # undoing a refusal puts the application back to sent: not a new sending
+            StateChange.from_state.is_distinct_from(ApplicationState.REFUSED),
+        )
         .group_by(StateChange.application_id)
         .subquery()
     )
