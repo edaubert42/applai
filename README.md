@@ -210,30 +210,21 @@ ApplAI runs locally, for one candidate.
 
 ```text
 .
-├── src/applai/               # the backend, one module per step
+├── src/applai/               # the backend, one sub-package per stage
 │   ├── app.py, cli.py        # the API under /api, the `applai` command
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
-│   ├── models.py, database.py, migrations/    # the tables and their Alembic migrations
+│   ├── models.py, database.py, backup.py, migrations/    # the tables, their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
-│   │
-│   │   # Watch: finding offers
-│   ├── scan.py, mail.py, alerts.py, linkedin.py, wttj.py, google.py, details.py, glassdoor.py
-│   │   # Offers: from the first screening to the candidate's decision
-│   ├── screening.py, triage.py, offer_reader.py, review.py, closed.py, earlier.py, quota.py
-│   │   # Texts: reading the form, writing, checking
-│   ├── capture.py, form_reader.py, drafting.py, drafting_judge.py, correct.py
-│   ├── cv_tailoring.py, cv.py, letter.py
-│   │   # Form: filling in Chrome, review, final validation
-│   ├── filling.py, form_filler.py, chrome.py, chrome_hook.py, browser.py
-│   ├── review_form.py, validation.py, sent.py
-│   │   # The other ways to apply
-│   ├── fast_apply.py, copilot.py, by_hand.py
-│   │   # Control
-│   ├── control.py, supervisor.py, services.py
-│   │   # Public demo
-│   ├── demo.py, demo_fill.py, demo_history.py
+│   ├── applications.py       # the Applications dashboard
+│   ├── watch/                # finding offers: scan, mail, alerts, linkedin, wttj, google, glassdoor, notion, details
+│   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, quota...
+│   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...
+│   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, browser, validation, sent...
+│   ├── apply/                # the other ways to apply: fast_apply, copilot, by_hand
+│   ├── control/              # control, supervisor, services
+│   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners
 ├── frontend/src/             # the React app: one file per screen (ReviewScreen, ApplicationsScreen, InsightsScreen...)
 ├── extension/                # the Chrome extension

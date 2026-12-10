@@ -23,7 +23,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 GROUPS = ["in_progress", "waiting", "sent", "dropped", "archived"]
 

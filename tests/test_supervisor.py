@@ -18,14 +18,15 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_form_filler import ADDRESS, Chrome, _filled  # type: ignore[import-not-found]
 
-from applai import form_filler, supervisor
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
+from applai.control import supervisor
 from applai.database import open_database
-from applai.drafting import draft_in_background
+from applai.form import form_filler
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.orchestrator import ApplicationState
-from applai.scan import Watch
+from applai.texts.drafting import draft_in_background
+from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
@@ -368,7 +369,7 @@ def _choice(action: str, reason: str = CLOSED_PAGE) -> AgentResult:
 
 
 def _closed(engine: Engine, state: str, fields: list[dict[str, Any]] | None = None) -> int:
-    """An application whose offer the site closed (applai.closed): its id."""
+    """An application whose offer the site closed (applai.offers.closed): its id."""
     fields = [*IDENTITY, QUESTION] if fields is None else fields
     application_id = _application(engine, state, fields)
     with Session(engine) as session, session.begin():

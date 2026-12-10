@@ -19,10 +19,10 @@ from test_form_reader import Chrome, _app, _read  # type: ignore[import-not-foun
 from applai.agents import AgentError, FailureKind
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import AGENT as DRAFTING
-from applai.form_reader import AGENT as FORM_READER
 from applai.models import Application, Label, Offer, Scan, StateChange
 from applai.orchestrator import Actor, move
+from applai.texts.drafting import AGENT as DRAFTING
+from applai.texts.form_reader import AGENT as FORM_READER
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}

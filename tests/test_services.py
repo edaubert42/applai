@@ -18,18 +18,18 @@ from sqlalchemy.orm import Session
 
 import applai
 from applai.app import create_app
-from applai.browser import SendReason, shipped_extension_version
-from applai.closed import failed_in_browser, read_in_browser
-from applai.correct import NOT_JUDGED
-from applai.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILORED
+from applai.control.services import Hint
 from applai.database import open_database
-from applai.details import PageError, describe_offer, page_answered
-from applai.drafting import INVALID_CITATION
-from applai.drafting_judge import ANSWER_ISSUES
-from applai.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
+from applai.form.browser import SendReason, shipped_extension_version
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
-from applai.services import Hint
-from applai.triage import TRIAGE_MODEL
+from applai.offers.closed import failed_in_browser, read_in_browser
+from applai.offers.triage import TRIAGE_MODEL
+from applai.texts.correct import NOT_JUDGED
+from applai.texts.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILORED
+from applai.texts.drafting import INVALID_CITATION
+from applai.texts.drafting_judge import ANSWER_ISSUES
+from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
+from applai.watch.details import PageError, describe_offer, page_answered
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -339,8 +339,8 @@ def test_every_hint_the_api_can_send_has_a_sentence_in_the_page(language: str):
 @pytest.mark.parametrize("language", ["fr", "en"])
 def test_every_agent_has_a_name_in_the_page(language: str):
     """A new agent's id would show as it is: each AGENT, *_AGENT or JUDGE constant needs a name."""
-    names = [m.name for m in pkgutil.iter_modules(applai.__path__) if m.name != "__main__"]
-    modules = [importlib.import_module(f"applai.{name}") for name in names]
+    found = pkgutil.walk_packages(applai.__path__, "applai.")
+    modules = [importlib.import_module(m.name) for m in found if not m.name.endswith("__main__")]
     agents = {
         value
         for module in modules
@@ -390,7 +390,7 @@ def _poll(client: TestClient, path: str, version: str | None = None) -> None:
 def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    from applai import browser
+    from applai.form import browser
 
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")

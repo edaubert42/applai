@@ -7,7 +7,7 @@ server will be a change to this module, never something a spec can ask for.
 
 The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) runs an agent
 with Claude in Chrome's tools alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`,
---tools "" kept), held to its one tab by the hook its settings file runs (applai.chrome). It is
+--tools "" kept), held to its one tab by the hook its settings file runs (applai.form.chrome). It is
 traced as run_agent is, and may wait CHROME_TIMEOUT_S: each call can wait for the send lock.
 Claude in Chrome's file upload sends only files the session may read, and with --tools "" it
 may read none: given a working directory, the run gets the built-in Read tool alone
@@ -51,7 +51,7 @@ from applai.trace import OK, RUNNING, UNEXPECTED, Run, finish_run, record_run, u
 
 MAX_PARALLEL_AGENTS = 3
 CLI_TIMEOUT_S = 600.0
-CHROME_TIMEOUT_S = 900.0  # applai.chrome_hook: each call in the tab may wait 30 s for its lock
+CHROME_TIMEOUT_S = 900.0  # applai.form.chrome_hook: each call in the tab may wait 30 s for its lock
 CHROME_TOOLS = "mcp__claude-in-chrome__*"
 # Started with either, `claude -p --chrome` gets no Claude in Chrome tool: a run in Chrome
 # drops them, so the CLI uses the sign-in it keeps (`claude /login`); nothing else changes.

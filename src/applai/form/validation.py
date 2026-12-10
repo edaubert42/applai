@@ -1,0 +1,266 @@
+"""The form gate and final validation (« Validation finale »): labels and state moves.
+
+After Review checks a filled form, the candidate checks the form in Chrome (recording any
+fields corrected by hand as a correction at the form level, ADR 0004); the gate refuses a
+blocking problem of the review unless the note says why it is wrong, and an empty required
+field always (fill again, then a new review, clears it). The candidate then validates the full
+application and authorizes its send, the three in one click (validate_and_authorize), and may
+mark it sent once submitted by hand (ADR 0003) — or marks a non-terminal application sent
+outside ApplAI, a send the candidate already made without it, or drops it,
+saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
+full-application level unless the offer closing is its only reason, which says nothing about
+the answers or the form. Functions write in the caller's session and do not commit.
+"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.orm import Session
+
+from applai.form.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
+from applai.models import Application, Label, SendCorrection
+from applai.offers.review import Reason
+from applai.orchestrator import Actor, ApplicationState, TransitionError, move
+from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+
+OFFER_CLOSED = "offer_closed"  # the site took the offer down
+OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without ApplAI
+SEND_NOT_READ = "send_not_read"  # the tab was not read before the extension sent it
+
+FORM_LEVEL, APPLICATION_LEVEL = "form", "application"
+type _FieldLabel = Annotated[str, Field(min_length=1, max_length=MAX_LABEL)]
+
+
+class NotFound(Exception):
+    """No application with this id belongs to the candidate."""
+
+
+class FormCheckedRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    corrected_fields: list[_FieldLabel] = Field(
+        default_factory=list[_FieldLabel], max_length=MAX_FIELDS
+    )
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class Refused(Exception):
+    """« Tout est bon, envoyer » refused: code is shown as message.<code> on the screen."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class ValidateAndAuthorizeRequest(FormCheckedRequest):
+    """The state the screen shows, refused as stale when the application left it, and the form
+    check recorded when that state is reviewed."""
+
+    state: Literal["reviewed", "form_checked", "validated"]
+
+    @model_validator(mode="after")
+    def _fields_only_when_reviewed(self) -> Self:
+        if self.state != ApplicationState.REVIEWED and (self.corrected_fields or self.note):
+            raise ValueError("the form is already checked: no corrected fields nor note")
+        return self
+
+
+class DropRequest(BaseModel):
+    """Why the candidate drops an application: at least one reason, and a note.
+
+    already_applied is not one: mark_sent_outside records that case."""
+
+    model_config = ConfigDict(extra="forbid")
+    reasons: list[Reason | Literal["offer_closed"]] = Field(
+        min_length=1, max_length=len(Reason) + 1
+    )
+    note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reasons")
+    @classmethod
+    def _not_already_applied(cls, reasons: list[str]) -> list[str]:
+        if Reason.ALREADY_APPLIED in reasons:
+            raise ValueError("already_applied is not a drop: record the send outside ApplAI")
+        return reasons
+
+
+def _record(
+    session: Session, user_id: int, application_id: int, to_state: ApplicationState,
+    level: str, decision: str, reasons: list[str] | None = None,
+    note: str | None = None, correction: bool = False, only_from: str | None = None,
+    actor: Actor = Actor.CANDIDATE,
+) -> Label:  # fmt: skip
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise NotFound(application_id)
+    if only_from is not None and app.state != only_from:
+        why = f"this gate moves it only from {only_from}"
+        raise TransitionError(app, app.state, to_state, actor, why)
+    if to_state in (ApplicationState.SENT, ApplicationState.DROPPED):
+        app.send_authorized_at, app.send_error = None, None
+    move(session, app, to_state, actor)
+    label = Label(
+        user_id=user_id, offer_id=app.offer_id, application_id=app.id, level=level,
+        decision=decision, reasons=list(reasons or []), note=note, correction=correction,
+    )  # fmt: skip
+    session.add(label)
+    session.flush()
+    return label
+
+
+# Why the form gate refuses, by code: the screen shows message.<code> in the candidate's language.
+_FORM_REFUSALS = {
+    "validation_review_pending": "its review has not arrived",
+    "validation_required_empty": "its review found a required field empty: fill the form again",
+    "validation_fill_again": (
+        "its review found an untailored CV or a gender marker: fill the form again"
+    ),
+    "validation_blocking": (
+        "its review found a blocking problem: fill the form again, or say in the note why"
+    ),
+}
+
+
+def _form_refused(app: Application, note: str | None) -> str | None:
+    """Why the form gate refuses, as a code of _FORM_REFUSALS: its review is not in, or found a
+    blocking problem. A note saying why lets a model's blocking problem through, never a code
+    problem (empty required field, untailored CV, gender marker): fill again."""
+    if app.review_problems is None:
+        return "validation_review_pending"  # a form filled again waits for the new one
+    blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
+    if REQUIRED_EMPTY in blocking:
+        return "validation_required_empty"
+    if blocking & {NOT_TAILORED, GENDER}:
+        return "validation_fill_again"
+    if blocking and not (note or "").strip():
+        return "validation_blocking"
+    return None
+
+
+def check_form(
+    session: Session, user_id: int, application_id: int, request: FormCheckedRequest
+) -> Label:
+    """Record the form check label and move reviewed -> form_checked, once its review is in
+    and holds no blocking problem the note does not answer (_form_refused)."""
+    app = session.get(Application, application_id)
+    if app is not None and app.user_id == user_id and (code := _form_refused(app, request.note)):
+        why = _FORM_REFUSALS[code]
+        raise TransitionError(app, app.state, ApplicationState.FORM_CHECKED, Actor.CANDIDATE, why)
+    fields = request.corrected_fields
+    return _record(
+        session, user_id, application_id, ApplicationState.FORM_CHECKED, FORM_LEVEL,
+        "edited" if fields else "accepted", reasons=fields, note=request.note,
+        correction=bool(fields),
+    )  # fmt: skip
+
+
+def validate_application(session: Session, user_id: int, application_id: int) -> Label:
+    """Record final validation and move form_checked -> validated."""
+    return _record(
+        session, user_id, application_id, ApplicationState.VALIDATED, APPLICATION_LEVEL, "validated"
+    )
+
+
+def validate_and_authorize(
+    session: Session, user_id: int, application_id: int,
+    request: ValidateAndAuthorizeRequest, now: datetime,
+) -> None:  # fmt: skip
+    """« Tout est bon, envoyer »: record the steps still missing among the form check,
+    final validation and the send authorization (ADR 0003), from the state the screen shows.
+
+    Raises Refused, and writes nothing once the caller rolls back, when the state is no longer
+    the screen's, the form is being filled again, the send is already authorized, or the form
+    gate refuses (_form_refused)."""
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise NotFound(application_id)
+    if app.state != request.state:
+        raise Refused("validation_stale")
+    if app.fill_again_at is not None:  # authorized on the new tab, once it is filled
+        raise Refused("validation_filling_again")
+    if app.send_authorized_at is not None:
+        raise Refused("validation_authorized")
+    if app.state == ApplicationState.REVIEWED and (code := _form_refused(app, request.note)):
+        raise Refused(code)
+    try:
+        if app.state == ApplicationState.REVIEWED:
+            check_form(session, user_id, application_id, request)
+        if app.state == ApplicationState.FORM_CHECKED:
+            validate_application(session, user_id, application_id)
+    except TransitionError:  # another request moved it since it was read
+        raise Refused("validation_stale") from None
+    app.send_authorized_at, app.send_error = now, None
+
+
+def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
+    """Record manual send and move validated -> sent."""
+    return _record(
+        session, user_id, application_id, ApplicationState.SENT, APPLICATION_LEVEL, "sent",
+        only_from=ApplicationState.VALIDATED,
+    )  # fmt: skip
+
+
+def _text(value: str | list[str] | None) -> str:
+    return ", ".join(value) if isinstance(value, list) else value or ""
+
+
+def record_send_corrections(
+    session: Session, app: Application, shown: list[dict[str, Any]] | None
+) -> list[tuple[int, str, str, str | None]] | None:
+    """Record what the candidate changed in the tab before the extension sent it: each field
+    filled with a value (filled_fields), the n-th of its label in the form, against the n-th
+    the tab showed with it, a file input by its file name; a difference is a SendCorrection, a
+    field not found one with no value sent. A tab not read (shown None): send_read_error."""
+    if shown is None:
+        app.send_read_error = SEND_NOT_READ
+        return None
+    by_label: dict[str, list[dict[str, Any]]] = {}
+    for seen in shown:
+        by_label.setdefault(seen["label"], []).append(seen)
+    fields = app.fields_to_fill
+    compared: list[tuple[int, str, str, str | None]] = []
+    for entry in app.filled_fields or []:
+        at: int = entry["field"]
+        if at >= len(fields):
+            continue
+        label, key = fields[at]["label"], "file" if fields[at]["type"] == "file" else "value"
+        found = by_label.get(label, [])[sum(f["label"] == label for f in fields[:at]) :]
+        filled, sent = _text(entry.get(key)), _text(found[0].get(key)) if found else None
+        if filled:  # an empty field, or one left unfilled, is not filled
+            compared.append((at, label, filled, sent))
+            if sent != filled:
+                session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
+                                           label=label, filled=filled, sent=sent))  # fmt: skip
+    return compared
+
+
+def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:
+    """Record a send the candidate made outside ApplAI and move any non-terminal state -> sent.
+
+    It only records: nothing is sent, and a send authorization is cleared (ADR 0003).
+    """
+    return _record(
+        session, user_id, application_id, ApplicationState.SENT, APPLICATION_LEVEL, "sent",
+        reasons=[OUTSIDE_APPLAI],
+    )  # fmt: skip
+
+
+def drop_application(
+    session: Session, user_id: int, application_id: int, request: DropRequest
+) -> Label:
+    """Drop any non-terminal application and record the label with its reasons."""
+    reasons = [str(reason) for reason in request.reasons]
+    return _record(
+        session, user_id, application_id, ApplicationState.DROPPED, APPLICATION_LEVEL,
+        "dropped", reasons=reasons, note=request.note,
+        correction=any(reason != OFFER_CLOSED for reason in reasons),
+    )  # fmt: skip
+
+
+def drop_closed_offer(session: Session, user_id: int, application_id: int) -> Label:
+    """The supervisor drops an application below validated whose offer the site closed, with
+    the label drop_application records for offer_closed alone: no correction."""
+    return _record(
+        session, user_id, application_id, ApplicationState.DROPPED, APPLICATION_LEVEL,
+        "dropped", reasons=[OFFER_CLOSED], actor=Actor.SUPERVISOR,
+    )  # fmt: skip

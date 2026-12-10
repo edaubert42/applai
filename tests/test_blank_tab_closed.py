@@ -21,9 +21,10 @@ from test_chrome_hook import applai as applai  # type: ignore[import-not-found] 
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
-from applai import form_filler, form_reader
-from applai.chrome import STATE
-from applai.review_form import SCREENSHOT
+from applai.form import form_filler
+from applai.form.chrome import STATE
+from applai.form.review_form import SCREENSHOT
+from applai.texts import form_reader
 
 BLANK, MINE = 101, 102  # the tabs fr._opens_its_tab lists: the group's blank tab, the agent's
 assert (fr.BLANK["tabId"], fr.MINE["tabId"]) == (BLANK, MINE)

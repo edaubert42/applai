@@ -16,7 +16,9 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.database import open_database
-from applai.linkedin import (
+from applai.models import LinkedInRead, Offer, OfferState, StateChange
+from applai.orchestrator import Actor, move
+from applai.watch.linkedin import (
     COMMAND_VARIABLE,
     FAILURES_IN_A_ROW,
     MAX_READS_PER_DAY,
@@ -26,8 +28,6 @@ from applai.linkedin import (
     call_tool,
     describe_linkedin_offers,
 )
-from applai.models import LinkedInRead, Offer, OfferState, StateChange
-from applai.orchestrator import Actor, move
 
 SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
@@ -456,7 +456,7 @@ def test_a_run_with_no_linkedin_offer_to_read_starts_no_server(
 
 
 def test_the_page_words_every_code_a_linkedin_error_can_carry_in_french_and_in_english():
-    source = Path(__file__).parents[1] / "src" / "applai"
+    source = Path(__file__).parents[1] / "src" / "applai" / "watch"
     codes = set(re.findall(r'"(linkedin_[a-z_]+)', (source / "linkedin.py").read_text()))
     codes |= set(re.findall(r'"(linkedin_[a-z_]+)', (source / "scan.py").read_text()))
 

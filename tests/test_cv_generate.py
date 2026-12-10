@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
-from applai import cv
+from applai.texts import cv
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NO_BREAK_SPACE = chr(0xA0)

@@ -18,19 +18,19 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.correct import judge_warnings
 from applai.database import open_database
-from applai.drafting import (
+from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
+from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
+from applai.texts.correct import judge_warnings
+from applai.texts.drafting import (
     DRAFTING_MODEL,
     DraftingError,
     draft_application,
     drafted_fields,
     redraft_answer,
 )
-from applai.drafting_judge import JUDGE_MODEL
-from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
-from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
-from applai.scan import Watch
+from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -242,7 +242,7 @@ def test_an_answer_citing_a_fact_it_may_not_use_is_refused_and_nothing_is_stored
         assert session.scalars(select(AgentRun.outcome)).one() != "ok"
 
 
-# Long enough for the letter's body to have 200 to 250 words (applai.drafting.LETTER_WORDS).
+# Long enough for the letter's body to have 200 to 250 words (applai.texts.drafting.LETTER_WORDS).
 PIPELINE = "J'ai réduit le pipeline de nuit à 40 minutes" + " en continu" * 90
 PARAGRAPHS = [  # the body of a letter in 3 paragraphs, each sentence citing a validated fact
     [{"text": "Le suivi des prêts de Pivoine Analytics m'intéresse.", "facts": ["F1"]}],

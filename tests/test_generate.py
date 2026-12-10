@@ -23,13 +23,13 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.by_hand import LETTER_LABEL, NOT_BY_HAND
+from applai.apply.by_hand import LETTER_LABEL, NOT_BY_HAND
 from applai.database import open_database
-from applai.drafting import CHARS_PROMPT, DRAFTING_MODEL, WRITTEN_PROMPT, drafting_spec
-from applai.drafting_judge import JUDGE_MODEL
 from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
 from applai.profile import load_profile
-from applai.scan import Watch
+from applai.texts.drafting import CHARS_PROMPT, DRAFTING_MODEL, WRITTEN_PROMPT, drafting_spec
+from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0)
 F1 = "Je suis data engineer depuis six ans."

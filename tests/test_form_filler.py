@@ -30,14 +30,15 @@ from test_form_reader import (  # type: ignore[import-not-found]
 )
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
-from applai import form_filler, supervisor
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
-from applai.chrome import STATE
+from applai.control import supervisor
+from applai.form import form_filler
+from applai.form.chrome import STATE
 from applai.models import AgentRun, Application, Offer, StateChange, Supervision
+from applai.offers.triage import prompt_facts
 from applai.orchestrator import Actor, move
 from applai.profile import load_profile
 from applai.trace import trace
-from applai.triage import prompt_facts
 
 ADDRESS = "http://127.0.0.1:9"  # nothing answers: the hook's post of its tab fails, and is retried
 CV_NAME, TAB = "CV_Jeanne_Dupont.pdf", 102
@@ -111,7 +112,7 @@ def take_screenshots(settings: Path, tab: int = TAB) -> None:
 
 def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
     """The agent opens its tab, the hook records it, the extension locks it (set), not yet
-    (pending) or fails to (failed, as applai.browser.lock_failed records it), and the agent
+    (pending) or fails to (failed, as applai.form.browser.lock_failed records it), and the agent
     takes two screenshots there."""
 
     def during(settings: Path) -> None:

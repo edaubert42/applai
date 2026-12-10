@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
-from applai.capture import find_form
 from applai.database import open_database
 from applai.models import Application, Offer, Scan
-from applai.scan import Watch
+from applai.texts.capture import find_form
+from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 BOARD = "https://jobs.example.org/pivoine-analytics/data-engineer"

@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
-from applai.drafting_judge import JUDGE_MODEL
 from applai.models import Application, Offer
 from applai.profile import load_profile
-from applai.scan import Watch
+from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
+from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 METIER = "Votre métier"

@@ -20,10 +20,10 @@ from test_form_filler import LAST, filled_in_chrome  # type: ignore[import-not-f
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
 from applai.database import open_database
+from applai.form.review_form import REVIEW_MODEL, SYSTEM_PROMPT, ReviewError, review_form
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
-from applai.review_form import REVIEW_MODEL, SYSTEM_PROMPT, ReviewError, review_form
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -189,7 +189,7 @@ def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
 
 
 class _RefilledMeanwhile(_ScriptedBackend):
-    """The form is filled again (applai.browser) while Review reads the old fields."""
+    """The form is filled again (applai.form.browser) while Review reads the old fields."""
 
     def __init__(self, engine: Engine, application_id: int, outcome: AgentResult | Exception):
         super().__init__([outcome])

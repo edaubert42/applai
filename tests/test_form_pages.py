@@ -22,12 +22,12 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import draft_application
-from applai.drafting_judge import JUDGE
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, Scan
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import load_profile
-from applai.scan import Watch
+from applai.texts.drafting import draft_application
+from applai.texts.drafting_judge import JUDGE
+from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"

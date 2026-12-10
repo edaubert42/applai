@@ -11,9 +11,9 @@ from collections.abc import Sequence
 from applai.agents import Backend, ClaudeCLI
 from applai.bench.drafting import run_drafting_bench
 from applai.bench.triage import BenchError, run_triage_bench
+from applai.offers.triage import TRIAGE_MODEL
 from applai.profile import DATA_DIR_VARIABLE, ProfileError
 from applai.settings import SettingsError
-from applai.triage import TRIAGE_MODEL
 
 
 def _score(text: str) -> int:

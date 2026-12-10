@@ -22,7 +22,7 @@ from test_filling import (  # type: ignore[import-not-found]
 
 from applai.agents import AgentRunner, FakeBackend
 from applai.database import open_database
-from applai.filling import FillingError, plan_fill
+from applai.form.filling import FillingError, plan_fill
 from applai.models import DraftAnswer, Offer
 from applai.profile import load_profile
 

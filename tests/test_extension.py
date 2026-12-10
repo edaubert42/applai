@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from applai.capture import ATS_HOSTS, BOARD_HOSTS
+from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
 
 
 def test_the_extensions_loop_passes_its_tests():

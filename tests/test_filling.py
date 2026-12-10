@@ -17,13 +17,13 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.database import open_database
-from applai.drafting import draft_application, drafted_fields
-from applai.filling import by_code, plan_fill
+from applai.form.filling import by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
-from applai.scan import Watch
+from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
+from applai.texts.drafting import draft_application, drafted_fields
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"

@@ -19,7 +19,7 @@ from applai.agents import AgentResult, AgentRunner, AgentSpec
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer, StateChange
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 FORM = "https://jobs.lever.co/pivoine/1/apply"

@@ -22,7 +22,7 @@ jobs:
       - run: uv run pyright
       - run: python3 tools/glossary.py
       - run: python3 tools/adr_links.py
-      # The CV renderer prints its PDF with headless Chromium (applai.cv); ubuntu-latest already
+      # The CV renderer prints its PDF with headless Chromium (applai.texts.cv); ubuntu-latest already
       # has its shared libs, so skipping --with-deps avoids slow apt-get fetches on Azure mirrors.
       - run: uv run playwright install --only-shell chromium
       # tests/test_secret_scan.py runs the real gitleaks.

@@ -24,11 +24,11 @@ from test_notion import _row as notion_row  # pyright: ignore[reportPrivateUsage
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.models import Application, LinkedInRead, Offer, Scan
-from applai.scan import Scanner, Watch
-from applai.triage import AGENT as TRIAGE_AGENT
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import AGENT as TRIAGE_AGENT
+from applai.offers.triage import TRIAGE_MODEL
+from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
+from applai.watch.scan import Scanner, Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PARIS = ZoneInfo("Europe/Paris")
@@ -732,7 +732,7 @@ def notion() -> Iterator[FakeNotion]:
 def notion_setup(data_dir: Path, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch) -> FakeNotion:
     (data_dir / "notion.yaml").write_text(NOTION_YAML)
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", "fictional-token")
-    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
     return notion
 
 
@@ -871,7 +871,7 @@ def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries
 def test_a_scan_reading_notion_never_hides_nor_replaces_a_failed_write(
     data_dir: Path, network: Network, app: FastAPI, notion_setup: FakeNotion, read_fails: bool
 ):
-    from applai.notion import _set_write_status  # pyright: ignore[reportPrivateUsage]
+    from applai.watch.notion import _set_write_status  # pyright: ignore[reportPrivateUsage]
 
     _seed_northwind(data_dir, network)
     write_error = "Notion write failed: upstream"

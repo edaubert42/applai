@@ -24,9 +24,9 @@ from test_filling_cv import _edit, _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.database import open_database
-from applai.drafting import drafted_fields
-from applai.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
+from applai.form.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
 from applai.profile import load_profile
+from applai.texts.drafting import drafted_fields
 
 WORK, SCHOOL = "Expérience professionnelle", "Formation"
 

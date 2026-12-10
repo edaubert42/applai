@@ -1,4 +1,4 @@
-"""The base answer an answer was copied from, by code (applai.drafting.BASE_QUESTIONS).
+"""The base answer an answer was copied from, by code (applai.texts.drafting.BASE_QUESTIONS).
 
 Revision ID: 0050
 Revises: 0049

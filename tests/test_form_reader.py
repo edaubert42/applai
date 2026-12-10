@@ -23,7 +23,6 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_agents import FakeCLI, _cli_reply  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
-from applai import form_reader, supervisor
 from applai.agents import (
     AgentError,
     AgentResult,
@@ -37,12 +36,14 @@ from applai.agents import (
     Usage,
 )
 from applai.app import create_app
-from applai.capture import CAPTCHA_RESPONSES, FIELDS_SCHEMA
+from applai.control import supervisor
 from applai.database import open_database
 from applai.models import Application, Offer, Scan, StateChange, Supervision
 from applai.orchestrator import Actor, move
-from applai.scan import Clock, Watch, local_now
+from applai.texts import form_reader
+from applai.texts.capture import CAPTCHA_RESPONSES, FIELDS_SCHEMA
 from applai.trace import trace
+from applai.watch.scan import Clock, Watch, local_now
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
@@ -289,7 +290,10 @@ def test_a_linkedin_page_with_no_link_runs_the_form_reader_in_chrome_once_with_i
     assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
     # No file to read: no Read tool, no working directory of its own (`--tools ""`).
     assert (hook["state"]["uploads"], hook["cwd"], hook["readable"]) == ([], None, None)
-    assert "applai.chrome_hook" in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert (
+        "applai.form.chrome_hook"
+        in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    )
     assert "never close your tab" in spec.system_prompt
     assert _get(engine, application_id).state == "form_captured"
 

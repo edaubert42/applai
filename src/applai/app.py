@@ -28,42 +28,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from applai import (
-    browser,
-    by_hand,
-    copilot,
-    correct,
-    demo_fill,
-    fast_apply,
-    form_reader,
-    glassdoor,
-    notion,
-    offer_reader,
-    reread,
-    review_form,
-    supervisor,
-    trace,
-    validation,
-)
+from applai import trace
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import FORM_FILLER, Board, Row, board
+from applai.apply import by_hand, copilot, fast_apply
 from applai.bench.triage import BenchError, BenchResults, bench_results
-from applai.capture import find_form, landed
-from applai.control import Control, level_rates
+from applai.control import supervisor
+from applai.control.control import Control, level_rates
+from applai.control.services import ServicesStatus, services_status
 from applai.costs import Costs, costs
-from applai.cv import CvError, Lang
-from applai.cv_generate import Contract, TitleRefused, generate_cv
 from applai.database import open_database
-from applai.details import IMAGE_TYPES, LOGOS_DIR, cached_logo
-from applai.drafting import AGENT as DRAFTING
-from applai.drafting import (
-    COVER_LETTER,
-    DraftingError,
-    draft_in_background,
-    redraft_answer,
-    redraft_short_letter,
-)
-from applai.filling import (
+from applai.demo import demo_fill
+from applai.form import browser, review_form, validation
+from applai.form.filling import (
     CV,
     LETTER_PREFIX,
     Slot,
@@ -72,6 +49,7 @@ from applai.filling import (
     letter_language,
     plan_in_background,
 )
+from applai.form.sent import sent_file
 from applai.models import (
     LOCAL_USER_ID,
     Application,
@@ -81,16 +59,29 @@ from applai.models import (
     OfferState,
     Triage,
 )
+from applai.offers import offer_reader, reread
+from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits, quotas
+from applai.offers.reread import RereadRefused
+from applai.offers.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
+from applai.offers.screening import rescreen_waiting
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.profile import Profile, ProfileError, load_profile
-from applai.quota import QuotaError, QuotaFull, check_accept, load_limits, quotas
-from applai.reread import RereadRefused
-from applai.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
-from applai.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
-from applai.screening import rescreen_waiting
-from applai.sent import sent_file
-from applai.services import ServicesStatus, services_status
 from applai.settings import SettingsError, extension_id, review_min_score
+from applai.texts import correct, form_reader
+from applai.texts.capture import find_form, landed
+from applai.texts.cv import CvError, Lang
+from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
+from applai.texts.drafting import AGENT as DRAFTING
+from applai.texts.drafting import (
+    COVER_LETTER,
+    DraftingError,
+    draft_in_background,
+    redraft_answer,
+    redraft_short_letter,
+)
+from applai.watch import glassdoor, notion
+from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo
+from applai.watch.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
 
 # Where the frontend's build lands in a checkout of this repository.
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -99,7 +90,7 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 class Health(BaseModel):
     status: Literal["ok"]
     database_revision: str | None
-    demo: bool  # the public demo (applai.demo): nothing is sent
+    demo: bool  # the public demo (applai.demo.demo): nothing is sent
 
 
 class OfferSummary(BaseModel):
@@ -220,7 +211,7 @@ class ByHandRequest(NewOffer):
 
 @api.post("/by-hand", status_code=201)
 def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_hand.Added:
-    """Add a by-hand application (applai.by_hand): its offer read at once and accepted, no agent
+    """Add a by-hand application (apply.by_hand): its offer read at once and accepted, no agent
     run on it. 422 in French when the page cannot be read: the candidate pastes its text; 409
     when the offer already has an application, naming it."""
     s = request.app.state
@@ -317,8 +308,8 @@ def decision(
     """Record the candidate's decision on an offer as a label, and move the offer.
 
     An accepted offer's application then gets its form's URL in the background, with the
-    watch's HTTP client (applai.capture), then the form_reader agent reads its form, unless the
-    URL waits for the extension (applai.form_reader); without the watch, the candidate pastes it.
+    watch's HTTP client (texts.capture), then the form_reader agent reads its form, unless the
+    URL waits for the extension (texts.form_reader); without the watch, the candidate pastes it.
     A decline as already_applied also records its application sent outside ApplAI, in the same
     transaction, and writes back to Notion: nothing is looked for or sent (ADR 0003).
     fast_apply accepts the offer and records fast apply on its new application (ADR 0012).
@@ -368,7 +359,7 @@ def reread_offer(offer_id: int, session: _Session, min_score: _MinScore, request
     """Ask the extension for the page of an offer described from its alert only, once more.
 
     409 when the offer cannot be read again, one is pending, or the extension is not connected
-    (applai.reread); the extension answers within a minute or so, the card shows the result.
+    (applai.offers.reread); the extension answers within a minute or so, the card shows the result.
     """
     offer = session.scalar(
         select(Offer).where(Offer.id == offer_id, Offer.user_id == LOCAL_USER_ID)
@@ -423,7 +414,7 @@ def paste_form_url(
 ) -> FormUrlRecorded:
     """Record the form's URL the candidate pasted on an application still created, the failures
     of the form before forgotten; the form_reader agent reads it at once, in the background
-    (applai.form_reader). Refused while the agent reads the application's form, and by hand."""
+    (texts.form_reader). Refused while the agent reads the application's form, and by hand."""
     application = _for_agents(session, application_id)
     if application.state != ApplicationState.CREATED:
         raise HTTPException(409, f"Application {application_id} is past form capture.")
@@ -445,7 +436,7 @@ def retry_capture(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
     """Run the form_reader agent again, in the background, on an application it failed to read
-    (applai.form_reader), with a fresh hook state: it opens a new tab and reads again. Nothing
+    (applai.texts.form_reader), with a fresh hook state: it opens a new tab and reads again. Nothing
     is filled, and only this route, capture_in_kept_tab and a paste run the agent again.
 
     Refused while the agent runs on it: its lock is taken here and released by the background
@@ -459,7 +450,7 @@ def capture_in_kept_tab(
 ) -> None:
     """Run the form_reader agent again, in the background, on an application it stopped at a
     sign-in page or a captcha, once the candidate is through: with the hook state that stop
-    kept, in its tab, or afresh when that tab is gone (applai.form_reader). Refused while the
+    kept, in its tab, or afresh when that tab is gone (applai.texts.form_reader). Refused while the
     agent runs on it, as retry_capture."""
     _read_form_again(application_id, session, request, later, in_kept_tab=True)
 
@@ -560,7 +551,7 @@ def copilot_start(
     later: BackgroundTasks,
 ) -> copilot.Started:
     """Copilot's start (ADR 0014): the extension's click on the offer the candidate has open
-    accepts it, or takes over its application in progress (applai.copilot), one click at a
+    accepts it, or takes over its application in progress (applai.apply.copilot), one click at a
     time: the next one reads what this one committed."""
     with copilot.CLICKS:
         return _copilot_start(body, session, min_score, request, later)
@@ -656,7 +647,7 @@ class OfferRead(BaseModel):
 @api.post("/browser/copilot/read-offer")
 def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead:
     """« Scanner l'offre »: the title and company the Offer reader reads in a page with no
-    JSON-LD (applai.offer_reader), for the preview and the click to use; 404 when it finds no
+    JSON-LD (applai.offers.offer_reader), for the preview and the click to use; 404 when it finds no
     offer, 502 when its run fails. Creates and records nothing; refused in the demo."""
     s = request.app.state
     if s.demo:
@@ -784,7 +775,7 @@ def decide_answer(
     profile: _Profile,
     request: Request,
 ) -> correct.Answer:
-    """Accept, edit or reject an answer, recorded as a label (applai.correct).
+    """Accept, edit or reject an answer, recorded as a label (applai.texts.correct).
 
     A rejected answer is then drafted again with the reason, while the candidate waits; if
     that fails (502) it stays rejected, and the candidate rejects or edits it again.
@@ -880,7 +871,7 @@ def rewrite_answers(
 def generate_text(
     application_id: int, body: by_hand.Item, profile: _Profile, request: Request
 ) -> correct.Draft:
-    """Generate a by-hand application's letter, or one answer (applai.by_hand): the draft. 409
+    """Generate a by-hand application's letter, or one answer (applai.apply.by_hand): the draft. 409
     when it is not by hand, was sent, or Drafting runs on it; 502, kept as its draft_error."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
@@ -908,7 +899,7 @@ def decide_cv_change(
     session: _Session,
     profile: _Profile,
 ) -> correct.CvChangeView:
-    """Accept, edit (a reword) or reject a CV change, recorded as a label (applai.correct)."""
+    """Accept, edit (a reword) or reject a CV change, recorded as a label (applai.texts.correct)."""
     try:
         with session.begin():
             change = correct.decide_cv_change(
@@ -925,7 +916,7 @@ def decide_cv_change(
 def edit_cv_headline(
     application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile
 ) -> correct.Draft:
-    """Replace the CV's title line with the candidate's (applai.correct): the draft."""
+    """Replace the CV's title line with the candidate's (applai.texts.correct): the draft."""
     try:
         with session.begin():
             correct.edit_cv_headline(session, LOCAL_USER_ID, application_id, body)
@@ -940,7 +931,7 @@ def edit_cv_headline(
 def switch_cv_photo(
     application_id: int, body: correct.PhotoRequest, session: _Session, profile: _Profile
 ) -> correct.Draft:
-    """Switch the CV's photo between with and without (applai.correct): the draft."""
+    """Switch the CV's photo between with and without (applai.texts.correct): the draft."""
     try:
         with session.begin():
             correct.switch_cv_photo(session, LOCAL_USER_ID, application_id, body)
@@ -956,8 +947,8 @@ def answers_checked(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
     """Close the answers gate: 409 until every answer is accepted or edited. The fill is
-    then planned in the background with the watch's runner (applai.filling), and in the demo
-    its recorded fill replayed (applai.demo_fill)."""
+    then planned in the background with the watch's runner (applai.form.filling), and in the demo
+    its recorded fill replayed (applai.demo.demo_fill)."""
     try:
         with session.begin():
             correct.check_answers(session, LOCAL_USER_ID, application_id)
@@ -976,7 +967,7 @@ def plan_again(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
     """Plan an answers_checked application's fill again, after a failure, in the background;
-    the form_filler agent fills it at the extension's next ask (applai.form_filler)."""
+    the form_filler agent fills it at the extension's next ask (applai.form.form_filler)."""
     application = _for_agents(session, application_id)
     if application.state != ApplicationState.ANSWERS_CHECKED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Filling.")
@@ -996,7 +987,7 @@ def plan_again(
 @api.post("/applications/{application_id}/fill-again", status_code=204)
 def fill_again(application_id: int, session: _Session, request: Request) -> None:
     """Ask the form_filler agent to fill a form filled once again, in a new tab, with the same
-    plan (applai.form_filler); the state stays, and a send authorization is cleared (ADR 0003),
+    plan (applai.form.form_filler); the state stays, and a send authorization is cleared (ADR 0003),
     and fast apply ends: the candidate may have edited the tab (ADR 0012)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
@@ -1092,7 +1083,7 @@ def application_screenshot(
     application_id: int, session: _Session, request: Request
 ) -> FileResponse:
     """Serve the stored screenshot of a filled form, or 404 when absent: a PNG, or the JPEG the
-    form_filler agent took (applai.form_filler)."""
+    form_filler agent took (applai.form.form_filler)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -1110,7 +1101,7 @@ def application_file(
 ) -> Response:
     """Serve the CV or cover letter PDF attached by an application's fill plan (the CV, attached
     or not), or 404; a by-hand application's letter is laid out from its last version
-    (applai.by_hand)."""
+    (applai.apply.by_hand)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -1160,7 +1151,7 @@ def generated_cv(
     title: str, contract: Contract, lang: Lang, photo: bool, profile: _Profile, request: Request
 ) -> Response:
     """Make a CV for this title, contract, language and photo choice, outside any application,
-    and return it (applai.cv_generate): nothing is stored."""
+    and return it (applai.texts.cv_generate): nothing is stored."""
     try:
         pdf, name = generate_cv(request.app.state.data_dir, profile, title, contract, lang, photo)
     except TitleRefused as error:
@@ -1410,7 +1401,7 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-# The ApplAI extension's routes (applai.browser), whatever the method.
+# The ApplAI extension's routes (applai.form.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
     r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches|glassdoor)(/.*)?"
 )
@@ -1497,9 +1488,9 @@ def create_app(
     """The app on the database in database_dir, by default data_dir, serving frontend_dir if
     it exists; backup_dir, by default APPLAI_BACKUP_DIR, keeps the database's copies.
 
-    Given a watch, it scans on schedule and by hand (applai.scan), at the time clock gives.
-    In demo mode (applai.demo) it never scans, refuses to send or authorize a send, and serves
-    and replays its own forms' fills instead of waiting for the extension (applai.demo_fill).
+    Given a watch, it scans on schedule and by hand (applai.watch.scan), at the time clock gives.
+    In demo mode (applai.demo.demo) it never scans, refuses to send or authorize a send, and serves
+    and replays its own forms' fills instead of waiting for the extension (applai.demo.demo_fill).
     Given public_host, the name the demo is hosted at behind https, it also answers that host,
     and takes writes from https:// + it.
     """

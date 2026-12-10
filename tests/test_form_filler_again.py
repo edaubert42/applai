@@ -33,8 +33,8 @@ from test_form_filler import (  # type: ignore[import-not-found]
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
-from applai import supervisor
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.control import supervisor
 from applai.models import StateChange
 from applai.trace import trace
 

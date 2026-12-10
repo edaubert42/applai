@@ -38,7 +38,7 @@ from test_form_filler_again import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, Usage
-from applai.chrome import STATE
+from applai.form.chrome import STATE
 from applai.trace import trace
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)

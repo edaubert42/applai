@@ -37,9 +37,9 @@ from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
 from applai.applications import FORM_FILLER
-from applai.cv import run_in_chromium
 from applai.database import open_database
 from applai.models import Application, Label, Offer
+from applai.texts.cv import run_in_chromium
 
 EXTENSION = Path(__file__).parents[1] / "extension"
 APPLAI = "http://127.0.0.1:8000"

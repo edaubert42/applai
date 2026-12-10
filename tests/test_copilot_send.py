@@ -14,13 +14,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai import notion
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.applications import FORM_FILLER
 from applai.database import open_database
 from applai.models import Application, DraftAnswer, Label, Offer, SendCorrection, StateChange
-from applai.scan import Watch
+from applai.watch import notion
+from applai.watch.scan import Watch
 
 EXT_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXT = {"Origin": f"chrome-extension://{EXT_ID}"}

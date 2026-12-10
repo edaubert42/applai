@@ -20,7 +20,7 @@ from test_scan import network as network  # pyright: ignore[reportUnusedImport]
 from applai.agents import FakeBackend
 from applai.database import open_database
 from applai.models import Application, Offer
-from applai.notion import SENT_STATUS
+from applai.watch.notion import SENT_STATUS
 
 BRIGHTLAKE = "Brightlake"
 

@@ -23,11 +23,11 @@ from test_filling import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
 )
 
-from applai.cv import Lang, offer_contract, offer_language
 from applai.database import open_database
-from applai.filling import LETTER_PDF, cv_name, file_path
+from applai.form.filling import LETTER_PDF, cv_name, file_path
 from applai.models import Application, Offer
 from applai.profile import Identity, ProfileError, load_profile
+from applai.texts.cv import Lang, offer_contract, offer_language
 
 ENGLISH = "We are looking for a data engineer to build the pipelines of our team, with you."
 FRENCH = "Nous cherchons une ingénieure data pour construire les pipelines de notre équipe."

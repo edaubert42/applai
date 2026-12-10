@@ -18,7 +18,6 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from applai import supervisor
 from applai.agents import (
     AgentError,
     AgentResult,
@@ -29,12 +28,13 @@ from applai.agents import (
     Usage,
 )
 from applai.app import create_app
-from applai.capture import JOBTEASER_WAITING, find_form
+from applai.control import supervisor
 from applai.database import open_database
-from applai.form_reader import read_in_chrome, to_read
 from applai.models import Application, Offer, Scan, Supervision
-from applai.scan import Watch
+from applai.texts.capture import JOBTEASER_WAITING, find_form
+from applai.texts.form_reader import read_in_chrome, to_read
 from applai.trace import trace
+from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}

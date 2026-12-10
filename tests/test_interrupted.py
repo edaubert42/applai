@@ -22,7 +22,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 FORM = "https://jobs.lever.co/pivoine/1/apply"
 SENTENCE = "J'ai construit la prévision des délais de livraison de 120 entrepôts."

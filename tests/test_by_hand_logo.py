@@ -20,7 +20,7 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Offer, Scan
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 LINKEDIN = "https://www.linkedin.com/jobs/view/4100000001/"

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer, OfferOrigin, StateChange
-from applai.notion import (
+from applai.orchestrator import ApplicationState
+from applai.watch.notion import (
     _AMBIGUOUS_MATCH,  # pyright: ignore[reportPrivateUsage]
     _FOUND_BY_APPLAI,  # pyright: ignore[reportPrivateUsage]
     NotionError,
@@ -25,7 +26,6 @@ from applai.notion import (
     sync_notion,
     write_sent_in_background,
 )
-from applai.orchestrator import ApplicationState
 
 TOKEN = "fictional-token"
 DATABASE_ID = "0f1e2d3c-4b5a-4968-8776-655443322110"
@@ -616,7 +616,7 @@ def test_write_sent_in_background_writes_to_notion_and_keeps_sent_on_error(
 def test_post_sent_writes_back_to_notion_and_stays_sent_on_notion_error(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
     urls = (
         ML_ENGINEER,
         "https://jobs.example.org/verger-numerique/analytics-engineer",
@@ -655,7 +655,7 @@ def test_post_sent_writes_back_to_notion_and_stays_sent_on_notion_error(
 def test_sent_outside_writes_back_to_notion_once_and_a_failed_write_shows_and_keeps_sent(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
     notion.rows = []
     with Session(engine) as s:
         offer = Offer(user_id=1, url=ML_ENGINEER, title="ML engineer", company="Verger Numérique")
@@ -690,7 +690,7 @@ def test_sent_outside_writes_back_to_notion_once_and_a_failed_write_shows_and_ke
 def test_an_offer_declined_as_already_applied_writes_back_to_notion_once_and_keeps_sent_on_error(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
     notion.rows = [_row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer")]
     with Session(engine) as s:
         offers = [

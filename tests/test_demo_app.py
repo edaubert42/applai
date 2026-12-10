@@ -21,12 +21,13 @@ from markupsafe import escape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai import agents, cli, demo, demo_fill
+from applai import agents, cli
 from applai.app import create_app
 from applai.bench.triage import DEMO_DIR
 from applai.database import open_database
+from applai.demo import demo, demo_fill
 from applai.models import Application, Label
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 ENV = {
     "APPLAI_NOTION_TOKEN": "secret-notion-token",

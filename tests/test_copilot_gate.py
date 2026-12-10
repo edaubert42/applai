@@ -37,9 +37,9 @@ from test_form_filler import filled_in_chrome, opens_its_tab  # type: ignore[imp
 from test_form_reader import Chrome, _app  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.drafting import draft_application
 from applai.models import AgentRun, Application, CvChange, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
+from applai.texts.drafting import draft_application
 
 ADDRESS = "http://127.0.0.1:9"
 EXPECT = _field("Qu'attendez-vous de ce poste ?", "textarea")  # field 7: no fact answers it

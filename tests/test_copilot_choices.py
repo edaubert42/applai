@@ -27,11 +27,11 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.cv_tailoring import AGENT as CV_TAILORING
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
 from applai.profile import load_profile
+from applai.texts.cv_tailoring import AGENT as CV_TAILORING
+from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 
 URL = "https://jobs.lever.co/brightlake/4f2a-data-engineer"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)

@@ -20,9 +20,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
-from applai.drafting_judge import JUDGE_MODEL
-from applai.filling import plan_fill
+from applai.form.filling import plan_fill
 from applai.models import (
     AgentRun,
     Application,
@@ -33,7 +31,9 @@ from applai.models import (
     WritingRule,
 )
 from applai.profile import load_profile
-from applai.scan import Watch
+from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
+from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 F1 = "Six years as a data engineer, at Brindille Logistique then at Ventolune Énergie."

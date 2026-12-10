@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.google import is_ats_host
-from applai.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.models import LinkedInRead, Offer, Scan
-from applai.scan import Watch
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL
+from applai.watch.google import is_ats_host
+from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 LI_SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
