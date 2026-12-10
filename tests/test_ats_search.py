@@ -34,7 +34,7 @@ ROLES = ["Data engineer", "Analytics engineer", "Machine learning engineer",
          "Data platform engineer", "Business intelligence developer", "Data quality engineer",
          "Big data software engineer"]  # fmt: skip
 PLACES = ["Lyon", "Villeurbanne", "Saint-Étienne"]
-LEVER = "https://jobs.lever.co/brindille/0b9e2c6a-1f7d-4a5e-9c3b-2d8e7f6a5b4c"
+LEVER = "https://jobs.lever.co/brindille-studio/0b9e2c6a-1f7d-4a5e-9c3b-2d8e7f6a5b4c"
 ASHBY = "https://jobs.ashbyhq.com/norvane/3f2a9b1c-5d4e-4f6a-8b7c-1e2d3c4b5a69"
 GREENHOUSE = "https://job-boards.greenhouse.io/pivoine/jobs/4012345007"
 WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
@@ -76,7 +76,7 @@ PAGE_OF_RESULTS = _results(
     (f"{WORKABLE}/", "Data engineer - Givre Énergie"),
     (TEAMTAILOR, "Data engineer"),
     (f"/url?q={SMARTRECRUITERS}&sa=U", "Data engineer - Ferrolis"),
-    ("https://jobs.lever.co/brindille", "Brindille"),  # the company's list of offers
+    ("https://jobs.lever.co/brindille-studio", "Brindille"),  # the company's list of offers
     ("https://boards.greenhouse.io/pivoine", "Jobs at Pivoine Analytics"),
     ("https://www.example.org/careers/data-engineer", "Data engineer - Example"),  # not an ATS
     (f"{KNOWN_URL}/apply", "Cèdre - Data engineer"),  # known by its URL

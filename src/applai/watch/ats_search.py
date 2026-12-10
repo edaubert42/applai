@@ -217,7 +217,8 @@ def _title_company(heading: str, slug: str) -> tuple[str, str]:
         if separator not in heading:
             continue
         first, rest = heading.split(separator, 1)
-        if named and _compact(first) == _compact(named):  # « Company - Title », as on Lever
+        # « Company - Title », as on Lever: the slug starts with the company (brindille-studio).
+        if _compact(first) and _compact(named).startswith(_compact(first)):
             return rest.strip(), first.strip()
         title, company = heading.rsplit(separator, 1)
         return title.strip(), company.strip()
