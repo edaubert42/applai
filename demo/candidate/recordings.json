@@ -952,5 +952,1359 @@
       "model": "claude-sonnet-5-5",
       "output_tokens": 549
     }
+  },
+  "triage:04043a62096492aa0684b1868268a28e45ef66f59eb996b69f0789f1b9c3c647": {
+    "output": {
+      "about": "Capucine Logiciels édite un logiciel de paie pour les PME.",
+      "cons": [
+        {
+          "text": "dbt n'apparaît pas dans les faits : la compétence centrale du poste reste à démontrer.",
+          "topic": "profile",
+          "verdict": "?"
+        },
+        {
+          "text": "Aucune expérience de la paie ni des PME dans les faits : domaine à vérifier en entretien.",
+          "topic": "profile",
+          "verdict": "?"
+        },
+        {
+          "text": "Outils attendus pour les équipes finance non précisés.",
+          "topic": "job",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Modéliser les données produit avec dbt.",
+        "Outiller les équipes finance."
+      ],
+      "pros": [
+        {
+          "text": "Modélisation de données produit avec dbt, au cœur du rôle d'analytics engineer visé.",
+          "topic": "job"
+        },
+        {
+          "text": "Pipeline nocturne ramené de 6 h à 40 min par chargements incrémentaux chez Ventolune Énergie : savoir-faire direct sur les flux de données.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais utilisée par 120 entrepôts chez Brindille Logistique : des données mises à disposition d'équipes métier, comme ici la finance.",
+          "topic": "job"
+        }
+      ],
+      "score": 80,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 à 3 ans",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Remote en France",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "56 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Télétravail complet",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "remote",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.004138,
+      "duration_ms": 21172,
+      "input_tokens": 12592,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4447
+    }
+  },
+  "triage:1b968be15b5a03cf0ca274aca73f7c227a6fe68472314a074d71babbbbc7791d": {
+    "output": {
+      "about": "Pivoine Distribution approvisionne trois cents pharmacies depuis Villeurbanne. L'entreprise pilote ses stocks et ses commandes avec des données.",
+      "cons": [
+        {
+          "text": "BigQuery et Airflow ne figurent pas dans vos expériences connues : stack à confirmer",
+          "topic": "job",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les pipelines de stocks et de commandes",
+        "Travailler sur BigQuery et Airflow"
+      ],
+      "pros": [
+        {
+          "text": "Construction de pipelines de données, au cœur du poste de data engineer",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, dont un pipeline nocturne ramené de 6 h à 40 min",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison pour 120 entrepôts, proche de la logistique de distribution",
+          "topic": "profile"
+        }
+      ],
+      "score": 80,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Villeurbanne, agglomération lyonnaise",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "55 000 à 60 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride, 3 jours de télétravail par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.004051,
+      "duration_ms": 20684,
+      "input_tokens": 12607,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4267
+    }
+  },
+  "triage:1e062253889afae3967de2567e249a518e7d2eee49c69118360766e000b453ec": {
+    "output": {
+      "about": "Mimosa Voyages vend des séjours en ligne.",
+      "cons": [
+        {
+          "text": "Ni dbt ni tableaux de bord de BI dans les expériences citées",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "freelance",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Refondre les modèles dbt",
+        "Refondre les tableaux de bord de réservations"
+      ],
+      "pros": [
+        {
+          "text": "Rôle d'analytics engineer, dans les cibles",
+          "topic": "job"
+        },
+        {
+          "text": "Refonte de modèles dbt, proche de l'optimisation de pipeline vécue chez Ventolune Énergie",
+          "topic": "job"
+        },
+        {
+          "text": "Pipeline nocturne ramené de 6 h à 40 min par des chargements incrémentaux",
+          "topic": "profile"
+        },
+        {
+          "text": "Six ans de data engineering pour appuyer la refonte",
+          "topic": "profile"
+        }
+      ],
+      "score": 80,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "Freelance",
+          "verdict": "+"
+        },
+        "experience": null,
+        "location": {
+          "text": "Remote en France, un jour par mois à Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "TJM de 580 €, à comparer au minimum annuel de 52 000 €",
+          "verdict": "?"
+        },
+        "work_mode": {
+          "text": "Télétravail complet",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "remote",
+      "years_required": null
+    },
+    "usage": {
+      "cost_usd": 0.004441,
+      "duration_ms": 23585,
+      "input_tokens": 12583,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 5057
+    }
+  },
+  "triage:4274c2328905a6ce013eb3a7444fd98f8e5a8828d3d9667bf45e924ed3782c64": {
+    "output": {
+      "about": "Camélia Immobilier gère des résidences étudiantes.",
+      "cons": [
+        {
+          "text": "Stage pensé pour un étudiant : six ans d'expérience (F1) dépassent largement ce cadre",
+          "topic": "profile",
+          "verdict": "−"
+        },
+        {
+          "text": "Mission étroite : des rapports d'occupation, pas un poste data complet",
+          "topic": "job",
+          "verdict": "−"
+        }
+      ],
+      "contract": "stage",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Automatiser les rapports d'occupation des résidences gérées par l'entreprise",
+        "Construire les traitements de données qui alimentent ces rapports"
+      ],
+      "pros": [
+        {
+          "text": "Mission de data engineering, au cœur du rôle visé",
+          "topic": "job"
+        },
+        {
+          "text": "Ta refonte de pipeline nocturne (F2) répond directement à l'automatisation demandée",
+          "topic": "profile"
+        },
+        {
+          "text": "Un outil data mis en production à grande échelle (F3) : atout pour ce projet de reporting",
+          "topic": "profile"
+        }
+      ],
+      "score": 20,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "Stage de six mois",
+          "verdict": "−"
+        },
+        "experience": {
+          "text": "Étudiant en dernière année d'école d'ingénieur",
+          "verdict": "−"
+        },
+        "location": {
+          "text": "Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "Gratification légale, non chiffrée",
+          "verdict": "?"
+        },
+        "work_mode": {
+          "text": "Sur site",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "onsite",
+      "years_required": null
+    },
+    "usage": {
+      "cost_usd": 0.006319,
+      "duration_ms": 29647,
+      "input_tokens": 30791,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 6305
+    }
+  },
+  "triage:4d90ed88e3628c8b03eb0c4026491c9d6686e1ce07e580886125a1814eea14c0": {
+    "output": {
+      "about": "Lupin Analytics mesure la fréquentation des centres commerciaux à travers l'Europe.",
+      "cons": [
+        {
+          "text": "Snowflake et dbt ne figurent pas dans vos faits : à vérifier avant de postuler",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Faire tourner les pipelines d'ingestion sur Snowflake et dbt",
+        "Garder un haut niveau de qualité des données"
+      ],
+      "pros": [
+        {
+          "text": "Rôle exact de vos cibles, sur pipelines d'ingestion et qualité des données",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering chez Brindille Logistique et Ventolune Énergie",
+          "topic": "profile"
+        },
+        {
+          "text": "Nuit de Ventolune Énergie passée de 6 h à 40 min grâce aux chargements incrémentaux",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais de livraison utilisée par 120 entrepôts chez Brindille Logistique",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans requis",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Remote en France",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "57 000 EUR par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Full remote",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "remote",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.00427,
+      "duration_ms": 21411,
+      "input_tokens": 12579,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4716
+    }
+  },
+  "triage:5b1013c05f383bb242380b24a0d1128d88bbbd5e6885f636375e96a78b2da4fe": {
+    "output": {
+      "about": "Coquelicot Logistique livre les commerces de proximité de la région lyonnaise depuis quatre entrepôts.",
+      "cons": [
+        {
+          "text": "Outils et stack non décrits : à vérifier en entretien.",
+          "topic": "job",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les pipelines de données de livraison",
+        "Concevoir les prévisions de charge des entrepôts"
+      ],
+      "pros": [
+        {
+          "text": "Pipelines de données et prévisions opérationnelles : le cœur du métier de data engineer visé.",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, bien au-delà des deux ans demandés.",
+          "topic": "profile"
+        },
+        {
+          "text": "Refonte d'un pipeline nocturne de 6 h à 40 min chez Ventolune Énergie : expérience directe des pipelines à optimiser.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais de livraison déjà construite chez Brindille Logistique, proche de la prévision de charge demandée.",
+          "topic": "profile"
+        }
+      ],
+      "score": 90,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon 3e",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "54 000 à 60 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride, 2 jours de télétravail par semaine",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.005155,
+      "duration_ms": 17464,
+      "input_tokens": 28393,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3749
+    }
+  },
+  "triage:8030b70093e57ef33aab71430a42494ca8a84b6c2b651e378527ca4a874ef0ea": {
+    "output": {
+      "about": "Bruyère Santé gère les plannings de quarante cliniques. Le poste consiste à construire ses modèles de données d'activité et ses indicateurs destinés aux directions.",
+      "cons": [
+        {
+          "text": "Santé : domaine nouveau pour le candidat, qui vient de la logistique et de l'énergie.",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les modèles de données d'activité",
+        "Concevoir les indicateurs destinés aux directions"
+      ],
+      "pros": [
+        {
+          "text": "Modèles de données d'activité et indicateurs pour les directions : le cœur d'un poste d'analytics engineer.",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, dont un pipeline nocturne ramené de 6 h à 40 min par chargements incrémentaux.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais de livraison utilisée par 120 entrepôts : une modélisation à usage métier.",
+          "topic": "profile"
+        }
+      ],
+      "score": 30,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Saint-Étienne",
+          "verdict": "−"
+        },
+        "salary": {
+          "text": "50 000 € brut par an",
+          "verdict": "−"
+        },
+        "work_mode": {
+          "text": "Hybride, sur site 4 jours par semaine",
+          "verdict": "−"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.006001,
+      "duration_ms": 27463,
+      "input_tokens": 30368,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 5849
+    }
+  },
+  "triage:887331aed424c286989cc2ff677b7bc93214d96ab03cc74fc64508b3a02650f5": {
+    "output": {
+      "about": "Lavandin Agri aide mille exploitations à suivre leurs récoltes.",
+      "cons": [
+        {
+          "text": "dbt et Snowflake ne figurent pas dans les faits connus du candidat : à vérifier avant de postuler.",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire l'entrepôt de données avec dbt et Snowflake",
+        "Concevoir les indicateurs utilisés par les agronomes"
+      ],
+      "pros": [
+        {
+          "text": "Poste d'analytics engineer, intitulé visé par le candidat.",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, dont la refonte d'un pipeline nocturne de 6 h à 40 min.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais de livraison utilisée par 120 entrepôts : un outil à grande échelle déjà livré.",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon ou télétravail depuis la France",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "55 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Lyon ou télétravail",
+          "verdict": "+"
+        }
+      },
+      "work_mode": null,
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.003883,
+      "duration_ms": 17495,
+      "input_tokens": 12599,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3934
+    }
+  },
+  "triage:8a6da066428a4e9621fcb6055c60f14bfa06a5cb3ac73fd8f07329f366172197": {
+    "output": {
+      "about": "Bleuet Livraison livre des repas aux entreprises lyonnaises.",
+      "cons": [
+        {
+          "text": "Six ans d'expérience pour un poste d'un à trois ans : risque de sur-qualification à lever en entretien",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les pipelines de commandes",
+        "Construire les pipelines de tournées",
+        "Construire les prévisions de demande"
+      ],
+      "pros": [
+        {
+          "text": "Pipelines de commandes, de tournées et prévisions de demande : le cœur du métier de data engineer visé",
+          "topic": "job"
+        },
+        {
+          "text": "Intitulé et rôles visés identiques : Data engineer",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, dont un pipeline nocturne ramené de 6 h à 40 min",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison pour 120 entrepôts, proche des prévisions de demande du poste",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "1 à 3 ans",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon 9e",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "52 000 à 57 000 € brut/an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride, 2 jours de télétravail par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 1
+    },
+    "usage": {
+      "cost_usd": 0.005579,
+      "duration_ms": 23806,
+      "input_tokens": 29693,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 5278
+    }
+  },
+  "triage:cbf5aa586435be4319cc86d0d39d538641acd10afe8b9b99210ce1af49e00274": {
+    "output": {
+      "about": "Sureau Mobilité loue des vélos électriques aux entreprises dans dix villes françaises.",
+      "cons": [
+        {
+          "text": "dbt n'apparaît dans aucun de vos faits : outil central du poste, à vérifier avant de postuler.",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Modéliser les données de flotte avec dbt",
+        "Construire les tableaux de bord des équipes d'exploitation"
+      ],
+      "pros": [
+        {
+          "text": "Modélisation dbt et tableaux de bord : le rôle visé par vos cibles.",
+          "topic": "job"
+        },
+        {
+          "text": "Chargements incrémentaux déjà menés (pipeline nocturne de 6 h à 40 min), utiles sur des flux de flotte.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison pour 120 entrepôts : des données opérationnelles pour des équipes métier.",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Remote en France",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "55 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Télétravail complet",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "remote",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.003826,
+      "duration_ms": 18464,
+      "input_tokens": 12604,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3819
+    }
+  },
+  "triage:cd18cbc142be292f4004d612e1752550d0a8b17b884901bc1f6a2f626257c424": {
+    "output": {
+      "about": "Hortensia Énergie pilote des centrales solaires dans le sud de la France.",
+      "cons": [
+        {
+          "text": "Kafka et le temps réel ne figurent pas dans les faits du profil",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les flux temps réel de production avec Kafka et Python",
+        "Traiter les données de production des centrales solaires"
+      ],
+      "pros": [
+        {
+          "text": "Cœur de métier data engineering : flux temps réel de production",
+          "topic": "job"
+        },
+        {
+          "text": "Six ans de data engineering, dont la refonte d'un pipeline nocturne de 6 h à 40 min",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision de délais de livraison utilisée par 120 entrepôts, donc données en production à grande échelle",
+          "topic": "profile"
+        },
+        {
+          "text": "Connaît déjà le secteur de l'énergie, chez Ventolune Énergie",
+          "topic": "profile"
+        }
+      ],
+      "score": 80,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "3 ans d'expérience requis",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon 7e",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "58 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride : 2 jours de télétravail par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 3
+    },
+    "usage": {
+      "cost_usd": 0.005203,
+      "duration_ms": 21732,
+      "input_tokens": 29232,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4707
+    }
+  },
+  "triage:d8aac3fdb39d520450eeea65058e4dca8d393e258a0a94879be8f94a97a3a362": {
+    "output": {
+      "about": "Absinthe Studio crée des jeux mobiles.",
+      "cons": [
+        {
+          "text": "Données de jeu mobile : domaine absent de votre parcours (logistique, énergie)",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les pipelines de données de jeu",
+        "Travailler sur les données des jeux mobiles du studio"
+      ],
+      "pros": [
+        {
+          "text": "Intitulé identique à votre cible : Data engineer",
+          "topic": "job"
+        },
+        {
+          "text": "Construction de pipelines, une mission concrète et non de pilotage",
+          "topic": "job"
+        },
+        {
+          "text": "Refonte d'un pipeline nocturne par chargements incrémentiels : directement utile ici",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévisions de délais utilisées par 120 entrepôts : données en production à votre actif",
+          "topic": "profile"
+        }
+      ],
+      "score": 15,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Bordeaux, hors Lyon et hors télétravail",
+          "verdict": "−"
+        },
+        "salary": {
+          "text": "42 000 € brut par an, sous le minimum de 52 000 €",
+          "verdict": "−"
+        },
+        "work_mode": {
+          "text": "Sur site, 5 jours sur 5, sans télétravail",
+          "verdict": "−"
+        }
+      },
+      "work_mode": "onsite",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.004132,
+      "duration_ms": 20980,
+      "input_tokens": 12580,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4440
+    }
+  },
+  "triage:d9d06f22ca365f28f74777b00414d1f96630bb6db82f1c83a2c53e4a494bda17": {
+    "output": {
+      "about": "Camomille Santé gère les rendez-vous de deux cents centres médicaux. L'entreprise fait évoluer sa plateforme de données sur AWS et ses pipelines d'activité.",
+      "cons": [
+        {
+          "text": "Aucune expérience AWS dans vos faits alors que la plateforme AWS est au cœur du poste : à vérifier avant candidature.",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Faire évoluer la plateforme de données sur AWS",
+        "Faire évoluer les pipelines d'activité"
+      ],
+      "pros": [
+        {
+          "text": "Plateforme de données et pipelines d'activité à faire évoluer, pour deux cents centres médicaux.",
+          "topic": "job"
+        },
+        {
+          "text": "Vous avez déjà réduit un pipeline nocturne de 6 h à 40 min par chargements incrémentaux.",
+          "topic": "profile"
+        },
+        {
+          "text": "Six ans de data engineering, dont une prévision de délais utilisée par 120 entrepôts.",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "3 ans minimum",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Remote en France, 2 jours par mois à Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "59 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Télétravail complet",
+          "verdict": "+"
+        }
+      },
+      "work_mode": "remote",
+      "years_required": 3
+    },
+    "usage": {
+      "cost_usd": 0.003802,
+      "duration_ms": 17547,
+      "input_tokens": 12606,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3769
+    }
+  },
+  "triage:db87f64ed094c87e0963d1ca087e12b84b923cecd66da5fb454039de70fd56ba": {
+    "output": {
+      "about": "Tilleul Transports exploite des lignes de cars entre Lyon et les Alpes. L'entreprise veut fiabiliser ses données de billetterie et de ponctualité.",
+      "cons": [
+        {
+          "text": "Python et PostgreSQL ne figurent pas dans vos faits : leur niveau reste à confirmer",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Fiabiliser les données de billetterie",
+        "Fiabiliser les données de ponctualité",
+        "Travailler avec Python et PostgreSQL"
+      ],
+      "pros": [
+        {
+          "text": "Poste de data engineer, cible principale de votre profil",
+          "topic": "job"
+        },
+        {
+          "text": "Pipeline nocturne ramené de 6 h à 40 min par des chargements incrémentaux : la fiabilisation de pipelines est déjà votre métier",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison pour 120 entrepôts : données opérationnelles à grande échelle, proches du sujet",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience demandés",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon 3e",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "54 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride, deux jours de télétravail par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.005256,
+      "duration_ms": 21423,
+      "input_tokens": 29335,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4776
+    }
+  },
+  "triage:de3cf02462252dac23188e791d65368aad8b623575a627673f001da011853bce": {
+    "output": {
+      "about": "Lavande Freight planifie le fret ferroviaire en Europe depuis son bureau de Lyon. L'entreprise s'appuie sur des données pour estimer les délais de livraison.",
+      "cons": [
+        {
+          "text": "Deux ans demandés pour un profil de six ans : niveau du poste à vérifier lors de l'entretien",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Construire les pipelines de données qui alimentent les estimations de délais de livraison",
+        "Garantir la fiabilité de ces pipelines dans la durée"
+      ],
+      "pros": [
+        {
+          "text": "Pipelines de données pour les délais de livraison : même sujet que la prévision livrée à 120 entrepôts (F3)",
+          "topic": "job"
+        },
+        {
+          "text": "Refonte d'un pipeline nocturne par chargements incrémentaux, de 6 h à 40 min (F2), directement utile pour la fiabilité demandée",
+          "topic": "profile"
+        },
+        {
+          "text": "Six ans de data engineering, au-delà des deux ans demandés (F1)",
+          "topic": "profile"
+        }
+      ],
+      "score": 90,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "56 000 € par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.005384,
+      "duration_ms": 23319,
+      "input_tokens": 29437,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4981
+    }
+  },
+  "triage:e989e6f7c1c5512dceb9b63e6b274fdd193b388f24e2d74662975091e22a9e87": {
+    "output": {
+      "about": "Mélisse Médias vend des espaces publicitaires dans ses magazines régionaux.",
+      "cons": [
+        {
+          "text": "Poste de vente d'espaces publicitaires, sans mission de data engineering ni d'analytics engineering",
+          "topic": "job",
+          "verdict": "−"
+        },
+        {
+          "text": "Vos faits ne décrivent que du data engineering, aucune expérience commerciale",
+          "topic": "profile",
+          "verdict": "−"
+        },
+        {
+          "text": "Part variable non chiffrée : le revenu total reste inconnu",
+          "topic": "terms",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": false,
+      "mission": [
+        "Développer un portefeuille de clients grands comptes",
+        "Négocier leurs campagnes publicitaires"
+      ],
+      "pros": [],
+      "score": 3,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "5 ans d'expérience commerciale",
+          "verdict": "−"
+        },
+        "location": {
+          "text": "Paris",
+          "verdict": "−"
+        },
+        "salary": {
+          "text": "45 000 € fixe + variable",
+          "verdict": "−"
+        },
+        "work_mode": {
+          "text": "Sur site",
+          "verdict": "−"
+        }
+      },
+      "work_mode": "onsite",
+      "years_required": 5
+    },
+    "usage": {
+      "cost_usd": 0.003691,
+      "duration_ms": 16917,
+      "input_tokens": 12601,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3549
+    }
+  },
+  "triage:f43002a6fd2141c39401143d28550ea41ae93e232b4ed569224ead70c41eaf92": {
+    "output": {
+      "about": "Gentiane Assurances couvre les artisans de la région Auvergne-Rhône-Alpes. L'assureur recrute un data engineer pour migrer ses traitements de sinistres vers une plateforme cloud.",
+      "cons": [
+        {
+          "text": "Aucune expérience de plateforme cloud n'apparaît dans vos faits : à vérifier pour la migration",
+          "topic": "profile",
+          "verdict": "?"
+        },
+        {
+          "text": "Le domaine de l'assurance (sinistres) n'apparaît pas dans vos faits",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Migrer les traitements de sinistres vers une plateforme cloud",
+        "Travailler sur les traitements de sinistres des artisans couverts en Auvergne-Rhône-Alpes"
+      ],
+      "pros": [
+        {
+          "text": "Poste de data engineer, au cœur de votre métier",
+          "topic": "job"
+        },
+        {
+          "text": "Les chargements incrémentaux qui ont ramené le pipeline nocturne de 6 h à 40 min répondent à un chantier de migration de traitements",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison utilisée par 120 entrepôts : une expérience de données en production",
+          "topic": "profile"
+        }
+      ],
+      "score": 80,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "2 ans d'expérience",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Lyon 2e",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "54 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride, deux jours de télétravail par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 2
+    },
+    "usage": {
+      "cost_usd": 0.003616,
+      "duration_ms": 15881,
+      "input_tokens": 12603,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 3399
+    }
+  },
+  "triage:f440d656d107913758bf7c329f85969a58f832be045792f2c814be248c0160f2": {
+    "output": {
+      "about": "Myrtille Commerce vend des produits bio en ligne et dans vingt magasins. L'entreprise veut migrer ses chargements de données vers des traitements incrémentaux.",
+      "cons": [
+        {
+          "text": "« Renouvelable » ne garantit pas la suite de la mission au-delà de six mois.",
+          "topic": "terms",
+          "verdict": "?"
+        }
+      ],
+      "contract": "freelance",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Migrer les chargements de données actuels",
+        "Passer ces chargements à des traitements incrémentaux"
+      ],
+      "pros": [
+        {
+          "text": "Chargements incrémentaux déjà réalisés : chez Ventolune Énergie, le pipeline nocturne est passé de 6 h à 40 min.",
+          "topic": "profile"
+        },
+        {
+          "text": "Six ans de data engineering, sur le rôle recherché.",
+          "topic": "profile"
+        },
+        {
+          "text": "Prévision des délais de livraison construite chez Brindille Logistique, utilisée par 120 entrepôts.",
+          "topic": "profile"
+        }
+      ],
+      "score": 82,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "Freelance",
+          "verdict": "+"
+        },
+        "experience": null,
+        "location": {
+          "text": "Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "TJM 550 €",
+          "verdict": "?"
+        },
+        "work_mode": {
+          "text": "Hybride, deux jours sur site par semaine",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": null
+    },
+    "usage": {
+      "cost_usd": 0.005972,
+      "duration_ms": 27084,
+      "input_tokens": 30342,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 5798
+    }
+  },
+  "triage:f5cf37d8b8f01dd5f79c938e0be49f937e29a2ea63e6a2d368390f6ac81c37fd": {
+    "output": {
+      "about": "Verveine Paiements traite les paiements des commerçants indépendants. Ses API sont développées en Java et Spring Boot.",
+      "cons": [
+        {
+          "text": "Rôle de développeur backend, hors des cibles data engineer et analytics engineer",
+          "topic": "job",
+          "verdict": "−"
+        },
+        {
+          "text": "Java et Spring Boot n'apparaissent pas dans vos faits",
+          "topic": "profile",
+          "verdict": "−"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Développer les API en Java et Spring Boot",
+        "Contribuer aux services qui traitent les paiements des commerçants indépendants"
+      ],
+      "pros": [
+        {
+          "text": "Six ans d'ingénierie data (F1) et des pipelines optimisés (F2) : une base à faire valoir sur des flux de paiement",
+          "topic": "profile"
+        }
+      ],
+      "score": 20,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "4 ans de Java",
+          "verdict": "−"
+        },
+        "location": {
+          "text": "Lyon",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "55 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 4
+    },
+    "usage": {
+      "cost_usd": 0.004029,
+      "duration_ms": 20076,
+      "input_tokens": 12577,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4235
+    }
+  },
+  "triage:feeeab0dd73d6ed657de11697abb66907dbabd6f07f81a443878a08ab40232f6": {
+    "output": {
+      "about": "Glycine Réseaux exploite des réseaux de chaleur urbains autour de Lyon.",
+      "cons": [
+        {
+          "text": "Le domaine des réseaux de chaleur n'apparaît pas dans les faits ; Ventolune Énergie (F1) est le seul lien avec l'énergie.",
+          "topic": "profile",
+          "verdict": "?"
+        }
+      ],
+      "contract": "cdi",
+      "fixed_term_months": null,
+      "hands_on": true,
+      "mission": [
+        "Industrialiser la collecte des mesures des chaufferies.",
+        "Réduire le temps des traitements nocturnes."
+      ],
+      "pros": [
+        {
+          "text": "Le pipeline nocturne ramené de 6 h à 40 min par chargements incrémentaux (F2) répond directement à la réduction des traitements nocturnes visée.",
+          "topic": "profile"
+        },
+        {
+          "text": "Industrialiser une collecte de mesures de terrain est un travail de pipeline, au cœur du métier de data engineer.",
+          "topic": "job"
+        },
+        {
+          "text": "La prévision de délais utilisée par 120 entrepôts (F3) montre une expérience de données en production.",
+          "topic": "profile"
+        }
+      ],
+      "score": 85,
+      "seniority": null,
+      "tags": {
+        "contract": {
+          "text": "CDI",
+          "verdict": "+"
+        },
+        "experience": {
+          "text": "3 ans d'expérience demandés",
+          "verdict": "+"
+        },
+        "location": {
+          "text": "Villeurbanne, agglomération lyonnaise",
+          "verdict": "+"
+        },
+        "salary": {
+          "text": "58 000 € brut par an",
+          "verdict": "+"
+        },
+        "work_mode": {
+          "text": "Hybride",
+          "verdict": "?"
+        }
+      },
+      "work_mode": "hybrid",
+      "years_required": 3
+    },
+    "usage": {
+      "cost_usd": 0.004253,
+      "duration_ms": 20783,
+      "input_tokens": 12608,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 4670
+    }
   }
 }
