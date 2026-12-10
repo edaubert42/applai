@@ -26,7 +26,7 @@ from applai.app import create_app
 from applai.bench.triage import DEMO_DIR
 from applai.database import open_database
 from applai.demo import demo, demo_fill
-from applai.models import Application, Label
+from applai.models import Application, Label, Offer
 from applai.watch.scan import Watch
 
 ENV = {
@@ -544,6 +544,25 @@ def test_the_demo_serves_each_applications_form_at_its_form_url(
         assert f'<label for="field-{index}">{escape(field["label"])}</label>' in html
     assert '<button type="submit">' in html and 'onsubmit="return false"' in html
     assert unknown.status_code == 404
+
+
+def test_the_demo_form_looks_like_its_companys_careers_page(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    def visit(client: TestClient) -> list[Any]:
+        waiting = _drafted(client)
+        app: FastAPI = client.app  # pyright: ignore[reportAssignmentType]
+        with Session(app.state.engine) as session:
+            offer = session.get_one(Offer, session.get_one(Application, waiting["id"]).offer_id)
+            known = [offer.company, offer.title, offer.contract]
+        return [*known, client.get(waiting["form_url"]).text]
+
+    company, title, contract, html = _run_demo(monkeypatch, visit)
+
+    assert contract in ("cdi", "cdd")  # the demo's offers: the tag is CDI or CDD
+    assert f'<span class="brand">{escape(company)}</span>' in html
+    assert f"<h1>{escape(title)}</h1>" in html
+    assert f"<span>{contract.upper()}</span>" in html
 
 
 def test_a_plan_with_no_recorded_fill_shows_an_error_and_a_retry_fills_it_once(
