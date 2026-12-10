@@ -114,6 +114,8 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     cv_title: null,
     sent_outside: false,
     send_authorized: false,
+    refusal_quote: null,
+    refusal_received_at: null,
     ...overrides,
   };
 }

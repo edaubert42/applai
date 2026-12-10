@@ -10,6 +10,7 @@ import Mark from "./Mark";
 import { reloadExtension } from "./ReloadExtension";
 import { Logo } from "./ReviewCard";
 import RefusalButton from "./RefusalButton";
+import RefusalNote from "./RefusalNote";
 import SentPanel from "./SentPanel";
 import { useSettings } from "./settings";
 import { button } from "./styles";
@@ -532,6 +533,7 @@ function ApplicationRow({
           })}
         </p>
       )}
+      <RefusalNote row={row} onDone={onStale} />
       {causeLine && (
         <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
           {causeLine}

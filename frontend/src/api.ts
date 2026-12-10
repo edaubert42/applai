@@ -163,6 +163,9 @@ export interface Row {
   sent_outside: boolean;
   /** A send authorized: validated with it, the send is queued. */
   send_authorized: boolean;
+  /** A refusal read in a mail: its sentence and when it came; on a sent row, a probable one to confirm. */
+  refusal_quote: string | null;
+  refusal_received_at: string | null;
 }
 
 export interface BrowserStatus {
