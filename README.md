@@ -33,6 +33,8 @@ flowchart LR
     G2 --> F["Filling<br/>Sonnet + Chrome extension"]
     F --> R["Review<br/>Sonnet, fresh context"]
     R --> G3{{"You<br/>validate, then send"}}
+    G2 -. "rejected: written again<br/>edited: example for later drafts" .-> D
+    G3 -. "blocking problem:<br/>filled again" .-> F
     classDef gate fill:#1f6feb,color:#fff,stroke:#1f6feb
     class G1,G2,G3 gate
 ```
