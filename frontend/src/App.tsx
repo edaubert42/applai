@@ -28,11 +28,7 @@ function Shell() {
   const { t } = useSettings();
   const demo = useDemo();
   const [chosen, setChosen] = useState<Page | null>(null);
-  // The demo opens on Applications (once /api/health says so), with the trace of the application
-  // waiting for the candidate, unless the visitor already chose a page.
-  const page = chosen ?? (demo ? "applications" : "review");
-  const [landed, setLanded] = useState(false);
-  const onLanded = useCallback(() => setLanded(true), []);
+  const page = chosen ?? "review";
   const [scanEnds, setScanEnds] = useState(0); // each scan that ends asks for the services' state again
   const scanEnded = useCallback(() => setScanEnds((count) => count + 1), []);
 
@@ -68,7 +64,7 @@ function Shell() {
         {page === "review" ? (
           <ReviewScreen onScanEnded={scanEnded} />
         ) : page === "applications" ? (
-          <ApplicationsScreen landing={demo && !landed} onLanded={onLanded} />
+          <ApplicationsScreen />
         ) : page === "generate" ? (
           <GenerateScreen />
         ) : page === "settings" ? (

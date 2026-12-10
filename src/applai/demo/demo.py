@@ -3,7 +3,8 @@
 demo/candidate/offers/ holds fictional offers, each an offer case of the Drafting bench
 (applai.bench.drafting). run_demo() runs the real pipeline on them in a new database: Triage
 reads each; an offer it leaves triaged with a score of at least review_min_score is accepted
-(but those after the first DECIDED, which wait in À revoir for a visitor),
+(but those after the first DECIDED, which wait in À revoir for a visitor, the last LATER of
+them put in Plus tard),
 as the candidate would, its form is the demo's own (applai.demo.demo_fill), and it is drafted
 (Drafting, the judge, CV tailoring). The others are only triaged. The candidate then acts on
 the drafted ones (run_demo): the fill of the checked ones is replayed (applai.demo.demo_fill) and
@@ -19,6 +20,7 @@ drafted application, its answers checked as drafted, and replays the fills demo/
 """
 
 import shutil
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -55,7 +57,16 @@ from applai.form.validation import (
     mark_sent,
     validate_application,
 )
-from applai.models import LOCAL_USER_ID, Application, CvChange, DraftAnswer, Offer, OfferState
+from applai.models import (
+    LOCAL_USER_ID,
+    Application,
+    CvChange,
+    DraftAnswer,
+    Offer,
+    OfferState,
+    Scan,
+    Triage,
+)
 from applai.offers.review import Decision, DecisionRequest, Reason, decide
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -65,12 +76,15 @@ from applai.texts import correct
 from applai.texts.correct import AnswerDecision, AnswerRequest
 from applai.texts.cv import CvError
 from applai.texts.drafting import AnswerStatus, DraftingError, draft_application
+from applai.trace import utc_now
 from applai.watch.scan import Watch, local_now
 
 OFFERS = DEMO_DIR / "offers"
 RECORDINGS = DEMO_DIR / "recordings.json"
 SENT_ANSWERS = "sent_answers.json"  # in demo/candidate: what the sent application's form held
 DECIDED = 10  # the candidate decides the first offers; the others wait in À revoir for a visitor
+LATER = 2  # of those waiting, the last ones the candidate put in Plus tard
+SCAN_AGO = timedelta(minutes=45)  # the search that found the offers: past the cooldown of a new one
 
 
 def demo_offers(profile: Profile) -> list[tuple[str, OfferCase]]:
@@ -97,7 +111,23 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     failures, checked = _build(runner, database)
     _fill(runner, database, data_dir, checked)
     failures += _send_first(database, data_dir, checked)
+    _seed_scan(database)
     return failures + _stuck(database, checked)
+
+
+def _seed_scan(database: Engine) -> None:
+    """The scheduled search that found the demo's offers, so Offres shows when it ran."""
+    with Session(database) as session, session.begin():
+        finished = utc_now() - SCAN_AGO
+        session.add(
+            Scan(
+                user_id=LOCAL_USER_ID,
+                by_hand=False,
+                started_at=finished - timedelta(minutes=2),
+                finished_at=finished,
+                new_offers=len(list(OFFERS.glob("*.yaml"))),
+            )
+        )
 
 
 def _build(runner: AgentRunner, database: Engine) -> tuple[list[str], list[int]]:
@@ -113,6 +143,12 @@ def _build(runner: AgentRunner, database: Engine) -> tuple[list[str], list[int]]
         except (AgentError, TriageError, DraftingError) as error:  # they quote no offer
             failures.append(f"{name}: {error}")
     with Session(database) as session, session.begin():
+        waiting = select(Offer.id).join(Triage).where(
+            Offer.state == OfferState.TRIAGED, Triage.score >= min_score
+        ).order_by(Offer.id.desc()).limit(LATER)  # fmt: skip
+        for offer_id in session.scalars(waiting).all():
+            decide(session, LOCAL_USER_ID, offer_id, DecisionRequest(decision=Decision.LATER),
+                   min_score)  # fmt: skip
         drafted = list(session.scalars(
             select(Application.id).where(Application.state == ApplicationState.DRAFTED)
             .order_by(Application.id)

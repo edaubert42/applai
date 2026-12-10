@@ -333,18 +333,33 @@ def test_the_demo_costs_are_those_recorded_with_its_replayed_runs(
     assert isolated == []
 
 
-def test_the_offers_after_the_first_ten_wait_in_to_review_for_the_visitor(
+def test_the_offers_after_the_first_ten_wait_for_the_visitor_two_set_aside_for_later(
     monkeypatch: pytest.MonkeyPatch, isolated: list[object]
 ):
-    def visit(client: TestClient) -> list[str]:
-        cards = client.get("/api/review", params={"view": "to_review"}).json()
-        return sorted(card["company"] for card in cards)
+    def visit(client: TestClient) -> dict[str, list[str]]:
+        views = ("to_review", "later")
+        return {view: sorted(card["company"] for card in
+                             client.get("/api/review", params={"view": view}).json())
+                for view in views}  # fmt: skip
 
-    waiting = _run_demo(monkeypatch, visit)
+    views = _run_demo(monkeypatch, visit)
 
     names = sorted(demo.OFFERS.glob("*.yaml"))[demo.DECIDED :]
-    assert len(names) >= 10
+    assert len(views["to_review"]) >= 8 and len(views["later"]) == demo.LATER
+    waiting = sorted(views["to_review"] + views["later"])
     assert waiting == sorted(yaml.safe_load(p.read_text())["company"] for p in names)
+    assert isolated == []
+
+
+def test_the_demo_opens_with_the_search_that_found_its_offers_and_a_visitor_can_search_again(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    status = _run_demo(monkeypatch, lambda client: client.get("/api/scan").json())
+
+    last = status["last_scan"]
+    assert last["finished_at"] and last["errors"] == [] and not last["by_hand"]
+    assert last["new_offers"] == len(list(demo.OFFERS.glob("*.yaml")))
+    assert status["manual_scan_in_s"] is None  # no cooldown: the search button works at once
     assert isolated == []
 
 
