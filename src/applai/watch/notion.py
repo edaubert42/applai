@@ -5,7 +5,8 @@ row, keyed by its URL, with origin old_workflow and the row's Notion status copi
 text. Read only. It creates no application and changes no state: it never calls move(),
 so the gates stay the candidate's (ADR 0003). An offer ApplAI found itself keeps its
 origin; only its title and company follow Notion. record_sent() writes a sent application
-back to Notion, updating the matching offer row (by URL, or by company and role) or creating one.
+back to Notion, updating the matching offer row (by URL, or by company and role) or creating one;
+write_refusal_in_background() sets that row's status to a refusal's, or back to sent_status.
 
 notion.yaml, in the data directory:
 
@@ -18,6 +19,7 @@ notion.yaml, in the data directory:
       sent_date: <a date property>  # optional
       cover_letter: <a checkbox property>  # optional: checked when a letter went with the form
     sent_status: Candidature envoyée  # optional
+    refused_status: Refus  # optional: a refused application's, never overwritten by sent_status
     keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
 
 Errors name the file, the variable, the row's position or Notion's HTTP status, never a
@@ -46,6 +48,7 @@ from sqlalchemy.orm import Session
 from applai.applications import same_form_url
 from applai.form.review_form import merged_fields
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
+from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.texts.cv_tailoring import without_gender_marker
 from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
@@ -56,6 +59,7 @@ CONFIG_FILE = "notion.yaml"
 NOTION_API = "https://api.notion.com"
 NOTION_VERSION = "2022-06-28"  # databases are queried by id, without data sources
 SENT_STATUS = "Candidature envoyée"
+REFUSED_STATUS = "Refus"
 TIMEOUT_SECONDS = 30
 _FOUND_BY_APPLAI = "an offer ApplAI found itself; only its title and company follow Notion"
 _PAGE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
@@ -96,6 +100,7 @@ class NotionConfig(_Config):
     database_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
     properties: Properties
     sent_status: Annotated[str, Field(min_length=1)] = SENT_STATUS
+    refused_status: Annotated[str, Field(min_length=1)] = REFUSED_STATUS
     keep_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
 
 
@@ -116,6 +121,7 @@ class WriteStatus:
 
 _write_lock = threading.Lock()
 _write_status: dict[Path, WriteStatus] = {}
+_refusal_lock = threading.Lock()  # a refusal's write and its undo's run one after the other
 
 
 def last_write_status(data_dir: Path) -> WriteStatus:
@@ -221,7 +227,7 @@ def load_config(data_dir: Path | str | None = None) -> NotionConfig:
 
 
 def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
-    """The Notion statuses that say the candidate applied: sent_status and keep_statuses.
+    """The Notion statuses that say the candidate applied: sent, refused and keep statuses.
 
     Without a readable notion.yaml, the default sent_status: the sync reports the file's
     error where the candidate sees it, and the list that asks must still show.
@@ -229,8 +235,8 @@ def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
     try:
         cfg = load_config(data_dir)
     except NotionError:
-        return (SENT_STATUS,)
-    return (cfg.sent_status, *cfg.keep_statuses)
+        return (SENT_STATUS, REFUSED_STATUS)
+    return (cfg.sent_status, cfg.refused_status, *cfg.keep_statuses)
 
 
 def _missing_token() -> str:
@@ -322,12 +328,63 @@ def write_sent_in_background(
             cover_letter=letter,
         )  # fmt: skip
     except Exception as err:
-        name = type(err).__name__
-        msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
-        _set_write_status(data_dir, ok=False, error=msg)
+        _write_failed(data_dir, err)
         return
     if wrote:
         _set_write_status(data_dir, ok=True)
+
+
+def _write_failed(data_dir: Path, err: Exception) -> None:
+    name = type(err).__name__
+    msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
+    _set_write_status(data_dir, ok=False, error=msg)
+
+
+def write_refusal_in_background(
+    database: Engine, data_dir: Path, application_id: int, *, base_url: str | None = None
+) -> None:
+    """Give the application's Notion row the status its state has now: refused_status when
+    refused, sent_status when sent (the undo). No matching row: nothing is written, no row is
+    created. One write at a time, each reading the state as it starts, so a refusal and its undo
+    leave the status of the later one. Never raises or rolls back."""
+    try:
+        with _refusal_lock:
+            with Session(database) as session:
+                app = session.get(Application, application_id)
+                offer = session.get(Offer, app.offer_id) if app else None
+                if app is None or offer is None or app.state not in SENT_STATES:
+                    return
+                refused = app.state == ApplicationState.REFUSED
+                title, company, url = offer.title, offer.company, offer.url
+            wrote = _write_answer(data_dir, title, company, url, refused, base_url)
+    except Exception as err:
+        _write_failed(data_dir, err)
+        return
+    if wrote:
+        _set_write_status(data_dir, ok=True)
+
+
+def _write_answer(
+    data_dir: Path, title: str, company: str, url: str, refused: bool, base_url: str | None
+) -> bool:
+    token = os.environ.get(TOKEN_VARIABLE, "").strip()
+    if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
+        return False
+    cfg = load_config(data_dir)
+    root, n = (base_url or NOTION_API).rstrip("/"), cfg.properties
+    page = _find_existing(root, cfg, token, url, company, title)
+    if page is not None:
+        status = cfg.refused_status if refused else cfg.sent_status
+        body = {"properties": {n.status: {_status_kind(page, n.status): {"name": status}}}}
+        _request("PATCH", f"{root}/v1/pages/{_page_id(page)}", token, body, "write")
+    return True
+
+
+def _page_id(page: dict[str, Any]) -> str:
+    pid = page.get("id")
+    if not isinstance(pid, str) or not _PAGE_ID.fullmatch(pid):
+        raise NotionError("Notion answered with a page without a valid id.")
+    return pid
 
 
 def _prop_type(container: dict[str, Any], name: str) -> str | None:
@@ -538,12 +595,10 @@ def _write_sent(
     day = (sent_on or datetime.now().astimezone().date()).isoformat()
     page = _find_existing(root, cfg, token, url, company, title)
     if page is not None:
-        pid = page.get("id")
-        if not isinstance(pid, str) or not _PAGE_ID.fullmatch(pid):
-            raise NotionError("Notion answered with a page without a valid id.")
+        pid = _page_id(page)
         props: dict[str, Any] = {}
         current_status = _prop_text(page, n.status)
-        if current_status is None or current_status not in cfg.keep_statuses:
+        if current_status not in (*cfg.keep_statuses, cfg.refused_status):
             props[n.status] = {_status_kind(page, n.status): {"name": cfg.sent_status}}
         if n.sent_date and not _has_date(page, n.sent_date):
             props[n.sent_date] = {"date": {"start": day}}

@@ -45,7 +45,7 @@ from applai.form.filling import plan_in_background
 from applai.form.review_form import review_in_background
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
 from applai.models import Application, DraftAnswer, Offer, Supervision
-from applai.orchestrator import ApplicationState, TransitionError
+from applai.orchestrator import ENDED_STATES, ApplicationState, TransitionError
 from applai.texts.capture import WAITING
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import AnswerStatus, draft_in_background
@@ -119,7 +119,7 @@ def _flagged(answer: DraftAnswer) -> bool:
 def _failures(a: Application, closed: bool, answers: Sequence[DraftAnswer] = ()) -> list[_Failure]:
     """The failed stages of an application, none once it is sent or dropped; closed: the site
     closed its offer; answers: its drafted answers. None by hand: no agent runs on it."""
-    if a.state in (_S.SENT, _S.DROPPED) or a.by_hand_at is not None:
+    if a.state in ENDED_STATES or a.by_hand_at is not None:
         return []
     found: list[_Failure] = []
     form = a.form_url_error

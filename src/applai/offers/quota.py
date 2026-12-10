@@ -24,7 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.watch.notion import company_names
 
@@ -169,7 +169,11 @@ def _application_dates(
     """(company, when) of every application that takes a place, by offer."""
     became_sent = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
-        .where(StateChange.to_state == ApplicationState.SENT)
+        .where(
+            StateChange.to_state == ApplicationState.SENT,
+            # undoing a refusal puts the application back to sent: not a new sending
+            StateChange.from_state.is_distinct_from(ApplicationState.REFUSED),
+        )
         .group_by(StateChange.application_id)
         .subquery()
     )
@@ -187,7 +191,7 @@ def _application_dates(
     dates = [
         (
             company,
-            (sent_at or created_at) if state == ApplicationState.SENT else created_at,
+            (sent_at or created_at) if state in SENT_STATES else created_at,
         )
         for company, state, created_at, sent_at in rows
     ]

@@ -52,7 +52,7 @@ from applai.models import (
     WritingRule,
 )
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
@@ -297,7 +297,7 @@ def drafts_open(application: Application) -> bool:
     """Whether the application's texts may be drafted again: drafted, or by hand and not yet
     sent nor dropped, as its texts are generated in any state before (applai.apply.by_hand)."""
     if application.by_hand_at is not None:
-        return application.state not in (ApplicationState.SENT, ApplicationState.DROPPED)
+        return application.state not in ENDED_STATES
     return application.state == ApplicationState.DRAFTED
 
 

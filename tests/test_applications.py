@@ -25,7 +25,7 @@ from applai.models import Application, DraftAnswer, Offer, OfferOrigin, StateCha
 from applai.orchestrator import ApplicationState
 from applai.watch.scan import Watch
 
-GROUPS = ["in_progress", "waiting", "sent", "dropped", "archived"]
+GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"]
 
 
 @pytest.fixture
@@ -147,6 +147,7 @@ def test_each_application_state_has_its_group(engine: Engine, client: TestClient
         "form_checked": "waiting",
         "validated": "waiting",
         "sent": "sent",
+        "refused": "refused",
         "dropped": "dropped",
     }
 

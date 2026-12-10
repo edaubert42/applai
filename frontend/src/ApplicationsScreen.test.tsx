@@ -148,14 +148,14 @@ describe("the Applications dashboard", () => {
     expect(agents!.queryByText(words["applications.your_turn"])).toBeNull();
   });
 
-  it("keeps in progress and sent open, and folds dropped and archived", async () => {
+  it("keeps in progress, sent and refused open, and folds dropped and archived", async () => {
     await openScreen();
 
     const open = Object.fromEntries(
       screen.getAllByRole("region").map((region) => [region.getAttribute("aria-labelledby"), region.querySelector("details")?.open]),
     );
     expect(open).toEqual({
-      "group-in_progress": true, "group-sent": true, "group-dropped": false, "group-archived": false,
+      "group-in_progress": true, "group-sent": true, "group-refused": true, "group-dropped": false, "group-archived": false,
     });
   });
 

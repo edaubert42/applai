@@ -210,7 +210,7 @@ def test_validate_and_sent_enforce_gate_order_and_record_application_labels(
 def test_drop_moves_any_non_terminal_state_records_reasons_and_refuses_terminal_or_foreign_origin(
     engine: Engine, client: TestClient
 ):
-    non_terminal = [s.value for s in ApplicationState if s not in ("sent", "dropped")]
+    non_terminal = [s.value for s in ApplicationState if s not in ("sent", "refused", "dropped")]
     for i, origin in enumerate(non_terminal):
         app_id, note = _app(engine, state=origin), ("Trop loin" if i % 2 else None)
         reasons = ["location", "salary"] if i % 2 else ["mission"]
@@ -224,7 +224,7 @@ def test_drop_moves_any_non_terminal_state_records_reasons_and_refuses_terminal_
             "application", "dropped", reasons, note, True,
         )  # fmt: skip
 
-    for terminal in ("sent", "dropped"):
+    for terminal in ("sent", "refused", "dropped"):
         done = _app(engine, state=terminal)
         resp = client.post(f"/api/applications/{done}/drop", json={"reasons": ["other"]})
         assert resp.status_code == 409

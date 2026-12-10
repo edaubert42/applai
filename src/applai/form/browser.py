@@ -93,7 +93,7 @@ from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferS
 from applai.offers import closed, reread
 from applai.offers.screening import screen_offer
 from applai.offers.triage import retriage_offer, triage_offer
-from applai.orchestrator import Actor, ApplicationState, TransitionError, move
+from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
 from applai.texts import form_reader
@@ -924,8 +924,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
-_LIFTED = (ApplicationState.VALIDATED, ApplicationState.SENT, ApplicationState.DROPPED)
-_ENDED = (ApplicationState.SENT, ApplicationState.DROPPED)  # the extension closes the tab
+_LIFTED = (ApplicationState.VALIDATED, *ENDED_STATES)
 LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, filling.TAB_LEFT
 
 
@@ -1046,7 +1045,7 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
         app = session.get(Application, application_id)
         if app is None or app.user_id != LOCAL_USER_ID:
             raise HTTPException(404, "no such application")
-        if app.state in _ENDED:
+        if app.state in ENDED_STATES:  # the extension closes the tab
             try:
                 offer_url = session.get_one(Offer, app.offer_id).url
                 hosts = allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)

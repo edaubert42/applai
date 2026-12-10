@@ -105,7 +105,7 @@ export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 /** What blocks a row, as the server names it (applai.applications.Cause). */
 export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "tab_left" | "step_failed";
 
-export const GROUPS = ["in_progress", "waiting", "sent", "dropped", "archived"] as const;
+export const GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */
@@ -584,6 +584,9 @@ export const api = {
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
   /** Record a send the candidate already made outside ApplAI: ApplAI sends nothing. */
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
+  /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
+  refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),
+  undoRefusal: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/refusal`),
   /** Turn fast apply off, while no send is queued (409 once it is). */
   cancelFastApply: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/fast-apply`),
   dropApplication: (id: number, reasons: DropReason[], note?: string) =>

@@ -237,8 +237,13 @@ def record_send_corrections(
 def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:
     """Record a send the candidate made outside ApplAI and move any non-terminal state -> sent.
 
-    It only records: nothing is sent, and a send authorization is cleared (ADR 0003).
+    It only records: nothing is sent, and a send authorization is cleared (ADR 0003). Not from
+    refused: refused -> sent is the undo of a refusal, the application was sent already.
     """
+    app = session.get(Application, application_id)
+    if app is not None and app.state == ApplicationState.REFUSED:
+        why = "it was sent already"
+        raise TransitionError(app, app.state, ApplicationState.SENT, Actor.CANDIDATE, why)
     return _record(
         session, user_id, application_id, ApplicationState.SENT, APPLICATION_LEVEL, "sent",
         reasons=[OUTSIDE_APPLAI],
