@@ -23,6 +23,7 @@ ALLOWED = {
     ("watch/details.py", "_closed"),
     ("watch/linkedin.py", "_utc_now"),
     ("watch/mail.py", "read_alerts"),
+    ("watch/replies.py", "read_replies"),
     ("models.py", "_utc_now"),
     ("watch/notion.py", "_set_write_status"),
     ("watch/notion.py", "write_sent_in_background"),
