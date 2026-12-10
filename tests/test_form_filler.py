@@ -472,7 +472,7 @@ def test_a_retry_plans_again_and_fills_a_fresh_tab_once_and_one_run_at_a_time(
             run(settings)
 
     backend = Chrome(_filled("chrome_not_connected"), _filled(), during=during)
-    with _client(tmp_path, backend, None) as client:  # without ApplAI's address: no run
+    with _client(tmp_path, backend, None) as client:  # without applAI's address: no run
         _plan(client, application_id)
         _fills(client)
     app = _app(tmp_path, backend, ADDRESS)
@@ -729,7 +729,7 @@ def test_one_application_never_has_two_agents_and_a_retry_after_a_crash_starts_o
     tmp_path: Path, engine: Engine
 ):
     application_id = _checked(engine, fill_plan=[])
-    with Session(engine) as session, session.begin():  # ApplAI stopped during its run
+    with Session(engine) as session, session.begin():  # applAI stopped during its run
         session.add(AgentRun(user_id=1, offer_id=_get(engine, application_id).offer_id,
                              application_id=application_id, agent="form_filler", model="m",
                              started_at=_NOW, duration_ms=0,

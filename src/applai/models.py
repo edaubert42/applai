@@ -1,4 +1,4 @@
-"""The tables ApplAI keeps in the candidate's database.
+"""The tables applAI keeps in the candidate's database.
 
 Every row carries the user_id of the candidate it belongs to, ready for multi-user;
 there is no users table yet. States are plain text; applai.orchestrator.move() is the
@@ -26,7 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
-LOCAL_USER_ID = 1  # the one candidate of a local ApplAI, until accounts come
+LOCAL_USER_ID = 1  # the one candidate of a local applAI, until accounts come
 
 
 class OfferState(StrEnum):
@@ -42,7 +42,7 @@ class OfferState(StrEnum):
 
 
 class OfferOrigin(StrEnum):
-    """Who found an offer: ApplAI, the candidate by its URL, or the old workflow, read from
+    """Who found an offer: applAI, the candidate by its URL, or the old workflow, read from
     Notion (ADR 0006). Only the old workflow's offers are read only."""
 
     APPLAI = "applai"
@@ -169,7 +169,7 @@ class LinkedInRead(Base):
 class Scan(Base):
     """One run of the watch (applai.watch.scan): the new offers it found and each step's error.
 
-    finished_at stays none while it runs, or if ApplAI stopped during it. Its times are the
+    finished_at stays none while it runs, or if applAI stopped during it. Its times are the
     scan's clock's.
     """
 
@@ -367,7 +367,7 @@ class AgentRun(Base):
     """One agent call, as the trace of its offer keeps it (applai.trace).
 
     outcome is "ok", the kind of the error, "running" while it runs, or "interrupted" when
-    ApplAI stopped during it. A failed run has no tokens and no cost.
+    applAI stopped during it. A failed run has no tokens and no cost.
     """
 
     __tablename__ = "agent_runs"
@@ -515,7 +515,7 @@ def _refuse_a_state_set_by_a_statement(
     execution_options: Mapping[str, Any],
 ) -> None:
     # Every engine's statements come here, from a session or straight on a connection.
-    # Raw SQL strings do not, and ApplAI writes none.
+    # Raw SQL strings do not, and applAI writes none.
     if not isinstance(statement, Update) or execution_options.get(MOVE_OPTION):
         return
     table = getattr(statement.table, "name", None)

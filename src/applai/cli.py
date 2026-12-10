@@ -1,6 +1,6 @@
 """The applai command.
 
-applai serve runs ApplAI at http://127.0.0.1:8000 until stopped, and the scan with it
+applai serve runs applAI at http://127.0.0.1:8000 until stopped, and the scan with it
 (applai.watch.scan). applai mail login signs
 in to the candidate's mailbox once; applai mail read records the offers of new job alerts.
 applai cv build renders the candidate's CV to a PDF and checks it (applai.texts.cv).
@@ -10,7 +10,7 @@ with --new-card those on a card older than applai.offers.triage.CARD_VERSION.
 applai demo serves the public demo at http://127.0.0.1:8000, on the fictional candidate of
 demo/candidate whatever the environment names, or on $PORT when Railway hosts it; applai
 demo record runs the agents on the demo offers and records their runs (applai.demo.demo).
-applai sent keeps the CV, cover letter and answers sent outside ApplAI with their application
+applai sent keeps the CV, cover letter and answers sent outside applAI with their application
 (applai.form.sent).
 """
 
@@ -76,7 +76,7 @@ def main(
     the models, are for tests."""
     parser = argparse.ArgumentParser(prog="applai")
     commands = parser.add_subparsers(dest="command", required=True)
-    serve = commands.add_parser("serve", help=f"run ApplAI on {HOST}")
+    serve = commands.add_parser("serve", help=f"run applAI on {HOST}")
     serve.add_argument("--port", type=int, default=DEFAULT_PORT)
     mail = commands.add_parser("mail", help="the mailbox of job alerts, read-only")
     mail_commands = mail.add_subparsers(dest="mail_command", required=True)
@@ -102,8 +102,8 @@ def main(
         action="store_true",
         help="triage again, from their stored text with no page read, those on an old card",
     )
-    sent = commands.add_parser("sent", help="keep what was sent outside ApplAI")
-    sent.add_argument("--offer-url", required=True, help="the offer's URL, as ApplAI has it")
+    sent = commands.add_parser("sent", help="keep what was sent outside applAI")
+    sent.add_argument("--offer-url", required=True, help="the offer's URL, as applAI has it")
     sent.add_argument("--cv", type=Path, required=True, help="the CV PDF sent")
     sent.add_argument("--letter", type=Path, help="the cover letter PDF sent")
     sent.add_argument("--answers", type=Path, help="the answers sent, a SentAnswers JSON")
@@ -245,7 +245,7 @@ def _mail(command: str, http: httpx2.Client) -> None:
     mailbox = Mailbox.from_environment(http)
     if command == "login":
         mailbox.login(print)
-        print("Signed in: ApplAI can now read the job alerts.")
+        print("Signed in: applAI can now read the job alerts.")
         return
     engine = open_database()
     try:

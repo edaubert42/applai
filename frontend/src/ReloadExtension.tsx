@@ -3,7 +3,7 @@ import { api, type Service, type Services } from "./api";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
-/** How long the reloaded extension has to ask ApplAI for its pages before it is said not to answer. */
+/** How long the reloaded extension has to ask applAI for its pages before it is said not to answer. */
 const ANSWER_MS = 10_000;
 
 /** Ask the extension to reload itself: the page relays the message (extension/wake.js). */

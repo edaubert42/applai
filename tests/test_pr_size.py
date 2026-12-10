@@ -18,7 +18,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "config", "user.email", "ada@example.org")
     _git(tmp_path, "config", "user.name", "Ada Martin")
-    (tmp_path / "README.md").write_text("ApplAI\n")
+    (tmp_path / "README.md").write_text("applAI\n")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-q", "-m", "start")
     _git(tmp_path, "checkout", "-q", "-b", "work")

@@ -25,14 +25,14 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
-/** Camille's application sent by ApplAI: two questions, a CV and a letter attached, two other fields. */
+/** Camille's application sent by applAI: two questions, a CV and a letter attached, two other fields. */
 function sentByApplai(overrides: Partial<FormReview> = {}): FormReview {
   return aFormReview({
     state: "sent",
     fields: [
       aReviewedField({ field: 0, label: "Prénom", type: "text", value: "Camille" }),
       aReviewedField({ field: 1, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" }),
-      aReviewedField({ field: 2, label: "Pourquoi nous ?", type: "textarea", value: "Rempli par ApplAI.", drafted: "question" }),
+      aReviewedField({ field: 2, label: "Pourquoi nous ?", type: "textarea", value: "Rempli par applAI.", drafted: "question" }),
       aReviewedField({ field: 3, label: "Votre expérience", type: "textarea", value: "Dix ans de quais.", drafted: "question" }),
       aReviewedField({ field: 4, label: "Lettre", type: "file", value: null, file: "lettre.pdf", slot: "cover_letter", drafted: "letter" }),
       aReviewedField({ field: 5, label: "Ville", type: "text", value: "Lyon" }),
@@ -96,7 +96,7 @@ describe("the side panel of a sent application", () => {
     const { words } = await openBoard({ 1: sentByApplai(), 2: other });
 
     fireEvent.click(viewButtons(words)[0] as HTMLElement);
-    await within(await panel()).findByText("Rempli par ApplAI.");
+    await within(await panel()).findByText("Rempli par applAI.");
     fireEvent.click(viewButtons(words)[1] as HTMLElement);
 
     expect(await screen.findByRole("heading", { name: "Agent de transit", level: 2 })).toBeTruthy();
@@ -129,7 +129,7 @@ describe("the side panel of a sent application", () => {
   it("lists the questions drafting answered with the answer as sent, not as filled, and copies it", async () => {
     const review = sentByApplai({
       send_corrections: [
-        { label: "Pourquoi nous ?", filled: "Rempli par ApplAI.", sent: "Corrigé dans Chrome." },
+        { label: "Pourquoi nous ?", filled: "Rempli par applAI.", sent: "Corrigé dans Chrome." },
         { label: "Votre expérience", filled: "Dix ans de quais.", sent: null }, // the tab was not read
       ],
     });
@@ -139,7 +139,7 @@ describe("the side panel of a sent application", () => {
     const answers = within(await screen.findByRole("tabpanel"));
     expect(answers.getByRole("heading", { name: "Pourquoi nous ?" })).toBeTruthy();
     expect(answers.getByText("Corrigé dans Chrome.")).toBeTruthy();
-    expect(answers.queryByText("Rempli par ApplAI.")).toBeNull();
+    expect(answers.queryByText("Rempli par applAI.")).toBeNull();
     expect(answers.getByText("Dix ans de quais.")).toBeTruthy();
     fireEvent.click(answers.getAllByRole("button", { name: words["validation.sent.copy"] })[0] as HTMLElement);
     expect(writeText).toHaveBeenCalledWith("Corrigé dans Chrome.");
@@ -153,7 +153,7 @@ describe("the side panel of a sent application", () => {
     expect((await within(await panel()).findByRole("note")).textContent).toBe(words["message.send_not_read"]);
   });
 
-  it("lists the questions of an application sent outside ApplAI from its sent answers", async () => {
+  it("lists the questions of an application sent outside applAI from its sent answers", async () => {
     const outside = aFormReview({
       state: "sent", fields: [], problems: null, has_screenshot: false, sent_files: ["cv"],
       answers: {

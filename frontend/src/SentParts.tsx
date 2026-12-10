@@ -63,7 +63,7 @@ export function Questions({ questions }: { questions: { label: string; answer: s
   );
 }
 
-/** The fields of an application sent by ApplAI: its form's, as sent. */
+/** The fields of an application sent by applAI: its form's, as sent. */
 export function FieldList({ fields }: { fields: { label: string; value: string; unfilled: string | null }[] }) {
   const { t } = useSettings();
   return (
@@ -80,7 +80,7 @@ export function FieldList({ fields }: { fields: { label: string; value: string; 
   );
 }
 
-/** What was sent outside ApplAI: every personal field in its group, then the candidate's notes. */
+/** What was sent outside applAI: every personal field in its group, then the candidate's notes. */
 export function SentFields({ answers }: { answers: SentAnswers }) {
   const { t } = useSettings();
   const fields = answers.fields;

@@ -1,9 +1,9 @@
-"""What was sent outside ApplAI, kept with its application: the CV, the cover letter, the answers.
+"""What was sent outside applAI, kept with its application: the CV, the cover letter, the answers.
 
 applai sent --offer-url URL --cv PDF [--letter PDF] [--answers JSON] copies them to
 applications/<id>/sent/ in the data directory, under fixed names, for the application of the
 offer at URL; the Final validation screen shows them. Their own folder keeps them apart from
-the files ApplAI's stages write. Every file is checked before any is copied, so a refused one
+the files applAI's stages write. Every file is checked before any is copied, so a refused one
 keeps nothing; keeping the same files again replaces them. The answers are a SentAnswers JSON.
 """
 

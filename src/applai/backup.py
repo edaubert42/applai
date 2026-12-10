@@ -30,7 +30,7 @@ _NAME = re.compile(r"applai-(\d{8}T\d{6}Z)\.db")
 
 
 class BackupError(Exception):
-    """A backup ApplAI cannot make or a backup directory it refuses."""
+    """A backup applAI cannot make or a backup directory it refuses."""
 
 
 def backup_directory(data_dir: Path, backup_dir: Path | str | None = None) -> Path:

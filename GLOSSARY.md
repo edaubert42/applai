@@ -1,11 +1,11 @@
-# ApplAI
+# applAI
 
-ApplAI prepares job applications with a pipeline of agents while the candidate keeps control at every level. This glossary fixes the words used in code, docs and UI (French UI labels in parentheses).
+applAI prepares job applications with a pipeline of agents while the candidate keeps control at every level. This glossary fixes the words used in code, docs and UI (French UI labels in parentheses).
 
 ## People and things applied to
 
 **Candidate**:
-The person whose applications ApplAI prepares. Owns a profile and makes every decision at the gates.
+The person whose applications applAI prepares. Owns a profile and makes every decision at the gates.
 _Avoid_: User (except for accounts and authentication), applicant
 
 **Offer** (« Offre »):
@@ -13,7 +13,7 @@ A job posting found by the watch, identified by its official URL.
 _Avoid_: Job, listing, posting, opportunity
 
 **Application** (« Candidature »):
-Everything ApplAI prepares for one candidate on one offer, from the moment the offer is accepted until it is sent or dropped.
+Everything applAI prepares for one candidate on one offer, from the moment the offer is accepted until it is sent or dropped.
 _Avoid_: Submission, dossier, file
 
 **ATS**:
@@ -101,19 +101,19 @@ The candidate's decision that a full application is ready to send.
 _Avoid_: Approval, sign-off
 
 **Send authorization**:
-The candidate's permission for ApplAI to send one specific application after final validation.
+The candidate's permission for applAI to send one specific application after final validation.
 _Avoid_: Auto-submit, consent
 
 **Fast apply** (« Candidature express »):
-A send authorization the candidate gives in advance, on the offer, for that one application: ApplAI passes its gates on its own while it is clean, and stops at the first problem.
+A send authorization the candidate gives in advance, on the offer, for that one application: applAI passes its gates on its own while it is clean, and stops at the first problem.
 _Avoid_: Express apply, one-click apply, quick apply
 
 **Copilot** (« Copilote »):
-The path where the candidate, on an offer open in Chrome, asks ApplAI to fill it there, edits it in the page and sends it themselves; what they changed is recorded as corrections.
+The path where the candidate, on an offer open in Chrome, asks applAI to fill it there, edits it in the page and sends it themselves; what they changed is recorded as corrections.
 _Avoid_: Assistant mode, manual mode, autopilot
 
 **By hand** (« À la main »):
-The path where the candidate adds an offer by its URL to apply to it themselves, outside ApplAI, which only generates the texts; no agent runs on the application. Distinct from copilot, which fills the candidate's tab.
+The path where the candidate adds an offer by its URL to apply to it themselves, outside applAI, which only generates the texts; no agent runs on the application. Distinct from copilot, which fills the candidate's tab.
 _Avoid_: Self-apply, offline application
 
 **Autosend**:
@@ -123,7 +123,7 @@ _Avoid_: Auto-apply
 ## The candidate's data
 
 **Profile** (« Profil »):
-Everything ApplAI knows about the candidate: identity, base answers, base letters, targets, experiences, facts, rules.
+Everything applAI knows about the candidate: identity, base answers, base letters, targets, experiences, facts, rules.
 _Avoid_: Account, CV, resume
 
 **Base letter** (« Lettre de base »):

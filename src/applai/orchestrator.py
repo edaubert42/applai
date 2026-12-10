@@ -110,7 +110,7 @@ SENT_STATES = (_A.SENT, _A.REFUSED)
 ENDED_STATES = (*SENT_STATES, _A.DROPPED)
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
-# ApplAI (applai.form.validation); ApplAI's own route to sent stays validated -> sent. Below
+# applAI (applai.form.validation); applAI's own route to sent stays validated -> sent. Below
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {

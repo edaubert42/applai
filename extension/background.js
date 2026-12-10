@@ -1,4 +1,4 @@
-// The ApplAI extension's service worker: it reads offer pages with this Chrome's session, locks the
+// The applAI extension's service worker: it reads offer pages with this Chrome's session, locks the
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
 // authorized (ADR 0003). The form_filler agent fills every form. Setup: docs/extension.md.
 import { readForm, readHtml } from "./forms.js";
@@ -8,16 +8,16 @@ import { isConfirmed, submitForm } from "./send.js";
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const VERSION_HEADER = "X-ApplAI-Extension";
 const READ = "read-pages";
-const WAKE = "applai-wake"; // the type of the message ApplAI's page sends (wake.js)
+const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
-// Ask ApplAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
+// Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
 // JobTeaser's, Welcome to the Jungle's and Google's, as the manifest's host permissions, and LinkedIn's offers already read once,
-// which ApplAI asks for once a day to see whether they closed. Google draws its jobs with
-// JavaScript: its page is read in an inactive tab instead. A page that fails is reported: ApplAI
+// which applAI asks for once a day to see whether they closed. Google draws its jobs with
+// JavaScript: its page is read in an inactive tab instead. A page that fails is reported: applAI
 // asks for it again only after its next scan, never every minute.
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
@@ -26,7 +26,7 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
     if (!asked.ok) return;
     pages = await asked.json();
   } catch {
-    return; // ApplAI is not running
+    return; // applAI is not running
   }
   for (const { offer_id, url } of pages) {
     if (!onAllowedHost(url)) continue;
@@ -47,8 +47,8 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
-// Ask ApplAI for the LinkedIn and JobTeaser offer pages whose Postuler link it needs, fetch each
-// once with the browser's cookies (no click, no tab), send back its HTML, or the failure: ApplAI
+// Ask applAI for the LinkedIn and JobTeaser offer pages whose Postuler link it needs, fetch each
+// once with the browser's cookies (no click, no tab), send back its HTML, or the failure: applAI
 // never asks twice. A page redirected, to a sign-in, is a failure with no status. A board offer's
 // Google Jobs search, drawn by script, is read in an inactive tab instead, as readPages does.
 export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
@@ -58,7 +58,7 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
     if (!asked.ok) return;
     pages = await asked.json();
   } catch {
-    return; // ApplAI is not running
+    return; // applAI is not running
   }
   for (const { application_id, url } of pages) {
     if (!onApplyHost(url) && !onGoogle(url)) continue;
@@ -78,10 +78,10 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
   }
 }
 
-// During a scan, ApplAI asks once for Welcome to the Jungle's matches, shown only when signed in.
-// Each page is read in an inactive tab, with the candidate's session, and its HTML posted; ApplAI
+// During a scan, applAI asks once for Welcome to the Jungle's matches, shown only when signed in.
+// Each page is read in an inactive tab, with the candidate's session, and its HTML posted; applAI
 // answers its new offers and the next page. It stops at a page with no new offer, at the last
-// page, after MAX_MATCH_PAGES, or at a page that fails, reported: ApplAI asks again at its next scan.
+// page, after MAX_MATCH_PAGES, or at a page that fails, reported: applAI asks again at its next scan.
 const MAX_MATCH_PAGES = 20;
 export async function readMatches(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let url;
@@ -90,7 +90,7 @@ export async function readMatches(fetch = globalThis.fetch, browser = globalThis
     if (!asked.ok) return;
     ({ url } = await asked.json());
   } catch {
-    return; // ApplAI is not running
+    return; // applAI is not running
   }
   for (let page = 1; page <= MAX_MATCH_PAGES && url && onHosts(url, ["https://*.welcometothejungle.com/*"]); page++) {
     let html;
@@ -107,9 +107,9 @@ export async function readMatches(fetch = globalThis.fetch, browser = globalThis
   }
 }
 
-// During a scan, ApplAI gives the company whose Glassdoor rating it wants; the search for it is
+// During a scan, applAI gives the company whose Glassdoor rating it wants; the search for it is
 // read in an inactive tab, with the candidate's session, and its HTML posted (no HTML: the tab did
-// not load). ApplAI answers the next company, or none: once a page could not be read, or enough
+// not load). applAI answers the next company, or none: once a page could not be read, or enough
 // were read in this scan. MAX_RATINGS only bounds this round.
 const MAX_RATINGS = 20;
 export async function readGlassdoor(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
@@ -119,7 +119,7 @@ export async function readGlassdoor(fetch = globalThis.fetch, browser = globalTh
     if (!answer.ok) return;
     asked = await answer.json();
   } catch {
-    return; // ApplAI is not running
+    return; // applAI is not running
   }
   for (let read = 0; read < MAX_RATINGS && asked?.company && onHosts(asked.url, ["https://*.glassdoor.fr/*"]); read++) {
     let html;
@@ -159,7 +159,7 @@ function leftTheOffer(page, url) {
   }
 }
 
-// Open url in an inactive ApplAI tab, run work there once it has loaded, then close the tab.
+// Open url in an inactive applAI tab, run work there once it has loaded, then close the tab.
 async function inTab(url, browser, wait, work) {
   if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
   const tab = await browser.tabs.create({ url, active: false });
@@ -186,7 +186,7 @@ async function htmlOf(tab, browser, wait) {
   return read?.result ?? "";
 }
 
-// A click's result until ApplAI has taken it: submit is never clicked twice for one application.
+// A click's result until applAI has taken it: submit is never clicked twice for one application.
 // Kept in chrome.storage.local, as Chrome stops an idle service worker and may itself close; this
 // in-memory copy covers a storage write that failed.
 const pendingSendReports = new Map();
@@ -242,7 +242,7 @@ export async function sendForms(
   }
 }
 
-// The tab's fields just before the send, so ApplAI records what the candidate changed there. It
+// The tab's fields just before the send, so applAI records what the candidate changed there. It
 // only reads: readForm, opening nothing (ADR 0003, 0011). Null when it fails or takes over READ_MS.
 const READ_MS = 2000;
 async function shownFields(tab, browser, wait) {
@@ -252,7 +252,7 @@ async function shownFields(tab, browser, wait) {
   return Promise.race([read, wait(READ_MS).then(() => null)]);
 }
 
-// The send lock of the filling agents' tabs (ADR 0011). ApplAI lists each agent's tab until final
+// The send lock of the filling agents' tabs (ADR 0011). applAI lists each agent's tab until final
 // validation; lock.js, in every page and frame, asks the service worker whether its tab is locked,
 // answered from the tabs last listed: kept in chrome.storage.local, as Chrome stops an idle service
 // worker, and in memory, which covers a storage write that failed. A lifted tab stays there, marked
@@ -287,7 +287,7 @@ async function groupBlanks(group, tabId, browser) {
   const grouped = (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
   return grouped.filter((t) => t.id !== tabId && noPage(t)).map((t) => t.id);
 }
-const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
+const COPILOT_FRAME = "applAI remplit cet onglet · Attends la fin pour modifier";
 
 // The tab group of a copilot agent's blank tab, which its hook reports; undefined when none.
 async function agentGroup(tabId, browser) {
@@ -310,7 +310,7 @@ export async function copilotFields(tabId, fields, fetch = globalThis.fetch, bro
   if (entry) await send(fetch, browser, `/api/browser/copilot/${entry.applicationId}/fields`, { fields });
 }
 
-// What the candidate typed in a copilot tab (ADR 0014), for « Réessayer ». A save ApplAI did not
+// What the candidate typed in a copilot tab (ADR 0014), for « Réessayer ». A save applAI did not
 // take stays in memory and chrome.storage.local (Chrome stops idle workers), posted again each minute.
 const COPILOT_SAVED_PREFIX = "copilot-saved:";
 const pendingCopilotSaves = new Map();
@@ -419,16 +419,16 @@ export async function flushCopilotSends(
   }
 }
 
-// Ask ApplAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
+// Ask applAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
 // page, and report the lock set, or failed when the tab is gone or its loaded page cannot run it.
-// A blank new tab sends nothing: lock.js locks the page it loads. A tab ApplAI no longer lists is
+// A blank new tab sends nothing: lock.js locks the page it loads. A tab applAI no longer lists is
 // unlocked (unlockPage) only once its application passed final validation; one whose lock failed,
-// or that a later agent's replaced, stays locked until it closes. ApplAI stopped: nothing changes.
+// or that a later agent's replaced, stays locked until it closes. applAI stopped: nothing changes.
 // Runs may overlap, and one may hang: none waits for another, but a run that listed the locks
 // before a later run wrote them stops there, so it never drops a tab the hook just set.
 // Copilot: the candidate's tab joins the group of the agent's blank tab, and leaves it with
 // tabs.ungroup once filled (send: candidate), its lock kept; it shows the frame while working.
-// A tab lifted is kept, unlocked, until ApplAI says its application ended (sent or dropped): it is
+// A tab lifted is kept, unlocked, until applAI says its application ended (sent or dropped): it is
 // then closed with its group's blank tabs, unless the candidate took it off the lock's hosts.
 export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   if (known.starting) await known.starting;
@@ -441,7 +441,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     listed = await asked.json();
     before = await lockedTabs(browser, known);
   } catch {
-    return; // ApplAI stopped or storage unreadable: fail closed and leave locks as they were
+    return; // applAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
   for (const { application_id, tab_id, set, send: sendMode, hosts, group_tab_id, working, copilot } of listed) {
@@ -562,14 +562,14 @@ async function lockAnswer(tabId, browser, known = lastLocks) {
   }
 }
 
-// A locked tab closed: ApplAI records the failure, and the agent's next call stops it. A lifted
+// A locked tab closed: applAI records the failure, and the agent's next call stops it. A lifted
 // tab closed is no failure: the next sync drops it.
 async function lockLost(tabId, fetch, browser, known = lastLocks) {
   const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[tabId]);
   if (entry && !entry.lifted) await send(fetch, browser, `/api/browser/locks/${entry.applicationId}/failure`, { tab_id: tabId });
 }
 
-// A copilot tab an agent works in went to a URL off its lock's hosts: ApplAI records it, ends the
+// A copilot tab an agent works in went to a URL off its lock's hosts: applAI records it, ends the
 // lock, and the agent's next call stops it. A tab without hosts is not checked.
 export async function tabLeft(tabId, url, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
   const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
@@ -622,10 +622,11 @@ async function clearLocksOnStartup(fetch = globalThis.fetch, browser = globalThi
   try { await work; } finally { if (known.starting === work) known.starting = null; }
 }
 
+// The title stays "ApplAI": the extension finds its open group by it, so a new one would lose the tabs.
 const GROUP = { title: "ApplAI", color: "green" };
 
-// Post the URLs of the tabs in the ApplAI tab group, and only those, so ApplAI shows whether a filled
-// form's tab is still open. A group list that cannot be read posts nothing: ApplAI then says
+// Post the URLs of the tabs in the applAI tab group, and only those, so applAI shows whether a filled
+// form's tab is still open. A group list that cannot be read posts nothing: applAI then says
 // "unknown" after a while, never "closed". A post that fails changes nothing there.
 export async function reportTabs(fetch = globalThis.fetch, browser = globalThis.chrome) {
   let urls;
@@ -637,13 +638,13 @@ export async function reportTabs(fetch = globalThis.fetch, browser = globalThis.
   await send(fetch, browser, "/api/browser/tabs", { urls });
 }
 
-// The tabs in the ApplAI tab group, and only those. Throws when the groups cannot be listed.
+// The tabs in the applAI tab group, and only those. Throws when the groups cannot be listed.
 async function groupedTabs(browser) {
   const groups = new Set((await browser.tabGroups.query({ title: GROUP.title })).map((g) => g.id));
   return ((await browser.tabs.query({})) ?? []).filter((t) => t.url && groups.has(t.groupId));
 }
 
-// Put a tab the extension uses in its window's ApplAI tab group, made when missing, so the candidate
+// Put a tab the extension uses in its window's applAI tab group, made when missing, so the candidate
 // sees which tabs it uses. A tab already in the group is left there. Never fatal: a tab that is not
 // grouped is still read, filled or submitted.
 async function groupTab(tab, browser) {
@@ -714,7 +715,7 @@ async function send(fetch, browser, path, body) {
       body: JSON.stringify(body),
     });
   } catch {
-    return null; // ApplAI stopped meanwhile: it asks for it again
+    return null; // applAI stopped meanwhile: it asks for it again
   }
 }
 
@@ -763,10 +764,10 @@ if (globalThis.chrome?.alarms) {
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
   const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
-  // The wake and the reload of ApplAI's page (wake.js): only a message with that type and nothing else,
-  // from a page at ApplAI's own origin. The wake asks for the send lock's tabs, which starts the
+  // The wake and the reload of applAI's page (wake.js): only a message with that type and nothing else,
+  // from a page at applAI's own origin. The wake asks for the send lock's tabs, which starts the
   // form_filler at once (#598), and never a send; the reload
-  // reloads the extension from its folder (Relancer, on ApplAI's services), which sends nothing.
+  // reloads the extension from its folder (Relancer, on applAI's services), which sends nothing.
   // lock.js's messages (applai-lock, applai-copilot-fields, -saved, -send) come from this
   // extension's own content script in a tab.
   chrome.runtime.onMessage.addListener((message, sender, answer) => {
@@ -802,7 +803,7 @@ if (globalThis.chrome?.alarms) {
     if (message.type === RELOAD) chrome.runtime.reload();
     else round([syncLocks]);
   });
-  // Installed, reloaded or updated: ask ApplAI for its pages at once, so ApplAI sees it connected
+  // Installed, reloaded or updated: ask applAI for its pages at once, so applAI sees it connected
   // within seconds, not at the next alarm. It reads pages only: it sends nothing.
   chrome.runtime.onInstalled.addListener(() => round([readPages]));
   chrome.runtime.onStartup?.addListener(() => clearLocksOnStartup());

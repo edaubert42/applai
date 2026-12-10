@@ -156,7 +156,7 @@ class Row(BaseModel):
     # Of a by-hand application only: the offer's language and the CV's title (by_hand.defaults).
     language: Lang | None = None
     cv_title: str | None = None
-    # Sent outside ApplAI (« J'ai postulé » or « Déjà postulé »).
+    # Sent outside applAI (« J'ai postulé » or « Déjà postulé »).
     sent_outside: bool = False
     # A send authorized and not yet done or failed: validated with it, the send is queued.
     send_authorized: bool = False

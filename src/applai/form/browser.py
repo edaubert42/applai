@@ -1,7 +1,7 @@
 """JobTeaser's, Welcome to the Jungle's and Google's pages, and the applications' forms filled and
-sent, through the ApplAI extension in the candidate's own Chrome (ADR 0005).
+sent, through the applAI extension in the candidate's own Chrome (ADR 0005).
 
-Those sites refuse ApplAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
+Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.watch.details). Every minute the extension (extension/) asks for them, fetches each page with
 the browser's session and sends its HTML back. Only the extension's origin reaches the pages
 routes (applai.app.SameOriginWrites). Each offer is screened first, as the scan screens it;
@@ -64,7 +64,7 @@ to read, POST /glassdoor takes its search page's HTML (none: the tab did not loa
 the next; a page that is not the results is recorded on the last scan, and the scan reads no
 more.
 
-Tabs: each minute the extension posts the URLs of the tabs of its ApplAI group, no other tab;
+Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:
 it shows open while its lock stands, closed once the extension reports the lock failed.
@@ -279,7 +279,7 @@ def _receive(
     """Run read on a waiting offer and commit; once it is described, triage it in the background."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     engine, data_dir = request.app.state.engine, request.app.state.data_dir
     with Session(engine) as session:
         offer = session.get(Offer, offer_id)
@@ -344,7 +344,7 @@ def _receive_again(request: Request, offer_id: int, later: BackgroundTasks, html
     """Read the page of an offer asked again; with a text, triage it again in the background."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     state = request.app.state
     try:
         profile = load_profile(state.data_dir)
@@ -440,7 +440,7 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     state = request.app.state
     watch: Watch | None = state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     page = wttj.read_matches(body.html)
     with Session(state.engine) as session, session.begin():
         added = wttj.add_matches(session, page.matches, utc(state.clock()))
@@ -599,7 +599,7 @@ def _searched(request: Request, application_id: int, html: str | None) -> None:
     (409)."""
     engine, watch = request.app.state.engine, request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     with Session(engine) as session:
         offer = session.get_one(Offer, _waiting_search(session, application_id).offer_id)
     # Read and followed outside any session: a slow page holds no database lock.
@@ -660,7 +660,7 @@ def apply_page_failed(
 
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
     """Once a route ended the form's URL step, start the form_reader agent in the background;
-    not in the demo, nor without the watch, nor ApplAI's own address."""
+    not in the demo, nor without the watch, nor applAI's own address."""
     state = request.app.state
     if state.watch is None or state.address is None:
         return
@@ -682,7 +682,7 @@ _Text = Annotated[str, Field(max_length=MAX_TEXT)]
 def _fill_in_chrome(state: State) -> None:
     """Run the form_filler agent, in the background of an ask for the locks, on the first form
     whose fill is planned and that no run holds, within the caps of applai.settings; one per
-    ask. Not in the demo, nor without the watch or ApplAI's address. A cap ApplAI cannot use
+    ask. Not in the demo, nor without the watch or applAI's address. A cap applAI cannot use
     stops that application with its code (fill_error); a form another run holds waits for the
     next ask."""
     from applai.form import form_filler  # imported here: it imports this module

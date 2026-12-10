@@ -496,7 +496,7 @@ def _opens_its_tab(settings: Path, url: str, application_id: int) -> None:
     _hook(settings, "PreToolUse", "tabs_create_mcp")
     _hook(settings, "PostToolUse", "tabs_create_mcp", {"availableTabs": [BLANK, MINE]})
     locked = httpx2.post(f"{url}/api/browser/locks/{application_id}/set", json={"tab_id": 102})
-    assert locked.status_code == 204  # the extension, once the hook gave ApplAI the tab
+    assert locked.status_code == 204  # the extension, once the hook gave applAI the tab
 
 
 def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_form_is_stored(

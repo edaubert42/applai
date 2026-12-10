@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 
-// Outside a DemoProvider (a screen under test) ApplAI is not the demo.
+// Outside a DemoProvider (a screen under test) applAI is not the demo.
 const DemoContext = createContext(false);
 
-/** Whether ApplAI runs as the public demo, where nothing is sent. */
+/** Whether applAI runs as the public demo, where nothing is sent. */
 export function useDemo(): boolean {
   return useContext(DemoContext);
 }

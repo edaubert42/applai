@@ -1,4 +1,4 @@
-// The ApplAI extension's form reader (extension/forms.js) on a fictional form. The extension has
+// The applAI extension's form reader (extension/forms.js) on a fictional form. The extension has
 // no DOM library, so the frontend's jsdom runs this test.
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -51,7 +51,7 @@ test("it reads a password input as type password, not text", async () => {
   ]);
 });
 
-test("it lists only what ApplAI accepts: a label of 1000 characters at most, never empty", async () => {
+test("it lists only what applAI accepts: a label of 1000 characters at most, never empty", async () => {
   document.body.innerHTML = `<label for="a">*</label><input id="a" name="code">
     <label for="b">${"x".repeat(1200)}</label><input id="b" name="long">`;
 
@@ -132,11 +132,11 @@ test("the overlay is a 4 px green frame and a label that catch no click, and one
   expect(frame.style.pointerEvents).toBe("none");
   expect(frame.style.borderWidth).toBe("4px");
   expect(frame.style.borderColor).toBe("rgb(30, 142, 62)"); // #1e8e3e
-  expect(label.textContent).toBe("ApplAI is using this tab");
+  expect(label.textContent).toBe("applAI is using this tab");
   expect(label.style.pointerEvents).toBe("none");
   expect(label.style.top).toBe("4px");
   expect(label.style.right).toBe("4px");
-  expect(document.body.textContent).not.toContain("ApplAI");
+  expect(document.body.textContent).not.toContain("applAI");
 
   hideOverlay(document);
 
@@ -159,13 +159,13 @@ test("the copilot frame shows its own label, and still catches no click", () => 
   const attach = vi.spyOn(Element.prototype, "attachShadow");
   const show = new Function(`return (${showOverlay.toString()})`)() as typeof showOverlay;
 
-  show("ApplAI remplit cet onglet · Attends la fin pour modifier"); // as Chrome runs it, with its args
+  show("applAI remplit cet onglet · Attends la fin pour modifier"); // as Chrome runs it, with its args
 
   const host = document.getElementById("applai-overlay") as HTMLElement;
   const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
   const frame = shadow.children[0] as HTMLElement;
   const label = shadow.children[1] as HTMLElement;
-  expect(label.textContent).toBe("ApplAI remplit cet onglet · Attends la fin pour modifier");
+  expect(label.textContent).toBe("applAI remplit cet onglet · Attends la fin pour modifier");
   for (const el of [host, frame, label]) expect(el.style.pointerEvents).toBe("none");
   hideOverlay(document);
 });

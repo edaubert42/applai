@@ -40,7 +40,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 
 
 def _earlier(engine: Engine, title: str, company: str, **fields: Any) -> None:
-    """An offer the old workflow handled (notion_status), or one ApplAI applied to (state)."""
+    """An offer the old workflow handled (notion_status), or one applAI applied to (state)."""
     state = fields.pop("state", None)
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/old/{next(_urls)}", title=title,

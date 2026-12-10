@@ -1,4 +1,4 @@
-"""What was sent outside ApplAI, kept with its application (applai.form.sent)."""
+"""What was sent outside applAI, kept with its application (applai.form.sent)."""
 
 import json
 from collections.abc import Iterator
@@ -78,7 +78,7 @@ def sources(tmp_path: Path) -> dict[str, Path]:
 
 
 def _sent_application(engine: Engine, url: str = OFFER_URL, user_id: int = 1) -> int:
-    """An application sent outside ApplAI: no form, no fill plan."""
+    """An application sent outside applAI: no form, no fill plan."""
     with Session(engine) as session, session.begin():
         offer = Offer(
             user_id=user_id, url=url, title="Data engineer", company="Pivoine Analytics",

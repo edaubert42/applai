@@ -1,6 +1,6 @@
 """A company's Glassdoor rating, shown on the cards of the offers it hires for.
 
-Glassdoor blocks plain fetches, so during a scan the ApplAI extension reads the search for a
+Glassdoor blocks plain fetches, so during a scan the applAI extension reads the search for a
 company in an inactive tab of the candidate's Chrome (applai.form.browser). A rating belongs to a
 company, not to an offer: kept once per company, two names being the same company when
 applai.watch.notion.company_names says so, and read again after REREAD_AFTER. A page that is not the

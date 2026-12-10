@@ -1,6 +1,6 @@
 """Where an offer comes from, and its status in the old workflow's Notion database.
 
-Offers already in the database were all found by ApplAI: they get origin applai.
+Offers already in the database were all found by applAI: they get origin applai.
 
 Revision ID: 0005
 Revises: 0004

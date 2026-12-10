@@ -13,7 +13,7 @@ type Tab = "answers" | "cv" | "letter" | "fields" | "capture";
 
 const asText = (value: ReviewedField["value"]) => (Array.isArray(value) ? value.join(", ") : (value ?? ""));
 
-/** What a sent application shows, tab by tab: from the fields filled for one sent by ApplAI, from what
+/** What a sent application shows, tab by tab: from the fields filled for one sent by applAI, from what
  * was kept for one sent outside it, which has no fields. */
 function contents(review: FormReview) {
   const outside = review.answers !== null || review.fields.length === 0;
