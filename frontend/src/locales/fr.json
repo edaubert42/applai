@@ -383,6 +383,7 @@
   "settings.service.filling": "Remplissage",
   "settings.service.review": "Relecture",
   "settings.service.supervisor": "Superviseur",
+  "settings.service.mail_reply": "Lecture des réponses",
   "settings.service.mailbox": "Boîte mail Outlook",
   "settings.service.scan": "Recherche d’offres",
   "settings.service.profile": "Profil",

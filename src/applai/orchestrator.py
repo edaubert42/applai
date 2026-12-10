@@ -7,8 +7,8 @@ answers and form gates, never the send (ADR 0012); copilot passes the answers ga
 application it took, whose answers the candidate checks in their tab (ADR 0014). The
 supervisor's only move drops an application below validated whose offer the site closed
 (control.supervisor). dropped is terminal, and sent moves only to refused, the company's no the
-candidate records, and back, its undo; a declined offer is accepted again only by the candidate
-(copilot, ADR 0014).
+candidate records or the watch reads in a mail (applai.watch.replies), and back, the candidate's
+undo; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -96,11 +96,13 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
     (_A.REFUSED, _A.SENT): Actor.CANDIDATE,
 }
-# Who else passes a gate: fast apply (ADR 0012), and copilot the answers gate (ADR 0014).
-_GATE_PASSERS: dict[tuple[str, str], set[Actor]] = {
+# Who else makes a move: fast apply passes the gates (ADR 0012), copilot the answers gate
+# (ADR 0014), and the watch records a refusal it read in a mail, which the candidate undoes.
+_ALSO_BY: dict[tuple[str, str], set[Actor]] = {
     (_A.DRAFTED, _A.ANSWERS_CHECKED): {Actor.FAST_APPLY, Actor.COPILOT},
     (_A.REVIEWED, _A.FORM_CHECKED): {Actor.FAST_APPLY},
     (_A.FORM_CHECKED, _A.VALIDATED): {Actor.FAST_APPLY},
+    (_A.SENT, _A.REFUSED): {Actor.WATCH},
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 # Sent, whether the company said no or not; with dropped, no stage, gate or agent moves it on.
@@ -112,7 +114,7 @@ _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's 
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {
-        pair: frozenset({actor, *_GATE_PASSERS.get(pair, set())})
+        pair: frozenset({actor, *_ALSO_BY.get(pair, set())})
         for pair, actor in _APPLICATION_STAGES.items()
     }
     | {

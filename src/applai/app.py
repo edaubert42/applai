@@ -1263,6 +1263,8 @@ def _answered(
             raise HTTPException(404, "no such application")
         if application.state != start:  # refused -> sent only: any state -> sent is a send
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
+            application.refusal_quote = application.refusal_received_at = None
         move(session, application, to, Actor.CANDIDATE)
     s = request.app.state
     later.add_task(notion.write_refusal_in_background, s.engine, s.data_dir, application_id)

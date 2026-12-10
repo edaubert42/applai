@@ -80,6 +80,7 @@ for _gate in FAST_APPLY_GATES:
     MOVES["application"][_gate].add("fast_apply")
 for _gate in COPILOT_GATES:
     MOVES["application"][_gate].add("copilot")
+MOVES["application"][("sent", "refused")].add("watch")  # a refusal read in a mail (#797)
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 
 _urls = count()

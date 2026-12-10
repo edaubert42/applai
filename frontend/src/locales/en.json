@@ -383,6 +383,7 @@
   "settings.service.filling": "Filling",
   "settings.service.review": "Review",
   "settings.service.supervisor": "Supervisor",
+  "settings.service.mail_reply": "Reading replies",
   "settings.service.mailbox": "Outlook mailbox",
   "settings.service.scan": "Offer search",
   "settings.service.profile": "Profile",
