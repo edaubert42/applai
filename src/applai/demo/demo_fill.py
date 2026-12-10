@@ -1,9 +1,10 @@
 """Filling in the public demo, without the extension: a visitor has none (ADR 0007).
 
-Each demo application's form is demo/forms/application.html.j2 rendered with its own fields:
-its questions as textareas, the cover letter as a file when the offer asks for one, then the
-identity fields, after the questions so Drafting's recorded inputs stay the same. The demo
-serves it at /demo/forms/{application_id}, its form_url; its submit button does nothing.
+Each demo application's form is demo/forms/application.html.j2 rendered on the offer's company's
+fictional careers page, with its own fields: its questions as textareas, the cover letter as a
+file when the offer asks for one, then the identity fields, after the
+questions so Drafting's recorded inputs stay the same. The demo serves it at
+/demo/forms/{application_id}, its form_url; its submit button does nothing.
 
 demo/fills/<key>.json holds each field's state of a recorded fill and <key>.png its screenshot;
 the key is the SHA-256 of the fill plan. applai demo record writes none: the recordings are kept
@@ -34,7 +35,7 @@ from applai.bench.triage import DEMO_DIR
 from applai.form.browser import MAX_TEXT
 from applai.form.filling import plan_in_background
 from applai.form.review_form import SCREENSHOT, review_in_background
-from applai.models import LOCAL_USER_ID, Application
+from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import MAX_LABEL
 from applai.watch.linkedin import Progress
@@ -86,9 +87,10 @@ def demo_fields(case: OfferCase) -> list[dict[str, Any]]:
                      for label, kind in _IDENTITY]  # fmt: skip
 
 
-def form_html(fields: list[dict[str, Any]]) -> str:
+def form_html(fields: list[dict[str, Any]], offer: Offer) -> str:
+    """The form as the offer's company would serve it on its careers site."""
     environment = Environment(loader=FileSystemLoader(FORMS), autoescape=True)
-    return environment.get_template("application.html.j2").render(fields=fields)
+    return environment.get_template("application.html.j2").render(fields=fields, offer=offer)
 
 
 def fill_key(plan: Plan) -> str:
@@ -103,7 +105,9 @@ def form(application_id: int, request: Request) -> str:
         application = session.get(Application, application_id)
         if application is None or application.user_id != LOCAL_USER_ID:
             raise HTTPException(404, "no such application")
-        return form_html(application.form_fields or [])
+        return form_html(
+            application.form_fields or [], session.get_one(Offer, application.offer_id)
+        )
 
 
 def fill_in_background(
