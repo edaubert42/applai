@@ -709,7 +709,7 @@ test("reportTabs survives a post that fails or is refused", async () => {
 // real listeners are registered. asked lists the applAI paths the worker fetched; reloads, each
 // chrome.runtime.reload() it called.
 let started = 0;
-async function startWorker(held) {
+async function startWorker(held, heldSearch) {
   const listeners = {};
   const asked = [];
   const reloads = [];
@@ -736,6 +736,7 @@ async function startWorker(held) {
   globalThis.fetch = async (url) => {
     asked.push(url.replace(APPLAI, ""));
     if (url === `${APPLAI}/api/browser/locks` && held) await held;
+    if (url === `${APPLAI}/api/browser/ats-search` && heldSearch) await heldSearch;
     return Response.json([]);
   };
   await import(`./background.js?worker=${started++}`);
@@ -776,6 +777,22 @@ test("a wake while a round runs starts nothing twice, and the next one runs once
   } finally { worker.done(); }
 });
 
+test("a search that pauses for minutes holds neither the round nor the wake's syncLocks, and never runs twice", async () => {
+  let release;
+  const worker = await startWorker(undefined, new Promise((resolve) => { release = resolve; }));
+  try {
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+
+    assert.equal(locksAsked(worker), 3); // the first round, the wake, the second round
+    assert.equal(worker.asked.filter((url) => url === "/api/browser/ats-search").length, 1);
+  } finally { release(); worker.done(); }
+});
+
 test("a round still running after 5 min no longer blocks the next one", async () => {
   let release;
   const worker = await startWorker(new Promise((resolve) => { release = resolve; }));
@@ -807,10 +824,12 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
 
-    assert.deepEqual(worker.asked, [
+    // The ATS searches run beside the round, on their own guard: the round's order is unchanged.
+    assert.deepEqual(worker.asked.filter((url) => url !== "/api/browser/ats-search"), [
       "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/glassdoor", "/api/browser/apply-links",
-      "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs", "/api/browser/ats-search",
+      "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
+    assert.equal(worker.asked.filter((url) => url === "/api/browser/ats-search").length, 1);
   } finally { worker.done(); }
 });
 

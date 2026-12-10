@@ -11,6 +11,7 @@ const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
+const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
@@ -789,9 +790,24 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  // The ATS searches come last: this round's locks and sends never wait behind their pauses.
-  const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs, readAtsSearch];
-  chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
+  // The ATS searches are not in it (searchAts): their pauses never hold the round.
+  const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
+  // The ATS searches pause for minutes: they run on their own guard, never holding the round's.
+  let searching = null;
+  const searchAts = async () => {
+    if (searching && Date.now() - searching < SEARCHES_WITHIN_MS) return;
+    const mine = (searching = Date.now());
+    try {
+      await readAtsSearch();
+    } finally {
+      if (searching === mine) searching = null;
+    }
+  };
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== READ) return;
+    round(ALL);
+    searchAts();
+  });
   // The wake and the reload of applAI's page (wake.js): only a message with that type and nothing else,
   // from a page at applAI's own origin. The wake asks for the send lock's tabs, which starts the
   // form_filler at once (#598), and never a send; the reload

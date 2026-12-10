@@ -569,6 +569,7 @@
   "message.wttj_signed_out": "Welcome to the Jungle : connectez-vous dans Chrome pour que vos offres recommandées soient lues. La prochaine recherche les relira.",
   "message.wttj_no_card": "Welcome to the Jungle : la page des offres recommandées n’en montre aucune ; sa mise en page a peut-être changé. La prochaine recherche la relira.",
   "message.wttj_not_read": "Welcome to the Jungle : la page des offres recommandées n’a pas pu être lue dans Chrome. La prochaine recherche la relira.",
+  "message.ats_search_blocked": "Recherches Google sur les sites d’offres : Google a bloqué une page (captcha ou erreur) dans Chrome ; la prochaine recherche les relit.",
   "message.glassdoor_unreadable": "Glassdoor : la recherche d’une entreprise n’a pas pu être lue dans Chrome (captcha ou page d’erreur) ; les notes qui manquent encore attendent la prochaine recherche.",
   "message.jobteaser_waiting": "L’extension cherche l’adresse du formulaire sur la page JobTeaser de l’offre ; vous pouvez aussi la coller.",
   "message.google_waiting": "L’extension cherche l’offre sur Google, pour postuler sur le site de l’entreprise ; vous pouvez aussi coller l’adresse du formulaire.",
