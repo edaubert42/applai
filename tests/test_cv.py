@@ -205,3 +205,9 @@ def test_a_company_written_with_its_sector_keeps_its_text_in_order(data_dir: Pat
 
     assert rendered.checks.pages == 1
     assert "Transports Exemple - logistique" in _text(rendered.pdf)
+
+
+def test_the_same_cv_rendered_twice_is_printed_once(data_dir: Path) -> None:
+    first = render_cv(data_dir, "fr", "permanent")
+
+    assert render_cv(data_dir, "fr", "permanent") is first

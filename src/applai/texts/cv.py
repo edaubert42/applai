@@ -511,7 +511,6 @@ def run_in_chromium[T](fn: Callable[[Browser], T]) -> T:
     return pool.submit(_task).result()
 
 
-@lru_cache(maxsize=32)
 @lru_cache(maxsize=1)
 def _font_faces() -> str:
     """The @font-face rules of the font the CV and the letter are set in, its files inline."""
@@ -527,6 +526,7 @@ def _font_faces() -> str:
     return "\n".join(rules)
 
 
+@lru_cache(maxsize=32)
 def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) -> RenderedCv:
     """The A4 PDF of html, whose @page has these margins (top, right, bottom, left), with checks."""
     width_mm = _PAGE_MM[0] - margins_mm[1] - margins_mm[3]
