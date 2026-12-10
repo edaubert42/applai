@@ -149,17 +149,19 @@ LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
 @pytest.mark.parametrize(
     ("earlier", "clicked", "origin", "status", "sent"),
     [
-        (URL, URL.replace("jobs.lever", "JOBS.LEVER") + "#apply", "applai", None, True),
+        (URL, URL.replace("jobs.lever", "JOBS.LEVER") + "#apply", "applai", None, "sent"),
         (LINKEDIN, "https://www.linkedin.com/jobs/view/data-engineer-4012345678/?trk=x",
-         "applai", None, True),
-        (URL, URL, "old_workflow", "Candidature envoyée", False),  # a Notion row
+         "applai", None, "sent"),
+        (URL, URL, "applai", None, "refused"),  # sent, then the company said no (#796)
+        (URL, URL, "old_workflow", "Candidature envoyée", None),  # a Notion row
+        (URL, URL, "old_workflow", "Refus", None),  # a refused Notion row
     ],
 )  # fmt: skip
 def test_the_same_offer_already_sent_answers_409_naming_the_earlier_application(
     tmp_path: Path, engine: Engine, earlier: str, clicked: str, origin: str,
-    status: str | None, sent: bool,
+    status: str | None, sent: str | None,
 ):  # fmt: skip
-    offer_id = _offer(engine, earlier, "accepted" if sent else "new", "sent" if sent else None,
+    offer_id = _offer(engine, earlier, "accepted" if sent else "new", sent,
                       origin=origin, notion_status=status)  # fmt: skip
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 

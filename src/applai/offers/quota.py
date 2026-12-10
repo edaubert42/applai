@@ -24,7 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.watch.notion import company_names
 
@@ -187,7 +187,7 @@ def _application_dates(
     dates = [
         (
             company,
-            (sent_at or created_at) if state == ApplicationState.SENT else created_at,
+            (sent_at or created_at) if state in SENT_STATES else created_at,
         )
         for company, state, created_at, sent_at in rows
     ]

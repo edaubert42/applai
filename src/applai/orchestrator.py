@@ -6,8 +6,9 @@ answers_checked, form_checked, validated or sent; fast apply, authorized in adva
 answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
 application it took, whose answers the candidate checks in their tab (ADR 0014). The
 supervisor's only move drops an application below validated whose offer the site closed
-(control.supervisor). sent and dropped are terminal; a declined offer is accepted again only by
-the candidate (copilot, ADR 0014).
+(control.supervisor). dropped is terminal, and sent moves only to refused, the company's no the
+candidate records, and back, its undo; a declined offer is accepted again only by the candidate
+(copilot, ADR 0014).
 
 move() writes in the caller's session and does not commit. It updates the row only if it
 is still in the state the session read, so of two sessions that read the same state and
@@ -48,6 +49,7 @@ class ApplicationState(StrEnum):
     FORM_CHECKED = "form_checked"
     VALIDATED = "validated"
     SENT = "sent"
+    REFUSED = "refused"  # the company said no to the sent application
     DROPPED = "dropped"
 
 
@@ -90,6 +92,9 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     # A form filled again (applai.form.browser) is reviewed, then checked by the candidate, again.
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
+    # The company's no to a sent application, and its undo: the only moves of either state.
+    (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
+    (_A.REFUSED, _A.SENT): Actor.CANDIDATE,
 }
 # Who else passes a gate: fast apply (ADR 0012), and copilot the answers gate (ADR 0014).
 _GATE_PASSERS: dict[tuple[str, str], set[Actor]] = {
@@ -98,6 +103,9 @@ _GATE_PASSERS: dict[tuple[str, str], set[Actor]] = {
     (_A.FORM_CHECKED, _A.VALIDATED): {Actor.FAST_APPLY},
 }
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
+# Sent, whether the company said no or not; with dropped, no stage, gate or agent moves it on.
+SENT_STATES = (_A.SENT, _A.REFUSED)
+ENDED_STATES = (*SENT_STATES, _A.DROPPED)
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # ApplAI (applai.form.validation); ApplAI's own route to sent stays validated -> sent. Below
@@ -114,7 +122,7 @@ APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingPro
             else {Actor.CANDIDATE}
         )
         for state in _A
-        if state not in _TERMINAL_APPLICATION
+        if state not in ENDED_STATES
         for end in _TERMINAL_APPLICATION
     }
 )

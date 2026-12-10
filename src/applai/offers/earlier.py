@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.watch.mail import title_words
 from applai.watch.notion import company_names
 
@@ -31,7 +31,7 @@ def earlier_offers(session: Session, user_id: int, applied_statuses: Collection[
         select(Offer, func.coalesce(last_change.c.at, Application.created_at))
         .join(Application, Application.offer_id == Offer.id)
         .outerjoin(last_change, last_change.c.application_id == Application.id)
-        .where(Application.user_id == user_id, Application.state == ApplicationState.SENT)
+        .where(Application.user_id == user_id, Application.state.in_(SENT_STATES))
     )
     old_workflow = session.scalars(
         select(Offer).where(

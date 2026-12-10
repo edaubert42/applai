@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import AgentRun, Application
 from applai.offers.triage import AGENT as TRIAGE
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import SENT_STATES
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.trace import OK, RUNNING
 
@@ -67,7 +67,7 @@ def costs(session: Session, user_id: int) -> Costs:
     rewrite_runs = [run for later in prepared for run in later[1:]]
     sent = session.scalar(
         select(func.count()).select_from(Application)
-        .where(Application.user_id == user_id, Application.state == ApplicationState.SENT)
+        .where(Application.user_id == user_id, Application.state.in_(SENT_STATES))
     )  # fmt: skip
     total = sum(sum(spent) for spent in by_agent.values())
     rewrite_cost = sum(run.cost_usd or 0.0 for run in rewrite_runs)

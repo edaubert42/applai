@@ -51,6 +51,9 @@ APPLICATION_MOVES[("answers_checked", "form_captured")] = "form_capture"
 # A form filled again is checked again: its gates are passed again (#352).
 APPLICATION_MOVES[("form_checked", "reviewed")] = "filling"
 APPLICATION_MOVES[("validated", "reviewed")] = "filling"
+# The company says no to a sent application, and the candidate's undo (#796).
+APPLICATION_MOVES[("sent", "refused")] = "candidate"
+APPLICATION_MOVES[("refused", "sent")] = "candidate"
 # The supervisor drops an application whose offer the site closed, below validated (#471).
 BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed",
                    "form_checked"]  # fmt: skip
@@ -65,7 +68,7 @@ FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked")
 # Copilot passes the answers gate only, of an application copilot took (#618, ADR 0014).
 COPILOT_GATES = [("drafted", "answers_checked")]
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
-TERMINAL = {"application": ["sent", "dropped"]}
+TERMINAL = {"application": ["dropped"]}
 # Each pair and the set of actors allowed to make it.
 MOVES = {
     kind: {pair: {actor} for pair, actor in moves.items()}
@@ -294,7 +297,7 @@ def test_a_second_session_moving_from_the_same_read_state_is_refused_as_stale(
     ("kind", "terminal"),
     [(kind, state) for kind, states in TERMINAL.items() for state in states],
 )
-def test_sent_and_dropped_are_terminal(engine: Engine, kind: str, terminal: str):
+def test_dropped_is_terminal(engine: Engine, kind: str, terminal: str):
     with Session(engine) as session:
         for to in STATES[kind]:
             for actor in ACTORS:

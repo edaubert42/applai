@@ -45,7 +45,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Offe
 from applai.offers.offer_reader import MAX_NAME
 from applai.offers.quota import QuotaFull, check_accept, check_company
 from applai.offers.review import Decision, DecisionRequest, decide
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.texts.cv import Lang, offer_language
@@ -336,7 +336,7 @@ def _copilot_app(session: Session, user_id: int, application_id: int) -> Applica
 def _send_target(session: Session, user_id: int, application_id: int) -> Application | None:
     """The copilot application ready to send, or None when already sent (idempotent)."""
     app = _copilot_app(session, user_id, application_id)
-    if app.state == ApplicationState.SENT:
+    if app.state in SENT_STATES:
         return None
     by_hand = app.state == ApplicationState.ANSWERS_CHECKED and app.copilot_by_hand_at is not None
     if app.state != ApplicationState.FILLED and not by_hand:
@@ -370,7 +370,7 @@ def save_fields(
 ) -> None:
     """Store one page's fields read before « Suivant » or send on an active copilot application."""
     app = _copilot_app(session, user_id, application_id)
-    if app.state in (ApplicationState.SENT, ApplicationState.DROPPED):
+    if app.state in ENDED_STATES:
         raise Refused(409, f"Application {application_id} is already {app.state}.")
     app.copilot_fields = _merge_fields(app.copilot_fields, fields)
 
@@ -511,7 +511,7 @@ def _taken(
     sent, by ApplAI or in Notion, and Refused when its application was dropped."""
     for known in same:
         application = applications.get(known.id)
-        if application is not None and application.state == ApplicationState.SENT:
+        if application is not None and application.state in SENT_STATES:
             raise Duplicate(known, application.id)
         notion_sent = known.notion_status in applied_statuses
         if application is None and known.origin == OfferOrigin.OLD_WORKFLOW and notion_sent:

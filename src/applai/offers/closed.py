@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState
 from applai.offers.screening import CLOSED, set_aside
-from applai.orchestrator import ApplicationState, TransitionError
+from applai.orchestrator import ENDED_STATES, TransitionError
 from applai.watch.details import (
     PageError,
     offer_removed,
@@ -32,7 +32,6 @@ from applai.watch.details import (
 
 CHECK_EVERY = timedelta(hours=24)
 _WAITING = (OfferState.TRIAGED, OfferState.LATER)
-_ENDED = (ApplicationState.SENT, ApplicationState.DROPPED)
 
 
 def check_closed(
@@ -116,7 +115,7 @@ def failed_in_browser(session: Session, offer: Offer, error: str, now: datetime)
 
 def _due(session: Session, now: datetime, user_id: int, offer_id: int | None) -> list[Offer]:
     """The offers to read: waiting, or accepted with an application not ended."""
-    unended = select(Application.offer_id).where(Application.state.not_in(_ENDED))
+    unended = select(Application.offer_id).where(Application.state.not_in(ENDED_STATES))
     checked = or_(Offer.closed_checked_at.is_(None), Offer.closed_checked_at <= now - CHECK_EVERY)
     query = select(Offer).where(
         Offer.user_id == user_id,

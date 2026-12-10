@@ -1,9 +1,10 @@
 """The Applications dashboard: every application, grouped by where it stands.
 
 An application is in progress while its next move is an agent's, waiting while its next
-move is the candidate's (a gate), then sent or dropped. An offer the old workflow handles
-has no application: the Notion sync only reads it (ADR 0006). It is a row of its own, in
-progress, with its Notion status as written; no status is guessed to mean sent or dropped.
+move is the candidate's (a gate), then sent, refused (the company said no) or dropped. An
+offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
+It is a row of its own, in progress, with its Notion status as written; no status is guessed
+to mean sent or dropped.
 """
 
 from collections.abc import Mapping, Sequence
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from applai.apply.by_hand import defaults
 from applai.form.filling import TAB_LEFT
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
-from applai.orchestrator import ApplicationState
+from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang, offer_contract_type
 from applai.texts.drafting import AnswerStatus
@@ -169,6 +170,7 @@ class Board(BaseModel):
     in_progress: list[Row]
     waiting: list[Row]
     sent: list[Row]
+    refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
     archived: list[Row]  # old workflow offers Notion does not mark sent
 
@@ -210,7 +212,7 @@ def _cause(
     hosts while an agent worked in it (tab_left), then any other failed stage.
     A stage failure the page does not word names one line: step_failed. reading: the form_reader
     agent runs on it, so no form is not yet a cause."""
-    if a.state in (_S.SENT, _S.DROPPED):
+    if a.state in ENDED_STATES:
         return None
     if a.by_hand_at is not None:  # no agent runs on it: a form step taken over is no cause
         if closed:
@@ -264,7 +266,7 @@ def board(
     waiting_on: Mapping[int, FillWait] | None = None,
     sent_statuses: Sequence[str] = (),
 ) -> Board:
-    """The candidate's applications in five groups, the latest change first in each.
+    """The candidate's applications in six groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
@@ -389,6 +391,7 @@ def board(
         in_progress=group(*_IN_PROGRESS),
         waiting=group(*_WAITING),
         sent=group(_S.SENT),
+        refused=group(_S.REFUSED),
         dropped=group(_S.DROPPED),
         archived=group("archived"),
     )

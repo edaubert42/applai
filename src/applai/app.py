@@ -37,7 +37,7 @@ from applai.control import supervisor
 from applai.control.control import Control, level_rates
 from applai.control.services import ServicesStatus, services_status
 from applai.costs import Costs, costs
-from applai.database import open_database
+from applai.database import hold_write_lock, open_database
 from applai.demo import demo_fill
 from applai.form import browser, review_form, validation
 from applai.form.filling import (
@@ -64,7 +64,7 @@ from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits
 from applai.offers.reread import RereadRefused
 from applai.offers.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.offers.screening import rescreen_waiting
-from applai.orchestrator import ApplicationState, TransitionError
+from applai.orchestrator import SENT_STATES, Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, extension_id, review_min_score
 from applai.texts import correct, form_reader
@@ -234,7 +234,7 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
 
 @api.get("/applications")
 def applications(session: _Session, request: Request) -> Board:
-    """The candidate's applications: in progress, waiting for them, sent, dropped and archived."""
+    """The candidate's applications: in progress, waiting, sent, refused, dropped, archived."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
@@ -242,7 +242,8 @@ def applications(session: _Session, request: Request) -> Board:
     statuses = notion.applied_statuses(request.app.state.data_dir)
     tabs = browser.open_tabs(request)
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
-    rows = [*found.in_progress, *found.waiting, *found.sent, *found.dropped, *found.archived]
+    rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
+    rows += found.archived
     _company_logos(request, rows)
     return found
 
@@ -1022,7 +1023,7 @@ def fast_apply_off(application_id: int, session: _Session) -> None:
         .where(
             Application.id == application_id,
             Application.user_id == LOCAL_USER_ID,
-            Application.state != ApplicationState.SENT,
+            Application.state.not_in(SENT_STATES),
             not_(queued),
         )
         .values(fast_apply_at=None, fast_apply_stopped=None)
@@ -1245,6 +1246,42 @@ def mark_sent_outside(
     _run_gate(session, lambda: validation.mark_sent_outside(session, LOCAL_USER_ID, application_id))
     s = request.app.state
     later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+
+
+def _answered(
+    session: Session, request: Request, later: BackgroundTasks, application_id: int, undo: bool
+) -> None:
+    """Move a sent application to refused, or a refused one back (undo), and nothing else, under
+    the write lock so two clicks land one after the other (the second: 409); then Notion follows
+    in the background."""
+    sent, refused = ApplicationState.SENT, ApplicationState.REFUSED
+    start, to = (refused, sent) if undo else (sent, refused)
+    with session.begin():
+        hold_write_lock(session)
+        application = session.get(Application, application_id)
+        if application is None or application.user_id != LOCAL_USER_ID:
+            raise HTTPException(404, "no such application")
+        if application.state != start:  # refused -> sent only: any state -> sent is a send
+            raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        move(session, application, to, Actor.CANDIDATE)
+    s = request.app.state
+    later.add_task(notion.write_refusal_in_background, s.engine, s.data_dir, application_id)
+
+
+@api.post("/applications/{application_id}/refusal", status_code=204)
+def refuse(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Record the company's no to a sent application: sent -> refused, and Notion follows."""
+    _answered(session, request, later, application_id, undo=False)
+
+
+@api.delete("/applications/{application_id}/refusal", status_code=204)
+def undo_refusal(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Undo a refusal: refused -> sent, and Notion follows."""
+    _answered(session, request, later, application_id, undo=True)
 
 
 @api.post("/applications/{application_id}/drop", status_code=204)
