@@ -3,6 +3,7 @@ import { api, type FormReview, type ReviewedField, type Row } from "./api";
 import FastApplyMark from "./FastApplyMark";
 import Paragraphs from "./Paragraphs";
 import PdfDialog from "./PdfDialog";
+import RefusalButton from "./RefusalButton";
 import { FieldList, PdfCard, Questions, SentFields, type Slot } from "./SentParts";
 import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
@@ -45,8 +46,9 @@ function contents(review: FormReview) {
 }
 
 /** The panel at the right of the board for a sent application: its answers, CV, letter, fields and the
- * screenshot taken before sending, one tab each. A new key reloads it (a failed load tries again). */
-export default function SentPanel({ row, onClose }: { row: Row; onClose: () => void }) {
+ * screenshot taken before sending, one tab each, and « Refus » or its undo (onChanged: the board loads again).
+ * A new key reloads it (a failed load tries again). */
+export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClose: () => void; onChanged: () => void }) {
   const { t, lookup, formatTime } = useSettings();
   const id = row.id as number;
   const [review, setReview] = useState<FormReview | null>(null);
@@ -104,6 +106,9 @@ export default function SentPanel({ row, onClose }: { row: Row; onClose: () => v
               {t("validation.sent_by_fast_apply")}
             </p>
           )}
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <RefusalButton id={id} refused={row.state === "refused"} onDone={onChanged} />
+          </div>
         </div>
         <button ref={closeButton} type="button" aria-label={t("validation.preview.close")} onClick={onClose} className={`${button} px-4`}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="size-5">

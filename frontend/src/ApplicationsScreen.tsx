@@ -9,6 +9,7 @@ import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
 import { reloadExtension } from "./ReloadExtension";
 import { Logo } from "./ReviewCard";
+import RefusalButton from "./RefusalButton";
 import SentPanel from "./SentPanel";
 import { useSettings } from "./settings";
 import { button } from "./styles";
@@ -111,10 +112,10 @@ export default function ApplicationsScreen({ landing = false, onLanded }: { land
 type Viewing = { row: Row; opened: number };
 
 // waiting is shown in in_progress, marked your turn: one group for every unsent step.
-const SHOWN = ["in_progress", "sent", "dropped", "archived"] as const;
+const SHOWN = ["in_progress", "sent", "refused", "dropped", "archived"] as const;
 const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
 
-/** Every application in four groups, the latest change first. */
+/** Every application in five groups, the latest change first. */
 function Board({
   onCorrect,
   onValidate,
@@ -151,6 +152,11 @@ function Board({
         if (!current) return;
         setGroups(loaded);
         setFailed(false);
+        // The open panel follows its row: a refusal, or its undo, shows there too.
+        setViewing((old) => {
+          const row = old && GROUPS.flatMap((group) => loaded[group]).find((r) => r.id === old.row.id);
+          return old && row ? { ...old, row } : old;
+        });
       },
       () => current && setFailed(true),
     );
@@ -225,7 +231,7 @@ function Board({
           </section>
         ))}
     </div>
-    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} onClose={closeView} />}
+    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} onClose={closeView} onChanged={reload} />}
     </div>
   );
 }
@@ -337,7 +343,8 @@ function ApplicationRow({
     row.by_hand_at === null &&
     row.state === "created" &&
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
-  const canDrop = id !== null && row.state !== "sent" && row.state !== "dropped";
+  const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
+  const canDrop = id !== null && !sent && row.state !== "dropped";
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
   // The « ⋯ » menu: a click outside closes it, as a native <details> does not.
@@ -517,7 +524,7 @@ function ApplicationRow({
       <time dateTime={row.changed_at} className="text-sm text-muted">
         {formatTime(row.changed_at)}
       </time>
-      {!notionOnly && row.state && row.state !== "sent" && <Steps state={row.state} />}
+      {!notionOnly && row.state && !sent && <Steps state={row.state} />}
       {row.fast_apply_stopped && (
         <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
           {t("applications.fast_apply.stopped", {
@@ -537,10 +544,13 @@ function ApplicationRow({
             {t("correct.open")}
           </button>
         )}
-        {row.id !== null && row.state === "sent" && (
-          <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
-            {t("validation.open_sent")}
-          </button>
+        {id !== null && sent && (
+          <>
+            <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
+              {t("validation.open_sent")}
+            </button>
+            <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
+          </>
         )}
         {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
           <button type="button" onClick={() => onValidate(row)} className={button}>

@@ -120,7 +120,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
 
 /** The routes of the Applications dashboard with these rows in each group. */
 export function applicationsRoutes(groups: Partial<Applications> = {}) {
-  const board: Applications = { in_progress: [], waiting: [], sent: [], dropped: [], archived: [], ...groups };
+  const board: Applications = { in_progress: [], waiting: [], sent: [], refused: [], dropped: [], archived: [], ...groups };
   const status: BrowserStatus = { connected: true, last_asked_at: "2026-11-22T07:02:00Z" };
   return {
     "GET /api/applications": board,
