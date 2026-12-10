@@ -18,6 +18,10 @@ ApplAI is built around those two risks. Agents write only from a numbered fact s
 
 I use it for my own job search. The public demo runs the same code on a fictional candidate.
 
+| Offers | One application's trace | Insights |
+|---|---|---|
+| ![The offers found, each with its score, and one offer in short with its pros](docs/screenshots/offers.png) | ![The trace of one application: each agent run with its model, duration and cost, and each decision of the candidate](docs/screenshots/trace.png) | ![Insights: the correction rate of each control level and whether it is autonomous yet](docs/screenshots/insights.png) |
+
 ## How it works
 
 ```mermaid
@@ -204,15 +208,40 @@ ApplAI runs locally, for one candidate.
 | Data | Code here, the candidate's data in a private repository, read through `APPLAI_DATA_DIR`. |
 | Demo | The same app on recorded traces, deployed on Railway from the `Dockerfile` ([ADR 0007](docs/adr/0007-public-demo-replays-recorded-traces.md)). |
 
-```
-src/applai/        the backend: one module per stage (triage.py, drafting.py, filling.py, review.py...)
-src/applai/bench/  the bench runners
-bench/             the public bench cases
-demo/              the fictional candidate and the recorded agent runs
-extension/         the Chrome extension
-frontend/          the React app
-docs/adr/          design decisions
-tools/             CI checks (denylist, personal data, PR description and size)
+```text
+.
+├── src/applai/               # the backend, one module per step
+│   ├── app.py, cli.py        # the API under /api, the `applai` command
+│   ├── orchestrator.py       # move(): the only way an offer or an application changes state
+│   ├── agents.py             # run_agent(spec): every agent goes through it
+│   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
+│   ├── models.py, database.py, migrations/    # the tables and their Alembic migrations
+│   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
+│   │
+│   │   # Watch: finding offers
+│   ├── scan.py, mail.py, alerts.py, linkedin.py, wttj.py, google.py, details.py, glassdoor.py
+│   │   # Offers: from the first screening to the candidate's decision
+│   ├── screening.py, triage.py, offer_reader.py, review.py, closed.py, earlier.py, quota.py
+│   │   # Texts: reading the form, writing, checking
+│   ├── capture.py, form_reader.py, drafting.py, drafting_judge.py, correct.py
+│   ├── cv_tailoring.py, cv.py, letter.py
+│   │   # Form: filling in Chrome, review, final validation
+│   ├── filling.py, form_filler.py, chrome.py, chrome_hook.py, browser.py
+│   ├── review_form.py, validation.py, sent.py
+│   │   # The other ways to apply
+│   ├── fast_apply.py, copilot.py, by_hand.py
+│   │   # Control
+│   ├── control.py, supervisor.py, services.py
+│   │   # Public demo
+│   ├── demo.py, demo_fill.py, demo_history.py
+│   └── bench/                # the bench runners
+├── frontend/src/             # the React app: one file per screen (ReviewScreen, ApplicationsScreen, InsightsScreen...)
+├── extension/                # the Chrome extension
+├── bench/                    # the public bench cases and results
+├── demo/                     # the fictional candidate and the recorded agent runs
+├── tests/                    # backend tests
+├── tools/                    # CI checks (denylist, personal data, PR description and size), the GIF recorder
+└── docs/adr/                 # design decisions
 ```
 
 ## Built by agents, too
