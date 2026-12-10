@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { ApplicationTrace } from "./api";
 import { aBench, aControl, aCosts, aFormReview, aRow, aService, applicationsRoutes, fakeApi, reviewRoutes, servicesRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
@@ -10,7 +9,6 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const words = { fr, en };
 const health = (demo: boolean) => ({ status: "ok", database_revision: "0001", demo });
-const TRACE: ApplicationTrace = { steps: [], total_cost_usd: 0, total_duration_ms: 0 };
 const waiting = [
   aRow({ id: 3, offer_id: 3, title: "Analyste logistique", state: "validated" }),
   aRow({ id: 7, offer_id: 7, title: "Chef de quai", state: "drafted" }),
@@ -21,7 +19,6 @@ function renderApp(demo: boolean, language: "fr" | "en" = "fr", routes: Record<s
     ...reviewRoutes(),
     ...applicationsRoutes({ waiting }),
     "GET /api/health": health(demo),
-    "GET /api/applications/7/trace": TRACE,
     "GET /api/applications/3/review": aFormReview({ application_id: 3, offer_id: 3, title: "Analyste logistique", state: "validated" }),
     "GET /api/control": aControl(),
     "GET /api/costs": aCosts(),
@@ -67,24 +64,11 @@ describe("the demo", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
-  it("opens on Applications with the trace of the application waiting at the texts' gate", async () => {
+  it("opens on Offres, not on a trace", async () => {
     renderApp(true);
 
-    await screen.findByRole("heading", { name: fr["trace.title"] });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.applications"]);
-    expect(screen.getByRole("button", { name: fr["nav.applications"] }).getAttribute("aria-current")).toBe("page");
-  });
-
-  it("opens the trace once: coming back to Applications shows the board", async () => {
-    renderApp(true);
-    await screen.findByRole("heading", { name: fr["trace.title"] });
-
-    fireEvent.click(screen.getByRole("button", { name: fr["correct.back"] }));
-    await screen.findAllByRole("region");
-    fireEvent.click(screen.getByRole("button", { name: fr["nav.settings"] }));
-    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
-
-    await screen.findAllByRole("region");
+    await heading1(fr["nav.review"]);
+    expect(screen.getByRole("button", { name: fr["nav.review"] }).getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("heading", { name: fr["trace.title"] })).toBeNull();
   });
 
@@ -95,7 +79,8 @@ describe("the demo", () => {
     cleanup();
 
     renderApp(true, "fr", down);
-    await screen.findByRole("heading", { name: fr["trace.title"] });
+    await heading1(fr["nav.review"]);
+    await screen.findByRole("note");
     expect(screen.queryByText("1 en panne")).toBeNull();
   });
 
@@ -106,16 +91,8 @@ describe("the demo", () => {
     expect(screen.queryByRole("heading", { name: fr["trace.title"] })).toBeNull();
   });
 
-  it("opens the board when no application is waiting", async () => {
-    renderApp(true, "fr", applicationsRoutes());
-
-    await screen.findAllByRole("region");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.applications"]);
-  });
-
   async function openValidation(w: typeof fr | typeof en) {
-    await screen.findByRole("heading", { name: w["trace.title"] });
-    fireEvent.click(screen.getByRole("button", { name: w["correct.back"] }));
+    fireEvent.click(await screen.findByRole("button", { name: w["nav.applications"] }));
     fireEvent.click(await screen.findByRole("button", { name: w["validation.open"] }));
     await screen.findByRole("heading", { name: "Analyste logistique" });
   }
