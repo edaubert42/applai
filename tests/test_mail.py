@@ -73,7 +73,8 @@ class Mail:
     id: str
     sender: str
     received: datetime
-    html: str
+    html: str  # the body: Graph's text of it when asked for text, as listed here
+    subject: str = ""
 
 
 def _alert(sender: str, received: datetime = NOW - timedelta(hours=1), id: str = "") -> Mail:
@@ -194,6 +195,7 @@ class FakeMicrosoft:
         page: dict[str, object] = {"value": [{
             "id": mail.id, "receivedDateTime": f"{mail.received:%Y-%m-%dT%H:%M:%SZ}",
             "from": {"emailAddress": {"name": "Alerte", "address": mail.sender}},
+            "subject": mail.subject, "body": {"contentType": "text", "content": mail.html},
         } for mail in mails[skip : skip + 2]]}  # fmt: skip
         if len(mails) > skip + 2:
             page["@odata.nextLink"] = str(request.url.copy_merge_params({"$skip": skip + 2}))

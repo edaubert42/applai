@@ -40,6 +40,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.watch.details import PageError, describe_offer, on_linkedin, read_by_extension
 from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
+from applai.watch.replies import read_replies
 
 SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
 COOLDOWN = timedelta(minutes=30)
@@ -232,19 +233,21 @@ def _read_mail(
             f"Outlook is not set up: set {CLIENT_ID_VARIABLE}, then run applai mail login."
         )
         return 0
+    offers = 0
     try:
-        reading = read_alerts(engine, Mailbox(data_dir, watch.ms_client_id, watch.http), user_id)
+        mailbox = Mailbox(data_dir, watch.ms_client_id, watch.http)
+        reading = read_alerts(engine, mailbox, user_id)
+        offers = reading.offers
+        errors.extend(f"A job alert was not read: {error}." for error in reading.errors)
+        unread = read_replies(engine, mailbox, watch.runner, data_dir, user_id)
+        errors.extend(f"A reply was not read, the next scan tries again: {e}." for e in unread)
     except MailAuthError:
         errors.append("Outlook connection expired: run applai mail login.")
-        return 0
     except httpx2.HTTPError:
         errors.append("Outlook could not be reached: the next scan tries again.")
-        return 0
     except Exception as error:
         errors.append(f"Outlook could not be read: {_plain(error)}.")
-        return 0
-    errors.extend(f"A job alert was not read: {error}." for error in reading.errors)
-    return reading.offers
+    return offers
 
 
 def _read_linkedin(

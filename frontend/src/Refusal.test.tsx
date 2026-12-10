@@ -69,6 +69,47 @@ describe("a refusal", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/applications/4/refusal")).toBe(true);
   });
 
+  it("read in a mail, shows on the refused row with its date and quote", async () => {
+    const quote = "nous ne donnerons pas suite à votre candidature";
+    fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes({
+        refused: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "refused", refusal_quote: quote, refusal_received_at: "2026-12-10T08:00:00Z" })],
+      }),
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    await screen.findAllByRole("region");
+
+    const day = new Date("2026-12-10T08:00:00Z").toLocaleDateString("fr", { day: "numeric", month: "short" });
+    const said = fr["applications.refusal.received"].replace("{day}", day).replace("{quote}", quote);
+    expect(group("refused", 1).getByText(said)).toBeTruthy();
+    expect(group("refused", 1).queryByRole("button", { name: fr["applications.refusal.confirm"] })).toBeNull();
+  });
+
+  it("probable, shows on the sent row, and « Confirmer » refuses it", async () => {
+    const quote = "nous ne donnerons pas suite à votre candidature";
+    let row: Row = aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent", refusal_quote: quote, refusal_received_at: "2026-12-10T08:00:00Z" });
+    const calls = fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes(),
+      "GET /api/applications": () => applicationsRoutes(row.state === "sent" ? { sent: [row] } : { refused: [row] })["GET /api/applications"],
+      "POST /api/applications/4/refusal": () => {
+        row = { ...row, state: "refused" };
+        return new Response(null, { status: 204 });
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    await screen.findAllByRole("region");
+
+    expect(group("sent", 1).getByText(fr["applications.refusal.probable"].replace("{quote}", quote))).toBeTruthy();
+    fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.refusal.confirm"] }));
+
+    await screen.findByRole("region", { name: fill(fr["applications.group.refused"], 1) });
+    expect(calls.filter((c) => c.path === "/api/applications/4/refusal").map((c) => c.method)).toEqual(["POST"]);
+  });
+
   it("says so when the server does not record it, and the row stays sent", async () => {
     const calls = fakeApi({
       ...reviewRoutes(),

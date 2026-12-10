@@ -1,11 +1,22 @@
 import { useState } from "react";
 import { ApiError, api } from "./api";
-import { useSettings } from "./settings";
+import { type MessageKey, useSettings } from "./settings";
 import { button } from "./styles";
 
 /** « Refus » on a sent application, « Annuler le refus » on a refused one: one click and no confirmation,
- * as the undo is the safety. onDone runs once the server answered, a 409 too (it had moved meanwhile). */
-export default function RefusalButton({ id, refused, onDone }: { id: number; refused: boolean; onDone: () => void }) {
+ * as the undo is the safety. onDone runs once the server answered, a 409 too (it had moved meanwhile).
+ * label replaces « Refus » (« Confirmer » of a probable refusal). */
+export default function RefusalButton({
+  id,
+  refused,
+  onDone,
+  label = "applications.refuse",
+}: {
+  id: number;
+  refused: boolean;
+  onDone: () => void;
+  label?: MessageKey;
+}) {
   const { t } = useSettings();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -30,7 +41,7 @@ export default function RefusalButton({ id, refused, onDone }: { id: number; ref
   return (
     <>
       <button type="button" disabled={busy} onClick={click} className={button}>
-        {t(refused ? "applications.refuse_undo" : "applications.refuse")}
+        {t(refused ? "applications.refuse_undo" : label)}
       </button>
       {failed && <p role="alert" className="basis-full text-sm text-minus">{t("applications.refuse_failed")}</p>}
     </>

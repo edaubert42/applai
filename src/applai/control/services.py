@@ -357,4 +357,4 @@ def _has_mail_account(data_dir: Path) -> bool:
 
 
 def _mail_errs(scan: Scan) -> list[str]:
-    return [err for err in scan.errors if err.startswith(("Outlook ", "A job alert "))]
+    return [err for err in scan.errors if err.startswith(("Outlook ", "A job alert ", "A reply "))]

@@ -114,9 +114,10 @@ class Offer(Base):
 
 
 class MailRead(Base):
-    """A job alert the watch has read, so it is never read again.
+    """A mail the watch has read, so it is never read again: a job alert, or any other mail, a
+    reply, checked for a refusal of a sent application (applai.watch.replies).
 
-    error says why its offers could not be read; none means they were.
+    error says why an alert's offers could not be read; none means they were.
     """
 
     __tablename__ = "mails_read"
@@ -125,7 +126,8 @@ class MailRead(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
     message_id: Mapped[str]  # Graph's immutable id of the mail
-    sender: Mapped[str]  # the address the alert came from
+    kind: Mapped[str] = mapped_column(default="alert", server_default="alert")  # or reply
+    sender: Mapped[str]  # the address the mail came from
     received_at: Mapped[datetime]
     error: Mapped[str | None]
     read_at: Mapped[datetime] = mapped_column(default=_utc_now)
@@ -260,6 +262,10 @@ class Application(Base):
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
+    # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a
+    # sent application, a probable one the candidate confirms. The candidate's undo clears both.
+    refusal_quote: Mapped[str | None]
+    refusal_received_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 

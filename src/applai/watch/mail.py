@@ -10,6 +10,9 @@ read, with the error that kept its offers from being read if any. A network fail
 it before the alert is recorded, so the next run reads that alert again. A tracking link that
 leads nowhere is not a network failure: it is recorded as the alert's error, like a layout
 the reader does not know, and the alert's other offers are kept.
+
+The other mails, replies, are read from their own last one by applai.watch.replies, which looks
+for refusals of sent applications in them.
 """
 
 import os
@@ -38,6 +41,7 @@ AUTHORITY = "https://login.microsoftonline.com/consumers"  # personal accounts: 
 SCOPES = ["Mail.Read"]
 GRAPH = "https://graph.microsoft.com/v1.0"
 FIRST_READ = timedelta(days=14)  # how far back the first read goes
+ALERT, REPLY = "alert", "reply"  # the kinds of mail read (MailRead.kind)
 # Query parameters that only follow the click, by name or prefix: the rest of a query may say
 # which offer it is.
 TRACKING_PARAMETERS = {"trk", "trackingid", "refid", "gclid", "fbclid", "mc_cid", "mc_eid"}
@@ -57,6 +61,17 @@ class Alert:
     message_id: str
     sender: str
     received_at: datetime  # UTC, without a time zone, as the database keeps it
+
+
+@dataclass(frozen=True)
+class Reply:
+    """A mail that is not a job alert: perhaps a company's answer to a sent application."""
+
+    message_id: str
+    sender: str
+    received_at: datetime  # as Alert's
+    subject: str
+    text: str  # the body as text, as Graph gives it
 
 
 class Mailbox:
@@ -98,20 +113,33 @@ class Mailbox:
 
     def alerts(self, since: datetime) -> Iterator[Alert]:
         """The alerts received since then, oldest first; other mails are left unread."""
+        for message in self._messages(since, "id,receivedDateTime,from", text=False):
+            sender = _sender(message)
+            if sender in SOURCES:
+                received = datetime.fromisoformat(message["receivedDateTime"])
+                yield Alert(message["id"], sender, _utc(received))
+
+    def replies(self, since: datetime) -> Iterator[Reply]:
+        """The other mails received since then, drafts aside, oldest first, with their text."""
+        for message in self._messages(since, "id,receivedDateTime,from,subject,body", text=True):
+            sender = _sender(message)
+            if sender and sender not in SOURCES:
+                received = _utc(datetime.fromisoformat(message["receivedDateTime"]))
+                body: dict[str, Any] = message.get("body") or {}
+                subject, text = message.get("subject") or "", body.get("content") or ""
+                yield Reply(message["id"], sender, received, str(subject), str(text))
+
+    def _messages(self, since: datetime, fields: str, text: bool) -> Iterator[dict[str, Any]]:
         url: str | None = f"{GRAPH}/me/messages"
         params: dict[str, str] | None = {
-            "$select": "id,receivedDateTime,from",
+            "$select": fields,
             "$filter": f"receivedDateTime ge {since:%Y-%m-%dT%H:%M:%SZ}",
             "$orderby": "receivedDateTime asc",
             "$top": "50",
         }
         while url:
-            page = self._graph(url, params)
-            for message in page["value"]:
-                sender = _sender(message)
-                if sender in SOURCES:
-                    received = datetime.fromisoformat(message["receivedDateTime"])
-                    yield Alert(message["id"], sender, _utc(received))
+            page = self._graph(url, params, text)
+            yield from page["value"]
             url, params = page.get("@odata.nextLink"), None  # the link holds the query
 
     def html(self, alert: Alert) -> str:
@@ -127,10 +155,11 @@ class Mailbox:
         """The company's logo file in logos/, downloaded from url if not cached yet."""
         return download_logo(self._http, company, [url], self._data_dir / LOGOS_DIR)
 
-    def _graph(self, url: str, params: dict[str, str] | None) -> dict[str, Any]:
+    def _graph(self, url: str, params: dict[str, str] | None, text: bool = False) -> dict[str, Any]:
+        prefer = 'IdType="ImmutableId"'  # an id that stays when the mail is moved
         headers = {
             "Authorization": f"Bearer {self._access_token()}",
-            "Prefer": 'IdType="ImmutableId"',  # an id that stays when the mail is moved
+            "Prefer": f'{prefer}, outlook.body-content-type="text"' if text else prefer,
         }
         response = self._http.get(url, params=params, headers=headers)
         if response.status_code == 401:
@@ -170,9 +199,9 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
     """Record as new offers those listed in the alerts not read yet."""
     reading = Reading()
     with Session(engine) as session:
-        last = session.scalar(
-            select(func.max(MailRead.received_at)).where(MailRead.user_id == user_id)
-        )
+        last = session.scalar(select(func.max(MailRead.received_at)).where(
+            MailRead.user_id == user_id, MailRead.kind == ALERT  # replies are read on their own
+        ))  # fmt: skip
         since = last or _utc(datetime.now(UTC)) - FIRST_READ
         read = set(session.scalars(select(MailRead.message_id).where(
             MailRead.user_id == user_id, MailRead.received_at >= since
