@@ -1,7 +1,7 @@
 """The candidate's settings, read from settings.yaml in the data directory.
 
 The file is optional, and so is every key in it: a missing one has its default. Settings
-are read where they are used, so a change applies without restarting ApplAI.
+are read where they are used, so a change applies without restarting applAI.
 """
 
 import os
@@ -20,7 +20,7 @@ DEFAULT_FILLING_AGENTS_MAX, DEFAULT_FINAL_VALIDATION_MAX = 2, 5
 
 
 class SettingsError(Exception):
-    """A settings file ApplAI cannot use. The message never quotes the file."""
+    """A settings file applAI cannot use. The message never quotes the file."""
 
 
 def review_min_score(data_dir: Path | str | None = None) -> int:
@@ -76,7 +76,7 @@ def _whole(data_dir: Path | str | None, name: str, default: int, low: int,
 
 
 def extension_id(data_dir: Path | str | None = None) -> str | None:
-    """The id Chrome gave the ApplAI extension, whose origin alone may use /api/browser/pages."""
+    """The id Chrome gave the applAI extension, whose origin alone may use /api/browser/pages."""
     value = _read(data_dir).get("extension_id")
     if value is not None and not (type(value) is str and re.fullmatch("[a-p]{32}", value)):
         raise SettingsError(f"{SETTINGS_FILE}: extension_id must be the 32 letters Chrome shows")

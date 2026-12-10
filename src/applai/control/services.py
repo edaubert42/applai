@@ -1,4 +1,4 @@
-"""Service health computed from what ApplAI's database and environment already record."""
+"""Service health computed from what applAI's database and environment already record."""
 
 import json
 import os
@@ -106,7 +106,7 @@ def services_status(
     watch: Watch | None,
     ext_version: str | None = None,
 ) -> ServicesStatus:
-    """Compute the health of every service ApplAI depends on."""
+    """Compute the health of every service applAI depends on."""
     local_now = clock()
     now = local_now.astimezone(UTC).replace(tzinfo=None)
     q = select(Scan).where(Scan.user_id == uid)
@@ -232,7 +232,7 @@ def _over(run: AgentRun, any_ok: _Dt) -> bool:
 
 
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
-    # Neither says anything of Claude's health: the run has not ended, or ApplAI stopped.
+    # Neither says anything of Claude's health: the run has not ended, or applAI stopped.
     q = select(AgentRun).where(AgentRun.user_id == uid, AgentRun.outcome.not_in(_NOT_ENDED))
     by_agent: dict[str, list[AgentRun]] = defaultdict(list)
     for r in s.scalars(q.order_by(AgentRun.started_at.desc(), AgentRun.id.desc())):

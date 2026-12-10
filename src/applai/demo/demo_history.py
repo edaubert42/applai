@@ -34,7 +34,7 @@ HISTORY = DEMO_DIR / "history.yaml"
 
 
 class DemoHistoryError(Exception):
-    """A history.yaml file ApplAI cannot load."""
+    """A history.yaml file applAI cannot load."""
 
 
 class HistoryAnswer(BaseModel):

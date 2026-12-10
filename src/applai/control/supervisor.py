@@ -66,7 +66,7 @@ DROP_CLOSED, HAND_OVER = "drop_closed", "hand_over"
 AGENT, SUPERVISOR_MODEL = "supervisor", "claude-sonnet-5-5"
 SUPERVISOR_EFFORT: Effort = "medium"
 SYSTEM_PROMPT = """\
-You supervise one blocked job application that ApplAI prepares while the candidate is away.
+You supervise one blocked job application that applAI prepares while the candidate is away.
 You receive JSON: the blocked stage and its error, the application's state, the offer (company,
 title, URL, when its page was found closed), the Review's problems, the form's field labels and
 types, what was already tried at this stage and why, and `actions`, the only actions allowed.

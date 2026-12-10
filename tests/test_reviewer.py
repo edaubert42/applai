@@ -45,7 +45,7 @@ def test_reviewer_prompt_checks_target_against_after_only_when_issue_has_target(
 
 def test_claude_md_documents_target_image_steps_in_at_most_four_lines():
     text = (ROOT / "CLAUDE.md").read_text()
-    section = text.split("## Agents that build ApplAI", 1)[1]
+    section = text.split("## Agents that build applAI", 1)[1]
     blocks = [b.strip() for b in section.split("\n\n") if "tools/screenshot.py --html" in b]
     assert len(blocks) == 1
     lines = [line for line in blocks[0].splitlines() if line.strip()]

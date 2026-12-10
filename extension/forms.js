@@ -17,7 +17,7 @@ export async function readForm(root, open = true, values = false) {
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
-  const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what ApplAI accepts (applai.browser.FormField)
+  const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what applAI accepts (applai.browser.FormField)
   const MAX_TEXT = 20000; // of a value (applai.browser.FieldShown)
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as lock.js's
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';

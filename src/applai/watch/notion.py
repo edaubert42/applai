@@ -3,7 +3,7 @@
 sync_notion() reads every row of the database notion.yaml names and keeps one offer per
 row, keyed by its URL, with origin old_workflow and the row's Notion status copied as
 text. Read only. It creates no application and changes no state: it never calls move(),
-so the gates stay the candidate's (ADR 0003). An offer ApplAI found itself keeps its
+so the gates stay the candidate's (ADR 0003). An offer applAI found itself keeps its
 origin; only its title and company follow Notion. record_sent() writes a sent application
 back to Notion, updating the matching offer row (by URL, or by company and role) or creating one;
 write_refusal_in_background() sets that row's status to a refusal's, or back to sent_status.
@@ -61,7 +61,7 @@ NOTION_VERSION = "2022-06-28"  # databases are queried by id, without data sourc
 SENT_STATUS = "Candidature envoyée"
 REFUSED_STATUS = "Refus"
 TIMEOUT_SECONDS = 30
-_FOUND_BY_APPLAI = "an offer ApplAI found itself; only its title and company follow Notion"
+_FOUND_BY_APPLAI = "an offer applAI found itself; only its title and company follow Notion"
 _PAGE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
 _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
 _JOBTEASER_OFFER = re.compile(
@@ -689,7 +689,7 @@ def _pages(config: NotionConfig, token: str, base_url: str) -> list[dict[str, An
 def _rows(
     pages: list[dict[str, Any]], names: Properties
 ) -> tuple[list[_Row], list[tuple[int, str]]]:
-    """The rows ApplAI can key by URL, and the position and problem of each other one."""
+    """The rows applAI can key by URL, and the position and problem of each other one."""
     rows: dict[str, _Row] = {}
     errors: list[tuple[int, str]] = []
     for position, page in enumerate(pages, start=1):

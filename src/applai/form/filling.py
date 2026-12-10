@@ -1,4 +1,4 @@
-"""Filling (« Remplissage »), its backend half: the fill plan the ApplAI extension carries out.
+"""Filling (« Remplissage »), its backend half: the fill plan the applAI extension carries out.
 
 Once the candidate closes the answers gate, plan_fill() maps the form's fields to actions,
 in the background (applai.app). Code maps what it knows: identity fields from the profile,

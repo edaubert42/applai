@@ -20,7 +20,7 @@ async function readWith(pages, status = 200) {
   return calls;
 }
 
-test("it reports a page that fails to ApplAI, which asks for it again after the next scan", async () => {
+test("it reports a page that fails to applAI, which asks for it again after the next scan", async () => {
   const report = { method: "POST", headers: { "Content-Type": "application/json" } };
 
   assert.deepEqual(await readWith([{ offer_id: 7, url: OFFER }], 403), [
@@ -30,7 +30,7 @@ test("it reports a page that fails to ApplAI, which asks for it again after the 
   ]);
 });
 
-test("it asks ApplAI, fetches each page with the browser's session, and posts its HTML", async () => {
+test("it asks applAI, fetches each page with the browser's session, and posts its HTML", async () => {
   const html = JSON.stringify({ html: `<html>${OFFER}</html>` });
   const headers = { "Content-Type": "application/json" };
 
@@ -98,7 +98,7 @@ test("a LinkedIn page that fails, or that sends the session to its sign-in, is r
   assert.deepEqual((await readApplyWith(() => { throw new Error("offline"); })).at(-1), failure({}));
 });
 
-test("it fetches no page ApplAI lists outside LinkedIn and JobTeaser", async () => {
+test("it fetches no page applAI lists outside LinkedIn and JobTeaser", async () => {
   const other = [
     { application_id: 3, url: "https://evil.example.org/jobs/1" },
     { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" },
@@ -233,7 +233,7 @@ test("a Google tab that does not load is reported as a page that was not fetched
 const MATCHES = "https://www.welcometothejungle.com/fr/jobs-matches";
 const MATCHES_URL = `${APPLAI}/api/browser/wttj-matches`;
 
-// ApplAI asks for the matches with url, and answers each page posted with newOffers(page) new offers.
+// applAI asks for the matches with url, and answers each page posted with newOffers(page) new offers.
 async function readMatchesWith(newOffers, { url = `${MATCHES}?page=1`, status, next = (n) => `${MATCHES}?page=${n + 1}` } = {}) {
   const calls = [];
   const chrome = chromeWith(calls, { status });
@@ -282,7 +282,7 @@ test("a matches page that does not load is reported, and none is read after it, 
 const GLASSDOOR = `${APPLAI}/api/browser/glassdoor`;
 const SEARCH = "https://www.glassdoor.fr/Search/results.htm?keyword=";
 
-// ApplAI asks for the companies in order, and answers each page posted with the next one.
+// applAI asks for the companies in order, and answers each page posted with the next one.
 async function readGlassdoorWith(companies, { status } = {}) {
   const calls = [];
   const chrome = chromeWith(calls, { status });
@@ -300,7 +300,7 @@ async function readGlassdoorWith(companies, { status } = {}) {
   return plain(calls);
 }
 
-test("each company ApplAI asks for is read in an inactive tab, and its page is posted", async () => {
+test("each company applAI asks for is read in an inactive tab, and its page is posted", async () => {
   const calls = await readGlassdoorWith(["Acme", "Brume"]);
 
   assert.deepEqual(calls.slice(0, 5), [
@@ -313,7 +313,7 @@ test("each company ApplAI asks for is read in an inactive tab, and its page is p
   assert.deepEqual(opened(calls), [`${SEARCH}Acme`, `${SEARCH}Brume`]);
 });
 
-test("a Glassdoor tab that does not load is reported, and the page after it is the one ApplAI gives", async () => {
+test("a Glassdoor tab that does not load is reported, and the page after it is the one applAI gives", async () => {
   const calls = await readGlassdoorWith(["Acme"], { status: "loading" });
 
   assert.deepEqual(calls.slice(-2), [
@@ -322,7 +322,7 @@ test("a Glassdoor tab that does not load is reported, and the page after it is t
   ]);
 });
 
-test("a search off Glassdoor is never opened, and ApplAI not running reads nothing", async () => {
+test("a search off Glassdoor is never opened, and applAI not running reads nothing", async () => {
   const calls = [];
   const chrome = chromeWith(calls);
   const elsewhere = async () => Response.json({ company: "Acme", url: "https://www.google.com/search?q=Acme" });
@@ -332,7 +332,7 @@ test("a search off Glassdoor is never opened, and ApplAI not running reads nothi
   assert.deepEqual(opened(plain(calls)), []);
 });
 
-test("no more than 20 Glassdoor pages are read in a round, whatever ApplAI answers", async () => {
+test("no more than 20 Glassdoor pages are read in a round, whatever applAI answers", async () => {
   const calls = await readGlassdoorWith(Array.from({ length: 30 }, (_, n) => `Société${n}`));
 
   assert.equal(opened(calls).length, 20);
@@ -351,7 +351,7 @@ test("a page answering 200 without a redirect, or redirected within the offer's 
   }
 });
 
-test("it fetches no page outside JobTeaser and Google, whatever ApplAI asks", async () => {
+test("it fetches no page outside JobTeaser and Google, whatever applAI asks", async () => {
   const calls = await readWith([{ offer_id: 8, url: "https://jobs.example.org/8" }]);
 
   assert.deepEqual(calls, [[`${APPLAI}/api/browser/pages`, {}]]);
@@ -548,10 +548,10 @@ test("a click's unreported result is stored before it is posted and survives a s
   const restarted = await sendFormsWith([{ application_id: 27, url: LEVER }], { postStatus: 503, pending: new Map(), stored });
   assert.equal(restarted.some(([k, , fn]) => k === "run" && fn === submitForm), false);
   assert.deepEqual(restarted.at(-1), [`${APPLAI}/api/browser/sends/27`, { ...SENT, body: "{}" }]);
-  assert.equal(Object.keys(stored).length, 1, "kept while ApplAI has not taken it");
+  assert.equal(Object.keys(stored).length, 1, "kept while applAI has not taken it");
 });
 
-test("a stored report is removed once ApplAI answers 2xx, 404 or 409", async () => {
+test("a stored report is removed once applAI answers 2xx, 404 or 409", async () => {
   for (const status of [204, 404, 409]) {
     const stored = {};
     await sendFormsWith([{ application_id: 28, url: LEVER }], { postStatus: null, stored });
@@ -565,7 +565,7 @@ test("a click that throws is reported as not_sent, kept when the post fails, and
   const stored = {}, failed = [`${APPLAI}/api/browser/sends/29/failure`, { ...SENT, body: JSON.stringify({ reason: "not_sent" }) }];
   const first = await sendFormsWith([{ application_id: 29, url: LEVER }], { submit: new Error("click"), postStatus: null, stored });
   assert.deepEqual(first.at(-1), failed);
-  assert.equal(Object.keys(stored).length, 1, "kept while ApplAI has not taken it");
+  assert.equal(Object.keys(stored).length, 1, "kept while applAI has not taken it");
 
   const next = await sendFormsWith([{ application_id: 29, url: LEVER }], { postStatus: 204, pending: new Map(), stored });
   assert.equal(next.some(([k, , fn]) => k === "run" && fn === submitForm), false);
@@ -573,7 +573,7 @@ test("a click that throws is reported as not_sent, kept when the post fails, and
   assert.deepEqual(stored, {});
 });
 
-// The ApplAI tab group, and the frame around a tab the extension uses.
+// The applAI tab group, and the frame around a tab the extension uses.
 const APPLAI_GROUP = { title: "ApplAI", color: "green" };
 const grouping = (log) => log.filter(([kind]) => kind === "group" || kind === "group-update");
 const firstOf = (log, kind) => log.findIndex(([k]) => k === kind);
@@ -610,7 +610,7 @@ test("sendForms shows the frame while it submits, and removes it whether or not 
   assert.deepEqual(steps(refused.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "overlay hide"]);
 });
 
-// The URLs of the tabs of the ApplAI group, posted each minute so ApplAI shows which forms are still open.
+// The URLs of the tabs of the applAI group, posted each minute so applAI shows which forms are still open.
 async function reportTabsWith(tabs, { groups = IN_GROUP, queryGroups, postStatus = 204 } = {}) {
   const calls = [];
   const chrome = {
@@ -626,7 +626,7 @@ async function reportTabsWith(tabs, { groups = IN_GROUP, queryGroups, postStatus
   return calls;
 }
 
-test("reportTabs posts the URLs of the tabs in the ApplAI group, and never another tab's", async () => {
+test("reportTabs posts the URLs of the tabs in the applAI group, and never another tab's", async () => {
   const calls = await reportTabsWith([
     { id: 1, url: LEVER, groupId: 100 },
     { id: 2, url: "https://mail.example.org/inbox", groupId: -1 },
@@ -652,7 +652,7 @@ test("reportTabs survives a post that fails or is refused", async () => {
   await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: 422 });
 });
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
-// real listeners are registered. asked lists the ApplAI paths the worker fetched; reloads, each
+// real listeners are registered. asked lists the applAI paths the worker fetched; reloads, each
 // chrome.runtime.reload() it called.
 let started = 0;
 async function startWorker(held) {
@@ -693,7 +693,7 @@ const PAGE = { url: `${APPLAI}/` };
 const WAKE = { type: "applai-wake" };
 const locksAsked = (worker) => worker.asked.filter((path) => path === "/api/browser/locks").length;
 
-test("a wake from ApplAI's page runs syncLocks at once, never a send", async () => {
+test("a wake from applAI's page runs syncLocks at once, never a send", async () => {
   const worker = await startWorker();
   try {
     worker.listeners.message(WAKE, PAGE);
@@ -760,7 +760,7 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
   } finally { worker.done(); }
 });
 
-test("a wake that does not come from ApplAI's page, or carries anything, starts nothing", async () => {
+test("a wake that does not come from applAI's page, or carries anything, starts nothing", async () => {
   const worker = await startWorker();
   try {
     const refused = [
@@ -778,7 +778,7 @@ test("a wake that does not come from ApplAI's page, or carries anything, starts 
   } finally { worker.done(); }
 });
 
-test("a wake while ApplAI is stopped locks nothing, and the next wake runs again", async () => {
+test("a wake while applAI is stopped locks nothing, and the next wake runs again", async () => {
   const worker = await startWorker();
   const fetch = globalThis.fetch;
   try {
@@ -790,7 +790,7 @@ test("a wake while ApplAI is stopped locks nothing, and the next wake runs again
     await worker.settle();
 
     assert.deepEqual(worker.asked, [
-      "/api/browser/locks", // refused: ApplAI is stopped
+      "/api/browser/locks", // refused: applAI is stopped
       "/api/browser/locks", // the next wake runs again
     ]);
   } finally { worker.done(); }
@@ -798,7 +798,7 @@ test("a wake while ApplAI is stopped locks nothing, and the next wake runs again
 
 const RELOAD = { type: "applai-reload" };
 
-test("a reload from ApplAI's page reloads the extension, and fetches, fills and sends nothing", async () => {
+test("a reload from applAI's page reloads the extension, and fetches, fills and sends nothing", async () => {
   const worker = await startWorker();
   try {
     worker.listeners.message(RELOAD, PAGE);
@@ -809,7 +809,7 @@ test("a reload from ApplAI's page reloads the extension, and fetches, fills and 
   } finally { worker.done(); }
 });
 
-test("a reload that does not come from ApplAI's page, or carries anything, reloads nothing", async () => {
+test("a reload that does not come from applAI's page, or carries anything, reloads nothing", async () => {
   const worker = await startWorker();
   try {
     const refused = [
@@ -827,7 +827,7 @@ test("a reload that does not come from ApplAI's page, or carries anything, reloa
   } finally { worker.done(); }
 });
 
-test("once reloaded, the extension asks ApplAI for its pages at once, so it shows connected, and fills and sends nothing", async () => {
+test("once reloaded, the extension asks applAI for its pages at once, so it shows connected, and fills and sends nothing", async () => {
   const worker = await startWorker();
   try {
     worker.listeners.installed({ reason: "update" });
@@ -837,7 +837,7 @@ test("once reloaded, the extension asks ApplAI for its pages at once, so it show
   } finally { worker.done(); }
 });
 
-// The content script on ApplAI's page, run as Chrome runs it: a classic script on window.
+// The content script on applAI's page, run as Chrome runs it: a classic script on window.
 async function pageWith() {
   const page = new EventTarget();
   const relayed = [];
@@ -916,7 +916,7 @@ test("an orphaned page script after a reload throws nothing: a reload reloads th
   } finally { page.done(); }
 });
 
-test("the manifest runs the wake relay on ApplAI's page only, the send lock in every frame, and exposes forms.js dynamically", () => {
+test("the manifest runs the wake relay on applAI's page only, the send lock in every frame, and exposes forms.js dynamically", () => {
   assert.deepEqual(manifest.content_scripts, [
     { matches: ["http://127.0.0.1/*"], js: ["wake.js"] },
     { matches: ["<all_urls>"], js: ["lock.js"], all_frames: true, match_about_blank: true, run_at: "document_start" },
@@ -926,7 +926,7 @@ test("the manifest runs the wake relay on ApplAI's page only, the send lock in e
   ]);
 });
 
-test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's version, never external sites", async () => {
+test("every fetch to applAI carries X-ApplAI-Extension with the manifest's version, never external sites", async () => {
   const seen = [];
   const chrome = { runtime: { getManifest: () => manifest } };
   const record = (handler) => async (url, init) => {
@@ -951,7 +951,7 @@ test("every fetch to ApplAI carries X-ApplAI-Extension with the manifest's versi
   for (const [url, version] of externalCalls) assert.equal(version, undefined, url);
 });
 
-// The send lock of the filling agents' tabs (ADR 0011): ApplAI lists them, Chrome has these tabs.
+// The send lock of the filling agents' tabs (ADR 0011): applAI lists them, Chrome has these tabs.
 function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, statuses = {} } = {}) {
   const posted = [], ran = [], stored = {};
   const fetch = async (url, options) => {
@@ -1064,7 +1064,7 @@ test("a locked tab gone, or whose loaded page cannot run the lock, is reported f
   assert.deepEqual(locks.posted, [["/api/browser/locks/3/failure", { tab_id: 7 }], ["/api/browser/locks/4/failure", { tab_id: 8 }]]);
 });
 
-test("final validation lifts the lock: the tab ApplAI no longer lists is unlocked in every frame, kept lifted, and its send clicks", async () => {
+test("final validation lifts the lock: the tab applAI no longer lists is unlocked in every frame, kept lifted, and its send clicks", async () => {
   const locks = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known: { tabs: { 7: 3 } }, statuses: { 3: "lifted" } });
   await locks.sync();
   assert.deepEqual([locks.ran, locks.stored["send-locks"]], [[[EVERY_FRAME(7), "unlockPage"]], { 7: { ...LOCKED(3), lifted: true } }]);
@@ -1083,7 +1083,7 @@ test("a tab whose lock failed, or was replaced by a later agent's, stays locked 
   assert.deepEqual([locks.ran, locks.stored["send-locks"], locks.posted], [[[EVERY_FRAME(8), "lock.js"]], { 7: LOCKED(4), 8: LOCKED(4) }, []]);
 });
 
-test("while ApplAI is stopped, or storage cannot be read, locks stay untouched (fail closed)", async () => {
+test("while applAI is stopped, or storage cannot be read, locks stay untouched (fail closed)", async () => {
   const known = { tabs: { 7: 3 } }, stopped = locksWith([], [{ id: 7, url: LEVER, status: "complete" }], { known });
   await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, stopped.browser, known);
   assert.deepEqual([stopped.ran, known.tabs], [[], { 7: 3 }]);
@@ -1125,7 +1125,7 @@ test("a locked tab closed is reported failed, and a tab that starts loading has 
   } finally { worker.done(); }
 });
 
-test("a Chrome restart reports every stored lock failed before any sync, even if ApplAI was down at startup", async () => {
+test("a Chrome restart reports every stored lock failed before any sync, even if applAI was down at startup", async () => {
   const worker = await startWorker();
   try {
     let stored = { "send-locks": { 7: 3, 9: 4 } }, down = true;
@@ -1203,9 +1203,9 @@ test("a tab whose URL changes is checked against its lock's hosts; its loading s
   } finally { worker.done(); }
 });
 
-// Copilot (#628): the agent's tab group has a blank tab, which the hook reports to ApplAI.
+// Copilot (#628): the agent's tab group has a blank tab, which the hook reports to applAI.
 const BLANK = { id: 50, url: "about:blank", status: "complete", groupId: 300 };
-const COPILOT_FRAME = "ApplAI remplit cet onglet · Attends la fin pour modifier";
+const COPILOT_FRAME = "applAI remplit cet onglet · Attends la fin pour modifier";
 
 test("a copilot lock's group blank tab: the candidate's tab moves into its group, once; without one, nothing moves", async () => {
   const known = { tabs: null };
@@ -1265,7 +1265,7 @@ const ENDED = { status: "lifted", tab_id: null, ended: true, hosts: ["jobs.lever
 const LIFTED = (applicationId, group) => ({ ...LOCKED(applicationId), lifted: true, ...(group === undefined ? {} : { group }) });
 const AGENT_TAB = () => ({ id: 7, url: LEVER, status: "complete", groupId: 300 }); // in its agent's group
 
-// Application 3's agent locks tab 7; final validation lifts it (two syncs); then ApplAI answers end.
+// Application 3's agent locks tab 7; final validation lifts it (two syncs); then applAI answers end.
 async function validatedThen(end, tabs, meanwhile = () => {}) {
   const known = { tabs: null };
   await locksWith([{ application_id: 3, tab_id: 7, set: true }], tabs, { known }).sync();
@@ -1294,7 +1294,7 @@ test("an agent's tab stays open and unlocked from final validation to the send, 
 });
 
 test("an agent's tab dropped after final validation closes the same; one dropped while locked closes, never unlocked", async () => {
-  const { ended } = await validatedThen(ENDED, [AGENT_TAB()]); // ApplAI answers dropped as sent
+  const { ended } = await validatedThen(ENDED, [AGENT_TAB()]); // applAI answers dropped as sent
   assert.deepEqual([ended.closed, ended.stored["send-locks"]], [[7], {}]);
   const known = { tabs: null }, tabs = [{ id: 8, url: LEVER, status: "complete", groupId: 301 }];
   await locksWith([{ application_id: 4, tab_id: 8, set: true }], tabs, { known }).sync();
@@ -1360,7 +1360,7 @@ test("a tab the candidate closed already: nothing fails, no lock failure is repo
   } finally { worker.done(); }
 });
 
-test("ApplAI stopped or answering an error: nothing is closed, and the entry is kept for the next sync", async () => {
+test("applAI stopped or answering an error: nothing is closed, and the entry is kept for the next sync", async () => {
   const entry = { 7: LIFTED(3, 300) }, known = { tabs: { ...entry } }, tabs = [AGENT_TAB()];
   const locks = locksWith([], tabs, { known, statuses: { 3: ENDED } });
   await syncLocks(async () => { throw new TypeError("Failed to fetch"); }, locks.browser, known);
@@ -1454,7 +1454,7 @@ function copilotEnv({ locks = { 7: LOCKED(42, true) }, confirmedAfter = true, po
   return { calls, posts, runSend, save, chrome, fetch, known, stored, pending, watching };
 }
 
-test("copilotFields posts page fields for a reads tab and ignores non-reads tabs or offline ApplAI", async () => {
+test("copilotFields posts page fields for a reads tab and ignores non-reads tabs or offline applAI", async () => {
   const ok = copilotEnv();
   await copilotFields(7, COPILOT_PAGE, ok.fetch, ok.chrome, ok.known);
   assert.deepEqual(ok.posts(), [[`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
@@ -1562,7 +1562,7 @@ test("a page that is left saves its fields before it goes, from a tab ready for 
   assert.deepEqual([locked.calls, ok.posts().length], [[], 1]);
 });
 
-test("a save ApplAI does not take is kept and posted again the next minute, whoever the page is", async () => {
+test("a save applAI does not take is kept and posted again the next minute, whoever the page is", async () => {
   const stored = {}, pending = new Map();
   const down = copilotEnv({ postStatus: null, stored, pending });
   await copilotSaved(7, COPILOT_PAGE, down.fetch, down.chrome, down.known, down.pending); // never throws
@@ -1575,10 +1575,10 @@ test("a save ApplAI does not take is kept and posted again the next minute, whoe
   const up = copilotEnv({ stored, pending: new Map(), read: null, locks: {} }); // a restart: the page is gone
   await up.save();
   assert.deepEqual(up.posts(), [SAVE(COPILOT_PAGE), SAVE(later)], "both pages, oldest first");
-  assert.deepEqual(stored, {}, "cleared once ApplAI took them");
+  assert.deepEqual(stored, {}, "cleared once applAI took them");
 });
 
-test("a save ApplAI refuses is not posted again; one it cannot read in 2 s saves nothing and blocks nothing", async () => {
+test("a save applAI refuses is not posted again; one it cannot read in 2 s saves nothing and blocks nothing", async () => {
   for (const status of [404, 409, 422]) {
     const stored = { "copilot-saved:42": COPILOT_PAGE }, env = copilotEnv({ postStatus: status, stored, locks: {} });
     await env.save();

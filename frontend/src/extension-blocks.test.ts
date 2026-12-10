@@ -1,4 +1,4 @@
-// The ApplAI extension's reader (extension/forms.js) on a fictional page built like Workday's
+// The applAI extension's reader (extension/forms.js) on a fictional page built like Workday's
 // add-another blocks.
 import { afterEach, expect, test, vi } from "vitest";
 

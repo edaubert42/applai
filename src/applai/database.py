@@ -33,7 +33,7 @@ _PRAGMAS = (f"busy_timeout = {BUSY_TIMEOUT_MS}", "foreign_keys = ON", "journal_m
 
 
 class DatabaseError(Exception):
-    """A database ApplAI cannot open."""
+    """A database applAI cannot open."""
 
 
 def database_path(data_dir: Path | str | None = None) -> Path:
@@ -97,7 +97,7 @@ def _upgrade(engine: Engine, path: Path) -> None:
     head = _head_revision()
     with engine.begin() as connection:
         # sqlite3 would run each CREATE or ALTER on its own. IMMEDIATE also makes a second
-        # ApplAI opening the database at the same time wait, then find it up to date.
+        # applAI opening the database at the same time wait, then find it up to date.
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         revision = MigrationContext.configure(connection).get_current_revision()
         if revision == head:

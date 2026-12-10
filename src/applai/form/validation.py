@@ -6,7 +6,7 @@ blocking problem of the review unless the note says why it is wrong, and an empt
 field always (fill again, then a new review, clears it). The candidate then validates the full
 application and authorizes its send, the three in one click (validate_and_authorize), and may
 mark it sent once submitted by hand (ADR 0003) — or marks a non-terminal application sent
-outside ApplAI, a send the candidate already made without it, or drops it,
+outside applAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
 full-application level unless the offer closing is its only reason, which says nothing about
 the answers or the form. Functions write in the caller's session and do not commit.
@@ -25,7 +25,7 @@ from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
-OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without ApplAI
+OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without applAI
 SEND_NOT_READ = "send_not_read"  # the tab was not read before the extension sent it
 
 FORM_LEVEL, APPLICATION_LEVEL = "form", "application"
@@ -80,7 +80,7 @@ class DropRequest(BaseModel):
     @classmethod
     def _not_already_applied(cls, reasons: list[str]) -> list[str]:
         if Reason.ALREADY_APPLIED in reasons:
-            raise ValueError("already_applied is not a drop: record the send outside ApplAI")
+            raise ValueError("already_applied is not a drop: record the send outside applAI")
         return reasons
 
 
@@ -235,7 +235,7 @@ def record_send_corrections(
 
 
 def mark_sent_outside(session: Session, user_id: int, application_id: int) -> Label:
-    """Record a send the candidate made outside ApplAI and move any non-terminal state -> sent.
+    """Record a send the candidate made outside applAI and move any non-terminal state -> sent.
 
     It only records: nothing is sent, and a send authorization is cleared (ADR 0003). Not from
     refused: refused -> sent is the undo of a refusal, the application was sent already.

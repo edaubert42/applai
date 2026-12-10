@@ -1,4 +1,4 @@
-// The extension's window (ADR 0014). On an offer page it asks ApplAI what a click would do, shows the
+// The extension's window (ADR 0014). On an offer page it asks applAI what a click would do, shows the
 // offer, the language and the photo, and starts copilot; after the click it shows where the
 // application stands and the files to be sent. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
@@ -36,7 +36,7 @@ async function call(path, body, method = body === undefined ? "GET" : "POST") {
 }
 
 const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
-const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "ApplAI ne tourne pas");
+const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
 const say = (text) => show(h("p", { class: "note" }, text));
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
 const statusPath = (url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
@@ -46,13 +46,13 @@ async function main() {
   try {
     await open();
   } catch {
-    lamp(false); // ApplAI is not running
+    lamp(false); // applAI is not running
   }
 }
 
 async function open() {
   const [found] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec ApplAI.");
+  if (!/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec applAI.");
   const key = `copilot-tab:${found.id}`;
   // The page the filler took the tab to is no longer the offer: the click kept which one it was.
   const kept = (await chrome.storage.session.get(key))[key];
@@ -65,7 +65,7 @@ async function open() {
   }
   const preview = await previewOf(tab);
   lamp(true);
-  if (!preview.ok) return say(`ApplAI a répondu ${preview.status} : réessaie dans un instant.`);
+  if (!preview.ok) return say(`applAI a répondu ${preview.status} : réessaie dans un instant.`);
   await offer(tab, preview.data, key);
 }
 
@@ -93,10 +93,10 @@ function noOffer(tab, key, detail, failure = "") {
       if (!read.ok) return noOffer(tab, key, detail, `La lecture de l'offre a échoué : ${read.data?.detail ?? read.status}`);
       const scanned = { ...tab, title: read.data.title, company: read.data.company };
       const preview = await previewOf(scanned);
-      if (!preview.ok) return say(`ApplAI a répondu ${preview.status} : réessaie dans un instant.`);
+      if (!preview.ok) return say(`applAI a répondu ${preview.status} : réessaie dans un instant.`);
       await offer(scanned, preview.data, key);
     } catch {
-      scan.disabled = false; // ApplAI unreachable: nothing read, the scan can be tried again
+      scan.disabled = false; // applAI unreachable: nothing read, the scan can be tried again
       lamp(false);
     }
   });
@@ -131,20 +131,20 @@ function form(tab, card, preview, key) {
   let language = available.includes(preview.offer_language) ? preview.offer_language : available[0];
   let photo = "auto";
   const missing = Object.keys(LANGUAGES).filter((id) => !available.includes(id));
-  const start = h("button", { class: "start", type: "button" }, "Remplir avec ApplAI");
+  const start = h("button", { class: "start", type: "button" }, "Remplir avec applAI");
   start.addEventListener("click", async () => {
     start.disabled = true;
     const body = { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language, photo };
     const started = await call("/api/browser/copilot", body).catch(() => null);
     if (!started) {
-      start.disabled = false; // ApplAI unreachable: nothing started, the click can be tried again
+      start.disabled = false; // applAI unreachable: nothing started, the click can be tried again
       return lamp(false);
     }
     if (!started.ok) return refusal(card, started.data?.detail);
     await chrome.storage.session.set({ [key]: { url: tab.url, card, title: tab.title, company: tab.company } });
     const status = await call(statusPath(tab.url, card));
     if (status.ok) progress(tab, card, status.data);
-    else say(`ApplAI a répondu ${status.status} : réessaie dans un instant.`);
+    else say(`applAI a répondu ${status.status} : réessaie dans un instant.`);
   });
   show(
     offerCard(card),
@@ -159,11 +159,11 @@ function form(tab, card, preview, key) {
   );
 }
 
-// What ApplAI refuses, in one block that names the cause (and the earlier application); the detail is
+// What applAI refuses, in one block that names the cause (and the earlier application); the detail is
 // a French sentence, the quota's figures or the earlier application.
 function refusal(card, detail) {
   const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, "Voir les candidatures");
-  let title = "Remplissage impossible", body = [typeof detail === "string" ? detail : "ApplAI refuse cette offre."];
+  let title = "Remplissage impossible", body = [typeof detail === "string" ? detail : "applAI refuse cette offre."];
   if (detail?.duplicate) {
     title = "Déjà envoyée";
     body = [`Tu as déjà postulé à cette offre : « ${detail.duplicate.title} », ${detail.duplicate.company}. `, link];
@@ -197,7 +197,7 @@ function progress(tab, card, first) {
   const act = async (to, body, method) => {
     try {
       const answer = await call(to, body, method);
-      message = answer.ok ? "" : `ApplAI a refusé (${answer.status}). Réessaie dans un instant.`;
+      message = answer.ok ? "" : `applAI a refusé (${answer.status}). Réessaie dans un instant.`;
       await refresh(true);
     } catch {
       lamp(false);
@@ -214,12 +214,12 @@ function progress(tab, card, first) {
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
-      status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : ApplAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
-      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "ApplAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
-      status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "ApplAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
+      status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
+      status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
       sent && h("p", { class: "sent" }, "Envoyée"),
       message && h("p", { class: "note" }, message),
-      status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'ApplAI"),
+      status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'applAI"),
       status.files.length > 0 && h("ul", { class: "files" }, status.files.map(file)),
     );
   };

@@ -1,4 +1,4 @@
-/** The ApplAI mark: the favicon's ticked briefcase in a rounded square. */
+/** The applAI mark: the favicon's ticked briefcase in a rounded square. */
 export default function Mark({ className = "size-8" }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 64 64" className={className}>

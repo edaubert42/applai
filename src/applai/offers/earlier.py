@@ -1,4 +1,4 @@
-"""The offers the candidate already applied to: one sent by ApplAI, or one of the old workflow's
+"""The offers the candidate already applied to: one sent by applAI, or one of the old workflow's
 with a Notion status in applied_statuses (applai.watch.notion.applied_statuses). Shown on a card
 (offers.review) and, for the same title at the same company, a reason to screen a new offer out
 (applai.offers.screening)."""

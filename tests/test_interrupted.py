@@ -1,4 +1,4 @@
-"""A run cut short by a stopped ApplAI: at the next start it is marked interrupted, its
+"""A run cut short by a stopped applAI: at the next start it is marked interrupted, its
 application shows its stage's error, and the candidate's retry runs the stage again."""
 
 import threading
@@ -80,7 +80,7 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
-    """ApplAI started on the database in data_dir, its agents on backend."""
+    """applAI started on the database in data_dir, its agents on backend."""
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     return TestClient(app, base_url="http://127.0.0.1")
@@ -88,7 +88,7 @@ def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
 
 @contextmanager
 def _stopped_during(data_dir: Path, url: str) -> Generator[None]:
-    """Inside the block, the run the POST to url starts blocks, as if ApplAI had stopped
+    """Inside the block, the run the POST to url starts blocks, as if applAI had stopped
     during it; it ends, failing, on leaving the block."""
     hold = threading.Event()
     backend = FakeBackend([AgentError("stopped", FailureKind.UNKNOWN)], hold)

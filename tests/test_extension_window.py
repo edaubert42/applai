@@ -44,7 +44,7 @@ from applai.texts.cv import run_in_chromium
 EXTENSION = Path(__file__).parents[1] / "extension"
 APPLAI = "http://127.0.0.1:8000"
 TAB = 812
-START = "Remplir avec ApplAI"
+START = "Remplir avec applAI"
 FORM_PAGE = "https://jobs.lever.co/brightlake/4f2a-data-engineer/apply"
 # chrome.* as the window uses it: the active tab (the test may move it), its page, session storage.
 STUB = """
@@ -82,7 +82,7 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 @dataclass
 class Seen:
-    """What the window asked ApplAI, in order, and the hosts it reached."""
+    """What the window asked applAI, in order, and the hosts it reached."""
 
     calls: list[tuple[str, str, Any, int]] = field(default_factory=list[tuple[str, str, Any, int]])
     hosts: set[str] = field(default_factory=set[str])
@@ -95,7 +95,7 @@ def _window[T](
     client: TestClient, act: Callable[[Page, Seen], T], url: str = URL, html: str = PAGE,
     offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
 ) -> T:  # fmt: skip
-    """Open the window on the tab at url showing html, as Chrome does: served at ApplAI's own
+    """Open the window on the tab at url showing html, as Chrome does: served at applAI's own
     origin, its calls answered by the real app with the extension's Origin."""
     seen = Seen()
 
@@ -278,9 +278,9 @@ def test_a_start_that_cannot_reach_applai_says_so_and_the_button_starts_it_again
         button = page.get_by_role("button", name=START)
         button.wait_for()
         before = _counts(engine)
-        page.route(f"{APPLAI}/api/browser/copilot", lambda route: route.abort())  # ApplAI went away
+        page.route(f"{APPLAI}/api/browser/copilot", lambda route: route.abort())  # applAI went away
         _start(page)
-        page.get_by_text("ApplAI ne tourne pas").wait_for()
+        page.get_by_text("applAI ne tourne pas").wait_for()
         failed = {"enabled": button.is_enabled(), "counts": _counts(engine)}
         page.unroute(f"{APPLAI}/api/browser/copilot")
         _start(page)
@@ -515,7 +515,7 @@ def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_say
     (folder / "cv.pdf").write_bytes(b"%PDF-1.7 rendered for the offer")  # no plan: nothing attached
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
-        page.get_by_text("CV d'ApplAI").wait_for()
+        page.get_by_text("CV d'applAI").wait_for()
         return {"headings": page.locator("h2").all_text_contents(),  # the style capitalises
                 "kind": page.locator(".file .kind").all_inner_texts(),
                 "voir": page.get_by_role("link", name="Voir").get_attribute("href")}  # fmt: skip
@@ -523,7 +523,7 @@ def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_say
     with _client(data_dir) as client:
         done = _window(client, act)
 
-    assert done["headings"] == ["CV d'ApplAI"]
+    assert done["headings"] == ["CV d'applAI"]
     assert done["kind"] == ["CV non joint : le site garde le sien"]
     assert done["voir"] == f"{APPLAI}/api/applications/{application_id}/files/cv"
 
@@ -584,7 +584,7 @@ def test_the_window_reopened_on_the_form_page_still_shows_the_application(
 
 def test_applai_not_running_says_so_in_one_line_in_place_of_connecte(data_dir: Path):
     def act(page: Page, seen: Seen) -> dict[str, Any]:
-        page.get_by_text("ApplAI ne tourne pas").wait_for()
+        page.get_by_text("applAI ne tourne pas").wait_for()
         return {"line": page.locator("header .state").inner_text(),
                 "button": page.get_by_role("button", name=START).count(),
                 "connected": page.get_by_text("Connecté").count()}  # fmt: skip
@@ -592,7 +592,7 @@ def test_applai_not_running_says_so_in_one_line_in_place_of_connecte(data_dir: P
     with _client(data_dir) as client:
         done = _window(client, act, offline=True)
 
-    assert done == {"line": "ApplAI ne tourne pas", "button": 0, "connected": 0}
+    assert done == {"line": "applAI ne tourne pas", "button": 0, "connected": 0}
 
 
 def test_a_tab_that_is_not_a_web_page_says_to_open_an_offer_and_asks_nothing(data_dir: Path):

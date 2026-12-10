@@ -5,7 +5,7 @@ Usage: uv run --with pillow python tools/demo_gif.py [OUT]   (default: docs/demo
 Needs the built frontend (`npm run build` in frontend/) and Chrome. It starts `applai demo` on a
 free port, drives it with Playwright on the fictional candidate (the offers triaged, one
 offer's + and -, the applications, Review's check of a filled form, final validation), and
-assembles the screenshots with Pillow, which is not an ApplAI dependency. A GIF over 30 s or 5 MB
+assembles the screenshots with Pillow, which is not an applAI dependency. A GIF over 30 s or 5 MB
 is refused and OUT is left as it was.
 """
 

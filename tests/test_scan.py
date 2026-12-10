@@ -215,7 +215,7 @@ def app(data_dir: Path, network: Network, clock: Clock, backend: FakeBackend) ->
 @pytest.mark.parametrize("cut_off", [False, True], ids=["yesterday", "cut-off-by-a-stop"])
 def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastAPI, cut_off: bool):
     last = _scan(datetime(2026, 11, 20 if cut_off else 19, 8, 35, tzinfo=PARIS))
-    last.finished_at = None if cut_off else last.finished_at  # ApplAI stopped during it
+    last.finished_at = None if cut_off else last.finished_at  # applAI stopped during it
     _seed(data_dir, last)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:

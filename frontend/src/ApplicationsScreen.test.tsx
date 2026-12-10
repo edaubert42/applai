@@ -199,7 +199,7 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("treats a Notion offer taken over by an application as an ApplAI application, in %s", async (language, words) => {
+  ] as const)("treats a Notion offer taken over by an application as an applAI application, in %s", async (language, words) => {
     const taken = aRow({
       id: 15, offer_id: 15, title: "Planificateur", state: "filled", origin: "old_workflow",
       copilot_at: "2026-12-04T09:30:00Z",
@@ -406,7 +406,7 @@ describe("the Applications dashboard", () => {
     it.each([
       ["fr", fr],
       ["en", en],
-    ] as const)("says ApplAI is not reachable when the request is rejected, in %s", async (language, words) => {
+    ] as const)("says applAI is not reachable when the request is rejected, in %s", async (language, words) => {
       const { row } = await paste(() => Promise.reject(new TypeError("Failed to fetch")), language);
 
       expect((await row.findByRole("alert")).textContent).toBe(words["applications.form_url.unreachable"]);
@@ -959,7 +959,7 @@ describe("dropping an application", () => {
   });
 });
 
-describe("recording a send made outside ApplAI", () => {
+describe("recording a send made outside applAI", () => {
   const states = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed", "form_checked", "validated"];
   const open = states.map((state, i) => aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${state}`, state }));
   const sent = aRow({ id: 20, offer_id: 20, title: "Envoyée", state: "sent" });

@@ -115,7 +115,7 @@ describe("the Settings page", () => {
     }
   });
 
-  it("lists the sites and the mailbox in Sources, the agents in Agents, the ApplAI service then the extension and its reload in ApplAI", async () => {
+  it("lists the sites and the mailbox in Sources, the agents in Agents, the applAI service then the extension and its reload in applAI", async () => {
     const lost = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
     await openPage("fr", servicesRoutes({ ...services, sites: [lost, aService({ id: "alert_wttj" })] }));
     const names = (category: string) =>
@@ -286,7 +286,7 @@ describe("the Settings page", () => {
       expect(reloadButton()).toBeNull();
     });
 
-    it("posts the reload to the page's own window on a click, and sends nothing to ApplAI", async () => {
+    it("posts the reload to the page's own window on a click, and sends nothing to applAI", async () => {
       const post = vi.spyOn(window, "postMessage");
       const { calls } = await openWith(lost);
 

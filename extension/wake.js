@@ -1,4 +1,4 @@
-// A content script on ApplAI's own page (manifest: http://127.0.0.1/*). When the candidate asks for a
+// A content script on applAI's own page (manifest: http://127.0.0.1/*). When the candidate asks for a
 // fill, the page posts a wake to its own window and this relays it to the background, which then runs
 // a round of fills at once instead of at its next alarm. When the candidate presses Relancer, the page
 // posts a reload, relayed the same way, and the background reloads the extension. Neither message

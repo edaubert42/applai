@@ -25,7 +25,7 @@ const PICTURES: Record<string, string> = {
   notion,
 };
 
-// ApplAI's own services, drawn: a search, a person, an archive box; and a plus for the offers added by hand.
+// applAI's own services, drawn: a search, a person, an archive box; and a plus for the offers added by hand.
 const DRAWINGS: Record<string, ReactNode> = {
   manual: <path d="M12 5v14M5 12h14" />,
   scan: (
@@ -53,7 +53,7 @@ const paper = "bg-[#fff]"; // logos are drawn for white, in either theme; the th
 
 /**
  * A service's logo, decorative since its name follows: its site's, Claude's for every agent, a drawing for
- * ApplAI's own, the name's initials for a service this file does not know (a new source).
+ * applAI's own, the name's initials for a service this file does not know (a new source).
  */
 export function ServiceLogo({
   id,

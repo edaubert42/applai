@@ -84,10 +84,10 @@ def test_an_unknown_offer_state_is_refused(client: TestClient):
 def test_the_built_frontend_is_served_only_when_it_exists(tmp_path: Path):
     dist = tmp_path / "dist"
     dist.mkdir()
-    (dist / "index.html").write_text("<title>ApplAI</title>")
+    (dist / "index.html").write_text("<title>applAI</title>")
 
     with TestClient(create_app(tmp_path, frontend_dir=dist), base_url="http://127.0.0.1") as client:
-        assert "<title>ApplAI</title>" in client.get("/").text
+        assert "<title>applAI</title>" in client.get("/").text
         assert client.get("/api/health").status_code == 200
     missing = create_app(tmp_path, frontend_dir=tmp_path / "missing")
     with TestClient(missing, base_url="http://127.0.0.1") as client:

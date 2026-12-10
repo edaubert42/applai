@@ -27,7 +27,7 @@ def _gif(*delays_cs: int) -> bytes:
 def test_the_sentence_the_gif_and_the_demo_link_show_without_scrolling():
     text = "\n".join(FIRST_SCREEN)
 
-    assert FIRST_SCREEN[0] == "# ApplAI"
+    assert FIRST_SCREEN[0] == "# applAI"
     sentence = next(i for i, line in enumerate(FIRST_SCREEN) if line.startswith("Claude agents"))
     image = next(i for i, line in enumerate(FIRST_SCREEN) if "docs/demo.gif" in line)
     link = next(i for i, line in enumerate(FIRST_SCREEN) if LINK in line)

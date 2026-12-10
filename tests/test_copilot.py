@@ -1,4 +1,4 @@
-"""Copilot's start (ADR 0014): the extension sends the offer the candidate has open, ApplAI finds
+"""Copilot's start (ADR 0014): the extension sends the offer the candidate has open, applAI finds
 or creates it, refuses a duplicate or a full quota, accepts it for the candidate and starts form
 capture and Drafting. In the real app on a real database; the models are mocked."""
 

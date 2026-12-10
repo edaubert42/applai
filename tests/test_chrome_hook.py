@@ -1,7 +1,7 @@
 """The hook that holds a filling agent to its one tab and its form's site (ADR 0011): the
-settings file ApplAI passes to `claude -p --chrome` is written, then its hook command runs on
+settings file applAI passes to `claude -p --chrome` is written, then its hook command runs on
 recorded Claude in Chrome tool calls, allowed and refused, no browser needed. It tells the real
-ApplAI, served on a free port, its agent's tab, and lets the agent act there only once the
+applAI, served on a free port, its agent's tab, and lets the agent act there only once the
 extension reported the tab locked against sending."""
 
 import base64
@@ -42,7 +42,7 @@ Done = subprocess.CompletedProcess[str]
 
 
 class Applai:
-    """The real ApplAI, served on a free port, with one application being filled."""
+    """The real applAI, served on a free port, with one application being filled."""
 
     def __init__(self, directory: Path):
         directory.mkdir()
@@ -64,7 +64,7 @@ class Applai:
         self.thread.start()
         deadline = time.monotonic() + 10
         while not self.server.started:
-            assert self.thread.is_alive() and time.monotonic() < deadline, "ApplAI did not start"
+            assert self.thread.is_alive() and time.monotonic() < deadline, "applAI did not start"
             time.sleep(0.01)
         port = self.server.servers[0].sockets[0].getsockname()[1]
         self.url = f"http://127.0.0.1:{port}"
@@ -470,15 +470,15 @@ def test_an_applai_that_cannot_be_reached_refuses_the_call_and_a_retry_tells_it_
         free.bind(("127.0.0.1", 0))
         closed = f"http://127.0.0.1:{free.getsockname()[1]}"
     agent.edit_state(applai=closed)
-    agent.open_tab(locked=False)  # its post failed: the tab is known, ApplAI does not know it
+    agent.open_tab(locked=False)  # its post failed: the tab is known, applAI does not know it
 
     refused = agent.call("navigate", {"url": FORM, "tabId": AGENT_TAB})
 
     assert not allowed(refused)
-    assert "ApplAI" in refused.stderr
+    assert "applAI" in refused.stderr
     assert applai.locks() == []
     agent.edit_state(applai=applai.url, lock_within_s=0.3)
-    assert not allowed(agent.call("computer", CLICK))  # ApplAI told now; not locked yet: wait
+    assert not allowed(agent.call("computer", CLICK))  # applAI told now; not locked yet: wait
     applai.lock("/set")
     assert allowed(agent.call("computer", CLICK))
     assert applai.locks() == [  # told once: a second post would have unset the lock
