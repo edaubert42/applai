@@ -2,6 +2,9 @@
 # Add a file here only once it is checked to hold fictional data (demo GIF, fake forms).
 src/applai/geo/idf_communes.csv
 docs/demo.gif
+docs/screenshots/offers.png
+docs/screenshots/trace.png
+docs/screenshots/insights.png
 demo/candidate/cv/photo.jpg
 demo/fills/2b66cc80a72a8479a2eaf3220a14304e577d5403bcc0b4efd34c3e50fc54fb1d.png
 demo/fills/24e38af4ea160ded3e01a4d96e4f66b90afeb39122a7a9cb15d07d03f1945e7e.png
