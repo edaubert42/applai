@@ -11,6 +11,7 @@ const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
+const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
@@ -129,6 +130,33 @@ export async function readGlassdoor(fetch = globalThis.fetch, browser = globalTh
       html = undefined;
     }
     const posted = await send(fetch, browser, "/api/browser/glassdoor", { company: asked.company, html });
+    asked = posted?.ok ? await posted.json().catch(() => null) : null;
+  }
+}
+
+// During a scan, applAI gives the Google site: search on an ATS it wants read (applai.watch.ats_search);
+// its first page is read in an inactive tab, with the candidate's session, and its HTML posted (no
+// HTML: the tab did not load). applAI answers the next search, or none: once a page was blocked, or
+// enough were read in this scan. 5 to 10 s pass between two searches; MAX_SEARCHES only bounds this round.
+const MAX_SEARCHES = 15;
+export async function readAtsSearch(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
+  let asked;
+  try {
+    const answer = await applaiFetch(fetch, browser, "/api/browser/ats-search");
+    if (!answer.ok) return;
+    asked = await answer.json();
+  } catch {
+    return; // applAI is not running
+  }
+  for (let read = 0; read < MAX_SEARCHES && asked?.query && onHosts(asked.url, ["https://*.www.google.com/*"]); read++) {
+    if (read) await wait(5000 + Math.random() * 5000);
+    let html;
+    try {
+      html = await inTab(asked.url, browser, wait, (tab) => htmlOf(tab, browser, wait));
+    } catch {
+      html = undefined;
+    }
+    const posted = await send(fetch, browser, "/api/browser/ats-search", { query: asked.query, html });
     asked = posted?.ok ? await posted.json().catch(() => null) : null;
   }
 }
@@ -762,8 +790,24 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
+  // The ATS searches are not in it (searchAts): their pauses never hold the round.
   const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
-  chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
+  // The ATS searches pause for minutes: they run on their own guard, never holding the round's.
+  let searching = null;
+  const searchAts = async () => {
+    if (searching && Date.now() - searching < SEARCHES_WITHIN_MS) return;
+    const mine = (searching = Date.now());
+    try {
+      await readAtsSearch();
+    } finally {
+      if (searching === mine) searching = null;
+    }
+  };
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== READ) return;
+    round(ALL);
+    searchAts();
+  });
   // The wake and the reload of applAI's page (wake.js): only a message with that type and nothing else,
   // from a page at applAI's own origin. The wake asks for the send lock's tabs, which starts the
   // form_filler at once (#598), and never a send; the reload

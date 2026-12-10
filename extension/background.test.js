@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
+import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readAtsSearch, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
 import { readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
@@ -343,6 +343,60 @@ test("the extension may read Glassdoor, and nothing else is new in its manifest"
   assert.deepEqual(manifest.permissions, ["alarms", "scripting", "storage", "tabGroups"]);
 });
 
+const ATS_SEARCH = `${APPLAI}/api/browser/ats-search`;
+const GOOGLE_SEARCH = "https://www.google.com/search?hl=fr&q=";
+
+// applAI gives the searches in order, and answers each page posted with the next one; each wait is logged.
+async function readAtsSearchWith(queries, { status, url = (query) => GOOGLE_SEARCH + encodeURIComponent(query) } = {}) {
+  const calls = [];
+  const chrome = chromeWith(calls, { status });
+  chrome.scripting.executeScript = async ({ target, func }) =>
+    func === readHtml ? calls.push(["run", target]) && [{ result: "<html>results</html>" }] : [];
+  const fetch = async (address, init) => {
+    calls.push([address, init]);
+    const query = queries.shift() ?? null;
+    return Response.json({ query, url: query && url(query) });
+  };
+  await readAtsSearch(fetch, chrome, async (ms) => { calls.push(["wait", ms]); });
+  return plain(calls);
+}
+
+test("each search applAI gives is read in a tab of its group, posted, 5 s at least before the next, until none", async () => {
+  const calls = await readAtsSearchWith(["site:jobs.lever.co (\"Data engineer\") (Lyon)", "site:recruitee.com (\"Data engineer\") (Lyon)"]);
+  const first = `${GOOGLE_SEARCH}${encodeURIComponent("site:jobs.lever.co (\"Data engineer\") (Lyon)")}`;
+
+  assert.deepEqual(calls.filter(([kind]) => kind !== "wait").slice(0, 5), [
+    [ATS_SEARCH, ASKED],
+    ["open", { url: first, active: false }],
+    ["run", { tabId: 3 }],
+    ["close", 3],
+    [ATS_SEARCH, { ...SENT, body: JSON.stringify({ query: "site:jobs.lever.co (\"Data engineer\") (Lyon)", html: "<html>results</html>" }) }],
+  ]);
+  assert.ok(calls.log.some(([kind, , ids]) => kind === "group" && ids.includes(3)));
+  const posted = calls.findIndex(([address, init]) => address === ATS_SEARCH && init.method === "POST");
+  const next = calls.findIndex(([kind], at) => kind === "open" && at > posted);
+  const waits = calls.slice(posted, next).filter(([kind]) => kind === "wait").map(([, ms]) => ms);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 5000 && waits[0] <= 10_000, `waited ${waits[0]} ms`);
+  assert.equal(opened(calls).length, 2); // the answer to the second post gives none
+  assert.deepEqual(calls.at(-1)[0], ATS_SEARCH);
+});
+
+test("a search tab that does not load is posted with no HTML", async () => {
+  const calls = await readAtsSearchWith(["site:taleez.com (\"Data engineer\") (Lyon)"], { status: "loading" });
+
+  assert.deepEqual(calls.at(-1), [ATS_SEARCH, { ...SENT, body: JSON.stringify({ query: "site:taleez.com (\"Data engineer\") (Lyon)" }) }]);
+});
+
+test("a search off Google is never opened, and applAI not running reads nothing", async () => {
+  const off = await readAtsSearchWith(["x"], { url: () => "https://www.example.org/search?q=x" });
+  const calls = [];
+  await readAtsSearch(async () => { throw new Error("down"); }, chromeWith(calls), async () => {});
+
+  assert.deepEqual(opened(off), []);
+  assert.deepEqual(opened(plain(calls)), []);
+});
+
 test("a page answering 200 without a redirect, or redirected within the offer's path, posts its HTML", async () => {
   const html = JSON.stringify({ html: "<html>Connexion</html>" });
   for (const calls of [await readRedirected(OFFER, false), await readRedirected(`${OFFER}/`)]) {
@@ -655,7 +709,7 @@ test("reportTabs survives a post that fails or is refused", async () => {
 // real listeners are registered. asked lists the applAI paths the worker fetched; reloads, each
 // chrome.runtime.reload() it called.
 let started = 0;
-async function startWorker(held) {
+async function startWorker(held, heldSearch) {
   const listeners = {};
   const asked = [];
   const reloads = [];
@@ -682,6 +736,7 @@ async function startWorker(held) {
   globalThis.fetch = async (url) => {
     asked.push(url.replace(APPLAI, ""));
     if (url === `${APPLAI}/api/browser/locks` && held) await held;
+    if (url === `${APPLAI}/api/browser/ats-search` && heldSearch) await heldSearch;
     return Response.json([]);
   };
   await import(`./background.js?worker=${started++}`);
@@ -722,6 +777,22 @@ test("a wake while a round runs starts nothing twice, and the next one runs once
   } finally { worker.done(); }
 });
 
+test("a search that pauses for minutes holds neither the round nor the wake's syncLocks, and never runs twice", async () => {
+  let release;
+  const worker = await startWorker(undefined, new Promise((resolve) => { release = resolve; }));
+  try {
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+    worker.listeners.message(WAKE, PAGE);
+    await worker.settle();
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.settle();
+
+    assert.equal(locksAsked(worker), 3); // the first round, the wake, the second round
+    assert.equal(worker.asked.filter((url) => url === "/api/browser/ats-search").length, 1);
+  } finally { release(); worker.done(); }
+});
+
 test("a round still running after 5 min no longer blocks the next one", async () => {
   let release;
   const worker = await startWorker(new Promise((resolve) => { release = resolve; }));
@@ -753,10 +824,12 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
 
-    assert.deepEqual(worker.asked, [
+    // The ATS searches run beside the round, on their own guard: the round's order is unchanged.
+    assert.deepEqual(worker.asked.filter((url) => url !== "/api/browser/ats-search"), [
       "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/glassdoor", "/api/browser/apply-links",
       "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
+    assert.equal(worker.asked.filter((url) => url === "/api/browser/ats-search").length, 1);
   } finally { worker.done(); }
 });
 

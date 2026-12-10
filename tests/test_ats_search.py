@@ -1,0 +1,361 @@
+"""Offers posted only on an ATS, found through Google site: searches the extension reads during a
+scan: the real app, the real database; only the pages Google would serve are fixtures."""
+
+import re
+import threading
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import httpx2
+import pytest
+import yaml
+from demo_profile import profile_without_cv_sources
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from test_browser import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
+
+from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.app import create_app
+from applai.database import open_database
+from applai.models import AtsSearch, Offer
+from applai.offers.triage import TRIAGE_MODEL
+from applai.profile import load_profile
+from applai.watch.ats_search import HOSTS, queries
+from applai.watch.google import is_ats_host
+from applai.watch.scan import Watch
+
+HELD = "https://jobs.example.org/houle-data/held"  # a page the scan waits on, while it runs
+GOOGLE = "https://www.google.com/search?hl=fr&q="
+ROLES = ["Data engineer", "Analytics engineer", "Machine learning engineer",
+         "Data platform engineer", "Business intelligence developer", "Data quality engineer",
+         "Big data software engineer"]  # fmt: skip
+PLACES = ["Lyon", "Villeurbanne", "Saint-Étienne"]
+LEVER = "https://jobs.lever.co/brindille-studio/0b9e2c6a-1f7d-4a5e-9c3b-2d8e7f6a5b4c"
+ASHBY = "https://jobs.ashbyhq.com/norvane/3f2a9b1c-5d4e-4f6a-8b7c-1e2d3c4b5a69"
+GREENHOUSE = "https://job-boards.greenhouse.io/pivoine/jobs/4012345007"
+WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
+TEAMTAILOR = "https://ardoise.teamtailor.com/jobs/5123456-data-engineer"
+SMARTRECRUITERS = "https://jobs.smartrecruiters.com/Ferrolis/744000012345678-data-engineer"
+KNOWN_URL = "https://jobs.lever.co/cedre/7c6b5a49-3e2d-4c1b-a0f9-8e7d6c5b4a32"
+KNOWN_TITLE = "https://jobs.ashbyhq.com/dune/9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d"
+CAPTCHA = (
+    "<html><body><form id='captcha-form'><p>Nos systèmes ont détecté un trafic exceptionnel "
+    "sur votre réseau informatique.</p></form></body></html>"
+)
+CONSENT = (
+    "<html><body><h1>Avant d\N{RIGHT SINGLE QUOTATION MARK}accéder à Google</h1>"
+    "<button>Tout accepter</button></body></html>"
+)
+NO_LIST = "<html><body><p>Une erreur est survenue.</p></body></html>"
+
+
+def _result(href: str, title: str) -> str:
+    """One organic result as Google lays it out: a link holding the page's title in an h3."""
+    return (
+        f'<div class="g"><div><a jsname="UWckNb" href="{href}"><br><h3 class="LC20lb">'
+        f"{title}</h3><div><cite>{urlsplit(href).hostname}</cite></div></a></div>"
+        "<div><span>Lyon · CDI · Rejoignez une équipe de 12 personnes.</span></div></div>"
+    )
+
+
+def _results(*results: tuple[str, str], extra: str = "") -> str:
+    found = "".join(_result(href, title) for href, title in results)
+    return (f'<html><body><div id="search"><div id="rso">{found}{extra}</div></div>'
+            "</body></html>")  # fmt: skip
+
+
+EMPTY = _results()
+PAGE_OF_RESULTS = _results(
+    (LEVER, "Brindille - Data engineer"),
+    (f"{ASHBY}/application", "Analytics engineer @ Norvane"),
+    (GREENHOUSE, "Job Application for Data platform engineer at Pivoine Analytics"),
+    (f"{WORKABLE}/", "Data engineer - Givre Énergie"),
+    (TEAMTAILOR, "Data engineer"),
+    (f"/url?q={SMARTRECRUITERS}&sa=U", "Data engineer - Ferrolis"),
+    ("https://jobs.lever.co/brindille-studio", "Brindille"),  # the company's list of offers
+    ("https://boards.greenhouse.io/pivoine", "Jobs at Pivoine Analytics"),
+    ("https://www.example.org/careers/data-engineer", "Data engineer - Example"),  # not an ATS
+    (f"{KNOWN_URL}/apply", "Cèdre - Data engineer"),  # known by its URL
+    (KNOWN_TITLE, "Analytics engineer @ Dune"),  # known from a LinkedIn alert
+    extra=f'<a href="https://jobs.lever.co/opale/{"1" * 8}-2222-3333-4444-{"5" * 12}">Opale</a>',
+)
+FOUND = {
+    (LEVER, "Data engineer", "Brindille"),
+    (ASHBY, "Analytics engineer", "Norvane"),
+    (GREENHOUSE, "Data platform engineer", "Pivoine Analytics"),
+    (WORKABLE, "Data engineer", "Givre Énergie"),
+    (TEAMTAILOR, "Data engineer", "Ardoise"),
+    (SMARTRECRUITERS, "Data engineer", "Ferrolis"),
+}
+
+
+def _write_profile(directory: Path, places: list[str] | None) -> None:
+    profile = yaml.safe_load(profile_without_cv_sources())
+    profile["targets"]["roles"] = ROLES
+    if places is None:
+        profile["targets"].pop("search_places", None)
+    else:
+        profile["targets"]["search_places"] = places
+    (directory / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
+
+
+def _words(query: str) -> int:
+    """At most as many words as Google counts: hyphenated parts apart, OR and site: included."""
+    return len(re.sub(r'[-"()]', " ", query).split())
+
+
+class Network:
+    """Every offer page answers PAGE; HELD waits for release."""
+
+    def __init__(self) -> None:
+        self.reached, self.release = threading.Event(), threading.Event()
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == HELD:
+            self.reached.set()
+            assert self.release.wait(10)
+            return httpx2.Response(404)
+        return httpx2.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
+
+
+@pytest.fixture
+def network() -> Network:
+    return Network()
+
+
+@pytest.fixture
+def now() -> list[datetime]:
+    return [NOON]
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    _write_profile(tmp_path, PLACES)
+    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    monkeypatch.delenv("APPLAI_MS_CLIENT_ID", raising=False)
+    return tmp_path
+
+
+@pytest.fixture
+def app(data_dir: Path, network: Network, now: list[datetime]) -> FastAPI:
+    usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
+    runner = AgentRunner(FakeBackend([AgentResult(output=CARD, usage=usage)] * 40))
+    http = httpx2.Client(transport=httpx2.MockTransport(network))
+    watch = Watch(http=http, runner=runner, ms_client_id=None)
+    return create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: now[0])
+
+
+@pytest.fixture
+def running(app: FastAPI, data_dir: Path, network: Network) -> Iterator[TestClient]:
+    """A client of the app with the startup scan running, held on an offer's page."""
+    _seed(data_dir, Offer(user_id=1, url=HELD, title="Data engineer", company="Houle Data"))
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert network.reached.wait(10)
+        yield client
+        network.release.set()
+        app.state.scanner.wait()
+
+
+def _seed(data_dir: Path, *offers: Offer) -> None:
+    engine = open_database(data_dir)
+    with Session(engine) as session, session.begin():
+        session.add_all(offers)
+    engine.dispose()
+
+
+def _seed_known(data_dir: Path) -> None:
+    """The offers two results of PAGE_OF_RESULTS repeat: by URL, and from a LinkedIn alert."""
+    _seed(
+        data_dir,
+        Offer(user_id=1, url=KNOWN_URL, title="Data engineer", company="Cèdre", state="triaged"),
+        Offer(user_id=1, url="https://www.linkedin.com/jobs/view/4100000002", company="DUNE",
+              title="Analytics engineer (H/F)", source="alert_linkedin", state="triaged"),
+    )  # fmt: skip
+
+
+def _offers(data_dir: Path) -> list[Offer]:
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        offers = list(session.scalars(select(Offer).where(Offer.url != HELD).order_by(Offer.id)))
+    engine.dispose()
+    return offers
+
+
+def _found(data_dir: Path) -> list[tuple[str, str, str]]:
+    """The offers the searches added: URL, title and company, sorted."""
+    found = (o for o in _offers(data_dir) if o.source == "search_ats")
+    return sorted((o.url, o.title, o.company) for o in found)
+
+
+def _searches_read(data_dir: Path) -> list[str]:
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        read = list(session.scalars(select(AtsSearch.query).order_by(AtsSearch.id)))
+    engine.dispose()
+    return read
+
+
+def _next_scan(app: FastAPI, client: TestClient, network: Network, now: list[datetime],
+               hours: int) -> None:  # fmt: skip
+    """End the running scan, then start another one hours later, held again."""
+    network.release.set()
+    app.state.scanner.wait()
+    now[0] += timedelta(hours=hours)
+    network.reached.clear()
+    network.release.clear()
+    assert client.post("/api/scan").status_code == 202
+    assert network.reached.wait(10)
+
+
+def _ask(client: TestClient) -> str | None:
+    """The search the extension is to read next, from its Google URL; none when none is."""
+    answer = client.get("/api/browser/ats-search", headers=EXTENSION)
+    assert answer.status_code == 200, answer.text
+    return _query(answer.json())
+
+
+def _query(answer: dict[str, str | None]) -> str | None:
+    url = answer["url"]
+    if url is None:
+        assert answer["query"] is None
+        return None
+    assert url.startswith(GOOGLE)
+    [query] = parse_qs(urlsplit(url).query)["q"]
+    assert query == answer["query"]
+    return query
+
+
+def _post(client: TestClient, query: str, html: str | None) -> str | None:
+    body = {"query": query} if html is None else {"query": query, "html": html}
+    answer = client.post("/api/browser/ats-search", json=body, headers=EXTENSION)
+    assert answer.status_code == 200, answer.text
+    return _query(answer.json())
+
+
+def _read_all(client: TestClient, html: str = EMPTY) -> list[str]:
+    """Read every search the scan gives, each with html; the searches, in the order given."""
+    read: list[str] = []
+    asked = _ask(client)
+    while asked is not None and len(read) < 100:
+        read.append(asked)
+        asked = _post(client, asked, html)
+    return read
+
+
+def _errors(client: TestClient) -> list[str]:
+    return client.get("/api/scan").json()["last_scan"]["errors"]
+
+
+def test_queries_stay_within_googles_limits_cover_every_role_once_per_host(data_dir: Path):
+    profile = load_profile(data_dir)
+    built = queries(profile)
+
+    assert "search_places" not in profile.targets.model_dump()  # what the agents are sent
+    assert all(is_ats_host(host) for host in HOSTS) and len(HOSTS) == 13
+    assert all(_words(query) <= 32 and len(query) <= 2048 for query in built)
+    places = '(Lyon OR Villeurbanne OR "Saint-Étienne")'
+    for host in HOSTS:
+        mine = [q for q in built if q.startswith(f"site:{host} (")]
+        assert len(mine) == 2  # the roles fill one query, then the last starts another
+        assert all(q.endswith(f") {places}") for q in mine)
+        groups = [re.fullmatch(r"site:\S+ \((.+?)\) \(.+\)", q) for q in mine]
+        roles = [r for g in groups if g for r in re.findall(r'"([^"]+)"', g[1])]
+        assert roles == ROLES
+    assert len(built) == 26
+    assert built[0] == (
+        'site:jobs.ashbyhq.com ("Data engineer" OR "Analytics engineer" OR '
+        '"Machine learning engineer" OR "Data platform engineer" OR '
+        f'"Business intelligence developer" OR "Data quality engineer") {places}'
+    )
+
+    _write_profile(data_dir, None)
+    assert queries(load_profile(data_dir)) == []
+
+
+def test_a_scan_reads_15_searches_then_none_and_the_next_within_a_day_only_the_others(
+    app: FastAPI, running: TestClient, network: Network, now: list[datetime], data_dir: Path
+):
+    built = queries(load_profile(data_dir))
+
+    first = _read_all(running)
+    assert first == built[:15]
+    assert _ask(running) is None
+
+    _next_scan(app, running, network, now, hours=1)
+    second = _read_all(running)
+    assert second == built[15:]  # those never read first, in order
+    assert _ask(running) is None
+    assert _searches_read(data_dir) == built
+
+    _next_scan(app, running, network, now, hours=24)  # the first read are due again
+    assert _read_all(running) == built[:15]
+
+
+def test_a_results_page_adds_one_offer_per_ats_offer_link_with_its_title_and_company(
+    running: TestClient, data_dir: Path
+):
+    _seed_known(data_dir)
+
+    _post(running, str(_ask(running)), PAGE_OF_RESULTS)
+
+    assert _found(data_dir) == sorted(FOUND)
+    assert len(_offers(data_dir)) == len(FOUND) + 2
+    added = [o for o in _offers(data_dir) if o.source == "search_ats"]
+    assert {o.state for o in added} <= {"described", "triaged"}  # read as any new offer
+    assert _errors(running) == []
+
+
+@pytest.mark.parametrize("html", [CAPTCHA, CONSENT, NO_LIST, None])
+def test_a_blocked_page_is_recorded_stops_the_scan_and_its_search_is_read_at_the_next(
+    app: FastAPI,
+    running: TestClient,
+    network: Network,
+    now: list[datetime],
+    data_dir: Path,
+    html: str | None,
+):
+    _seed_known(data_dir)
+    asked = str(_ask(running))
+
+    assert _post(running, asked, html) is None
+    assert _ask(running) is None  # the rest of the scan reads nothing
+    assert "ats_search_blocked" in _errors(running)
+    assert _found(data_dir) == []
+    assert _searches_read(data_dir) == []  # still due
+
+    _next_scan(app, running, network, now, hours=1)
+    assert _ask(running) == asked
+    _post(running, asked, PAGE_OF_RESULTS)
+    _post(running, asked, PAGE_OF_RESULTS)  # a retry with the same page
+    assert _found(data_dir) == sorted(FOUND)
+    assert _searches_read(data_dir) == [asked]
+
+
+def test_two_overlapping_posts_of_one_page_add_each_offer_once_and_read_the_search_once(
+    running: TestClient, data_dir: Path
+):
+    _seed_known(data_dir)
+    asked = str(_ask(running))
+    start = threading.Barrier(2)
+    answers: list[int] = []
+
+    def post() -> None:
+        start.wait(5)
+        body = {"query": asked, "html": PAGE_OF_RESULTS}
+        answer = running.post("/api/browser/ats-search", json=body, headers=EXTENSION)
+        answers.append(answer.status_code)
+
+    posts = [threading.Thread(target=post) for _ in range(2)]
+    for thread in posts:
+        thread.start()
+    for thread in posts:
+        thread.join(30)
+
+    assert answers == [200, 200]
+    assert _found(data_dir) == sorted(FOUND)
+    assert len(_offers(data_dir)) == len(FOUND) + 2
+    assert _searches_read(data_dir) == [asked]
