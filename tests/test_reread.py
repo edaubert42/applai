@@ -38,8 +38,8 @@ TAGS = {k: {"text": "?", "verdict": "?"} for k in ("location", "work_mode", "con
 
 
 def _card(score: int) -> dict[str, Any]:
-    return {"about": "Givre.", "pros": ["Data"], "cons": [], "mission": ["SQL", "Python"],
-            "tags": TAGS, "score": score}  # fmt: skip
+    return {"about": "Givre.", "pros": [{"text": "Data", "topic": "job"}], "cons": [],
+            "mission": ["SQL", "Python"], "tags": TAGS, "score": score}  # fmt: skip
 
 
 class Env:
@@ -72,7 +72,7 @@ class Env:
                 "fixed_term_months": None,
                 "work_mode": None,
                 "years_required": None,
-                "contract": None,
+                "contract": "cdi",
                 "seniority": None,
                 "hands_on": None,
             }

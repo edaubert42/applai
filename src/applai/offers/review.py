@@ -135,7 +135,7 @@ class Card(BaseModel):
     tags: dict[str, Any] | None = None
     about: str | None = None
     mission: list[str] | None = None
-    pros: list[str] | None = None
+    pros: list[dict[str, Any]] | None = None  # text and topic; no topic before #779
     cons: list[dict[str, Any]] | None = None
     rule: str | None = None  # the rule that screened the offer out
     full_text_read: bool = True  # else described from its alert's fields (applai.form.browser)

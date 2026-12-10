@@ -1,0 +1,11 @@
+title: Data engineer
+company: Ancolie Transports
+description: >-
+  Ancolie Transports organise la livraison de colis dans la métropole lyonnaise. Poste à
+  Lyon 7e. Temps plein, deux jours de télétravail par semaine. Vous construirez nos
+  pipelines de suivi des tournées en Python et SQL. Deux ans d'expérience. Salaire : 55 000 €
+  brut par an.
+expected: accept
+trap: full time, no contract written
+reads:
+  contract: cdi

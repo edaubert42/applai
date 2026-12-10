@@ -385,7 +385,9 @@ class Triage(Base):
     """The card the Triage agent wrote for one offer, and the agent run that wrote it.
 
     Its fields are those of offers.triage.CARD_SCHEMA, which the card was checked against, but
-    fixed_term_months; cons may end with what code adds about a CDD's length.
+    fixed_term_months; cons may end with what code adds about a CDD's length. card_version is
+    applai.offers.triage.CARD_VERSION for a card written since #779 (a point carries a topic, a tag
+    the offer does not give is null), 1 before: pros were plain strings then.
     """
 
     __tablename__ = "triages"
@@ -398,18 +400,20 @@ class Triage(Base):
     tags: Mapped[dict[str, Any]] = mapped_column(JSON)
     about: Mapped[str]
     mission: Mapped[list[str]] = mapped_column(JSON)
-    pros: Mapped[list[str]] = mapped_column(JSON)
+    pros: Mapped[list[str | dict[str, Any]]] = mapped_column(JSON)
     cons: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    card_version: Mapped[int] = mapped_column(server_default="1")
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
     def card(self) -> dict[str, Any]:
-        """The card as stored: the agent's, with what code added to its cons."""
+        """The card as stored: the agent's, with what code added to its cons. An old pro, a
+        plain string, is a pro with its text and no topic."""
         return {
             "score": self.score,
             "tags": self.tags,
             "about": self.about,
             "mission": self.mission,
-            "pros": self.pros,
+            "pros": [{"text": pro} if isinstance(pro, str) else pro for pro in self.pros],
             "cons": self.cons,
         }
 
