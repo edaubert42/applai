@@ -1,7 +1,7 @@
 """A Google offer described from its alert only is read again when the candidate asks.
 
 Such an offer reached To review with "full text not read" (applai.watch.details.ALERT_ONLY). The
-button of its card asks the ApplAI extension, which polls applai.form.browser, for Google's page
+button of its card asks the applAI extension, which polls applai.form.browser, for Google's page
 again; request() records the ask on the offer. The page received is read as the first one
 was, through the allowed links (applai.watch.google): a text that reads replaces the partial one
 and the offer is triaged again in place (applai.offers.triage), still triaged, its card updated;

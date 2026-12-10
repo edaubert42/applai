@@ -1,6 +1,6 @@
 # Fast apply is a send authorization given in advance, for one application
 
-ADR 0003 asks for final validation before every send authorization. For some offers the candidate already knows they want to apply and do not want to wait at each gate. With **fast apply**, chosen on the offer instead of « Intéressé », they give the send authorization in advance, for that one application only. ApplAI then passes that application's gates on its own, with actor `fast_apply`, while it is **clean**:
+ADR 0003 asks for final validation before every send authorization. For some offers the candidate already knows they want to apply and do not want to wait at each gate. With **fast apply**, chosen on the offer instead of « Intéressé », they give the send authorization in advance, for that one application only. applAI then passes that application's gates on its own, with actor `fast_apply`, while it is **clean**:
 
 - no answer has a judge warning, and none is `missing` or `rejected`;
 - the CV photo is decided (`cv_photo` is `with` or `without`) and `cv_warning` is null at the review gate;
@@ -19,7 +19,7 @@ The rules:
 - **The demo refuses it** with a 403, as it refuses every send (ADR 0007).
 - A send that fails records `send_error`, clears `send_authorized_at` and is never retried on its own, as for any send. Every send, fast apply or not, is written back to Notion (ADR 0006).
 
-The submit lock in the page (ADR 0011) and the absence of any sending tool for agents (ADR 0003) are unchanged: ApplAI sends, after the authorization, as for any application.
+The submit lock in the page (ADR 0011) and the absence of any sending tool for agents (ADR 0003) are unchanged: applAI sends, after the authorization, as for any application.
 
 ## Considered options
 

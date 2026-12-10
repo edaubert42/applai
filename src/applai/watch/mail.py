@@ -1,9 +1,9 @@
 """The candidate's Outlook.com mailbox, where the watch reads job alerts.
 
-Access is Microsoft Graph with Mail.Read only: ApplAI never sends, moves or deletes mail.
+Access is Microsoft Graph with Mail.Read only: applAI never sends, moves or deletes mail.
 applai mail login signs in once with the device-code flow. MSAL's token cache, which holds
 a refresh token, goes to ms_token.json in the data directory, readable by the candidate only;
-nothing ApplAI prints or raises holds a token.
+nothing applAI prints or raises holds a token.
 
 read_alerts() reads the alerts received since the last one read, and records each alert
 read, with the error that kept its offers from being read if any. A network failure stops
@@ -96,7 +96,7 @@ class Mailbox:
         if not values[0] or not values[1]:
             raise MailError(
                 f"Set {DATA_DIR_VARIABLE} to the candidate's data directory and"
-                f" {CLIENT_ID_VARIABLE} to ApplAI's application id at Microsoft."
+                f" {CLIENT_ID_VARIABLE} to applAI's application id at Microsoft."
             )
         return cls(Path(values[0]), values[1], http)
 
@@ -163,14 +163,14 @@ class Mailbox:
         }
         response = self._http.get(url, params=params, headers=headers)
         if response.status_code == 401:
-            raise MailAuthError("Microsoft refused ApplAI's sign-in: run applai mail login.")
+            raise MailAuthError("Microsoft refused applAI's sign-in: run applai mail login.")
         response.raise_for_status()
         return response.json()
 
     def _access_token(self) -> str:
         accounts = self._app.get_accounts()
         if not accounts:
-            raise MailAuthError("ApplAI is not signed in to the mailbox: run applai mail login.")
+            raise MailAuthError("applAI is not signed in to the mailbox: run applai mail login.")
         result = self._app.acquire_token_silent(SCOPES, account=accounts[0])
         if not result or "access_token" not in result:
             raise MailAuthError("The mailbox sign-in has expired: run applai mail login.")

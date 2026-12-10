@@ -78,7 +78,7 @@ ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_time
           NO_SCREENSHOT: "fill_agent_no_screenshot", UNREADABLE: "fill_agent_unreadable",
           "schema_mismatch": "fill_agent_unreadable"}  # fmt: skip
 FAILED = "fill_agent_failed"
-SETTINGS = "fill_agent_settings"  # a cap in settings.yaml ApplAI cannot use: no run started
+SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
 
@@ -161,7 +161,7 @@ def fill_in_chrome(
     clock: Clock,
 ) -> None:
     """Fill the application's form in Chrome and store it, then review it at the time clock
-    gives; address is ApplAI's, where the hook tells the agent's tab. lock is the caller's lock
+    gives; address is applAI's, where the hook tells the agent's tab. lock is the caller's lock
     of the agent on the application, released at the end. A failure is in the trace and, as a
     code, on the application (fill_error)."""
     with lock:

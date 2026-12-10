@@ -1,5 +1,5 @@
 """Copilot keeps the candidate's edits in the page (ADR 0014, #616): the extension saves the form's
-values, ApplAI stores them apart from the send's reads, and « Réessayer » fills them again."""
+values, applAI stores them apart from the send's reads, and « Réessayer » fills them again."""
 
 import json
 from datetime import UTC, datetime

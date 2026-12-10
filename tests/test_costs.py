@@ -1,4 +1,4 @@
-"""GET /api/costs: what ApplAI costs, from the trace of every agent run (agent_runs)."""
+"""GET /api/costs: what applAI costs, from the trace of every agent run (agent_runs)."""
 
 from datetime import UTC, datetime
 from pathlib import Path

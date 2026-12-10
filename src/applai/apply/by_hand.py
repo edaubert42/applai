@@ -1,5 +1,5 @@
 """A by-hand application (« À la main »): the candidate adds an offer by its URL to apply to it
-themselves, ApplAI only generating its texts.
+themselves, applAI only generating its texts.
 
 add() finds the offer by its exact URL, as POST /api/offers does, or adds it, origin manual. An
 offer still new is described at once, from its page (watch.details.describe_offer) or from the
@@ -7,11 +7,11 @@ text pasted; a page read only by the extension or LinkedIn's reader asks for its
 offer with no logo, whose company has none in logos/, gets one from its company's site
 (company_site); none when the text names no such site or no download works. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
-An offer whose application ApplAI created and never got further with (created, no form read) is
+An offer whose application applAI created and never got further with (created, no form read) is
 taken over: its application is only marked by_hand_at, no state moves, what its form step
 recorded stays; any other application answers Taken.
 No agent of the pipeline runs on it: each agent's entry point refuses it or skips it. The
-candidate applies outside ApplAI and records the send (applai.form.validation.mark_sent_outside;
+candidate applies outside applAI and records the send (applai.form.validation.mark_sent_outside;
 ADR 0003).
 
 Until then, generate() drafts its letter or a pasted question's answer, one at a time, with
@@ -64,12 +64,12 @@ from applai.watch.details import (
 )
 from applai.watch.google import is_ats_host
 
-BY_HAND = "Candidature à la main : aucun agent d'ApplAI ne la prépare."
+BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
 LETTER_LABEL = "Lettre de motivation"  # its field's, a file, as Drafting reads a letter asked so
 DEFAULT_CHARS = 600  # a question's max_chars when the candidate gives none
 UNREADABLE = (
-    "ApplAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
+    "applAI n'a pas pu lire la page de l'offre : colle son texte, avec son intitulé et son"
     " entreprise."
 )
 # Hosts of a pasted text that are no company's site, besides LinkedIn's and the ATS's.
@@ -180,7 +180,7 @@ def _site_logo(offer: Offer, data_dir: Path, http: httpx2.Client | None) -> None
 
 
 def _taken_over(session: Session, application: Application, now: datetime) -> bool:
-    """Mark by hand at now an application ApplAI created and never got further with: created,
+    """Mark by hand at now an application applAI created and never got further with: created,
     no form read, not by hand. One conditional UPDATE, so a take-over or a form stored
     meanwhile wins; then the application is read again for Taken to name its state."""
     result = session.execute(

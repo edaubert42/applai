@@ -105,7 +105,7 @@ def screen_offer(
     """Screen a new offer: set it aside with its rule, or let it through with its note.
 
     The old workflow's offers with a Notion status in applied_statuses count, with the ones
-    ApplAI sent, for already_applied. Returns the rule that set the offer aside, None if it
+    applAI sent, for already_applied. Returns the rule that set the offer aside, None if it
     passes. Writes in the caller's session and does not commit.
     """
     from applai.offers.earlier import (
@@ -141,7 +141,7 @@ def screen_triaged(
     )
 
     rule = _rule_against(offer, profile)
-    # ApplAI's sends only: the old workflow's statuses come with the next rescreen_waiting().
+    # applAI's sends only: the old workflow's statuses come with the next rescreen_waiting().
     if rule is None and already_applied(session, offer, ()):
         rule = ALREADY_APPLIED
     if rule is None and too_short(profile, fixed_term_months):
@@ -211,7 +211,7 @@ def too_short(profile: Profile, fixed_term_months: int | None) -> bool:
 
 
 def contracts(wording: str | None) -> set[str]:
-    """What a contract's wording means, for each of its comma-separated parts ApplAI knows."""
+    """What a contract's wording means, for each of its comma-separated parts applAI knows."""
     parts = (fold(part) for part in (wording or "").split(","))
     return {CONTRACTS[part] for part in parts if part in CONTRACTS}
 

@@ -270,7 +270,7 @@ def jobteaser_apply_url(page: str, html: str) -> str:
     """The form's URL in a JobTeaser offer's HTML (fetched at page); raises FormNotFound.
 
     It is the href of the first link labeled Postuler / Apply that leaves JobTeaser: an ATS, or
-    the employer's careers site, where ApplAI clicks nothing more. A Postuler button with no href
+    the employer's careers site, where applAI clicks nothing more. A Postuler button with no href
     has none: the URL is then looked for in the page (_in_page), as its externUrl.
     """
     for href, text in _Links.of(html):

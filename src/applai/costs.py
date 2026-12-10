@@ -1,4 +1,4 @@
-"""What ApplAI costs, from the trace of every agent run, for the Insights tab.
+"""What applAI costs, from the trace of every agent run, for the Insights tab.
 
 Every run of the candidate since the start counts by its estimated cost at API list price: a
 failed or interrupted run has none and a running one is left out, so neither counts. An offer

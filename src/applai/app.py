@@ -1,4 +1,4 @@
-"""ApplAI's web app: the API under /api, and the built frontend at / when there is one.
+"""applAI's web app: the API under /api, and the built frontend at / when there is one.
 
 The app opens the candidate's database when it starts, and closes it when it stops; given
 a watch, it also runs the scan's schedule meanwhile.
@@ -311,7 +311,7 @@ def decision(
     An accepted offer's application then gets its form's URL in the background, with the
     watch's HTTP client (texts.capture), then the form_reader agent reads its form, unless the
     URL waits for the extension (texts.form_reader); without the watch, the candidate pastes it.
-    A decline as already_applied also records its application sent outside ApplAI, in the same
+    A decline as already_applied also records its application sent outside applAI, in the same
     transaction, and writes back to Notion: nothing is looked for or sent (ADR 0003).
     fast_apply accepts the offer and records fast apply on its new application (ADR 0012).
     """
@@ -374,7 +374,7 @@ def reread_offer(offer_id: int, session: _Session, min_score: _MinScore, request
         raise HTTPException(409, str(error)) from None
     if not browser.is_connected(request):
         session.rollback()
-        raise HTTPException(409, "The ApplAI extension is not connected: open Chrome.")
+        raise HTTPException(409, "The applAI extension is not connected: open Chrome.")
     session.commit()
 
 
@@ -475,7 +475,7 @@ def _read_form_again(
         raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")
     s = request.app.state
     if s.watch is None or s.address is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     application.form_agent_error = application.form_agent_reason = None
     _start_reader(application_id, session, request, later, in_kept_tab)
 
@@ -515,7 +515,7 @@ def draft(application_id: int, session: _Session, request: Request, later: Backg
     if application.state != ApplicationState.FORM_CAPTURED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Drafting.")
     if request.app.state.watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     _start_drafting(application, session, request, later)
 
 
@@ -572,7 +572,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
     watch: Watch | None = s.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     statuses, now = notion.applied_statuses(s.data_dir), browser.utc(s.clock())
     try:
         application, created = copilot.start(
@@ -655,7 +655,7 @@ def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead
         raise HTTPException(403, "Refused: copilot reads nothing in the demo.")
     watch: Watch | None = s.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     try:
         found = offer_reader.read_offer(watch.runner, body.html)
     except AgentError as error:  # its message holds no page data
@@ -784,7 +784,7 @@ def decide_answer(
     rejects = body.decision == correct.AnswerDecision.REJECT
     watch: Watch | None = request.app.state.watch
     if rejects and watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     try:
         with session.begin():
             answer = correct.decide(session, LOCAL_USER_ID, application_id, answer_id, body)
@@ -819,7 +819,7 @@ def short_cover_letter(
     """
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -853,7 +853,7 @@ def rewrite_answers(
     """Draft again the texts that got remarks (or every text with an instruction alone)."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     try:
         return correct.rewrite(
             watch.runner, request.app.state.engine, LOCAL_USER_ID, application_id, body, profile
@@ -876,7 +876,7 @@ def generate_text(
     when it is not by hand, was sent, or Drafting runs on it; 502, kept as its draft_error."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     engine = request.app.state.engine
     try:
         by_hand.generate(watch.runner, engine, LOCAL_USER_ID, application_id, body, profile)
@@ -976,7 +976,7 @@ def plan_again(
         raise HTTPException(409, copilot.TAB_CLOSED)
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     application.fill_error = application.fill_failed_at = None
     application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
@@ -1065,7 +1065,7 @@ def retry_review(
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     watch: Watch | None = request.app.state.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     application.review_error = None
     session.commit()
     s = request.app.state
@@ -1241,7 +1241,7 @@ def mark_sent(
 def mark_sent_outside(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Record a send the candidate made outside ApplAI, from any non-terminal state, and write
+    """Record a send the candidate made outside applAI, from any non-terminal state, and write
     back to Notion. It sends nothing and gives the extension nothing to do (ADR 0003)."""
     _run_gate(session, lambda: validation.mark_sent_outside(session, LOCAL_USER_ID, application_id))
     s = request.app.state
@@ -1348,7 +1348,7 @@ class ScanStarted(BaseModel):
 def _scanner(request: Request) -> Scanner:
     scanner: Scanner | None = request.app.state.scanner
     if scanner is None:
-        raise HTTPException(503, "The watch is off: ApplAI was started without it.")
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
     return scanner
 
 
@@ -1362,7 +1362,7 @@ def scan_status(scanner: _Scanner) -> ScanStatus:
 
 @api.get("/services")
 def services(request: Request, session: _Session) -> ServicesStatus:
-    """The state of every service ApplAI depends on, by category."""
+    """The state of every service applAI depends on, by category."""
     s = request.app.state
     return services_status(
         session,
@@ -1440,7 +1440,7 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-# The ApplAI extension's routes (applai.form.browser), whatever the method.
+# The applAI extension's routes (applai.form.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
     r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches|glassdoor)(/.*)?"
 )
@@ -1487,7 +1487,7 @@ class SameOriginWrites:
         # Chrome sends no Origin on the extension's GET; a web page always sends one on a
         # POST and cannot read the answer to a cross-site GET.
         if origin is not None and origin != f"chrome-extension://{extension}":
-            return JSONResponse({"detail": "Refused: not sent by the ApplAI extension."}, 403)
+            return JSONResponse({"detail": "Refused: not sent by the applAI extension."}, 403)
         return None
 
 
@@ -1539,7 +1539,7 @@ def create_app(
         app.state.data_dir = data_dir
         app.state.engine = engine = open_database(database_dir or data_dir, backup_dir)
         trace.interrupt_runs(engine)  # before the scanner starts a run of this process
-        if not demo:  # a rule added to the profile while ApplAI was off
+        if not demo:  # a rule added to the profile while applAI was off
             rescreen_waiting(engine, data_dir)
         app.state.scanner = None
         schedule: supervisor.Schedule | None = None  # the supervisor's, beside the scans'
@@ -1568,9 +1568,9 @@ def create_app(
                 app.state.scanner.stop_schedule()
             engine.dispose()
 
-    app = FastAPI(title="ApplAI", lifespan=lifespan)
+    app = FastAPI(title="applAI", lifespan=lifespan)
     app.state.demo = demo
-    app.state.address = None  # ApplAI's own URL, set by applai serve, for an agent's hook
+    app.state.address = None  # applAI's own URL, set by applai serve, for an agent's hook
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)

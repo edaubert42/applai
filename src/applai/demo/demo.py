@@ -101,7 +101,7 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     """Run every demo offer through the pipeline, in a new database; what failed, by offer or
     application. Fills write their files in data_dir, a copy of demo/candidate.
 
-    A failed run or a refused draft stays on its offer or application, as in ApplAI, and the
+    A failed run or a refused draft stays on its offer or application, as in applAI, and the
     next offer runs. Then the candidate acts on the drafted applications, in offer order: the
     first waits for them (« vérifier les textes »), they check the answers of the next ones,
     whose fill is replayed and reviewed, and drop the last. The first of those goes on through

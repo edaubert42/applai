@@ -12,7 +12,7 @@ aside. Putting an offer in later never is one (ADR 0004). A decline whose only r
 expired says nothing about the Triage, so it is not one.
 
 A decline as already_applied, a reason that stands alone, says the candidate applied outside
-ApplAI: decide() accepts the offer instead, which creates its application, and the caller
+applAI: decide() accepts the offer instead, which creates its application, and the caller
 records the send (applai.form.validation.mark_sent_outside) in the same transaction. Its label
 keeps the decline and its reason, and is never a correction: it says nothing about the Triage.
 
@@ -64,7 +64,7 @@ class Reason(StrEnum):
     LOCATION = "location"
     EXPIRED = "expired"
     OTHER = "other"
-    ALREADY_APPLIED = "already_applied"  # outside ApplAI: the offer goes to the sent applications
+    ALREADY_APPLIED = "already_applied"  # outside applAI: the offer goes to the sent applications
 
 
 _TARGET = {
@@ -169,7 +169,7 @@ def cards(
     by score.
 
     A card whose company the candidate already applied to carries that earlier application:
-    one sent by ApplAI, or one of the old workflow's offers with one of applied_statuses
+    one sent by applAI, or one of the old workflow's offers with one of applied_statuses
     (applai.watch.notion.applied_statuses). Nothing is set aside for it.
     """
     found = _cards(session, user_id, view, min_score)

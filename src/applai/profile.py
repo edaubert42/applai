@@ -1,7 +1,7 @@
 """The candidate's profile, read from profile.yaml in the data directory, with their base
 letters, read from letter/cover_letter_<lang>.md when present.
 
-A profile ApplAI cannot trust is refused as a whole: a missing field, an unknown
+A profile applAI cannot trust is refused as a whole: a missing field, an unknown
 fact status or diffusion, two facts with the same id, a repeated YAML key, an
 unknown field. The error names the file and the field or line, never the value,
 which may be the real candidate's data (ADR 0001).
@@ -34,7 +34,7 @@ BASE_LETTER_FILE = "letter/cover_letter_{lang}.md"  # inside the data directory,
 
 
 class ProfileError(Exception):
-    """A profile ApplAI refuses to read. The message never holds a value from it."""
+    """A profile applAI refuses to read. The message never holds a value from it."""
 
 
 class FactStatus(StrEnum):
@@ -52,7 +52,7 @@ class Diffusion(StrEnum):
 
 
 class _Section(BaseModel):
-    # An unknown field is refused: it is a typo or something ApplAI would silently ignore.
+    # An unknown field is refused: it is a typo or something applAI would silently ignore.
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
@@ -144,7 +144,7 @@ class TriageRules(_Section):
     exclude_title_words: tuple[str, ...]  # a word or a phrase of the title, whole
     max_years_required: int
     stretch_locations: tuple[str, ...]  # pass, and Triage marks them down
-    trusted_boards: tuple[str, ...] = ()  # boards ApplAI may read a Google offer from
+    trusted_boards: tuple[str, ...] = ()  # boards applAI may read a Google offer from
     # An offer whose missions Triage reads as only managing (hands_on false) is set aside.
     hands_on_only: bool = False
     # An excluded word, to the phrases that, also in the title, keep it from setting an offer

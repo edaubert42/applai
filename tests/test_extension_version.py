@@ -16,7 +16,7 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def _manifest(version: str) -> str:
-    return json.dumps({"manifest_version": 3, "name": "ApplAI", "version": version}) + "\n"
+    return json.dumps({"manifest_version": 3, "name": "applAI", "version": version}) + "\n"
 
 
 @pytest.fixture

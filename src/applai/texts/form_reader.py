@@ -28,7 +28,7 @@ A run stopped at a sign-in page or a captcha (form_agent_sign_in, form_agent_cap
 nothing there and keeps its hook state in <data_dir>/chrome/<application_id>/, its tab open and
 locked: the candidate signs in to the site in another tab (the lock cancels every submit in the
 agent's tab), or solves the captcha in it, then POST /api/applications/{id}/resume-capture runs
-the agent again with that state, in that tab, which ApplAI is not told again (that would unset
+the agent again with that state, in that tab, which applAI is not told again (that would unset
 its lock). When the tab is gone (its lock lost, applai.form.browser), the run starts afresh. Any
 other end of a run forgets the kept state.
 """
@@ -178,7 +178,7 @@ def read_in_chrome(
     in_kept_tab: bool = False,
 ) -> None:
     """Read the application's form in Chrome and store it, then draft it; address is
-    ApplAI's, where the hook tells the agent's tab. The read form is stored at the time clock
+    applAI's, where the hook tells the agent's tab. The read form is stored at the time clock
     gives. lock is the caller's lock of the agent on
     the application, released at the end; without it, this takes one. in_kept_tab: run with the
     hook state a stop at a sign-in page or a captcha kept, in its tab, when that tab still holds
@@ -260,7 +260,7 @@ def _read(
 def _carried_tab(state: Path, kept: Path, lock_tab: int | None) -> int | None:
     """Carry the record of the kept run's tab into the new run's hook state when that tab still
     holds the application's lock; its tab, or None, the new state left fresh. The hosts, the
-    application and ApplAI's address stay the new run's: a kept file never widens them."""
+    application and applAI's address stay the new run's: a kept file never widens them."""
     try:
         old = json.loads(kept.read_text(encoding="utf-8"))
         carried = {key: old[key] for key in _TAB_KEYS}

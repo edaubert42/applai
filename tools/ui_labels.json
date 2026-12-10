@@ -1,0 +1,36 @@
+{
+  "screenshot": {
+    "applications_tab": "Candidatures",
+    "waiting": "^En cours",
+    "back": "Retour",
+    "correct": "Corriger",
+    "validate_answers": "Valider les réponses",
+    "check": "Vérifier",
+    "problems": "Points signalés par la Relecture",
+    "see_sent": "Voir l.envoi",
+    "sent_tabs": "Contenu de l.envoi",
+    "review_tab": "^(Offres|À revoir)$",
+    "no_offer": "Aucune offre ici.",
+    "more": "Plus d’actions",
+    "trace": "Trace",
+    "insights_tab": "Insights",
+    "autonomy": "Autonomie",
+    "costs": "Coût",
+    "settings_tab": "Réglages",
+    "appearance": "Apparence",
+    "generate_tab": "Générer",
+    "generate_cv": "Générer un CV"
+  },
+  "demo_gif": {
+    "offers_tab": "^Offres$",
+    "search": "Chercher les offres",
+    "searching": "Recherche en cours",
+    "already_applied": "Déjà postulé",
+    "applications_tab": "Candidatures",
+    "back": "Retour",
+    "waiting": "^En cours",
+    "check": "Vérifier",
+    "problems": "Points signalés par la Relecture",
+    "resume": "Reprendre la candidature"
+  }
+}

@@ -208,7 +208,7 @@ def test_http_calls_send_a_generic_user_agent(engine: Engine, tmp_path: Path, si
     identity = load_profile(DEMO_DIR).identity
     agents = {headers["User-Agent"] for _, headers in site.requests}
     assert len(site.requests) == 2  # the page and its logo
-    assert agents == {f"ApplAI/{version('applai')}"}
+    assert agents == {f"applAI/{version('applai')}"}
     for value in (identity.first_name, identity.last_name, identity.email):
         assert all(value.lower() not in agent.lower() for agent in agents)
 

@@ -52,7 +52,7 @@ def _earlier(
     company: str = "Norvane",
     notion_status: str | None = None,
 ) -> None:
-    """An ApplAI application in state, which reached it (or was accepted) days_ago, or an
+    """An applAI application in state, which reached it (or was accepted) days_ago, or an
     old workflow offer with a Notion status, updated days_ago."""
     with Session(engine) as session, session.begin():
         offer = Offer(

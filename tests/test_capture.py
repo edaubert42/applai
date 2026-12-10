@@ -34,7 +34,7 @@ def pages() -> dict[str, str]:
 
 @pytest.fixture
 def asked() -> list[str]:
-    """The URLs ApplAI asks the network for."""
+    """The URLs applAI asks the network for."""
     return []
 
 

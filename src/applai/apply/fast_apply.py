@@ -1,4 +1,4 @@
-"""Fast apply (« Candidature express », ADR 0012): ApplAI passes the gates of one application
+"""Fast apply (« Candidature express », ADR 0012): applAI passes the gates of one application
 whose send the candidate authorized in advance, while it is clean.
 
 Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), Review

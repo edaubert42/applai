@@ -148,7 +148,7 @@ function Board({
     };
   }, [loads]);
 
-  // Refresh while any ApplAI application is still in a working state; stop once none is.
+  // Refresh while any applAI application is still in a working state; stop once none is.
   const working = groups !== null && GROUPS.some((group) => groups[group].some(isWorking));
   useEffect(() => {
     if (!working) return;

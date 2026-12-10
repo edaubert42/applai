@@ -269,7 +269,7 @@ describe("FinalValidationScreen", () => {
       for (const name of ["validation.all_good", "validation.send_authorized"] as const) {
         expect(screen.queryAllByRole("button", { name: words[name] })).toHaveLength(name === shown ? 1 : 0);
       }
-      for (const old of ["Formulaire vérifié", "Valider la candidature", "Autoriser ApplAI à envoyer"]) {
+      for (const old of ["Formulaire vérifié", "Valider la candidature", "Autoriser applAI à envoyer"]) {
         expect(screen.queryByRole("button", { name: old })).toBeNull();
       }
       cleanup(); vi.unstubAllGlobals();
@@ -455,7 +455,7 @@ describe("FinalValidationScreen", () => {
     wake.mockRestore();
   });
 
-  it("wakes nothing when ApplAI refuses the fill again, and the retry asks again", async () => {
+  it("wakes nothing when applAI refuses the fill again, and the retry asks again", async () => {
     const wake = vi.spyOn(window, "postMessage");
     let refuse = true;
     const { words } = await openValidation({
@@ -568,7 +568,7 @@ describe("FinalValidationScreen", () => {
     }
   });
 
-  it.each(["fr", "en"] as const)("shows send_error alert and authorizes ApplAI to send again in %s", async (language) => {
+  it.each(["fr", "en"] as const)("shows send_error alert and authorizes applAI to send again in %s", async (language) => {
     const review = aFormReview({ state: "validated", send_error: "send_no_tab" });
     const { calls, words } = await openValidation({
       "POST /api/applications/1/validate-and-authorize": new Response(null, { status: 204 }),

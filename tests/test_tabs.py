@@ -1,4 +1,4 @@
-"""Whether a filled form's tab is still open: the extension posts the URLs of its ApplAI tab
+"""Whether a filled form's tab is still open: the extension posts the URLs of its applAI tab
 group each minute; Applications shows each filled, reviewed, form_checked or validated
 application's tab as open, closed, or unknown."""
 

@@ -6,7 +6,7 @@ page (applai.offers.screening, applai.watch.details), reads the screened LinkedI
 candidate's LinkedIn MCP server within its pacing (applai.watch.linkedin), and triages each offer
 as soon as it is read (applai.offers.triage), so a stopped scan keeps every triage it made; at the
 end it triages the described offers read before or by the extension. JobTeaser's pages
-are left to the ApplAI extension (applai.form.browser). Before that, it screens the waiting offers
+are left to the applAI extension (applai.form.browser). Before that, it screens the waiting offers
 again when the profile changed, and reads each waiting offer's page once a day to set aside
 the closed ones (applai.offers.screening, applai.offers.closed).
 A failure is recorded in plain words and the scan goes on: one offer's never stops the
@@ -73,7 +73,7 @@ def local_now() -> datetime:
 
 @dataclass(frozen=True)
 class Watch:
-    """What a scan reads with: the network, the agents, ApplAI's application id at Microsoft,
+    """What a scan reads with: the network, the agents, applAI's application id at Microsoft,
     and how it waits between two LinkedIn reads."""
 
     http: httpx2.Client
@@ -301,7 +301,7 @@ class ScanRefused(Exception):
 
 class LastScan(BaseModel):
     started_at: datetime
-    finished_at: datetime | None  # none: running, or ApplAI stopped during it
+    finished_at: datetime | None  # none: running, or applAI stopped during it
     by_hand: bool
     new_offers: int
     errors: list[str]

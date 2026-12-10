@@ -1,4 +1,4 @@
-# ApplAI
+# applAI
 
 Claude agents that prepare my job applications, from the job offer to the filled-in form, while I decide at every gate and remain the only one who can send.
 
@@ -14,7 +14,7 @@ Claude agents that prepare my job applications, from the job offer to the filled
 
 Applying to a job is the same work every time: read the offer, decide if it fits, answer the same open questions in new words, adapt the CV, fill a form that is different on every site. An agent can do most of it. The two ways it goes wrong are also known: it writes things about you that are not true, and it sends something you have not read.
 
-ApplAI is built around those two risks. Agents write only from a numbered fact sheet, and code refuses a sentence that cites no fact. No agent has a tool that sends. The candidate decides at four gates, each decision is recorded, and a gate may pass on its own only after the numbers show the candidate has stopped correcting it.
+applAI is built around those two risks. Agents write only from a numbered fact sheet, and code refuses a sentence that cites no fact. No agent has a tool that sends. The candidate decides at four gates, each decision is recorded, and a gate may pass on its own only after the numbers show the candidate has stopped correcting it.
 
 I use it for my own job search. The public demo runs the same code on a fictional candidate.
 
@@ -59,11 +59,11 @@ flowchart LR
 | Filling | Sonnet, in Chrome | the filled form and a screenshot, with sending locked |
 | Review | Sonnet, fresh context | a list of problems in the filled form |
 | **Gate: form and final validation** | the candidate | fix fields, then validate |
-| Send | the candidate, or ApplAI on an authorization for that one application | the sent application, detected on the confirmation page |
+| Send | the candidate, or applAI on an authorization for that one application | the sent application, detected on the confirmation page |
 
 ### Watch
 
-The watch finds offers without being asked. It reads the job alerts of an Outlook.com mailbox through Microsoft Graph with read-only access, LinkedIn offers through the candidate's LinkedIn MCP server, the candidate's matches on Welcome to the Jungle, Google's job results (only from employers, ATS pages and trusted boards), and the Notion database of the workflow ApplAI replaces. Sites that refuse plain requests are read by the ApplAI extension in the candidate's own Chrome, with the session Chrome already has. An offer is identified by its official URL, so the same job found in two places is one offer. A company's Glassdoor rating is shown on its offers' cards.
+The watch finds offers without being asked. It reads the job alerts of an Outlook.com mailbox through Microsoft Graph with read-only access, LinkedIn offers through the candidate's LinkedIn MCP server, the candidate's matches on Welcome to the Jungle, Google's job results (only from employers, ATS pages and trusted boards), and the Notion database of the workflow applAI replaces. Sites that refuse plain requests are read by the applAI extension in the candidate's own Chrome, with the session Chrome already has. An offer is identified by its official URL, so the same job found in two places is one offer. A company's Glassdoor rating is shown on its offers' cards.
 
 ### Triage
 
@@ -89,12 +89,12 @@ The final screen shows every filled field in full, consent boxes included. One c
 
 ### Four ways to apply
 
-| Path | What the candidate does | What ApplAI does |
+| Path | What the candidate does | What applAI does |
 |---|---|---|
 | Standard | decides at each gate | prepares, fills, and sends after final validation |
 | Fast apply | authorizes the send in advance, on the offer, for that one application | passes its own gates while the application is clean, and stops at the first problem |
-| Copilot | opens an offer in Chrome, clicks « Remplir avec ApplAI », edits in the page and sends | fills the candidate's own tab and records each changed field as a correction |
-| By hand | applies outside ApplAI | generates the texts only |
+| Copilot | opens an offer in Chrome, clicks « Remplir avec applAI », edits in the page and sends | fills the candidate's own tab and records each changed field as a correction |
+| By hand | applies outside applAI | generates the texts only |
 
 "Clean" has a definition in code: no judge warning, no missing answer, every required field filled, every file attached, no problem found by Review ([ADR 0012](docs/adr/0012-fast-apply-is-an-advance-send-authorization.md)).
 
@@ -180,21 +180,21 @@ Open http://127.0.0.1:8000. The demo serves the fictional candidate of `demo/can
 
 ### With your own data
 
-ApplAI runs locally, for one candidate.
+applAI runs locally, for one candidate.
 
 1. Create a data directory outside the repository and point `APPLAI_DATA_DIR` at it. It holds `profile.yaml` (identity, targets, base answers, facts), the CVs, the base letters and `settings.yaml`. `demo/candidate/` shows a profile, a CV and a letter.
-2. Set `APPLAI_BACKUP_DIR` to a directory outside the data directory. ApplAI refuses to open the candidate's database without a place for its backups.
+2. Set `APPLAI_BACKUP_DIR` to a directory outside the data directory. applAI refuses to open the candidate's database without a place for its backups.
 3. Install the [Claude CLI](https://docs.claude.com/en/docs/claude-code) and sign in: the agents run through `claude -p` on your subscription ([ADR 0002](docs/adr/0002-agents-run-through-the-claude-cli.md)).
 4. Load the extension from `extension/` in Chrome (Developer mode, Load unpacked) and write its ID in `settings.yaml`. [docs/extension.md](docs/extension.md) has the steps.
 5. `uv run applai serve`, then open http://127.0.0.1:8000.
 
 | Command | What it does |
 |---|---|
-| `applai serve` | runs ApplAI |
+| `applai serve` | runs applAI |
 | `applai demo` | runs the public demo; `applai demo record` records the agent runs it lacks |
 | `applai mail login`, `applai mail read` | signs in to the mailbox of job alerts once, then records the offers of unread alerts |
 | `applai cv build` | renders the CV to a one-page PDF and checks it |
-| `applai sent` | keeps what was sent outside ApplAI |
+| `applai sent` | keeps what was sent outside applAI |
 | `python -m applai.bench triage` | runs a bench |
 | `python -m applai.backup` | makes a backup now |
 
@@ -205,8 +205,8 @@ ApplAI runs locally, for one candidate.
 | Backend | Python 3.12, FastAPI, SQLite with SQLAlchemy and Alembic. Every table carries a `user_id`. |
 | Frontend | React, TypeScript, Vite, Tailwind. UI in French, English as a setting. |
 | Agents | One interface, `run_agent(spec) -> result + usage`, with a `ClaudeCLI` backend today and a `ReplayBackend` for the demo. An Anthropic API backend is planned for multi-user. |
-| Tools | Each agent gets only its own tools, served by ApplAI's MCP server. |
-| Browser | The ApplAI Chrome extension in the candidate's own Chrome (reads pages, locks sending, detects the confirmation page), and Claude in Chrome for the agents that read and fill forms. |
+| Tools | Each agent gets only its own tools, served by applAI's MCP server. |
+| Browser | The applAI Chrome extension in the candidate's own Chrome (reads pages, locks sending, detects the confirmation page), and Claude in Chrome for the agents that read and fill forms. |
 | Data | Code here, the candidate's data in a private repository, read through `APPLAI_DATA_DIR`. |
 | Demo | The same app on recorded traces, deployed on Railway from the `Dockerfile` ([ADR 0007](docs/adr/0007-public-demo-replays-recorded-traces.md)). |
 
@@ -239,7 +239,7 @@ ApplAI runs locally, for one candidate.
 
 ## Built by agents, too
 
-I build ApplAI the way ApplAI works: agents do the work, a human decides. Of the 392 pull requests merged from 18 November to 9 December 2026, 248 were opened by agents in GitHub Actions ([ADR 0009](docs/adr/0009-agents-build-applai-from-issues.md)):
+I build applAI the way applAI works: agents do the work, a human decides. Of the 392 pull requests merged from 18 November to 9 December 2026, 248 were opened by agents in GitHub Actions ([ADR 0009](docs/adr/0009-agents-build-applai-from-issues.md)):
 
 - a **coder** builds a GitHub issue and opens the pull request; hard issues go to Opus, the rest to Sonnet;
 - a **reviewer** reads it with a fresh context, and a **fixer** repairs failing checks and review findings;
@@ -262,7 +262,7 @@ Each decision is one short record in [docs/adr/](docs/adr/), with the options th
 | [0005](docs/adr/0005-browser-layer-is-a-chrome-extension.md) | The browser layer is a Chrome extension |
 | [0007](docs/adr/0007-public-demo-replays-recorded-traces.md) | The public demo replays recorded traces |
 | [0008](docs/adr/0008-agents-only-write-facts-from-the-fact-sheet.md) | Agents only write facts from the fact sheet |
-| [0009](docs/adr/0009-agents-build-applai-from-issues.md) | Agents build ApplAI from issues |
+| [0009](docs/adr/0009-agents-build-applai-from-issues.md) | Agents build applAI from issues |
 | [0011](docs/adr/0011-an-agent-fills-through-claude-in-chrome.md) | An agent fills through Claude in Chrome, held to one tab by code |
 | [0012](docs/adr/0012-fast-apply-is-an-advance-send-authorization.md) | Fast apply is a send authorization given in advance |
 | [0013](docs/adr/0013-agents-read-and-fill-every-form.md) | Agents read and fill every form; the hand-written path is removed |
@@ -271,7 +271,7 @@ Each decision is one short record in [docs/adr/](docs/adr/), with the options th
 
 ## Limits and next steps
 
-- ApplAI runs on one machine for one candidate, on that candidate's Claude subscription. Subscription rate limits apply, so the bench stays small.
+- applAI runs on one machine for one candidate, on that candidate's Claude subscription. Subscription rate limits apply, so the bench stays small.
 - The Filling, Review and end-to-end rows of the bench are not measured yet.
 - The interface is written in French first.
 - Next, in order: interview preparation from the facts and the application, an onboarding that builds the fact sheet from a CV and an interview, rules proposed from the labels and applied only after a bench run with no regression, then multi-user.
@@ -289,7 +289,7 @@ uv sync
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
 ```
 
-ApplAI refuses to open the candidate's database without a place for its backups: set `APPLAI_BACKUP_DIR` to a directory outside `APPLAI_DATA_DIR`. A copy is made when the newest is over 24 hours old, with a zip of the data directory's `alerts/`, `applications/`, `cv/` and `logos/` beside it; the 14 latest are kept, and `python -m applai.backup` makes one now.
+applAI refuses to open the candidate's database without a place for its backups: set `APPLAI_BACKUP_DIR` to a directory outside `APPLAI_DATA_DIR`. A copy is made when the newest is over 24 hours old, with a zip of the data directory's `alerts/`, `applications/`, `cv/` and `logos/` beside it; the 14 latest are kept, and `python -m applai.backup` makes one now.
 
 `uv run applai demo` serves the public demo at http://127.0.0.1:8000: the fictional candidate of `demo/candidate`, agents replayed from their recordings, nothing sent, and a new database at each start. It needs no setting and no `claude`. `uv run --with pillow python tools/demo_gif.py` records the GIF above again.
 

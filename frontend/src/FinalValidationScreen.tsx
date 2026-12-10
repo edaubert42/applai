@@ -173,7 +173,7 @@ export default function FinalValidationScreen({
             <p role="alert" className="text-sm text-minus">{t("validation.cv_warning", { warning: serverMessage(review.cv_warning, lookup) })}</p>
           )}
 
-          {/* Sent outside ApplAI: no review nor fields to show. */}
+          {/* Sent outside applAI: no review nor fields to show. */}
           {(review.problems !== null || review.state !== "sent") && (
           <section aria-labelledby="validation-problems" className="space-y-3">
             <h3 id="validation-problems" className="text-lg font-semibold">{t("validation.problems.title")}</h3>
