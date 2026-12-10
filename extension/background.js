@@ -133,6 +133,33 @@ export async function readGlassdoor(fetch = globalThis.fetch, browser = globalTh
   }
 }
 
+// During a scan, applAI gives the Google site: search on an ATS it wants read (applai.watch.ats_search);
+// its first page is read in an inactive tab, with the candidate's session, and its HTML posted (no
+// HTML: the tab did not load). applAI answers the next search, or none: once a page was blocked, or
+// enough were read in this scan. 5 to 10 s pass between two searches; MAX_SEARCHES only bounds this round.
+const MAX_SEARCHES = 15;
+export async function readAtsSearch(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
+  let asked;
+  try {
+    const answer = await applaiFetch(fetch, browser, "/api/browser/ats-search");
+    if (!answer.ok) return;
+    asked = await answer.json();
+  } catch {
+    return; // applAI is not running
+  }
+  for (let read = 0; read < MAX_SEARCHES && asked?.query && onHosts(asked.url, ["https://*.www.google.com/*"]); read++) {
+    if (read) await wait(5000 + Math.random() * 5000);
+    let html;
+    try {
+      html = await inTab(asked.url, browser, wait, (tab) => htmlOf(tab, browser, wait));
+    } catch {
+      html = undefined;
+    }
+    const posted = await send(fetch, browser, "/api/browser/ats-search", { query: asked.query, html });
+    asked = posted?.ok ? await posted.json().catch(() => null) : null;
+  }
+}
+
 // Only a page it fetches, never a tab: these offer pages are not forms.
 function onApplyHost(url) {
   try {
@@ -762,7 +789,8 @@ if (globalThis.chrome?.alarms) {
     }
   };
   // Flush pending copilot sends before syncing locks so a delivered send unlocks its tab in the same round.
-  const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs];
+  // The ATS searches come last: this round's locks and sends never wait behind their pauses.
+  const ALL = [saveEdits, readPages, readMatches, readGlassdoor, readApplyPages, flushCopilotSends, syncLocks, sendForms, reportTabs, readAtsSearch];
   chrome.alarms.onAlarm.addListener((alarm) => alarm.name === READ && round(ALL));
   // The wake and the reload of applAI's page (wake.js): only a message with that type and nothing else,
   // from a page at applAI's own origin. The wake asks for the send lock's tabs, which starts the

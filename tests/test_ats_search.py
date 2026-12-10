@@ -46,15 +46,20 @@ CAPTCHA = (
     "<html><body><form id='captcha-form'><p>Nos systèmes ont détecté un trafic exceptionnel "
     "sur votre réseau informatique.</p></form></body></html>"
 )
-CONSENT = "<html><body><h1>Avant d’accéder à Google</h1><button>Tout accepter</button></body></html>"
+CONSENT = (
+    "<html><body><h1>Avant d\N{RIGHT SINGLE QUOTATION MARK}accéder à Google</h1>"
+    "<button>Tout accepter</button></body></html>"
+)
 NO_LIST = "<html><body><p>Une erreur est survenue.</p></body></html>"
 
 
 def _result(href: str, title: str) -> str:
     """One organic result as Google lays it out: a link holding the page's title in an h3."""
-    return (f'<div class="g"><div><a jsname="UWckNb" href="{href}"><br><h3 class="LC20lb">'
-            f"{title}</h3><div><cite>{urlsplit(href).hostname}</cite></div></a></div>"
-            "<div><span>Lyon · CDI · Rejoignez une équipe de 12 personnes.</span></div></div>")  # fmt: skip
+    return (
+        f'<div class="g"><div><a jsname="UWckNb" href="{href}"><br><h3 class="LC20lb">'
+        f"{title}</h3><div><cite>{urlsplit(href).hostname}</cite></div></a></div>"
+        "<div><span>Lyon · CDI · Rejoignez une équipe de 12 personnes.</span></div></div>"
+    )
 
 
 def _results(*results: tuple[str, str], extra: str = "") -> str:
@@ -162,12 +167,28 @@ def _seed(data_dir: Path, *offers: Offer) -> None:
     engine.dispose()
 
 
+def _seed_known(data_dir: Path) -> None:
+    """The offers two results of PAGE_OF_RESULTS repeat: by URL, and from a LinkedIn alert."""
+    _seed(
+        data_dir,
+        Offer(user_id=1, url=KNOWN_URL, title="Data engineer", company="Cèdre", state="triaged"),
+        Offer(user_id=1, url="https://www.linkedin.com/jobs/view/4100000002", company="DUNE",
+              title="Analytics engineer (H/F)", source="alert_linkedin", state="triaged"),
+    )  # fmt: skip
+
+
 def _offers(data_dir: Path) -> list[Offer]:
     engine = open_database(data_dir)
     with Session(engine) as session:
         offers = list(session.scalars(select(Offer).where(Offer.url != HELD).order_by(Offer.id)))
     engine.dispose()
     return offers
+
+
+def _found(data_dir: Path) -> list[tuple[str, str, str]]:
+    """The offers the searches added: URL, title and company, sorted."""
+    found = (o for o in _offers(data_dir) if o.source == "search_ats")
+    return sorted((o.url, o.title, o.company) for o in found)
 
 
 def _searches_read(data_dir: Path) -> list[str]:
@@ -230,8 +251,10 @@ def _errors(client: TestClient) -> list[str]:
 
 
 def test_queries_stay_within_googles_limits_cover_every_role_once_per_host(data_dir: Path):
-    built = queries(load_profile(data_dir))
+    profile = load_profile(data_dir)
+    built = queries(profile)
 
+    assert "search_places" not in profile.targets.model_dump()  # what the agents are sent
     assert all(is_ats_host(host) for host in HOSTS) and len(HOSTS) == 13
     assert all(_words(query) <= 32 and len(query) <= 2048 for query in built)
     places = '(Lyon OR Villeurbanne OR "Saint-Étienne")'
@@ -275,19 +298,13 @@ def test_a_scan_reads_15_searches_then_none_and_the_next_within_a_day_only_the_o
 def test_a_results_page_adds_one_offer_per_ats_offer_link_with_its_title_and_company(
     running: TestClient, data_dir: Path
 ):
-    _seed(
-        data_dir,
-        Offer(user_id=1, url=KNOWN_URL, title="Data engineer", company="Cèdre", state="triaged"),
-        Offer(user_id=1, url="https://www.linkedin.com/jobs/view/4100000002", company="DUNE",
-              title="Analytics engineer (H/F)", source="alert_linkedin", state="triaged"),
-    )  # fmt: skip
+    _seed_known(data_dir)
 
     _post(running, str(_ask(running)), PAGE_OF_RESULTS)
 
-    added = [o for o in _offers(data_dir) if o.source == "search_ats"]
-    assert {(o.url, o.title, o.company) for o in added} == FOUND
-    assert len(added) == len(FOUND)
+    assert _found(data_dir) == sorted(FOUND)
     assert len(_offers(data_dir)) == len(FOUND) + 2
+    added = [o for o in _offers(data_dir) if o.source == "search_ats"]
     assert {o.state for o in added} <= {"described", "triaged"}  # read as any new offer
     assert _errors(running) == []
 
@@ -301,25 +318,27 @@ def test_a_blocked_page_is_recorded_stops_the_scan_and_its_search_is_read_at_the
     data_dir: Path,
     html: str | None,
 ):
+    _seed_known(data_dir)
     asked = str(_ask(running))
 
     assert _post(running, asked, html) is None
     assert _ask(running) is None  # the rest of the scan reads nothing
     assert "ats_search_blocked" in _errors(running)
-    assert _offers(data_dir) == []
+    assert _found(data_dir) == []
     assert _searches_read(data_dir) == []  # still due
 
     _next_scan(app, running, network, now, hours=1)
     assert _ask(running) == asked
     _post(running, asked, PAGE_OF_RESULTS)
     _post(running, asked, PAGE_OF_RESULTS)  # a retry with the same page
-    assert len(_offers(data_dir)) == len(FOUND)
+    assert _found(data_dir) == sorted(FOUND)
     assert _searches_read(data_dir) == [asked]
 
 
 def test_two_overlapping_posts_of_one_page_add_each_offer_once_and_read_the_search_once(
     running: TestClient, data_dir: Path
 ):
+    _seed_known(data_dir)
     asked = str(_ask(running))
     start = threading.Barrier(2)
     answers: list[int] = []
@@ -337,5 +356,6 @@ def test_two_overlapping_posts_of_one_page_add_each_offer_once_and_read_the_sear
         thread.join(30)
 
     assert answers == [200, 200]
-    assert sorted((o.url, o.title, o.company) for o in _offers(data_dir)) == sorted(FOUND)
+    assert _found(data_dir) == sorted(FOUND)
+    assert len(_offers(data_dir)) == len(FOUND) + 2
     assert _searches_read(data_dir) == [asked]

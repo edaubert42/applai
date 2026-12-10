@@ -105,9 +105,13 @@ def read_matches(html: str) -> MatchesPage:
 
 
 def add_matches(
-    session: Session, matches: list[Match], now: datetime, user_id: int = LOCAL_USER_ID
+    session: Session,
+    matches: list[Match],
+    now: datetime,
+    user_id: int = LOCAL_USER_ID,
+    source: str = SOURCE,
 ) -> list[int]:
-    """Record as new offers the matches not known yet; their ids. Does not commit."""
+    """Record as new offers the matches not known yet, from source; their ids. Does not commit."""
     known = known_offers(session, user_id)
     added: list[Offer] = []
     for match in matches:
@@ -117,7 +121,7 @@ def add_matches(
         known |= {match.url, identity} - {None}
         added.append(Offer(user_id=user_id, url=match.url, title=match.title,
                            company=match.company, location=match.location,
-                           contract=match.contract, source=SOURCE, received_at=now))  # fmt: skip
+                           contract=match.contract, source=source, received_at=now))  # fmt: skip
     session.add_all(added)
     session.flush()
     return [offer.id for offer in added]

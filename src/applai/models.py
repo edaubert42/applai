@@ -152,6 +152,19 @@ class CompanyRating(Base):
     due_at: Mapped[datetime]
 
 
+class AtsSearch(Base):
+    """A Google site: search on an ATS host, and when the extension last read it
+    (applai.watch.ats_search). A search not read yet has no row."""
+
+    __tablename__ = "ats_searches"
+    __table_args__ = (UniqueConstraint("user_id", "query"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    query: Mapped[str]
+    read_at: Mapped[datetime]
+
+
 class LinkedInRead(Base):
     """One call to get_job_details on the candidate's LinkedIn MCP server (applai.watch.linkedin).
 

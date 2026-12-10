@@ -64,6 +64,11 @@ to read, POST /glassdoor takes its search page's HTML (none: the tab did not loa
 the next; a page that is not the results is recorded on the last scan, and the scan reads no
 more.
 
+Offers posted only on an ATS (applai.watch.ats_search): while a scan runs, GET /ats-search gives
+the next Google site: search to read, POST /ats-search takes its results page's HTML (none: the
+tab did not load), adds each ATS offer not known yet, and answers the next; a blocked page is
+recorded on the last scan, which reads no more searches.
+
 Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
 post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is in no such group:
@@ -108,7 +113,7 @@ from applai.texts.capture import (
     landed,
     linkedin_apply_url,
 )
-from applai.watch import details, glassdoor, notion, wttj
+from applai.watch import ats_search, details, glassdoor, notion, wttj
 from applai.watch.details import (
     MAX_PAGE_FAILURES,
     PageError,
@@ -529,6 +534,71 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorToRead:
         if not readable:
             _last_scan_errors(session, [glassdoor.UNREADABLE])
     return _glassdoor_next(request)
+
+
+class AtsSearchToRead(BaseModel):
+    query: str | None  # none: the extension reads nothing more
+    url: str | None  # its Google search
+
+
+class AtsSearchSent(BaseModel):
+    query: str = Field(min_length=1, max_length=ats_search.MAX_CHARS)
+    html: str | None = None  # none: the tab did not load
+
+
+def _ats_search_next(request: Request) -> AtsSearchToRead:
+    """The next search to read, while a scan runs: none once the scan was blocked, or read as
+    many as it may (applai.watch.ats_search)."""
+    state = request.app.state
+    scanner: Scanner | None = state.scanner
+    try:
+        profile = load_profile(state.data_dir)
+    except ProfileError:  # nothing is read unscreened (applai.watch.scan)
+        return AtsSearchToRead(query=None, url=None)
+    with Session(state.engine) as session:
+        scan = session.scalar(
+            select(Scan)
+            .where(Scan.user_id == LOCAL_USER_ID)
+            .order_by(Scan.started_at.desc(), Scan.id.desc())
+            .limit(1)
+        )
+        running = state.watch is not None and scanner is not None and scanner.status().running
+        query = None
+        if running and scan is not None and ats_search.BLOCKED not in scan.errors:
+            now = utc(state.clock())
+            query = ats_search.next_query(session, profile, now, scan.started_at, LOCAL_USER_ID)
+    return AtsSearchToRead(query=query, url=query and ats_search.search_url(query))
+
+
+@router.get("/ats-search")
+def ats_search_asked(request: Request) -> AtsSearchToRead:
+    """The Google site: search the extension reads next (applai.watch.ats_search)."""
+    return _ats_search_next(request)
+
+
+@router.post("/ats-search")
+def ats_search_sent(
+    body: AtsSearchSent, request: Request, later: BackgroundTasks
+) -> AtsSearchToRead:
+    """Make each ATS offer of a results page not known yet a new offer, screened, read and triaged
+    in the background as the scan does, and keep the search read; a page that is not the results
+    is recorded on the last scan, whose other searches then wait. Answers the next search."""
+    state = request.app.state
+    watch: Watch | None = state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    found = ats_search.read_results(body.html) if body.html is not None else None
+    added: list[int] = []
+    now = utc(state.clock())
+    # Serialised: two posts of one page read the known offers in turn, and add each once.
+    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
+        if found is None:
+            _last_scan_errors(session, [ats_search.BLOCKED])
+        else:
+            added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
+            ats_search.record(session, LOCAL_USER_ID, body.query, now)
+    later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
+    return _ats_search_next(request)
 
 
 class ApplyPageToRead(BaseModel):

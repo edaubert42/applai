@@ -112,6 +112,9 @@ class Targets(_Section):
     salary: Salary
     # With fixed_term in contracts: a shorter CDD is screened out after Triage.
     fixed_term_min_months: Annotated[int, Field(ge=1)] | None = None
+    # The places of the Google site: searches on ATS hosts (applai.watch.ats_search); none: none.
+    # Watch settings, not targets an agent weighs: never in a dump sent to one.
+    search_places: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CvSources(_Section):
