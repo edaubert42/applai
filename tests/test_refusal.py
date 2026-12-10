@@ -113,7 +113,9 @@ def test_refusing_an_application_that_is_not_sent_is_a_409_that_changes_nothing(
     before = len(notion.requests)
 
     assert _refuse(client, app_id) == 409
-    if state != "refused":
+    if state == "refused":  # refused -> sent is the undo, never a send recorded again
+        assert client.post(f"/api/applications/{app_id}/sent-outside").status_code == 409
+    else:
         assert _undo(client, app_id) == 409
 
     assert _state(engine, app_id) == state and _changes(engine, app_id) == []
