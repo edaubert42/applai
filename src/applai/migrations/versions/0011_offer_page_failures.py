@@ -1,4 +1,4 @@
-"""Offers count the pages the ApplAI extension could not read, and keep when the last failed.
+"""Offers count the pages the applAI extension could not read, and keep when the last failed.
 
 Revision ID: 0011
 Revises: 0010

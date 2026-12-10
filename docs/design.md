@@ -28,7 +28,7 @@ The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on e
 
 ## Layout
 
-- **Header** on `surface`: the ApplAI mark (an A in a `primary` rounded square) and its name; in the middle, the pill navigation on a `raised` track, the current page's pill in `primary`.
+- **Header** on `surface`: the applAI mark (an A in a `primary` rounded square) and its name; in the middle, the pill navigation on a `raised` track, the current page's pill in `primary`.
 - **Réglages**, one column of 860 px: an Apparence block (a sun for Jour, a moon for Nuit) and a separate Langue block, each a pill pair with the current one in `primary`; then, per category, one block per service, like those two: its logo (40 px), its name (under it, on one line, an agent's model and, when not green, what to do), and on the right its state as a coloured light with a halo, the words as its accessible name and tooltip.
 - **Pages**: Offres / Offers, Candidatures / Applications, Insights, Réglages / Settings. Each has its title.
 - **Insights**, one column of 860 px: the section Autonomie, one `surface` block per level (offer, answers, form, full application): its name, a bar of its correction rate on `raised` with a mark at the threshold, « 8 % · 24 vérifiées » in `muted`, and a pill « Autonome » (`plus`), « Tu vérifies » (`unknown`) or « Pas encore assez » (`muted` on `raised`).

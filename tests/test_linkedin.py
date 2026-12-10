@@ -249,7 +249,7 @@ def test_an_offer_that_left_new_while_the_run_waited_is_not_read(
     first, second = _offer(engine, "4000000001"), _offer(engine, "4000000002")
     clock = Clock()
 
-    def screen_out_second() -> None:  # the rest of ApplAI writes while the run waits
+    def screen_out_second() -> None:  # the rest of applAI writes while the run waits
         with Session(engine) as session:
             move(session, session.get_one(Offer, second), OfferState.SCREENED_OUT, Actor.WATCH)
             session.commit()
@@ -271,7 +271,7 @@ def test_an_offer_moved_during_its_own_call_keeps_its_state_and_the_run_goes_on(
     call = LinkedInServer.call_tool
 
     def call_while_screened_out(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
-        if arguments["job_id"] == "4000000001":  # the rest of ApplAI writes during the call
+        if arguments["job_id"] == "4000000001":  # the rest of applAI writes during the call
             with Session(engine) as session:
                 move(session, session.get_one(Offer, first), OfferState.SCREENED_OUT, Actor.WATCH)
                 session.commit()

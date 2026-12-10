@@ -1,4 +1,4 @@
-"""JobTeaser's pages, read by the ApplAI extension in the candidate's Chrome: the real app."""
+"""JobTeaser's pages, read by the applAI extension in the candidate's Chrome: the real app."""
 
 import json
 import threading
@@ -62,7 +62,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def asked() -> list[str]:
-    """The URLs ApplAI asks the network for; every one answers PAGE."""
+    """The URLs applAI asks the network for; every one answers PAGE."""
     return []
 
 

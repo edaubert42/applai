@@ -4,7 +4,7 @@
 // in a closed shadow root: it catches no click, and neither form reader (forms.js), the text
 // reader nor submit (send.js) can see it. The label is first, as Chrome passes the args alone.
 // Tested: frontend/src/extension-forms.test.ts.
-export function showOverlay(text = "ApplAI is using this tab", root = document) {
+export function showOverlay(text = "applAI is using this tab", root = document) {
   const ID = "applai-overlay";
   const GREEN = "#1e8e3e"; // the green of Chrome's tab groups
   root.getElementById(ID)?.remove(); // a second call replaces the first: never two frames

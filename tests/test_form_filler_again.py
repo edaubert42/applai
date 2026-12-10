@@ -67,7 +67,7 @@ def _filled_in_chrome(engine: Engine, data_dir: Path, state: str, read: bool = T
 
 
 class Relocking:
-    """The agent opens a new tab; through ApplAI's routes the hook posts it and the extension
+    """The agent opens a new tab; through applAI's routes the hook posts it and the extension
     reports it locked, but not in the first unlocked runs; the agent asks whether it may act
     there, then takes its screenshots."""
 
@@ -101,7 +101,7 @@ def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_
 ):
     application_id = _filled_in_chrome(engine, tmp_path, state)
 
-    with _client(tmp_path, Chrome(), None) as client:  # without ApplAI's address: no run
+    with _client(tmp_path, Chrome(), None) as client:  # without applAI's address: no run
         asked = _again(client, application_id)
         served = _fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()

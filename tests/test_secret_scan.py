@@ -30,7 +30,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "config", "user.email", "ada@example.org")
     _git(tmp_path, "config", "user.name", "Ada Martin")
-    (tmp_path / "README.md").write_text("ApplAI\n")
+    (tmp_path / "README.md").write_text("applAI\n")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-q", "-m", "start")
     _git(tmp_path, "checkout", "-q", "-b", "work")
@@ -57,7 +57,7 @@ def test_a_secret_added_then_removed_within_the_pr_passes(repo: Path):
 def test_a_secret_in_the_net_diff_fails_naming_rule_and_file_not_value(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ):
-    _commit(repo, {"README.md": "ApplAI\n\nSee src/client.py.\n"})
+    _commit(repo, {"README.md": "applAI\n\nSee src/client.py.\n"})
     _commit(repo, {"src/client.py": f'import os\n\nGITHUB_PAT = "{FAKE_PAT}"\n'})
     assert secret_scan.main(["pr", "main"]) == 1
     captured = capsys.readouterr()

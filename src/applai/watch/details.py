@@ -1,6 +1,6 @@
 """The full text and the logo of each offer the first screening kept, read from its page.
 
-describe_offers() reads the page of each offer ApplAI found that is still new: its JobPosting
+describe_offers() reads the page of each offer applAI found that is still new: its JobPosting
 JSON-LD when it has one, else its main text. The description always comes from the page: its
 main text when that holds the JSON-LD's description and more (a posting often stops before the
 profile and the key facts), else the JSON-LD's. The rest only fills what the offer lacks, since
@@ -11,7 +11,7 @@ that fails records its error on the offer, which stays new and is read again on 
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
 LinkedIn offers are left new: their reader is another one, through the candidate's LinkedIn MCP
-server. So are those of EXTENSION_SITES, whose pages the ApplAI extension reads in the
+server. So are those of EXTENSION_SITES, whose pages the applAI extension reads in the
 candidate's Chrome.
 
 The logo is the posting's, else the page's og:image, else the site's icon, downloaded once per
@@ -46,7 +46,7 @@ from applai.text import fold, slugify
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
-USER_AGENT = f"ApplAI/{version('applai')}"
+USER_AGENT = f"applAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
 EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr")
@@ -119,7 +119,7 @@ def describe_offers(
     http: httpx2.Client | None = None,
     user_id: int = LOCAL_USER_ID,
 ) -> Describing:
-    """Describe every new offer ApplAI found, except LinkedIn's; commits after each one."""
+    """Describe every new offer applAI found, except LinkedIn's; commits after each one."""
     describing = Describing()
     offers = session.scalars(
         select(Offer)
@@ -164,7 +164,7 @@ def on_board(url: str) -> bool:
 
 
 def read_by_extension(url: str) -> bool:
-    """Whether an offer's page is read by the ApplAI extension, not over HTTP (form.browser)."""
+    """Whether an offer's page is read by the applAI extension, not over HTTP (form.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
     return any(host == site or host.endswith(f".{site}") for site in EXTENSION_SITES)
 

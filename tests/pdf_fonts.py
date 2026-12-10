@@ -1,4 +1,4 @@
-"""The fonts a PDF embeds, to check that a CV or a letter is set in the font ApplAI ships."""
+"""The fonts a PDF embeds, to check that a CV or a letter is set in the font applAI ships."""
 
 import re
 

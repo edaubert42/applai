@@ -53,7 +53,7 @@ def _earlier(
     applai_state: str | None = None,
     day: int = 1,
 ) -> int:
-    """An offer the old workflow handled (a Notion status), or an ApplAI application."""
+    """An offer the old workflow handled (a Notion status), or an applAI application."""
     with Session(engine) as session, session.begin():
         offer = Offer(
             user_id=1,

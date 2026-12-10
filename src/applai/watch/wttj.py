@@ -1,6 +1,6 @@
 """The candidate's matches on Welcome to the Jungle, which replaced its job alerts.
 
-The matches page shows only when signed in, 10 cards a page. During a scan the ApplAI extension
+The matches page shows only when signed in, 10 cards a page. During a scan the applAI extension
 reads it in an inactive tab of the candidate's Chrome, page after page (applai.form.browser); each
 card not known yet (same URL, or applai.watch.mail.same_offer) becomes a new offer with source
 alert_wttj. Its classes are hashed: a card is read by data-testid only.

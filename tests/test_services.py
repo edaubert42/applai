@@ -265,7 +265,7 @@ def test_drafting_refused_for_its_citations_is_not_told_to_check_the_claude_logi
 
 
 def test_a_running_or_interrupted_run_leaves_its_agent_green(data_dir: Path):
-    """Neither says anything of Claude's health: a stopped ApplAI is not a failed login."""
+    """Neither says anything of Claude's health: a stopped applAI is not a failed login."""
     engine = open_database(data_dir)
     with Session(engine) as s:
         offer = _offer("drafted-2", "alert_wttj", OfferState.ACCEPTED)

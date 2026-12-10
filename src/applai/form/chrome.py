@@ -1,11 +1,11 @@
 """Claude in Chrome for the agents that act on a form in the candidate's Chrome (ADR 0011).
 
-hook_settings writes, in a directory of one agent run, the file ApplAI passes to
+hook_settings writes, in a directory of one agent run, the file applAI passes to
 `claude -p --chrome --settings`: it runs the hook applai.form.chrome_hook before every Claude in
 Chrome call and after each that lists the tab group or may take a screenshot, with that run's
 state file, written anew. The agent may navigate only to its form's host and, for a LinkedIn or
 JobTeaser offer or a form without URL (its « Postuler » opens it in the page), to its offer
-page's host, where its « Postuler » is. The hook tells ApplAI, at
+page's host, where its « Postuler » is. The hook tells applAI, at
 the address given by the caller, the tab the agent opens for its application, which the
 extension locks against sending (applai.form.browser). It lets the agent upload only the files the
 run was given, copied into WORKDIR / UPLOADS in its directory (a filling agent's CV and letter;

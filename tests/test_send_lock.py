@@ -1,4 +1,4 @@
-"""The send lock on a filling agent's tab (ADR 0011): ApplAI tracks each agent's tab and whether
+"""The send lock on a filling agent's tab (ADR 0011): applAI tracks each agent's tab and whether
 the extension locked it, records lock failures, and lifts the lock at final validation."""
 
 from collections.abc import Iterator
@@ -90,7 +90,7 @@ def test_final_validation_lifts_the_lock_and_the_send_authorization_is_served_to
     assert _lock(client, app_id) == 204
     assert _lock(client, app_id, then="/set") == 204
 
-    done = client.post(  # from ApplAI's own page
+    done = client.post(  # from applAI's own page
         f"/api/applications/{app_id}/validate-and-authorize",
         json={"state": "reviewed"},
         headers={"Origin": "http://127.0.0.1"},

@@ -2,7 +2,7 @@
 
 AgentRunner.run_agent() calls record_run() when it is given the database and the offer
 the agent works on, as the run starts (outcome running), then finish_run() as it ends;
-trace(database, offer_id) reads them back. A run still running when ApplAI stopped is
+trace(database, offer_id) reads them back. A run still running when applAI stopped is
 marked interrupted at the next start by interrupt_runs().
 """
 
@@ -19,7 +19,7 @@ from applai.orchestrator import ApplicationState
 OK = "ok"
 UNEXPECTED = "unexpected"  # a failure that is not an AgentError
 RUNNING = "running"  # the run has not ended yet
-INTERRUPTED = "interrupted"  # ApplAI stopped before the run ended
+INTERRUPTED = "interrupted"  # applAI stopped before the run ended
 
 
 def utc_now() -> datetime:

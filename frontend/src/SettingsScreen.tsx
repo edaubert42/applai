@@ -18,7 +18,7 @@ const SECTION_CATEGORIES: Partial<Record<Section, Category[]>> = {
 
 const isExtension = (service: Service) => service.id === "extension";
 
-/** The rows of a category; the extension's, which the API keeps in `sites`, come last in ApplAI instead. */
+/** The rows of a category; the extension's, which the API keeps in `sites`, come last in applAI instead. */
 function rowsOf(services: Services, category: Category): { service: Service; category: Category }[] {
   const own = services[category].filter((service) => category !== "sites" || !isExtension(service));
   const extension = category === "applai" ? services.sites.filter(isExtension) : [];
@@ -29,7 +29,7 @@ function rowsOf(services: Services, category: Category): { service: Service; cat
  * The Réglages page: a sidebar of five sections, of which only the one clicked is shown (it opens on Général, the choice
  * is the component's state). Général: the theme and the language, each in its own block, and the CV block.
  * Rédaction: the candidate's writing rules (listed newest first, editable and deletable, general ones added here).
- * Sources, Agents and ApplAI: every service in its own block, by category, its state as a light, as /api/services computes it.
+ * Sources, Agents and applAI: every service in its own block, by category, its state as a light, as /api/services computes it.
  * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends;
  * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only.
  * (settings.tsx is the theme and language context, not this page.)

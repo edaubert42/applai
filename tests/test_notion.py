@@ -284,7 +284,7 @@ def test_a_row_whose_url_is_known_updates_that_offer_instead_of_creating_a_secon
     engine: Engine, notion: FakeNotion
 ):
     with Session(engine) as session:
-        # Found by ApplAI's own watch: Notion never takes it over.
+        # Found by applAI's own watch: Notion never takes it over.
         session.add(Offer(user_id=1, url=DATA_ENGINEER, title="Data eng.", company="Brindille"))
         session.commit()
     _sync(engine, notion)
@@ -299,7 +299,7 @@ def test_a_row_whose_url_is_known_updates_that_offer_instead_of_creating_a_secon
     }
     assert report.created == 0 and report.updated == 1
     assert report.errors == (
-        "row 1: an offer ApplAI found itself; only its title and company follow Notion",
+        "row 1: an offer applAI found itself; only its title and company follow Notion",
     )
 
 

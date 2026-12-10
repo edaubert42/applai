@@ -15,7 +15,7 @@ function open(rows: Row[]): Row[] {
 }
 
 /**
- * The « Générer » tab: a CV made without an offer, the by-hand applications (ApplAI generates their
+ * The « Générer » tab: a CV made without an offer, the by-hand applications (applAI generates their
  * texts, the candidate applies themselves) with the field that adds one by its URL, and the page of
  * the one opened.
  */

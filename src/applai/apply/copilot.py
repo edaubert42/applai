@@ -6,7 +6,7 @@ origin, path and query), else by its company and title (applai.watch.mail.same_o
 page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it, origin
 manual, read from the tab's page (a page with no company is refused: duplicates and the quota
 need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
-offer already sent, by ApplAI or in the old workflow's Notion (applied_statuses), naming it, and
+offer already sent, by applAI or in the old workflow's Notion (applied_statuses), naming it, and
 a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
 (applai.offers.quota): a full quota is refused. The click then accepts the offer as the candidate's
 decision, a label at the offer level, with no triage; an application already in progress is
@@ -55,10 +55,10 @@ from applai.watch import mail
 from applai.watch.details import Details, PageError, describe_offer, read_page
 from applai.watch.notion import same_offer
 
-NO_OFFER = "Ouvre la page d'une offre : ApplAI ne trouve ni offre ni entreprise dans celle-ci."
-UNREADABLE = "ApplAI n'a pas pu lire l'offre dans la page."
-NO_APPLICATION = "ApplAI n'a pas de candidature pour cette offre."
-TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec ApplAI »."
+NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
+UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."
+NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
+TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI »."
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
 # Held by a click from its read of the known offers to its commit (applai.app): two clicks on
@@ -508,7 +508,7 @@ def _taken(
     applied_statuses: Collection[str],
 ) -> Application | None:
     """The application a click takes over, if any. Raises Duplicate when the offer was already
-    sent, by ApplAI or in Notion, and Refused when its application was dropped."""
+    sent, by applAI or in Notion, and Refused when its application was dropped."""
     for known in same:
         application = applications.get(known.id)
         if application is not None and application.state in SENT_STATES:

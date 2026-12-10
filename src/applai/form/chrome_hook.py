@@ -1,6 +1,6 @@
 """The Claude Code hook that holds a filling agent to its one tab and its form's site (ADR 0011).
 
-ApplAI passes it to every `claude -p --chrome` through a settings file (applai.form.chrome). It runs
+applAI passes it to every `claude -p --chrome` through a settings file (applai.form.chrome). It runs
 as `python -I -m form.chrome_hook <state file>` before each Claude in Chrome call (PreToolUse)
 and after each that lists the tab group or may take a screenshot (PostToolUse). It imports only
 the standard library, so it starts fast.
@@ -20,16 +20,16 @@ not told apart, so the agent's tab stays unknown and every call on a tab is refu
 computer screenshot in the agent's tab, the PNG or JPEG of its answer is written next to the
 state file as screenshot-0001.jpeg, then 0002, and so on: the last one has the highest number.
 
-The send lock (ADR 0011): once its agent's tab is known, the hook posts it to ApplAI for the
-application, where the extension finds it and locks it against sending. Until ApplAI has it,
-every call is refused, and the post tried again on the next one. Then each call asks ApplAI: a
+The send lock (ADR 0011): once its agent's tab is known, the hook posts it to applAI for the
+application, where the extension finds it and locks it against sending. Until applAI has it,
+every call is refused, and the post tried again on the next one. Then each call asks applAI: a
 call on the tab other than navigate waits up to lock_within_s for the extension to report the
 lock set, then is refused (« wait »); a lock that failed stops the agent ({"continue": false});
 past final validation, every call is refused.
 
 A refusal exits 2 with its reason on stderr, which Claude Code shows to the agent instead of
-running the call. Anything unreadable (the call, the state file, ApplAI's answer) refuses too,
-and a refused call changes nothing but the record that ApplAI has the tab. The state file is
+running the call. Anything unreadable (the call, the state file, applAI's answer) refuses too,
+and a refused call changes nothing but the record that applAI has the tab. The state file is
 locked while a hook runs, as hooks may run at once.
 """
 
@@ -49,9 +49,9 @@ PREFIX = "mcp__claude-in-chrome__"
 BLANK_URLS = {"about:blank", "chrome://newtab/"}  # as Claude Code itself tells a blank tab
 REFUSED = 2
 LOCK_WITHIN_S = 30  # the extension asks for locks as the tab loads, and once a minute
-APPLAI_WITHIN_S = 5  # one request to ApplAI
+APPLAI_WITHIN_S = 5  # one request to applAI
 _UNLOCKED_CALLS = ("navigate", "tabs_context_mcp", "tabs_close_mcp")  # nothing clicked or typed
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # ApplAI is local
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # applAI is local
 
 
 class Refused(Exception):
@@ -82,8 +82,8 @@ def new_state(
         "tab": copilot_tab_id,
         "copilot": copilot, "tab_listed": False, "group_tab": None, "group_posted": False,
         "application_id": application_id,
-        "applai": applai,  # ApplAI's address
-        "posted": False,  # ApplAI has the agent's tab
+        "applai": applai,  # applAI's address
+        "posted": False,  # applAI has the agent's tab
         "lock_within_s": LOCK_WITHIN_S,
     }  # fmt: skip
 
@@ -118,7 +118,7 @@ def check(state: dict[str, Any], name: str, tool_input: dict[str, Any]) -> None:
 
 
 def _applai(state: dict[str, Any], path: str = "", body: object = None) -> Any:
-    """ApplAI's answer about the application's lock, None for an empty one; raises on a failure."""
+    """applAI's answer about the application's lock, None for an empty one; raises on a failure."""
     url = f"{state['applai']}/api/browser/locks/{int(state['application_id'])}{path}"
     data = None if body is None else json.dumps(body).encode()
     headers = {"Content-Type": "application/json"}
@@ -156,11 +156,11 @@ def _ensure_posted(state: dict[str, Any]) -> None:
                 status = cast(dict[str, Any], _applai(state))["status"]
         if status == "failed":
             raise Stopped(f"Your tab {state['tab']} could not be locked: stop now.") from None
-        raise Refused("ApplAI could not be told your tab yet: try again in a moment.") from None
+        raise Refused("applAI could not be told your tab yet: try again in a moment.") from None
 
 
 def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> None:
-    """Let a call through once ApplAI reports the tab locked (or for non-clicking calls) and
+    """Let a call through once applAI reports the tab locked (or for non-clicking calls) and
     below final validation; runs outside the state lock so parallel calls do not queue."""
     tab = state["tab"]
     deadline = time.monotonic() + float(state["lock_within_s"])
@@ -169,7 +169,7 @@ def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> 
             lock = cast(dict[str, Any], _applai(state))
             status, locked = lock["status"], lock["tab_id"] == tab
         except Exception:
-            raise Refused("ApplAI could not say whether your tab is locked: refused.") from None
+            raise Refused("applAI could not say whether your tab is locked: refused.") from None
         if status == "failed":
             raise Stopped(f"Your tab {tab} could not be locked against sending: stop now.")
         if status == "lifted":
@@ -177,7 +177,7 @@ def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> 
         if state.get("copilot") and not state.get("tab_listed"):
             if name == "tabs_context_mcp":
                 if group_failed:
-                    raise Refused("ApplAI could not be told your tab group yet: try again.")
+                    raise Refused("applAI could not be told your tab group yet: try again.")
                 return
             raise Refused(
                 f"Your tab {tab} is not in the group yet: wait, then call tabs_context_mcp."
@@ -341,7 +341,7 @@ def record(state: dict[str, Any], response: object) -> None:
 @contextmanager
 def _state(path: Path) -> Generator[dict[str, Any]]:
     """The run's state, locked; written back when the block ends without an error, or with a
-    refusal: ApplAI may have the tab by then, and is never told it twice (that unsets its lock)."""
+    refusal: applAI may have the tab by then, and is never told it twice (that unsets its lock)."""
     with path.open("r+", encoding="utf-8") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         read = json.load(file)

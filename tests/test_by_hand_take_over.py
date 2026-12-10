@@ -1,4 +1,4 @@
-"""By hand: an application ApplAI created and never got further with (created, no form read) is
+"""By hand: an application applAI created and never got further with (created, no form read) is
 taken over by hand from « Générer »; it then has the shape of any by-hand application and no
 agent writes on it. The real app on a real database; the network and the models are mocked."""
 

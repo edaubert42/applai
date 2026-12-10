@@ -1,5 +1,5 @@
 """Copilot's choices (ADR 0014): the language and the photo the candidate chose in the extension
-decide the CV, the letter and the answers; the extension's window asks ApplAI what it detects
+decide the CV, the letter and the answers; the extension's window asks applAI what it detects
 before the click and which files will be sent after it. In the real app on a real database; the
 models are mocked."""
 

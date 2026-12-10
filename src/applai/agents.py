@@ -2,7 +2,7 @@
 
 ADR 0002 and 0003: an AgentSpec has no field for tools or MCP servers and refuses any
 field it does not know, and the ClaudeCLI backend always passes --tools "" and
---strict-mcp-config with no --mcp-config. Giving agents tools from ApplAI's own MCP
+--strict-mcp-config with no --mcp-config. Giving agents tools from applAI's own MCP
 server will be a change to this module, never something a spec can ask for.
 
 The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) runs an agent
@@ -16,7 +16,7 @@ those it attaches, and no other.
 
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
-live in this process, the only one ApplAI runs.
+live in this process, the only one applAI runs.
 
 AgentRunner.running() says, without locking anything, which agent runs now on which
 application: the Applications dashboard reads it.
@@ -370,7 +370,7 @@ class _CLIStatus(BaseModel):
 
 
 class _CLIReply(BaseModel):
-    """The part of `claude -p --output-format json` ApplAI reads."""
+    """The part of `claude -p --output-format json` applAI reads."""
 
     is_error: bool
     duration_ms: int
@@ -431,7 +431,7 @@ class ClaudeCLI:
         command: list[str],
         timeout_s: float,
         env: dict[str, str] | None = None,  # None: the whole environment
-        cwd: Path | None = None,  # None: ApplAI's
+        cwd: Path | None = None,  # None: applAI's
     ) -> AgentResult:
         try:
             done = subprocess.run(
@@ -545,7 +545,7 @@ def recording_key(spec: AgentSpec) -> str:
 
 
 class RecordingsError(Exception):
-    """A file of recordings ApplAI cannot read. The message never quotes it."""
+    """A file of recordings applAI cannot read. The message never quotes it."""
 
 
 _RECORDINGS = TypeAdapter(dict[str, AgentResult])

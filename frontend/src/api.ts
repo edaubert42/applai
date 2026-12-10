@@ -28,7 +28,7 @@ export const REASONS: readonly Reason[] = [
 /** Why the candidate drops an application: an offer's decline reasons, or the offer closed. */
 export type DropReason = Exclude<Reason, "already_applied"> | "offer_closed";
 // An application's offer is already accepted: its closed offer is offer_closed, not expired.
-// An application sent outside ApplAI is recorded by « J'ai postulé », not dropped.
+// An application sent outside applAI is recorded by « J'ai postulé », not dropped.
 export const DROP_REASONS: readonly DropReason[] = [
   ...REASONS.filter(
     (reason): reason is Exclude<Reason, "already_applied"> => reason !== "expired" && reason !== "already_applied",
@@ -80,7 +80,7 @@ export interface Card {
   reread_error: string | null; // one line: why the last read again failed
   contract_type: "permanent" | "fixed_term" | "internship" | "apprenticeship" | null;
   seen_at: string;
-  /** The latest application at the offer's company: "sent" for ApplAI's, else the Notion status as written. */
+  /** The latest application at the offer's company: "sent" for applAI's, else the Notion status as written. */
   earlier_application: { company: string; title: string; status: string; count: number } | null;
   /** The company's application quota (company_limits.yaml), none when it has no limit. */
   quota: Quota | null;
@@ -159,7 +159,7 @@ export interface Row {
   /** Of a by-hand application only: the offer's language and the CV's title (null when it is no headline). */
   language: "fr" | "en" | null;
   cv_title: string | null;
-  /** Sent outside ApplAI (« J’ai postulé » or « Déjà postulé »). */
+  /** Sent outside applAI (« J’ai postulé » or « Déjà postulé »). */
   sent_outside: boolean;
   /** A send authorized: validated with it, the send is queued. */
   send_authorized: boolean;
@@ -313,7 +313,7 @@ export interface ReviewProblem {
 }
 
 /** GET /api/applications/{id}/review, as src/applai/review_form.py serves it. */
-/** What was sent outside ApplAI, as apply-jobs keeps it (applai.sent). */
+/** What was sent outside applAI, as apply-jobs keeps it (applai.sent). */
 export interface SentAnswers {
   letter: string | null; // pasted in a field of the form, not attached
   questions: { label: string; answer: string }[];
@@ -331,11 +331,11 @@ export interface FormReview {
   choices: FillChoice[] | null;
   problems: ReviewProblem[] | null; review_error: string | null; has_screenshot: boolean;
   send_authorized: boolean; send_error: string | null; cv_warning: string | null;
-  /** The fields changed in Chrome before ApplAI sent the form (sent null: not read), or why
+  /** The fields changed in Chrome before applAI sent the form (sent null: not read), or why
    * the tab was not read. */
   send_corrections: { label: string; filled: string; sent: string | null }[]; send_read_error: string | null;
   fill_error: string | null; fill_again: boolean; filled_in_chrome: boolean; offer_closed: boolean;
-  /** What was kept of an application sent outside ApplAI (applai.sent). */
+  /** What was kept of an application sent outside applAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
   fast_apply_at: string | null; fast_apply_stopped: string | null;
@@ -448,7 +448,7 @@ export interface Service {
   hint: string | null;
   /** The model of an agent row. */
   model?: string;
-  /** Whether the service is reachable now (the extension: it asked ApplAI within 5 minutes); null when it cannot tell. */
+  /** Whether the service is reachable now (the extension: it asked applAI within 5 minutes); null when it cannot tell. */
   connected?: boolean | null;
 }
 
@@ -511,7 +511,7 @@ async function requestEmpty(method: string, path: string, body?: unknown): Promi
   if (!response.ok) throw new ApiError(method, path, response.status, await detailOf(response));
 }
 
-/** GET /api/health: demo is true when ApplAI runs as the public demo (applai demo). */
+/** GET /api/health: demo is true when applAI runs as the public demo (applai demo). */
 export interface Health {
   status: string;
   database_revision: string | null;
@@ -585,7 +585,7 @@ export const api = {
   },
   fillAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/fill-again`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
-  /** Record a send the candidate already made outside ApplAI: ApplAI sends nothing. */
+  /** Record a send the candidate already made outside applAI: applAI sends nothing. */
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
   /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
   refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),

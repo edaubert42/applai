@@ -39,7 +39,7 @@ from applai.orchestrator import Actor, TransitionError, move
 from applai.watch.details import Describing
 
 COMMAND_VARIABLE = "APPLAI_LINKEDIN_MCP"
-TOOL = "get_job_details"  # the only tool ApplAI calls on the server
+TOOL = "get_job_details"  # the only tool applAI calls on the server
 MAX_READS_PER_DAY = 50  # module constants until a settings issue
 MIN_INTERVAL = timedelta(seconds=10)
 FAILURES_IN_A_ROW = 3  # failed calls after which a run stops: LinkedIn may be limiting reads
@@ -59,7 +59,7 @@ class LinkedInError(Exception):
 
 
 class ToolRefused(Exception):
-    """A call to a tool ApplAI never calls on the LinkedIn MCP server."""
+    """A call to a tool applAI never calls on the LinkedIn MCP server."""
 
 
 class LinkedInServer:
@@ -84,7 +84,7 @@ class LinkedInServer:
         LinkedInError when the server cannot be started, fails or does not answer in time.
         """
         if tool != TOOL:
-            raise ToolRefused(f"ApplAI calls only {TOOL} on the LinkedIn MCP server, not {tool}")
+            raise ToolRefused(f"applAI calls only {TOOL} on the LinkedIn MCP server, not {tool}")
         try:
             argv = shlex.split(self._command)
         except ValueError:
@@ -150,7 +150,7 @@ def describe_linkedin_offers(
     stop: Callable[[], bool] | None = None,
     described: Callable[[int], None] | None = None,
 ) -> Describing:
-    """Describe the new LinkedIn offers ApplAI found, as far as the limits allow; commits each.
+    """Describe the new LinkedIn offers applAI found, as far as the limits allow; commits each.
 
     clock gives UTC times without a time zone; sleep waits a number of seconds. progress,
     when given, hears how many offers the run went through, after each one. stop, when given,
@@ -182,7 +182,7 @@ def describe_linkedin_offers(
                 now = _wait_turn(session, user_id, clock, sleep, stop)
                 if now is None:
                     break  # the daily limit or stopped: the offers left wait for a later run
-                if offer.state == OfferState.NEW:  # reloaded: another part of ApplAI moves offers
+                if offer.state == OfferState.NEW:  # reloaded: another part of applAI moves offers
                     read = _describe(session, offer, server, match.group(1), now, describing)
                     failures = 0 if read else failures + 1
             session.commit()
@@ -254,7 +254,7 @@ def _describe(
         return False
     try:
         move(session, offer, OfferState.DESCRIBED, Actor.WATCH)
-    except TransitionError:  # moved by the rest of ApplAI during the call: it keeps its state
+    except TransitionError:  # moved by the rest of applAI during the call: it keeps its state
         return True
     offer.description, offer.detail_error = description, None
     _fill_header(offer, description)
@@ -285,7 +285,7 @@ def _header(description: str) -> tuple[str | None, str | None, str | None]:
 
 
 def _new_offers(session: Session, user_id: int) -> Sequence[Offer]:
-    """New offers ApplAI found, those never failed first, then by age."""
+    """New offers applAI found, those never failed first, then by age."""
     return session.scalars(
         select(Offer)
         .where(

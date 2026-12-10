@@ -344,7 +344,7 @@ def test_reading_starts_after_the_last_mail_read_and_catches_up(
     microsoft.mails.append(_alert("lesjeudis", last_read))
     mailbox = _signed_in(tmp_path, microsoft)
     read_alerts(engine, mailbox)
-    # Received while ApplAI was closed: more than one page of Graph's results.
+    # Received while applAI was closed: more than one page of Graph's results.
     for hours, sender in enumerate(["linkedin", "wttj", "jobteaser"], start=1):
         microsoft.mails.append(_alert(sender, last_read + timedelta(hours=hours)))
 
