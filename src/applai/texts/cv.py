@@ -2,7 +2,8 @@
 
 The source is refused as a whole when a required key is missing: the error names the key,
 never its value, which may be the real candidate's data (ADR 0001). The HTML comes from
-templates/cv.html.j2 and Chromium (Playwright) prints it. The checks that go with the PDF are
+templates/cv.html.j2 and Chromium (Playwright) prints it, in the font of templates/fonts (no font
+of the machine is used). The checks that go with the PDF are
 the page count, em or en dashes, and the free space under the last line. No agent: code picks
 the language and the contract of an offer (offer_language, offer_contract), this module renders.
 """
@@ -18,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
 
@@ -37,15 +39,23 @@ Lang = Literal["fr", "en"]
 _PAGE_MM = (210, 297)
 _MARGINS_MM = (8, 13, 7, 13)  # top, right, bottom, left
 _LAYOUT = {
-    "fs": "9.5pt",
-    "lh": "1.22",
-    "gap": "0.58",
+    "fs": "9pt",
+    "lh": "1.25",
+    "gap": "0.7",
     "pm": " ".join(f"{margin}mm" for margin in _MARGINS_MM),
     "ps": "25mm",
     "edu1": True,
     "gh_inline": True,
 }
 _DASHES = (chr(0x2014), chr(0x2013))  # em and en dash
+# Google Sans (OFL, templates/fonts): each subset with the unicode-range Google Fonts gives it.
+_FONT_SUBSETS = {
+    "latin": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, "
+    "U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD",
+    "latin-ext": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, "
+    "U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, "
+    "U+2113, U+2C60-2C7F, U+A720-A7FF",
+}
 _NO_BREAK_SPACE = chr(0xA0)
 _PX_PER_MM = 96 / 25.4
 
@@ -501,6 +511,21 @@ def run_in_chromium[T](fn: Callable[[Browser], T]) -> T:
     return pool.submit(_task).result()
 
 
+@lru_cache(maxsize=1)
+def _font_faces() -> str:
+    """The @font-face rules of the font the CV and the letter are set in, its files inline."""
+    fonts = files("applai") / "templates" / "fonts"
+    rules: list[str] = []
+    for subset, unicode_range in _FONT_SUBSETS.items():
+        data = base64.b64encode((fonts / f"GoogleSans-{subset}.woff2").read_bytes())
+        rules.append(
+            '@font-face { font-family: "Google Sans"; font-weight: 400 700; '
+            f'src: url("data:font/woff2;base64,{data.decode("ascii")}") format("woff2"); '
+            f"unicode-range: {unicode_range}; }}"
+        )
+    return "\n".join(rules)
+
+
 @lru_cache(maxsize=32)
 def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) -> RenderedCv:
     """The A4 PDF of html, whose @page has these margins (top, right, bottom, left), with checks."""
@@ -514,6 +539,11 @@ def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) ->
             page.emulate_media(media="print")
             # What the PDF's content box is: the width inside the margins.
             page.add_style_tag(content=f"html {{ width: {width_mm}mm; }}")
+            # The font decides where lines break: measure and print once it is loaded.
+            page.add_style_tag(content=_font_faces())
+            page.evaluate(
+                "document.fonts.load('1em \"Google Sans\"').then(() => document.fonts.ready)"
+            )
             text = page.inner_text("body")
             bottom_px: float = page.evaluate(
                 "Math.max(...Array.from(document.body.children)"

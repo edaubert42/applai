@@ -24,3 +24,5 @@ extension/icon-16.png
 extension/icon-32.png
 extension/icon-48.png
 extension/icon-128.png
+src/applai/templates/fonts/GoogleSans-latin.woff2
+src/applai/templates/fonts/GoogleSans-latin-ext.woff2
