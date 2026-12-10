@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { Card, Point, Quota } from "./api";
+import type { Card, Point, Quota, Topic } from "./api";
 import { useDemo } from "./demo";
 import FastApplyMark from "./FastApplyMark";
 import { ServiceLogo } from "./ServiceLogo";
@@ -68,24 +68,50 @@ function Mark({ verdict }: { verdict: Point["verdict"] }) {
   return <span className={`${MARKS[verdict].text} font-bold`}>{verdict}</span>;
 }
 
-function Points({ points }: { points: Point[] }) {
+// Lucide's icons (ISC), shared by the key facts and the topics.
+const PIN = <><path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></>;
+const FILE = <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8" /></>;
+
+// The topics of Pour and Contre, always in this order, each with its icon: the job, the place, the terms, the fit, the start.
+const TOPIC_ICONS: readonly (readonly [Topic, ReactNode])[] = [
+  ["job", <path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16" />],
+  ["place", PIN],
+  ["terms", FILE],
+  ["profile", <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>],
+  ["start", <><path d="M8 2v4M16 2v4M3 10h18" /><rect width="18" height="18" x="3" y="4" rx="2" /></>],
+];
+
+/** The points by topic; a card triaged before topics has none, and its points keep their order. */
+function Points({ points }: { points: (Point & { topic?: Topic })[] }) {
+  const rank = (point: { topic?: Topic }) => {
+    const at = TOPIC_ICONS.findIndex(([topic]) => topic === point.topic);
+    return at < 0 ? TOPIC_ICONS.length : at;
+  };
   return (
     <ul className="space-y-2">
-      {points.map((point) => (
-        <li key={point.text} className="flex gap-2">
-          <Mark verdict={point.verdict} />
-          <span>{point.text}</span>
-        </li>
-      ))}
+      {points.toSorted((a, b) => rank(a) - rank(b)).map((point) => {
+        const icon = TOPIC_ICONS.find(([topic]) => topic === point.topic)?.[1];
+        return (
+          <li key={point.text} data-topic={point.topic} className="flex gap-2">
+            <Mark verdict={point.verdict} />
+            {icon && (
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-1 size-3.5 shrink-0 text-muted">
+                {icon}
+              </svg>
+            )}
+            <span>{point.text}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-// The key facts, always in this order, each with its icon (Lucide's, ISC): where, how, which contract, what experience, how much.
+// The key facts, always in this order, each with its icon: where, how, which contract, what experience, how much.
 const TAG_ICONS = [
-  ["location", <><path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></>],
-  ["work_mode", <><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4" /></>],
-  ["contract", <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8" /></>],
+  ["location", PIN],
+  ["work_mode",<><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4" /></>],
+  ["contract", FILE],
   ["experience", <><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" /></>],
   ["salary", <><rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></>],
 ] as const;
@@ -278,7 +304,7 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
           }
           tone="border-plus-border bg-plus-bg"
         >
-          {card.pros && <Points points={card.pros.map(({ text }) => ({ text, verdict: "+" as const }))} />}
+          {card.pros && <Points points={card.pros.map((pro) => ({ ...pro, verdict: "+" as const }))} />}
         </Block>
         <Block
           title={

@@ -245,6 +245,74 @@ describe("a card", () => {
     ]);
   });
 
+  it("sorts Pour and Contre by topic, each point with its topic's icon", async () => {
+    const pros = [
+      { text: "Démarrage en janvier", topic: "start" as const },
+      { text: "Python et revue de code", topic: "job" as const },
+      { text: "Cinq ans de Python", topic: "profile" as const },
+      { text: "Paris", topic: "place" as const },
+      { text: "Prime annuelle", topic: "terms" as const },
+    ];
+    const cons = [
+      { text: "Équipe d’une personne", verdict: "?" as const, topic: "profile" as const },
+      { text: "Astreintes", verdict: "−" as const, topic: "job" as const },
+      { text: "Déplacements", verdict: "−" as const, topic: "place" as const },
+    ];
+    await openScreen(reviewRoutes({ to_review: [aCard({ pros, cons }), bob] }), false);
+    const article = within(screen.getByRole("article"));
+    const pour = article.getByText(fr["card.pros"]).closest("section")!;
+    const contre = article.getByText(fr["card.cons"]).closest("section")!;
+    const topics = (section: HTMLElement) => within(section).getAllByRole("listitem").map((item) => item.getAttribute("data-topic"));
+
+    expect(within(pour).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "+Python et revue de code",
+      "+Paris",
+      "+Prime annuelle",
+      "+Cinq ans de Python",
+      "+Démarrage en janvier",
+    ]);
+    expect(topics(pour)).toEqual(["job", "place", "terms", "profile", "start"]);
+    expect(within(contre).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "−Astreintes",
+      "−Déplacements",
+      "?Équipe d’une personne",
+    ]);
+    expect(topics(contre)).toEqual(["job", "place", "profile"]);
+    for (const item of [...within(pour).getAllByRole("listitem"), ...within(contre).getAllByRole("listitem")]) {
+      expect(item.querySelector("svg[aria-hidden]")).toBeTruthy();
+    }
+    const icons = within(pour).getAllByRole("listitem").map((item) => item.querySelector("svg")!.innerHTML);
+    expect(new Set(icons).size).toBe(5);
+  });
+
+  it("shows the points of a card without topics in their order, without icons", async () => {
+    const pros = [{ text: "Zèbre" }, { text: "Abeille" }];
+    const cons = [
+      { text: "Yack", verdict: "−" as const },
+      { text: "Chat", verdict: "?" as const },
+    ];
+    await openScreen(reviewRoutes({ to_review: [aCard({ pros, cons }), bob] }), false);
+    const article = within(screen.getByRole("article"));
+    const items = [
+      ...within(article.getByText(fr["card.pros"]).closest("section")!).getAllByRole("listitem"),
+      ...within(article.getByText(fr["card.cons"]).closest("section")!).getAllByRole("listitem"),
+    ];
+
+    expect(items.map((item) => item.textContent)).toEqual(["+Zèbre", "+Abeille", "−Yack", "?Chat"]);
+    for (const item of items) {
+      expect(item.querySelector("svg")).toBeNull();
+      expect(item.hasAttribute("data-topic")).toBe(false);
+    }
+  });
+
+  it("keeps the points of a card without topics after the ones with a topic", async () => {
+    const pros = [{ text: "Ancien" }, { text: "Récent", topic: "start" as const }];
+    await openScreen(reviewRoutes({ to_review: [aCard({ pros }), bob] }), false);
+    const pour = within(screen.getByRole("article")).getByText(fr["card.pros"]).closest("section")!;
+
+    expect(within(pour).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["+Récent", "+Ancien"]);
+  });
+
   it("keeps the decision buttons at the bottom of the panel, outside the part of the card that scrolls", async () => {
     await openScreen();
     const panel = screen.getByRole("article", { name: /Ingénieur logiciel/ });
