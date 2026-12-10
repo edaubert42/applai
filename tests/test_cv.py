@@ -10,7 +10,7 @@ import yaml
 from pypdf import PdfReader
 
 from applai.cli import main
-from applai.cv import CvError, render_cv
+from applai.texts.cv import CvError, render_cv
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NO_BREAK_SPACE = chr(0xA0)

@@ -14,7 +14,6 @@ from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai import demo, demo_fill
 from applai.agents import (
     AgentError,
     AgentResult,
@@ -29,11 +28,12 @@ from applai.agents import (
 from applai.bench.triage import DEMO_DIR
 from applai.cli import main
 from applai.database import open_database
+from applai.demo import demo, demo_fill
+from applai.form.sent import sent_answers, sent_slots
 from applai.models import AgentRun, Application
-from applai.scan import Clock
-from applai.sent import sent_answers, sent_slots
+from applai.offers.triage import TAGS
 from applai.trace import OK
-from applai.triage import TAGS
+from applai.watch.scan import Clock
 
 
 def _sentence(company: str) -> dict[str, Any]:

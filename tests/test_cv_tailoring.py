@@ -29,8 +29,12 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.cv import source_dump
-from applai.cv_tailoring import (
+from applai.database import open_database
+from applai.models import AgentRun, Application, CvChange, Offer
+from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
+from applai.settings import SettingsError
+from applai.texts.cv import source_dump
+from applai.texts.cv_tailoring import (
     AGENT,
     CV_TAILORING_MODEL,
     checked,
@@ -38,11 +42,7 @@ from applai.cv_tailoring import (
     system_prompt,
     tailor_cv,
 )
-from applai.database import open_database
-from applai.drafting import draft_application
-from applai.models import AgentRun, Application, CvChange, Offer
-from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
-from applai.settings import SettingsError
+from applai.texts.drafting import draft_application
 
 BULLETS = "experience[0].bullets"  # the demo's: Pipelines, Mise en place, Animation
 FORECAST = "Prévision des délais de livraison pour 120 entrepôts."  # F3's, validated
@@ -413,7 +413,7 @@ def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise OSError("renderer down")
 
-    monkeypatch.setattr("applai.cv_tailoring.render_cv", broken)
+    monkeypatch.setattr("applai.texts.cv_tailoring.render_cv", broken)
 
     application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
 

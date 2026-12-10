@@ -1,16 +1,16 @@
 """The applai command.
 
 applai serve runs ApplAI at http://127.0.0.1:8000 until stopped, and the scan with it
-(applai.scan). applai mail login signs
+(applai.watch.scan). applai mail login signs
 in to the candidate's mailbox once; applai mail read records the offers of new job alerts.
-applai cv build renders the candidate's CV to a PDF and checks it (applai.cv).
-applai retriage reads the triaged offers' pages again and triages them again (applai.retriage);
+applai cv build renders the candidate's CV to a PDF and checks it (applai.texts.cv).
+applai retriage reads the triaged offers' pages again and triages them again (offers.retriage);
 with --missing-contract, it triages again from their stored text those with no contract.
 applai demo serves the public demo at http://127.0.0.1:8000, on the fictional candidate of
 demo/candidate whatever the environment names, or on $PORT when Railway hosts it; applai
-demo record runs the agents on the demo offers and records their runs (applai.demo).
+demo record runs the agents on the demo offers and records their runs (applai.demo.demo).
 applai sent keeps the CV, cover letter and answers sent outside ApplAI with their application
-(applai.sent).
+(applai.form.sent).
 """
 
 import argparse
@@ -25,23 +25,23 @@ import httpx2
 import uvicorn
 from sqlalchemy.orm import Session
 
-from applai import demo
 from applai.agents import AgentRunner, Backend, ClaudeCLI, RecordingsError
 from applai.app import create_app
 from applai.bench.triage import DEMO_DIR, BenchError
-from applai.cv import CvError, render_cv
 from applai.database import DatabaseError, database_path, open_database
-from applai.demo_history import DemoHistoryError
-from applai.details import watch_client
-from applai.filling import Slot
-from applai.linkedin import COMMAND_VARIABLE
-from applai.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
+from applai.demo import demo
+from applai.demo.demo_history import DemoHistoryError
+from applai.form.filling import Slot
+from applai.form.sent import SentError, keep
 from applai.models import LOCAL_USER_ID
-from applai.notion import TOKEN_VARIABLE
+from applai.offers.retriage import retriage_missing_contracts, retriage_offers
 from applai.profile import DATA_DIR_VARIABLE, ProfileError, load_profile
-from applai.retriage import retriage_missing_contracts, retriage_offers
-from applai.scan import Watch
-from applai.sent import SentError, keep
+from applai.texts.cv import CvError, render_cv
+from applai.watch.details import watch_client
+from applai.watch.linkedin import COMMAND_VARIABLE
+from applai.watch.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
+from applai.watch.notion import TOKEN_VARIABLE
+from applai.watch.scan import Watch
 
 BACKUP_DIR_VARIABLE = "APPLAI_BACKUP_DIR"
 HOST = "127.0.0.1"  # this machine only: the app has no authentication
@@ -255,5 +255,7 @@ def server(port: int = DEFAULT_PORT) -> uvicorn.Server:
         ms_client_id=os.environ.get(CLIENT_ID_VARIABLE),
     )
     app = create_app(Path(os.environ[DATA_DIR_VARIABLE]), watch=watch)
-    app.state.address = f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.chrome)
+    app.state.address = (
+        f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.form.chrome)
+    )
     return uvicorn.Server(uvicorn.Config(app, host=HOST, port=port))

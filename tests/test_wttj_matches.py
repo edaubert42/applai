@@ -17,9 +17,9 @@ from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Offer, Scan
-from applai.scan import Watch
-from applai.triage import TRIAGE_MODEL
-from applai.wttj import read_matches
+from applai.offers.triage import TRIAGE_MODEL
+from applai.watch.scan import Watch
+from applai.watch.wttj import read_matches
 
 WTTJ = "https://www.welcometothejungle.com"
 MATCHES = f"{WTTJ}/fr/jobs-matches"

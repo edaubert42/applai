@@ -19,11 +19,11 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.alerts import read_alert
 from applai.cli import main
 from applai.database import open_database
-from applai.mail import MailAuthError, Mailbox, read_alerts
 from applai.models import MailRead, Offer
+from applai.watch.alerts import read_alert
+from applai.watch.mail import MailAuthError, Mailbox, read_alerts
 
 ALERTS = Path(__file__).parent / "fixtures/alerts"
 TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad"  # Microsoft's tenant of personal accounts

@@ -18,13 +18,13 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
-from applai.by_hand import BY_HAND, UNREADABLE
-from applai.capture import JOBTEASER_WAITING
+from applai.apply.by_hand import BY_HAND, UNREADABLE
+from applai.control.supervisor import tick
 from applai.database import open_database
-from applai.form_reader import to_read
 from applai.models import AgentRun, Application, Offer, Scan, StateChange, Supervision
-from applai.scan import Watch
-from applai.supervisor import tick
+from applai.texts.capture import JOBTEASER_WAITING
+from applai.texts.form_reader import to_read
+from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}

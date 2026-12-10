@@ -1,4 +1,4 @@
-"""The candidate accepts, edits or rejects each CV change with the answers (applai.correct)."""
+"""The candidate accepts, edits or rejects each CV change with the answers (texts.correct)."""
 
 from pathlib import Path
 from typing import Any

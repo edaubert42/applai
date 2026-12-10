@@ -82,7 +82,7 @@ class Offer(Base):
     contract: Mapped[str | None]
     work_mode: Mapped[str | None]  # remote, hybrid or onsite; none when unknown
     years_required: Mapped[int | None]
-    screened_rule: Mapped[str | None]  # the rule that set it aside (applai.screening)
+    screened_rule: Mapped[str | None]  # the rule that set it aside (applai.offers.screening)
     screen_note: Mapped[str | None]  # remote or grande_couronne: Triage marks it down
     source: Mapped[str | None]  # where the watch found it: alert_linkedin…
     board: Mapped[str | None]  # the job board its alert says it comes via (Google's)
@@ -90,13 +90,19 @@ class Offer(Base):
     description: Mapped[str | None]  # the offer's text; Triage refuses an offer without it
     salary: Mapped[str | None]  # as the offer's page gives it
     logo: Mapped[str | None]  # a file name in the data directory's logos/; none: initials
-    detail_error: Mapped[str | None]  # why the offer's page could not be read (applai.details)
+    detail_error: Mapped[
+        str | None
+    ]  # why the offer's page could not be read (applai.watch.details)
     detail_failed_at: Mapped[datetime | None]  # the last of them, never cleared
     closed_checked_at: Mapped[datetime | None]  # when its page was last read for being closed
-    closed_at: Mapped[datetime | None]  # when the site was found to have closed it (applai.closed)
+    closed_at: Mapped[
+        datetime | None
+    ]  # when the site was found to have closed it (applai.offers.closed)
     page_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
-    page_failed_at: Mapped[datetime | None]  # the last of them (applai.browser)
-    reread_requested_at: Mapped[datetime | None]  # the button: set until it ends (applai.reread)
+    page_failed_at: Mapped[datetime | None]  # the last of them (applai.form.browser)
+    reread_requested_at: Mapped[
+        datetime | None
+    ]  # the button: set until it ends (applai.offers.reread)
     reread_error: Mapped[str | None]  # why the last read again failed, kept until the next
     reread_failed_at: Mapped[datetime | None]
     state: Mapped[str] = mapped_column(server_default="new")
@@ -126,9 +132,9 @@ class MailRead(Base):
 
 
 class CompanyRating(Base):
-    """A company's Glassdoor rating, kept once per company (applai.glassdoor).
+    """A company's Glassdoor rating, kept once per company (applai.watch.glassdoor).
 
-    names are the folded names the company goes by (applai.notion.company_names). The rating and
+    names are the folded names the company goes by (watch.notion.company_names). The rating and
     its page are none when Glassdoor has no such company; due_at is when it is read again.
     """
 
@@ -145,7 +151,7 @@ class CompanyRating(Base):
 
 
 class LinkedInRead(Base):
-    """One call to get_job_details on the candidate's LinkedIn MCP server (applai.linkedin).
+    """One call to get_job_details on the candidate's LinkedIn MCP server (applai.watch.linkedin).
 
     Counted per UTC day against the daily limit, failed calls included.
     """
@@ -159,7 +165,7 @@ class LinkedInRead(Base):
 
 
 class Scan(Base):
-    """One run of the watch (applai.scan): the new offers it found and each step's error.
+    """One run of the watch (applai.watch.scan): the new offers it found and each step's error.
 
     finished_at stays none while it runs, or if ApplAI stopped during it. Its times are the
     scan's clock's.
@@ -183,14 +189,14 @@ class Application(Base):
     user_id: Mapped[int]
     offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), unique=True)
     state: Mapped[str]
-    form_url: Mapped[str | None]  # where the offer's form lives (applai.capture)
+    form_url: Mapped[str | None]  # where the offer's form lives (applai.texts.capture)
     form_url_error: Mapped[str | None]  # why it was not found or read: the candidate pastes it
-    # The form's fields as the extension read them (applai.capture.FormField), none until then.
+    # The form's fields as the extension read them (texts.capture.FormField), none until then.
     form_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     form_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
     form_failed_at: Mapped[datetime | None]  # the last of them
     form_failed_page: Mapped[int | None]  # read page by page: the page form_url_error is about
-    # Why the form_reader agent failed to read the form in Chrome (applai.form_reader), until a
+    # Why the form_reader agent failed to read the form in Chrome (texts.form_reader), until a
     # read succeeds or the candidate pastes the URL.
     form_agent_error: Mapped[str | None]
     # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
@@ -198,16 +204,16 @@ class Application(Base):
     form_agent_reason: Mapped[str | None]
     # When that agent read it; none: read by the extension before (ADR 0013).
     read_in_chrome_at: Mapped[datetime | None]
-    draft_error: Mapped[str | None]  # why the last Drafting failed (applai.drafting)
+    draft_error: Mapped[str | None]  # why the last Drafting failed (applai.texts.drafting)
     # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
     rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    # Filling (applai.filling): the actions planned, then what the extension reports it entered.
+    # Filling (form.filling): the actions planned, then what the extension reports it entered.
     fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # The fields the plan and filled_fields index: form_fields with the add-another blocks the
     # plan adds; none until planned (form_fields then). Answers keep form_fields' indices.
     fill_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     filled_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
-    # The form_filler's pick on each choice field and what it rests on (applai.form_filler).
+    # The form_filler's pick on each choice field and what it rests on (applai.form.form_filler).
     fill_choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # The fields the form_filler met past the last page of fields_to_fill, unread and unfilled,
     # each as the form_reader stores a field, with its page; none before such a fill.
@@ -215,7 +221,7 @@ class Application(Base):
     fill_error: Mapped[str | None]  # why the last plan or fill failed, until a fill succeeds
     fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
     fill_again_at: Mapped[datetime | None]  # the candidate's ask to fill again, until it ends
-    # Review (applai.review_form): problems found on the filled form, and the run that checked it.
+    # Review (form.review_form): problems found on the filled form, and the run that checked it.
     review_problems: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     review_agent_run_id: Mapped[int | None] = mapped_column(
         ForeignKey("agent_runs.id", use_alter=True)
@@ -229,17 +235,17 @@ class Application(Base):
     # stopped it at a gate; none while it runs, or when it is off.
     fast_apply_at: Mapped[datetime | None]
     fast_apply_stopped: Mapped[str | None]
-    # The filling agent's tab, locked against sending until final validation (applai.browser,
+    # The filling agent's tab, locked against sending until final validation (applai.form.browser,
     # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
     lock_tab: Mapped[int | None]
     lock_set_at: Mapped[datetime | None]
-    # CV tailoring (applai.cv_tailoring): the title line kept, none for the source's; the photo
+    # CV tailoring (texts.cv_tailoring): the title line kept, none for the source's; the photo
     # (with, without, unknown) and why; what Filling warns of the CV it rendered.
     cv_headline: Mapped[str | None]
     cv_photo: Mapped[str | None]
     cv_photo_reason: Mapped[str | None]
     cv_warning: Mapped[str | None]
-    # Copilot (ADR 0014, applai.copilot): when the candidate's click in the extension took the
+    # Copilot (ADR 0014, applai.apply.copilot): when the candidate's click in the extension took the
     # application, the tab it came from, and the language (fr, en) and photo (auto, with,
     # without) they chose; none for an application copilot never took.
     copilot_at: Mapped[datetime | None]
@@ -252,7 +258,7 @@ class Application(Base):
     copilot_by_hand_at: Mapped[datetime | None]
     # Saved from the candidate's tab, for « Réessayer ». Never a correction.
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
-    # By hand (applai.by_hand): when the candidate added it to apply themselves; no agent runs.
+    # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
@@ -265,7 +271,7 @@ class Application(Base):
 
 
 class CvChange(Base):
-    """One change CV tailoring kept on a copy of the application's CV (applai.cv_tailoring).
+    """One change CV tailoring kept on a copy of the application's CV (applai.texts.cv_tailoring).
 
     op is reorder (path names a list: its items' texts, as JSON, in old and new order), reword
     (path names a bullet, new_text cites facts) or drop (a bullet). pending until the
@@ -292,9 +298,9 @@ class DraftAnswer(Base):
 
     sentences are the agent's, each {text, facts} citing validated facts (ADR 0008), and a
     letter's also {paragraph}, its index; text is them joined without the facts' ids, a
-    letter's paragraphs by blank lines between its greeting and sign-off (applai.drafting).
+    letter's paragraphs by blank lines between its greeting and sign-off (applai.texts.drafting).
     status is pending until the candidate's label
-    (applai.correct); edited_text is the candidate's, when they edited it. An answer no fact
+    (applai.texts.correct); edited_text is the candidate's, when they edited it. An answer no fact
     backs has no sentence, an empty text, the status missing, and in missing what the facts do
     not say, until the candidate writes its text. An answer code copied from a base answer of
     the profile (a salary expected, a start date) has no sentence, cites no fact, and names
@@ -322,7 +328,7 @@ class DraftAnswer(Base):
 
 
 class SendCorrection(Base):
-    """A filled field changed in the tab before the extension sent the form (applai.validation):
+    """A filled field changed in the tab before the extension sent the form (form.validation):
     its label, the value filled and sent (a file's name), none sent when the read missed it."""
 
     __tablename__ = "send_corrections"
@@ -378,7 +384,7 @@ class AgentRun(Base):
 class Triage(Base):
     """The card the Triage agent wrote for one offer, and the agent run that wrote it.
 
-    Its fields are those of applai.triage.CARD_SCHEMA, which the card was checked against, but
+    Its fields are those of offers.triage.CARD_SCHEMA, which the card was checked against, but
     fixed_term_months; cons may end with what code adds about a CDD's length.
     """
 
@@ -411,10 +417,10 @@ class Triage(Base):
 class Label(Base):
     """A decision the candidate recorded at a gate, with its reasons (GLOSSARY: label).
 
-    level is "offer" (applai.review), "answers" or "cv" (applai.correct), whose labels also
+    level is "offer" (offers.review), "answers" or "cv" (texts.correct), whose labels also
     name their application. correction says the decision went against the agents' proposal.
     reasons is a list: a declined offer's or a dropped application's reasons, else empty
-    (a form check's lists the fields corrected, applai.validation). diff is an edited answer's,
+    (a form check's lists the fields corrected, applai.form.validation). diff is an edited answer's,
     word by word against the drafted text. An answers label names its answer_id, and a
     rejected one keeps rejected_text, the text turned down (a short letter's: the long one);
     labels from before migration 0027 have neither.
@@ -434,13 +440,13 @@ class Label(Base):
     diff: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     answer_id: Mapped[int | None] = mapped_column(ForeignKey("draft_answers.id"))
     rejected_text: Mapped[str | None]
-    passage: Mapped[str | None]  # remark on a passage of an answer (applai.correct)
+    passage: Mapped[str | None]  # remark on a passage of an answer (applai.texts.correct)
     keep: Mapped[bool | None]  # whether the candidate wants the remark kept for later applications
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 
 class WritingRule(Base):
-    """A writing rule kept from a candidate's remark on a drafted text (applai.correct), or a
+    """A writing rule kept from a candidate's remark on a drafted text (applai.texts.correct), or a
     general rule the candidate added in Settings, with no application and an empty passage.
 
     Drafting receives every rule for every later draft and rewrite, while ADR 0008 still
@@ -459,7 +465,7 @@ class WritingRule(Base):
 
 
 class Supervision(Base):
-    """What the supervisor did on a failed stage of an application (applai.supervisor):
+    """What the supervisor did on a failed stage of an application (applai.control.supervisor):
     action "retried", "blocked", or its agent's "fixed", "refused", "failed" or "handed_over";
     the error it saw, for a mark the candidate's step, and why: the agent's words, the refusal
     or the failure. target is the answer an earlier answer fix was about, none since #589."""

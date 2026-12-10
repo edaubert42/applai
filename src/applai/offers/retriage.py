@@ -1,0 +1,113 @@
+"""Offers triaged before their page's fields were read are triaged again (applai retriage).
+
+Every offer still triaged or later has its page read again over HTTP (details.read_details)
+and goes through triage.retriage_offer with that text: it keeps its state and gets a new card.
+A page that says the offer is closed sets it aside instead, with rule `closed` (offers.closed).
+The candidate's decisions are never touched: an accepted or declined offer is not read, nor
+is an old-workflow offer (read only). An offer whose page only the extension or the LinkedIn
+reader reads is skipped, without a request. A page or a run that fails is counted as failed
+with its error, and the command goes on with the next offer.
+
+applai retriage --missing-contract triages again, from its stored text and with no page read,
+each of these offers whose contract is empty, LinkedIn's included, so Triage reads the
+contract from the text (retriage_missing_contracts). Run again, it leaves alone an offer that
+has a contract now.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import httpx2
+from sqlalchemy import ColumnElement, Engine, select
+from sqlalchemy.orm import Session
+
+from applai.agents import AgentRunner
+from applai.models import LOCAL_USER_ID, AgentRun, Offer, OfferOrigin, OfferState, Triage
+from applai.offers.closed import set_closed
+from applai.offers.triage import retriage_offer
+from applai.profile import Profile
+from applai.watch.details import on_linkedin, read_by_extension, read_details
+
+
+@dataclass
+class Retriaging:
+    retriaged: int = 0
+    skipped: int = 0
+    failed: int = 0
+    closed: int = 0  # set aside, not triaged again: the page says the offer is closed
+    cost_usd: float = 0.0  # of the new runs, estimated
+    errors: list[str] = field(default_factory=list[str])  # "offer <id>: error", one per failure
+
+
+def retriage_offers(
+    engine: Engine, http: httpx2.Client, runner: AgentRunner, profile: Profile
+) -> Retriaging:
+    """Read again the page of every triaged or later offer and triage it again."""
+    retriaging = Retriaging()
+    for offer_id, url in _retriageable(engine):
+        if on_linkedin(url) or read_by_extension(url):
+            retriaging.skipped += 1
+            continue
+        try:
+            details = read_details(http, url)
+            if details.closed:  # set aside, not triaged again
+                _close(engine, offer_id)
+                retriaging.closed += 1
+                continue
+            triage = retriage_offer(runner, engine, offer_id, details.description, profile)
+        except Exception as error:  # one offer's failure never stops the others
+            _failed(retriaging, offer_id, error)
+            continue
+        _done(engine, retriaging, triage)
+    return retriaging
+
+
+def _close(engine: Engine, offer_id: int) -> None:
+    with Session(engine) as session:
+        set_closed(
+            session, session.get_one(Offer, offer_id), datetime.now(UTC).replace(tzinfo=None)
+        )
+        session.commit()
+
+
+def retriage_missing_contracts(engine: Engine, runner: AgentRunner, profile: Profile) -> Retriaging:
+    """Triage again, from its stored text, every triaged or later offer with no contract."""
+    retriaging = Retriaging()
+    missing = (Offer.contract.is_(None), Offer.description.is_not(None))
+    for offer_id, _ in _retriageable(engine, *missing):
+        try:
+            triage = retriage_offer(runner, engine, offer_id, None, profile)
+        except Exception as error:  # one offer's failure never stops the others
+            _failed(retriaging, offer_id, error)
+            continue
+        _done(engine, retriaging, triage)
+    return retriaging
+
+
+def _retriageable(engine: Engine, *where: ColumnElement[bool]) -> list[tuple[int, str]]:
+    """The id and URL of the triaged or later offers not from the old workflow, by id."""
+    with Session(engine) as session:
+        return [
+            (offer.id, offer.url)
+            for offer in session.scalars(
+                select(Offer)
+                .where(
+                    Offer.user_id == LOCAL_USER_ID,
+                    Offer.state.in_([OfferState.TRIAGED, OfferState.LATER]),
+                    Offer.origin != OfferOrigin.OLD_WORKFLOW,
+                    *where,
+                )
+                .order_by(Offer.id)
+            )
+        ]
+
+
+def _failed(retriaging: Retriaging, offer_id: int, error: Exception) -> None:
+    retriaging.failed += 1
+    retriaging.errors.append(f"offer {offer_id}: {error}")
+
+
+def _done(engine: Engine, retriaging: Retriaging, triage: Triage) -> None:
+    retriaging.retriaged += 1
+    with Session(engine) as session:
+        retriaging.cost_usd += session.get_one(AgentRun, triage.agent_run_id).cost_usd or 0.0

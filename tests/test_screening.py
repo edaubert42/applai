@@ -9,11 +9,12 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai import google, screening
 from applai.database import open_database
 from applai.models import Offer, StateChange
+from applai.offers import screening
+from applai.offers.screening import screen_offer
 from applai.profile import Profile, load_profile
-from applai.screening import screen_offer
+from applai.watch import google
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 _urls = count()

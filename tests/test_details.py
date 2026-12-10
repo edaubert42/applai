@@ -12,9 +12,9 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.database import open_database
-from applai.details import LOGOS_DIR, describe_offers, read_page, watch_client
 from applai.models import Offer, StateChange
 from applai.profile import load_profile
+from applai.watch.details import LOGOS_DIR, describe_offers, read_page, watch_client
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16  # enough of a PNG for a logo

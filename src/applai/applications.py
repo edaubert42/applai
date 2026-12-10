@@ -15,13 +15,13 @@ from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.by_hand import defaults
-from applai.capture import WAITING
-from applai.cv import Lang, offer_contract_type
-from applai.drafting import AnswerStatus
-from applai.filling import TAB_LEFT
+from applai.apply.by_hand import defaults
+from applai.form.filling import TAB_LEFT
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
+from applai.texts.capture import WAITING
+from applai.texts.cv import Lang, offer_contract_type
+from applai.texts.drafting import AnswerStatus
 
 _S = ApplicationState
 
@@ -35,8 +35,8 @@ SIGN_IN = ("form_agent_sign_in", "fill_sign_in_needed", "form_sign_in_needed")
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 # The states of a filled form waiting for final validation: it caps the filling agents.
 TO_VALIDATE = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED)
-FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form_filler)
-_OUTSIDE_APPLAI = "outside_applai"  # applai.validation.OUTSIDE_APPLAI
+FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_filler)
+_OUTSIDE_APPLAI = "outside_applai"  # applai.form.validation.OUTSIDE_APPLAI
 AgentState = Literal["waiting", "running", "to_validate"]
 
 
@@ -81,7 +81,7 @@ class FillWait(BaseModel):
 
 
 class Blocked(BaseModel):
-    """A failed stage the supervisor marked blocked (applai.supervisor): the error, and the
+    """A failed stage the supervisor marked blocked (applai.control.supervisor): the error, and the
     candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
     send_by_hand, check_offer, correct_answers)."""
 
@@ -119,21 +119,27 @@ class Row(BaseModel):
     state: str | None
     origin: OfferOrigin
     changed_at: datetime
-    form_url: str | None = None  # where its form lives, or why not (applai.capture)
+    form_url: str | None = None  # where its form lives, or why not (applai.texts.capture)
     form_url_error: str | None = None
     form_agent_error: str | None = None  # why the agent reading it in Chrome failed
     form_agent_reason: str | None = None  # what that agent saw on the page, in its own sentence
-    fill_error: str | None = None  # why Filling failed: the plan, or the extension (applai.browser)
-    draft_error: str | None = None  # why Drafting failed (applai.drafting)
-    review_error: str | None = None  # why Review failed (applai.review_form)
-    send_error: str | None = None  # why the extension could not send it (applai.browser)
-    offer_closed: bool = False  # the site closed the offer after it was accepted (applai.closed)
+    fill_error: str | None = (
+        None  # why Filling failed: the plan, or the extension (applai.form.browser)
+    )
+    draft_error: str | None = None  # why Drafting failed (applai.texts.drafting)
+    review_error: str | None = None  # why Review failed (applai.form.review_form)
+    send_error: str | None = None  # why the extension could not send it (applai.form.browser)
+    offer_closed: bool = (
+        False  # the site closed the offer after it was accepted (applai.offers.closed)
+    )
     running: str | None = None  # the agent running on it now (AgentRunner.running)
     agent_state: AgentState | None = None  # the form_filler agent's
-    waiting_on: FillWait | None = None  # the cap its waiting fill stands behind (applai.browser)
+    waiting_on: FillWait | None = (
+        None  # the cap its waiting fill stands behind (applai.form.browser)
+    )
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     cause: Cause | None = None  # what blocks it, the first of the Applications table's causes
-    reasons: list[str] = []  # why the candidate dropped it (applai.validation)
+    reasons: list[str] = []  # why the candidate dropped it (applai.form.validation)
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
     # permanent, fixed_term, internship or apprenticeship, as the review cards have it
@@ -144,7 +150,7 @@ class Row(BaseModel):
     fast_apply_stopped: str | None = None
     # Copilot (ADR 0014): when the candidate clicked in Chrome, in UTC.
     copilot_at: datetime | None = None
-    # By hand (applai.by_hand): when the candidate added it, in UTC; no agent runs on it.
+    # By hand (applai.apply.by_hand): when the candidate added it, in UTC; no agent runs on it.
     by_hand_at: datetime | None = None
     # Of a by-hand application only: the offer's language and the CV's title (by_hand.defaults).
     language: Lang | None = None
@@ -262,8 +268,8 @@ def board(
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
-    blocked: the applications marked blocked, by id (applai.supervisor.blocked).
-    waiting_on: the cap each waiting fill stands behind, by id (applai.browser.fill_waits).
+    blocked: the applications marked blocked, by id (applai.control.supervisor.blocked).
+    waiting_on: the cap each waiting fill stands behind, by id (applai.form.browser.fill_waits).
     sent_statuses: the Notion statuses that put an old workflow offer in sent, archived otherwise
       (notion.applied_statuses).
     """

@@ -8,7 +8,7 @@ from typing import Any
 
 from playwright.sync_api import Browser, Route
 
-from applai.cv import run_in_chromium
+from applai.texts.cv import run_in_chromium
 
 LOCK_JS = Path(__file__).parents[1] / "extension" / "lock.js"
 FORMS_JS = Path(__file__).parents[1] / "extension" / "forms.js"

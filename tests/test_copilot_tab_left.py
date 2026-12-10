@@ -17,9 +17,9 @@ from sqlalchemy import Engine
 from test_form_filler import engine as engine  # type: ignore[import-not-found]
 from test_form_filler import profile as profile  # type: ignore[import-not-found]
 
-from applai import form_reader
 from applai.applications import FORM_FILLER
-from applai.chrome import STATE
+from applai.form.chrome import STATE
+from applai.texts import form_reader
 
 TAB, TAB2, NOON = ct.TAB, ct.TAB2, ct.NOON
 LOCKS = "/api/browser/locks"

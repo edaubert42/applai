@@ -6,7 +6,7 @@ answers_checked, form_checked, validated or sent; fast apply, authorized in adva
 answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
 application it took, whose answers the candidate checks in their tab (ADR 0014). The
 supervisor's only move drops an application below validated whose offer the site closed
-(applai.supervisor). sent and dropped are terminal; a declined offer is accepted again only by
+(control.supervisor). sent and dropped are terminal; a declined offer is accepted again only by
 the candidate (copilot, ADR 0014).
 
 move() writes in the caller's session and does not commit. It updates the row only if it
@@ -87,7 +87,7 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.REVIEWED, _A.FORM_CHECKED): Actor.CANDIDATE,
     (_A.FORM_CHECKED, _A.VALIDATED): Actor.CANDIDATE,
     (_A.VALIDATED, _A.SENT): Actor.CANDIDATE,
-    # A form filled again (applai.browser) is reviewed, then checked by the candidate, again.
+    # A form filled again (applai.form.browser) is reviewed, then checked by the candidate, again.
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
 }
@@ -100,7 +100,7 @@ _GATE_PASSERS: dict[tuple[str, str], set[Actor]] = {
 _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
-# ApplAI (applai.validation); ApplAI's own route to sent stays validated -> sent. Below
+# ApplAI (applai.form.validation); ApplAI's own route to sent stays validated -> sent. Below
 # validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {

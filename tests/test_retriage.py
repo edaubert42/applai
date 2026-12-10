@@ -23,7 +23,7 @@ from applai.agents import (
 from applai.cli import main
 from applai.database import open_database
 from applai.models import AgentRun, Offer, Triage
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 OLD_TEXT = "Pivoine Analytics recrute un data engineer."

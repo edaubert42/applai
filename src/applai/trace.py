@@ -100,7 +100,7 @@ class GateStep(_Step):
 
 
 class SupervisionStep(_Step):
-    """What the supervisor did on a failed stage (applai.supervisor): a retry, a blocked mark
+    """What the supervisor did on a failed stage (control.supervisor): a retry, a blocked mark
     with the candidate's step, or its agent's fix, refusal, failure or hand-over, and why."""
 
     kind: Literal["supervision"] = "supervision"

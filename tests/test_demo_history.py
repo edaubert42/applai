@@ -9,9 +9,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai import correct, demo, demo_history, orchestrator, review, validation
+from applai import orchestrator
 from applai.database import open_database
+from applai.demo import demo, demo_history
+from applai.form import validation
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange, Triage
+from applai.offers import review
+from applai.texts import correct
 from applai.trace import application_trace
 
 

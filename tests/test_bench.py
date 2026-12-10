@@ -12,7 +12,7 @@ from applai.agents import AgentError, AgentResult, FailureKind, FakeBackend, Usa
 from applai.app import create_app
 from applai.bench import main
 from applai.bench import triage as triage_bench
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL
 
 ROOT = Path(__file__).parents[1]
 DEMO_DIR = ROOT / "demo" / "candidate"

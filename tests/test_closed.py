@@ -19,10 +19,10 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.applications import board
 from applai.database import open_database
-from applai.details import describe_offer, read_page
+from applai.form.review_form import read_review
 from applai.models import Application, Offer, StateChange
-from applai.review_form import read_review
-from applai.scan import Watch, run_scan
+from applai.watch.details import describe_offer, read_page
+from applai.watch.scan import Watch, run_scan
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 SITE = "https://jobs.example.org/pivoine-analytics"

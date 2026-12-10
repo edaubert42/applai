@@ -2,7 +2,7 @@
 
 bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (an offer, its
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
-refuses its citation (applai.drafting.citation_problem), and an answer misses its form when a
+refuses its citation (applai.texts.drafting.citation_problem), and an answer misses its form when a
 short field gets more than a short value (is_short_title), a message is too long, cites too
 many facts or does not name the company, or a letter does not name it or is not in 3
 paragraphs of 200 to 250 words (form_mismatch): the bench fails when any is. A letter is
@@ -24,7 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from applai.agents import AgentError, AgentRunner, Backend
 from applai.bench.triage import DEMO_DIR, BenchError
-from applai.drafting import (
+from applai.profile import Profile, load_profile
+from applai.text import names_company
+from applai.texts.drafting import (
     COVER_LETTER,
     DRAFTING_MODEL,
     QUESTION,
@@ -37,9 +39,7 @@ from applai.drafting import (
     paragraphed,
     rendered,
 )
-from applai.drafting_judge import JUDGE_MODEL, judge_spec
-from applai.profile import Profile, load_profile
-from applai.text import names_company
+from applai.texts.drafting_judge import JUDGE_MODEL, judge_spec
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6
@@ -61,7 +61,7 @@ class ShortQuestion(_Case):
 
 
 class Edit(_Case):
-    """One of the candidate's past edits, as applai.drafting.prompt_edits gives it."""
+    """One of the candidate's past edits, as applai.texts.drafting.prompt_edits gives it."""
 
     label: _Text
     before: _Text

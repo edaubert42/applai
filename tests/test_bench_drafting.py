@@ -11,10 +11,10 @@ import yaml
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.bench import main
 from applai.bench.drafting import cohen_kappa, form_mismatch, is_short_title
-from applai.drafting import DRAFTING_MODEL, paragraphed
-from applai.drafting_judge import JUDGE_MODEL
 from applai.profile import FactStatus, load_profile
 from applai.text import has_words
+from applai.texts.drafting import DRAFTING_MODEL, paragraphed
+from applai.texts.drafting_judge import JUDGE_MODEL
 
 ROOT = Path(__file__).parents[1]
 CASES = [yaml.safe_load(path.read_text()) for path in sorted(ROOT.glob("bench/drafting/*.yaml"))]

@@ -25,7 +25,7 @@ from playwright.sync_api import Browser, Page, ViewportSize
 from playwright.sync_api import Error as PlaywrightError
 from questions import BOT, comments
 
-from applai.cv import run_in_chromium
+from applai.texts.cv import run_in_chromium
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 SCREENS = (

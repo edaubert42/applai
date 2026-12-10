@@ -20,10 +20,10 @@ from applai.agents import (
     recording_key,
 )
 from applai.database import open_database
-from applai.drafting import draft_application, drafting_spec
-from applai.drafting_judge import judge_spec
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile, load_profile
+from applai.texts.drafting import draft_application, drafting_spec
+from applai.texts.drafting_judge import judge_spec
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 TITLE, COMPANY = "Data engineer", "Coquelicot Logistique"

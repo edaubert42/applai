@@ -1,4 +1,4 @@
-"""What was sent outside ApplAI, kept with its application (applai.sent)."""
+"""What was sent outside ApplAI, kept with its application (applai.form.sent)."""
 
 import json
 from collections.abc import Iterator

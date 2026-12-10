@@ -1,4 +1,4 @@
-"""A test letter's body made as long as Drafting accepts (applai.drafting.LETTER_WORDS)."""
+"""A test letter's body made as long as Drafting accepts (applai.texts.drafting.LETTER_WORDS)."""
 
 from typing import Any
 

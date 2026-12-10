@@ -132,14 +132,14 @@ class CvSources(_Section):
 
 class BaseLetters(_Section):
     """The candidate's own cover letter in each language, read from BASE_LETTER_FILE in the
-    data directory, not from profile.yaml: Drafting follows it (applai.drafting)."""
+    data directory, not from profile.yaml: Drafting follows it (applai.texts.drafting)."""
 
     fr: str | None = None
     en: str | None = None
 
 
 class TriageRules(_Section):
-    """What the first screening, by code, sets aside (applai.screening)."""
+    """What the first screening, by code, sets aside (applai.offers.screening)."""
 
     exclude_title_words: tuple[str, ...]  # a word or a phrase of the title, whole
     max_years_required: int

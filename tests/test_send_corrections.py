@@ -1,5 +1,5 @@
 """What the candidate changes in the filled tab before an authorized send is recorded as
-corrections at the send (applai.browser.send_done), and given to Drafting as edits."""
+corrections at the send (applai.form.browser.send_done), and given to Drafting as edits."""
 
 import json
 from collections.abc import Iterator
@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.drafting import DRAFTING_MODEL, draft_application
-from applai.drafting_judge import JUDGE_MODEL
 from applai.models import Application, Offer
 from applai.profile import load_profile
+from applai.texts.drafting import DRAFTING_MODEL, draft_application
+from applai.texts.drafting_judge import JUDGE_MODEL
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"

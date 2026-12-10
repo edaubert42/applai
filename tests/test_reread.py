@@ -1,4 +1,4 @@
-"""A Google offer whose text was not read is read again by a button (applai.reread)."""
+"""A Google offer whose text was not read is read again by a button (applai.offers.reread)."""
 
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, AgentSpec, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.details import ALERT_ONLY
 from applai.models import AgentRun, Offer, Triage
-from applai.scan import Watch
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL
+from applai.watch.details import ALERT_ONLY
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))

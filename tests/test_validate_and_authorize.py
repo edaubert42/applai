@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
+from applai.form.review_form import REQUIRED_EMPTY
 from applai.models import Application, Label, Offer, StateChange
-from applai.review_form import REQUIRED_EMPTY
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FORM = "https://jobs.example.org/example-foods/1/apply"

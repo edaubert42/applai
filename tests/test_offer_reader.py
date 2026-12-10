@@ -22,7 +22,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, Application, Label, Offer
-from applai.scan import Watch
+from applai.watch.scan import Watch
 
 URL = "https://careers.example.org/brasserie-lumen/jobs/4521"
 LINKEDIN = "https://www.linkedin.com/jobs/view/4012345600/"

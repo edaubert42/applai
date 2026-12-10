@@ -34,9 +34,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from applai.agents import AgentError, AgentRunner, Backend
+from applai.offers.triage import SUMMARY_FIELDS, TRIAGE_MODEL, triage_spec
 from applai.profile import DATA_DIR_VARIABLE, Profile, load_profile
 from applai.settings import review_min_score
-from applai.triage import SUMMARY_FIELDS, TRIAGE_MODEL, triage_spec
 
 RUNS = 3
 RECALL_THRESHOLD = 0.9

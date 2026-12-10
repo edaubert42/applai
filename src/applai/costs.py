@@ -14,11 +14,11 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.drafting import AGENT as DRAFTING
 from applai.models import AgentRun, Application
+from applai.offers.triage import AGENT as TRIAGE
 from applai.orchestrator import ApplicationState
+from applai.texts.drafting import AGENT as DRAFTING
 from applai.trace import OK, RUNNING
-from applai.triage import AGENT as TRIAGE
 
 
 class AgentCost(BaseModel):

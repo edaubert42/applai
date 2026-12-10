@@ -23,9 +23,9 @@ from demo_profile import profile_without_cv_sources
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.chrome import UPLOADS, WORKDIR, hook_settings
 from applai.database import open_database
-from applai.filling import CV, LETTER_PDF, file_path
+from applai.form.chrome import UPLOADS, WORKDIR, hook_settings
+from applai.form.filling import CV, LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
 

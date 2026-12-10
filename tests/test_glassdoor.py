@@ -19,10 +19,10 @@ from test_browser import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.glassdoor import read_search
 from applai.models import AgentRun, CompanyRating, Offer, Scan, Triage
-from applai.scan import Watch
-from applai.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL
+from applai.watch.glassdoor import read_search
+from applai.watch.scan import Watch
 
 HELD = "https://jobs.example.org/acme-robotics/held"  # a page the scan waits on, while it runs
 SEARCH = "https://www.glassdoor.fr/Search/results.htm?keyword="

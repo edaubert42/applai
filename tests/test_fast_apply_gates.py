@@ -27,14 +27,14 @@ from test_notion import notion as notion  # fixture
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
+from applai.apply.fast_apply import pass_form_gate
 from applai.database import open_database
-from applai.drafting import draft_application
-from applai.fast_apply import pass_form_gate
+from applai.form.review_form import review_form
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move
 from applai.profile import load_profile
-from applai.review_form import review_form
-from applai.scan import Watch
+from applai.texts.drafting import draft_application
+from applai.watch.scan import Watch
 
 FIELDS = [*IDENTITY, QUESTION]  # the question is field 6
 FILLED = [*({"field": i, "value": "Jeanne"} for i in range(5)),
@@ -345,7 +345,7 @@ def test_a_failed_send_of_a_fast_apply_application_is_kept_and_never_sent_again(
 def test_a_sent_fast_apply_application_shows_in_sent_and_is_written_back_to_notion(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("applai.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
     (data_dir / "notion.yaml").write_text(NOTION_YAML)
     notion.rows = []
