@@ -63,7 +63,7 @@ export default function FinalValidationScreen({
     return () => { current = false; };
   }, [id]);
 
-  // A fill again in Chrome that failed keeps its ask until the next one (applai.form_filler): not waited for.
+  // A fill again in Chrome that failed keeps its ask until the next one (applai.form.form_filler): not waited for.
   const waiting = review?.fill_again === true && review.fill_error === null;
   // A form filled again is reviewed again in reviewed: no problems nor error until it is done.
   const reviewing = !waiting && review?.state === "reviewed" && review.problems === null && review.review_error === null;
@@ -113,7 +113,7 @@ export default function FinalValidationScreen({
 
   const stateLabel = review && (lookup(`applications.state.${review.state}`) ?? review.state);
   const canDrop = review !== null && review.state !== "sent" && review.state !== "dropped";
-  // A form filled once, whose tab the candidate may have closed (applai.browser).
+  // A form filled once, whose tab the candidate may have closed (applai.form.browser).
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
   const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);

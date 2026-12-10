@@ -367,7 +367,7 @@ function ScreenedOut({
 }) {
   const { t, lookup } = useSettings();
   const sourceName = useSourceName();
-  // applai.screening names a rule by its code; title_word carries the word.
+  // applai.offers.screening names a rule by its code; title_word carries the word.
   const ruleText = (rule: string) =>
     rule.startsWith("title_word:")
       ? t("screened.rule.title_word", { word: rule.slice("title_word:".length) })

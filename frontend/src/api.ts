@@ -1,4 +1,4 @@
-/** The API's JSON, as src/applai/review.py and scan.py serve it. */
+/** The API's JSON, as src/applai/offers/review.py and watch/scan.py serve it. */
 
 export type View = "to_review" | "later" | "screened_out";
 export const VIEWS: readonly View[] = ["to_review", "later", "screened_out"];
@@ -256,7 +256,7 @@ export interface CvChange {
   status: AnswerStatus;
 }
 
-/** GET /api/applications/{id}/draft, as src/applai/correct.py serves it. */
+/** GET /api/applications/{id}/draft, as src/applai/texts/correct.py serves it. */
 export interface Draft {
   application_id: number;
   offer_id: number;
@@ -309,8 +309,8 @@ export interface ReviewProblem {
   severity: "blocking" | "warning"; field: string; message: string;
 }
 
-/** GET /api/applications/{id}/review, as src/applai/review_form.py serves it. */
-/** What was sent outside ApplAI, as apply-jobs keeps it (applai.sent). */
+/** GET /api/applications/{id}/review, as src/applai/form/review_form.py serves it. */
+/** What was sent outside ApplAI, as apply-jobs keeps it (applai.form.sent). */
 export interface SentAnswers {
   letter: string | null; // pasted in a field of the form, not attached
   questions: { label: string; answer: string }[];
@@ -332,7 +332,7 @@ export interface FormReview {
    * the tab was not read. */
   send_corrections: { label: string; filled: string; sent: string | null }[]; send_read_error: string | null;
   fill_error: string | null; fill_again: boolean; filled_in_chrome: boolean; offer_closed: boolean;
-  /** What was kept of an application sent outside ApplAI (applai.sent). */
+  /** What was kept of an application sent outside ApplAI (applai.form.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
   fast_apply_at: string | null; fast_apply_stopped: string | null;
@@ -434,7 +434,7 @@ export interface BenchResults {
 
 export type ServiceState ="green" | "orange" | "red";
 
-/** One row of /api/services; the state and the hint are computed by the API (src/applai/services.py). */
+/** One row of /api/services; the state and the hint are computed by the API (src/applai/control/services.py). */
 export interface Service {
   id: string;
   state: ServiceState;
@@ -455,7 +455,7 @@ export type Services = Record<Category, Service[]>;
 
 /**
  * One writing rule kept from a remark on a drafted text, or a general rule the candidate added,
- * with no application, title or company and an empty passage (src/applai/correct.py).
+ * with no application, title or company and an empty passage (src/applai/texts/correct.py).
  */
 export interface WritingRule {
   id: number;

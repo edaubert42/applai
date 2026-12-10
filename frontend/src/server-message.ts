@@ -1,4 +1,4 @@
-/** A filling agent stopped as its tab could not be locked against sending (applai.browser): its
+/** A filling agent stopped as its tab could not be locked against sending (applai.form.browser): its
  * message is a sentence of its own, never inside « Remplissage impossible : … ». */
 export const LOCK_FAILED = "fill_lock_failed";
 
