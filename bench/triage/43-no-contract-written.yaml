@@ -1,0 +1,10 @@
+title: Analytics engineer
+company: Bruyère Santé
+description: >-
+  Bruyère Santé équipe les cabinets médicaux d'un logiciel de rendez-vous. Télétravail
+  complet depuis la France. Vous modéliserez nos données produit avec dbt et outillerez les
+  équipes commerciales. Deux à trois ans d'expérience. Salaire : 56 000 € brut par an.
+expected: accept
+trap: nothing about the contract
+reads:
+  contract: cdi

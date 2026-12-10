@@ -12,6 +12,11 @@ applai retriage --missing-contract triages again, from its stored text and with 
 each of these offers whose contract is empty, LinkedIn's included, so Triage reads the
 contract from the text (retriage_missing_contracts). Run again, it leaves alone an offer that
 has a contract now.
+
+applai retriage --new-card triages again the same way each of these offers with a text whose
+card is older than triage.CARD_VERSION (retriage_new_cards). Run again, or while another run
+goes on, it leaves alone an offer on the new card: skipped when it already is, refused when
+another run gave it the new card while Triage read it.
 """
 
 from dataclasses import dataclass, field
@@ -26,7 +31,7 @@ from applai.closed import set_closed
 from applai.details import on_linkedin, read_by_extension, read_details
 from applai.models import LOCAL_USER_ID, AgentRun, Offer, OfferOrigin, OfferState, Triage
 from applai.profile import Profile
-from applai.triage import retriage_offer
+from applai.triage import CARD_VERSION, retriage_offer
 
 
 @dataclass
@@ -82,6 +87,29 @@ def retriage_missing_contracts(engine: Engine, runner: AgentRunner, profile: Pro
             continue
         _done(engine, retriaging, triage)
     return retriaging
+
+
+def retriage_new_cards(engine: Engine, runner: AgentRunner, profile: Profile) -> Retriaging:
+    """Triage again, from its stored text, every triaged or later offer on an old card."""
+    retriaging = Retriaging()
+    old = Offer.id.in_(select(Triage.offer_id).where(Triage.card_version < CARD_VERSION))
+    for offer_id, _ in _retriageable(engine, old, Offer.description.is_not(None)):
+        if _on_new_card(engine, offer_id):  # another run gave it the new card since
+            retriaging.skipped += 1
+            continue
+        try:
+            triage = retriage_offer(runner, engine, offer_id, None, profile, new_card=True)
+        except Exception as error:  # one offer's failure never stops the others
+            _failed(retriaging, offer_id, error)
+            continue
+        _done(engine, retriaging, triage)
+    return retriaging
+
+
+def _on_new_card(engine: Engine, offer_id: int) -> bool:
+    with Session(engine) as session:
+        version = session.scalar(select(Triage.card_version).where(Triage.offer_id == offer_id))
+        return version is not None and version >= CARD_VERSION
 
 
 def _retriageable(engine: Engine, *where: ColumnElement[bool]) -> list[tuple[int, str]]:

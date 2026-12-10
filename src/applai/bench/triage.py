@@ -3,9 +3,9 @@
 A bench case is one offer, as a YAML file, with the candidate's expected decision (accept or
 decline) and, optionally, the trap it covers and the summary of the offer's page (location,
 contract, salary, work_mode, years_required), sent to Triage as for a real offer, and what
-Triage must read from it (reads: years_required, seniority), which screening decides on. The
-Triage agent runs RUNS times on each case; a run that fails counts as score 0 and the bench
-goes on. The offer is proposed when its median score is at least the threshold,
+Triage must read from it (reads: years_required, seniority, contract), which screening
+decides on. The Triage agent runs RUNS times on each case; a run that fails counts as score 0
+and the bench goes on. The offer is proposed when its median score is at least the threshold,
 review_min_score unless --min-score overrides it. A case reads right when most of its runs
 read every field of its reads; the report counts them, and recall alone passes the bench.
 
@@ -67,6 +67,8 @@ class Reads(BaseModel):
 
     years_required: Annotated[int, Field(ge=0)] | None = None
     seniority: Literal["senior", "confirmed", "junior"] | None = None  # triage.SENIORITIES
+    # triage.CARD_CONTRACTS
+    contract: Literal["cdi", "cdd", "stage", "alternance", "freelance"] | None = None
 
     def right(self, card: Mapping[str, Any]) -> bool:
         return all(card[name] == getattr(self, name) for name in self.model_fields_set)
@@ -345,7 +347,7 @@ def _report(
         f" {totals.proposed} proposed offers wanted)",
         f"- Cost: ${totals.cost_usd:.4f} in all, ${per_case:.4f} per case",
         f"- Reads: {totals.read_right} of {totals.read} cases read right in most of their runs"
-        " (years required, seniority)",
+        " (years required, seniority, contract)",
         f"- Runs: {totals.runs}, {totals.failed} failed (each counted as score 0)",
         f"- Cases: {totals.cases}, proposed from a median score of {threshold}"
         f" over {RUNS} runs, model {model}",

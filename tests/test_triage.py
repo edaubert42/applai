@@ -2,6 +2,7 @@ import json
 import re
 import shutil
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +21,12 @@ from applai.agents import (
     Usage,
 )
 from applai.app import create_app
+from applai.cv import offer_contract_type
 from applai.database import open_database
 from applai.models import AgentRun, Offer, StateChange, Triage
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.review import View, cards
+from applai.screening import contracts
 from applai.triage import (
     CARD_SCHEMA,
     READ_FIELDS,
@@ -48,19 +51,23 @@ CARD: dict[str, Any] = {
         "work_mode": {"text": "Hybride, 2 jours de télétravail", "verdict": "+"},
         "contract": {"text": "CDI", "verdict": "+"},
         "experience": {"text": "3 ans", "verdict": "+"},
-        "salary": {"text": "Non précisé", "verdict": "?"},
+        "salary": None,  # the offer does not give it
     },
     "about": "Pivoine Analytics aide les réseaux de bibliothèques à suivre leurs prêts.",
     "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": ["Data engineering au cœur du poste", "CDI"],
-    "cons": [{"text": "Salaire non précisé", "verdict": "?"}],
+    "pros": [
+        {"text": "Data engineering au cœur du poste", "topic": "job"},
+        {"text": "Pipelines comme ceux de vos six ans de métier (F1)", "topic": "profile"},
+    ],
+    "cons": [{"text": "Taille de l'équipe data inconnue", "verdict": "?", "topic": "job"}],
     "fixed_term_months": None,
     "work_mode": None,
     "years_required": None,
-    "contract": None,
+    "contract": "cdi",
     "seniority": None,
     "hands_on": None,
 }
+TOPICS = ["job", "place", "terms", "profile", "start"]
 NOT_STORED = ("fixed_term_months", "seniority", "hands_on", *READ_FIELDS)  # not in the table
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
@@ -95,8 +102,7 @@ def _offer(engine: Engine, description: str | None = DESCRIPTION, **fields: obje
             title=TITLE,
             company=COMPANY,
             description=description,
-            state="described",  # put there directly to set up the case
-            **fields,
+            **{"state": "described"} | fields,  # put there directly to set up the case
         )
         session.add(offer)
         session.commit()
@@ -140,7 +146,8 @@ def test_a_described_offer_gets_its_stored_card_and_moves_to_triaged(
             "triage",
         )
     [spec] = backend.specs
-    assert spec.model == TRIAGE_MODEL == "claude-haiku-5-5"
+    assert (spec.model, spec.effort) == (TRIAGE_MODEL, "high") == ("claude-haiku-5-5", "high")
+    assert (run.effort, stored.card_version) == ("high", 2)  # on the new card
     sent = json.loads(spec.input)
     assert sent["offer"] == {"title": TITLE, "company": COMPANY, "description": DESCRIPTION}
     assert sent["targets"] == profile.targets.model_dump(mode="json", exclude_none=True)
@@ -157,7 +164,10 @@ def test_a_described_offer_gets_its_stored_card_and_moves_to_triaged(
     "output",
     [
         pytest.param(_without(CARD, "salary"), id="missing tag"),
-        pytest.param(CARD | {"pros": [f"Atout {n}" for n in range(6)]}, id="6 pros"),
+        pytest.param(
+            CARD | {"pros": [{"text": f"Atout {n}", "topic": "job"} for n in range(6)]},
+            id="6 pros",
+        ),
         pytest.param(CARD | {"score": 120}, id="score 120"),
         pytest.param(CARD | {"work_mode": "partiel"}, id="unknown work mode"),
         pytest.param(CARD | {"years_required": -1}, id="negative years"),
@@ -176,6 +186,111 @@ def test_a_card_outside_the_schema_is_refused_and_the_offer_stays_described(
     assert _triages(engine) == []
     [run] = _runs(engine)
     assert (run.offer_id, run.outcome) == (offer_id, "schema_mismatch")
+
+
+def _served(tmp_path: Path, offer_id: int) -> dict[str, Any]:
+    """The offer's card as GET /api/review serves it in To review."""
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        [card] = client.get("/api/review", params={"view": "to_review"}).json()
+    assert card["id"] == offer_id
+    return card
+
+
+def test_a_tag_the_offer_does_not_give_is_stored_and_served_as_null(
+    engine: Engine, profile: Profile, tmp_path: Path
+):
+    assert CARD["tags"]["salary"] is None
+
+    offer_id = _triage(engine, profile, CARD)
+
+    [stored] = _triages(engine)
+    assert stored.tags == CARD["tags"]
+    assert _served(tmp_path, offer_id)["tags"] == CARD["tags"]
+
+
+def test_the_prompt_leaves_a_silent_tag_out_and_keeps_pros_and_cons_off_the_tags(
+    profile: Profile,
+):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert "A tag the offer does not give is null: never « Non précisé »" in prompt
+    assert "Pros and cons never restate the fact of a tag" in prompt
+    assert (
+        "the job, the stack, the team, the fit with the candidate's facts, the start date" in prompt
+    )
+    assert (
+        'A con "?" is an open point that matters for the decision, never a fact the offer'
+        " leaves out" in prompt
+    )
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        pytest.param(CARD | {"pros": ["Data engineering"]}, id="pro as a string"),
+        pytest.param(CARD | {"pros": [{"text": "Data engineering"}]}, id="pro without topic"),
+        pytest.param(
+            CARD | {"cons": [{"text": "Équipe inconnue", "verdict": "?"}]}, id="con without topic"
+        ),
+        pytest.param(
+            CARD | {"pros": [{"text": "45 000 €", "topic": "salary"}]}, id="topic outside five"
+        ),
+    ],
+)
+def test_a_point_without_one_of_the_five_topics_is_refused_and_a_retry_triages_once(
+    engine: Engine, profile: Profile, output: dict[str, Any]
+):
+    offer_id = _offer(engine)
+    backend = FakeBackend([_result(output), _result(CARD)])
+
+    with pytest.raises(AgentError):
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _triages(engine)) == ("described", [])
+    assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
+    triage_offer(AgentRunner(backend), engine, offer_id, profile)
+    [stored] = _triages(engine)
+    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 2, 2)
+
+
+def test_every_point_carries_its_topic_and_the_api_serves_it(
+    engine: Engine, profile: Profile, tmp_path: Path
+):
+    for points in ("pros", "cons"):
+        topic = CARD_SCHEMA["properties"][points]["items"]["properties"]["topic"]
+        assert topic == {"enum": TOPICS}
+        assert "topic" in CARD_SCHEMA["properties"][points]["items"]["required"]
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+    assert '"job" (missions, stack, team), "place" (location, work mode), "terms"' in prompt
+
+    offer_id = _triage(engine, profile, CARD)
+
+    served = _served(tmp_path, offer_id)
+    assert (served["pros"], served["cons"]) == (CARD["pros"], CARD["cons"])
+
+
+def test_a_card_triaged_before_topics_is_served_as_today_its_pros_as_text(
+    engine: Engine, tmp_path: Path
+):
+    offer_id = _offer(engine, state="triaged")
+    old_cons = [{"text": "Salaire non précisé", "verdict": "?"}]
+    with Session(engine) as session, session.begin():
+        run = AgentRun(user_id=1, offer_id=offer_id, agent="triage", model=TRIAGE_MODEL,
+                       started_at=datetime(2026, 11, 20, 9), duration_ms=1,
+                       outcome="ok")  # fmt: skip
+        session.add(run)
+        session.flush()
+        session.add(Triage(user_id=1, offer_id=offer_id, agent_run_id=run.id, score=70,
+                           tags=CARD["tags"], about="Pivoine.", mission=["SQL", "Python"],
+                           pros=["Data engineering", "CDI"], cons=old_cons))  # fmt: skip
+
+    served = _served(tmp_path, offer_id)
+
+    assert served["pros"] == [{"text": "Data engineering"}, {"text": "CDI"}]  # in their order
+    assert served["cons"] == old_cons
+    [stored] = _triages(engine)
+    assert (stored.pros, stored.card_version) == (["Data engineering", "CDI"], 1)
 
 
 @pytest.mark.parametrize("description", [None, "  "])
@@ -393,8 +508,11 @@ def test_a_cdd_shorter_than_the_minimum_is_screened_out_by_watch_after_triage(
     [stored] = _triages(engine)  # kept, so the candidate who rescues it reads its card
     assert stored.cons == [
         *CARD["cons"],
-        {"text": "CDD de moins de 6 mois", "verdict": "\N{MINUS SIGN}"},
+        {"text": "CDD de moins de 6 mois", "verdict": "\N{MINUS SIGN}", "topic": "terms"},
     ]
+
+
+UNKNOWN_LENGTH = {"text": "durée du CDD non précisée", "verdict": "?", "topic": "terms"}
 
 
 @pytest.mark.parametrize(
@@ -402,7 +520,7 @@ def test_a_cdd_shorter_than_the_minimum_is_screened_out_by_watch_after_triage(
     [
         pytest.param(12, [], id="12 months"),
         pytest.param(6, [], id="6 months"),
-        pytest.param(None, [{"text": "durée du CDD non précisée", "verdict": "?"}], id="unknown"),
+        pytest.param(None, [UNKNOWN_LENGTH], id="unknown"),
     ],
 )
 def test_a_cdd_of_the_minimum_or_more_or_of_unknown_length_passes(
@@ -418,18 +536,18 @@ def test_a_cdd_of_the_minimum_or_more_or_of_unknown_length_passes(
 
 
 def test_the_cdd_con_code_adds_keeps_a_full_card_at_five_cons(engine: Engine, profile: Profile):
-    cons = [{"text": f"Doute {n}", "verdict": "?"} for n in range(1, 6)]
+    cons = [{"text": f"Doute {n}", "verdict": "?", "topic": "job"} for n in range(1, 6)]
     card = CARD | {"cons": cons, "fixed_term_months": 3}
     _triage(engine, _with_fixed_term(profile), card, contract="TEMPORARY")
 
     [stored] = _triages(engine)
     assert stored.cons == [
         *cons[:4],
-        {"text": "CDD de moins de 6 mois", "verdict": "\N{MINUS SIGN}"},
+        {"text": "CDD de moins de 6 mois", "verdict": "\N{MINUS SIGN}", "topic": "terms"},
     ]
 
 
-def test_an_offer_without_salary_is_not_screened_out_and_its_salary_tag_is_unknown(
+def test_an_offer_without_salary_is_not_screened_out_and_its_salary_tag_is_left_out(
     engine: Engine, profile: Profile
 ):
     offer_id = _offer(engine, location="Lyon", contract="CDI", salary=None)
@@ -442,7 +560,7 @@ def test_an_offer_without_salary_is_not_screened_out_and_its_salary_tag_is_unkno
     assert _read(engine, offer_id).state == "triaged"
     # The salary tag is the agent's answer, which a fake cannot prove; what code owes it is
     # the instruction, and the bench measures the answer.
-    assert '"?" when the offer does not say' in re.sub(r"\s+", " ", spec.system_prompt)
+    assert "A tag the offer does not give is null" in re.sub(r"\s+", " ", spec.system_prompt)
 
 
 def _lenient(profile: Profile) -> Profile:
@@ -540,11 +658,10 @@ def test_a_contract_triage_reads_shows_on_the_review_card(engine: Engine, profil
         ("cdd", "screened_out", "contract"),
         ("freelance", "triaged", None),
         ("cdi", "triaged", None),
-        (None, "triaged", None),
     ],
 )
 def test_the_offer_is_screened_again_on_the_contract_triage_reads(
-    engine: Engine, profile: Profile, contract: str | None, state: str, rule: str | None
+    engine: Engine, profile: Profile, contract: str, state: str, rule: str | None
 ):
     assert profile.targets.contracts == ("permanent", "freelance")
     offer_id = _triage(engine, profile, CARD | {"contract": contract})
@@ -559,14 +676,15 @@ def test_a_cdd_triage_reads_of_unknown_length_gets_the_con_code_adds(
     _triage(engine, _with_fixed_term(profile), CARD | {"contract": "cdd"})
 
     [stored] = _triages(engine)
-    assert stored.cons == [*CARD["cons"], {"text": "durée du CDD non précisée", "verdict": "?"}]
+    assert stored.cons == [*CARD["cons"], UNKNOWN_LENGTH]
 
 
+@pytest.mark.parametrize("contract", ["temps plein", None])
 def test_a_contract_outside_the_five_words_is_refused_and_nothing_is_stored(
-    engine: Engine, profile: Profile
+    engine: Engine, profile: Profile, contract: str | None
 ):
     offer_id = _offer(engine)
-    backend = FakeBackend([_result(CARD | {"contract": "temps plein"})])
+    backend = FakeBackend([_result(CARD | {"contract": contract})])
 
     with pytest.raises(AgentError):
         triage_offer(AgentRunner(backend), engine, offer_id, profile)
@@ -575,13 +693,38 @@ def test_a_contract_outside_the_five_words_is_refused_and_nothing_is_stored(
     assert _triages(engine) == []
 
 
-def test_the_prompt_says_how_to_read_the_contract_from_the_text(profile: Profile):
+def test_the_prompt_says_an_offer_is_a_cdi_unless_it_writes_another_contract(profile: Profile):
     prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
 
     assert '"cdi", "cdd", "stage", "alternance" or "freelance"' in prompt
-    assert '« Contrat à durée indéterminée » is "cdi"' in prompt
+    assert (
+        'An offer is "cdi" unless its title or text writes a fixed-term contract, an'
+        " internship, an apprenticeship or freelance work" in prompt
+    )
+    assert '« Temps plein » alone, or nothing about the contract, is "cdi"' in prompt
+    assert '« CDD de 6 mois » is "cdd"' in prompt
     assert "« contrat d'apprentissage » or « contrat de professionnalisation » is" in prompt
-    assert "« temps plein » alone says nothing" in prompt
+    assert 'its contract tag « CDI », with the verdict "+" when the targets take a CDI' in prompt
+    assert "no con about the contract" in prompt
+    assert "« temps plein » alone says nothing" not in prompt
+    assert CARD_SCHEMA["properties"]["contract"] == {
+        "enum": ["cdi", "cdd", "stage", "alternance", "freelance"]
+    }
+
+
+@pytest.mark.parametrize("source", [None, "FULL_TIME"])
+def test_a_cdi_card_fills_an_offer_whose_source_says_no_contract_and_screening_and_cv_read_it(
+    engine: Engine, profile: Profile, source: str | None
+):
+    offer_id = _triage(engine, profile, CARD | {"contract": "cdi"}, contract=source)
+
+    offer = _read(engine, offer_id)
+    # FULL_TIME is the source's, kept: screening reads no contract from it, as before.
+    assert (offer.state, offer.contract) == ("triaged", source or "cdi")
+    assert contracts(offer.contract) == (set() if source else {"permanent"})
+    assert offer_contract_type(offer.title, "cdi") == "permanent"
+    for written in ("cdd", "stage", "alternance"):  # read by both, as before
+        assert contracts(written) == {offer_contract_type(TITLE, written)}
 
 
 def test_the_prompt_says_how_to_read_the_years_from_the_text(profile: Profile):

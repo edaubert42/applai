@@ -5,7 +5,8 @@ applai serve runs ApplAI at http://127.0.0.1:8000 until stopped, and the scan wi
 in to the candidate's mailbox once; applai mail read records the offers of new job alerts.
 applai cv build renders the candidate's CV to a PDF and checks it (applai.cv).
 applai retriage reads the triaged offers' pages again and triages them again (applai.retriage);
-with --missing-contract, it triages again from their stored text those with no contract.
+with --missing-contract, it triages again from their stored text those with no contract, and
+with --new-card those on a card older than applai.triage.CARD_VERSION.
 applai demo serves the public demo at http://127.0.0.1:8000, on the fictional candidate of
 demo/candidate whatever the environment names, or on $PORT when Railway hosts it; applai
 demo record runs the agents on the demo offers and records their runs (applai.demo).
@@ -15,7 +16,7 @@ applai sent keeps the CV, cover letter and answers sent outside ApplAI with thei
 
 import argparse
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,6 +24,7 @@ from typing import Literal
 
 import httpx2
 import uvicorn
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai import demo
@@ -38,8 +40,13 @@ from applai.linkedin import COMMAND_VARIABLE
 from applai.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
 from applai.models import LOCAL_USER_ID
 from applai.notion import TOKEN_VARIABLE
-from applai.profile import DATA_DIR_VARIABLE, ProfileError, load_profile
-from applai.retriage import retriage_missing_contracts, retriage_offers
+from applai.profile import DATA_DIR_VARIABLE, Profile, ProfileError, load_profile
+from applai.retriage import (
+    Retriaging,
+    retriage_missing_contracts,
+    retriage_new_cards,
+    retriage_offers,
+)
 from applai.scan import Watch
 from applai.sent import SentError, keep
 
@@ -90,6 +97,11 @@ def main(
         action="store_true",
         help="triage again, from their stored text with no page read, those with no contract",
     )
+    retriage.add_argument(
+        "--new-card",
+        action="store_true",
+        help="triage again, from their stored text with no page read, those on an old card",
+    )
     sent = commands.add_parser("sent", help="keep what was sent outside ApplAI")
     sent.add_argument("--offer-url", required=True, help="the offer's URL, as ApplAI has it")
     sent.add_argument("--cv", type=Path, required=True, help="the CV PDF sent")
@@ -107,7 +119,10 @@ def main(
         return
     try:
         if arguments.command == "retriage" and arguments.missing_contract:
-            _retriage_missing_contracts(runner or AgentRunner(ClaudeCLI()))
+            _retriage_stored(retriage_missing_contracts, runner or AgentRunner(ClaudeCLI()))
+            return
+        if arguments.command == "retriage" and arguments.new_card:
+            _retriage_stored(retriage_new_cards, runner or AgentRunner(ClaudeCLI()))
             return
         if arguments.command == "retriage":
             with watch_client() if http is None else nullcontext(http) as client:
@@ -158,16 +173,18 @@ def _retriage(http: httpx2.Client, runner: AgentRunner) -> None:
     print(f"cost: ${done.cost_usd:.4f}")
 
 
-def _retriage_missing_contracts(runner: AgentRunner) -> None:
+def _retriage_stored(
+    retriage: Callable[[Engine, AgentRunner, Profile], Retriaging], runner: AgentRunner
+) -> None:
     profile = load_profile()
     engine = open_database()
     try:
-        done = retriage_missing_contracts(engine, runner, profile)
+        done = retriage(engine, runner, profile)
     finally:
         engine.dispose()
     for error in done.errors:
         print(f"Failed: {error}")
-    print(f"{done.retriaged} triaged again, {done.failed} failed.")
+    print(f"{done.retriaged} triaged again, {done.skipped} skipped, {done.failed} failed.")
     print(f"cost: ${done.cost_usd:.4f}")
 
 

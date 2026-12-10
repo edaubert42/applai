@@ -28,14 +28,19 @@ from applai.triage import TRIAGE_MODEL
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 OLD_TEXT = "Pivoine Analytics recrute un data engineer."
 NEW_TEXT = "Pivoine Analytics recrute un data engineer. Profil recherché: 5 ans. Hybride."
-TAGS = {
-    tag: {"text": "Non précisé", "verdict": "?"}
-    for tag in ("location", "work_mode", "contract", "experience", "salary")
+TAGS: dict[str, Any] = {
+    tag: None for tag in ("location", "work_mode", "contract", "experience", "salary")
 }
 CARD: dict[str, Any] = {
     "score": 81, "tags": TAGS, "about": "Pivoine, des pipelines.", "mission": ["SQL", "Python"],
-    "pros": ["Data"], "cons": [], "fixed_term_months": None, "work_mode": None,
-    "years_required": None, "contract": None, "seniority": None, "hands_on": None,
+    "pros": [{"text": "Data", "topic": "job"}], "cons": [], "fixed_term_months": None,
+    "work_mode": None, "years_required": None, "contract": "cdi", "seniority": None,
+    "hands_on": None,
+}  # fmt: skip
+# A card triaged before #779: « Non précisé » tags, pros as strings, no topic.
+OLD_CARD: dict[str, Any] = {
+    "tags": {tag: {"text": "Non précisé", "verdict": "?"} for tag in TAGS},
+    "about": "Pivoine.", "mission": ["SQL", "Python"], "pros": ["Data"], "cons": [],
 }  # fmt: skip
 
 
@@ -66,7 +71,7 @@ class Setup:
     def answer(
         self,
         *scores: int,
-        contract: str | None = None,
+        contract: str = "cdi",
         seniority: str | None = None,
         hands_on: bool | None = None,
     ) -> None:
@@ -93,9 +98,8 @@ class Setup:
                                   model=TRIAGE_MODEL, started_at=datetime(2026, 11, 20, 9),
                                   duration_ms=1, outcome="ok"))  # fmt: skip
             s.flush()
-            card = {k: v for k, v in CARD.items() if k in ("tags", "about", "mission", "pros")}
-            s.add(Triage(user_id=1, offer_id=offer.id, agent_run_id=run.id, score=40, cons=[],
-                         **card))  # fmt: skip
+            s.add(Triage(user_id=1, offer_id=offer.id, agent_run_id=run.id, score=40,
+                         **OLD_CARD))  # fmt: skip
             offer_id = offer.id
         engine.dispose()
         return offer_id
@@ -246,7 +250,7 @@ def test_an_offer_with_a_contract_a_decision_no_text_or_from_the_old_workflow_is
     offer, triage = setup.stored(offer_id)
     assert (offer.state, triage.score) == (state, 40)
     assert setup.backend.specs == []
-    assert "0 triaged again, 0 failed." in capsys.readouterr().out
+    assert "0 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
 
 
 def test_a_triaged_offer_whose_contract_read_is_not_a_target_is_screened_out(setup: Setup):
@@ -303,7 +307,7 @@ def test_a_failed_run_is_counted_with_its_error_the_next_is_triaged_and_a_rerun_
     assert setup.stored(next_one)[0].contract == "cdi"
     printed = capsys.readouterr().out
     assert f"offer {failing}: agent triage failed: timeout" in printed
-    assert "1 triaged again, 1 failed." in printed
+    assert "1 triaged again, 0 skipped, 1 failed." in printed
     assert "cost: $0.0040" in printed
 
     setup.answer(78, contract="cdd")
@@ -315,12 +319,12 @@ def test_a_failed_run_is_counted_with_its_error_the_next_is_triaged_and_a_rerun_
         "cdd",
         "cdi",
     ]
-    assert "1 triaged again, 0 failed." in capsys.readouterr().out
+    assert "1 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
 
     setup.retriage(MISSING_CONTRACT)  # every offer has a contract now: nothing runs
 
     assert len(setup.backend.specs) == 3
-    assert "0 triaged again, 0 failed." in capsys.readouterr().out
+    assert "0 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
 
 
 def test_an_offer_whose_text_changed_while_triage_ran_keeps_the_new_text_and_its_card(
@@ -344,7 +348,7 @@ def test_an_offer_whose_text_changed_while_triage_ran_keeps_the_new_text_and_its
     assert (offer.description, offer.contract, triage.score) == (NEW_TEXT, None, 40)
     printed = capsys.readouterr().out
     assert f"offer {offer_id}: its text changed while Triage read it" in printed
-    assert "0 triaged again, 1 failed." in printed
+    assert "0 triaged again, 0 skipped, 1 failed." in printed
 
 
 def test_an_offer_whose_page_is_being_read_again_keeps_its_ask(setup: Setup):
@@ -356,3 +360,102 @@ def test_an_offer_whose_page_is_being_read_again_keeps_its_ask(setup: Setup):
 
     offer, _ = setup.stored(offer_id)
     assert (offer.contract, offer.reread_requested_at) == ("cdi", asked_at)
+
+
+NEW_CARD = "--new-card"
+
+
+@pytest.mark.parametrize("state", ["triaged", "later"])
+@pytest.mark.parametrize("host", ["jobs.example.org", "fr.linkedin.com"])
+def test_an_offer_on_the_old_card_gets_the_new_card_from_its_stored_text(
+    setup: Setup, state: str, host: str
+):
+    offer_id = setup.offer(_url("1", host), state, contract="CDI", page_failures=2)
+    assert setup.stored(offer_id)[1].card_version == 1  # triaged before #779
+    setup.pages[_url("1", host)] = 200
+    setup.answer(77)
+
+    setup.retriage(NEW_CARD)
+
+    offer, triage = setup.stored(offer_id)
+    assert (offer.state, triage.score, triage.card_version) == (state, 77, 2)
+    assert (triage.tags, triage.pros) == (TAGS, CARD["pros"])
+    assert (offer.description, offer.page_failures) == (OLD_TEXT, 2)  # no text was read
+    assert setup.fetched == []
+    assert OLD_TEXT in setup.backend.specs[0].input
+
+
+@pytest.mark.parametrize(
+    ("state", "fields"),
+    [
+        pytest.param("accepted", {}, id="accepted"),
+        pytest.param("declined", {}, id="declined"),
+        pytest.param("screened_out", {}, id="screened out"),
+        pytest.param("triaged", {"origin": "old_workflow"}, id="old workflow"),
+        pytest.param("triaged", {"description": None}, id="no text"),
+    ],
+)
+def test_an_offer_decided_set_aside_without_text_or_from_the_old_workflow_keeps_its_old_card(
+    setup: Setup, state: str, fields: dict[str, object], capsys: pytest.CaptureFixture[str]
+):
+    offer_id = setup.offer(_url("1"), state, **fields)
+
+    setup.retriage(NEW_CARD)
+
+    offer, triage = setup.stored(offer_id)
+    assert (offer.state, triage.score, triage.card_version) == (state, 40, 1)
+    assert setup.backend.specs == []
+    assert "0 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
+
+
+def test_new_card_run_twice_triages_each_offer_once_and_a_failed_one_again(
+    setup: Setup, capsys: pytest.CaptureFixture[str]
+):
+    failing, next_one = setup.offer(_url("1")), setup.offer(_url("2"))
+    setup.fail()
+    setup.answer(77)
+
+    setup.retriage(NEW_CARD)
+
+    offer, triage = setup.stored(failing)
+    assert (offer.state, triage.score, triage.card_version) == ("triaged", 40, 1)
+    printed = capsys.readouterr().out
+    assert f"offer {failing}: agent triage failed: timeout" in printed
+    assert "1 triaged again, 0 skipped, 1 failed." in printed
+
+    setup.answer(78)
+    setup.retriage(NEW_CARD)  # only the failed one runs again
+
+    assert len(setup.backend.specs) == 3
+    assert [setup.stored(offer_id)[1].score for offer_id in (failing, next_one)] == [78, 77]
+    assert "1 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
+
+    setup.retriage(NEW_CARD)  # every offer is on the new card: nothing runs
+
+    assert len(setup.backend.specs) == 3
+    assert "0 triaged again, 0 skipped, 0 failed." in capsys.readouterr().out
+
+
+def test_two_overlapping_new_card_runs_keep_the_first_card_written_and_triage_no_more(
+    setup: Setup, capsys: pytest.CaptureFixture[str]
+):
+    first, second = setup.offer(_url("1")), setup.offer(_url("2"))
+    setup.answer(71, 72, 73)  # the second run's two offers, then the first run's offer 1
+    fake = setup.backend
+    started: list[int] = []
+
+    class SecondRunMeanwhile:
+        def run(self, spec: AgentSpec) -> AgentResult:
+            if not started:  # while the first run triages offer 1, a second run starts
+                started.append(1)
+                main(["retriage", NEW_CARD], runner=AgentRunner(fake))
+            return fake.run(spec)
+
+    main(["retriage", NEW_CARD], runner=AgentRunner(SecondRunMeanwhile()))
+
+    assert [setup.stored(offer_id)[1].score for offer_id in (first, second)] == [71, 72]
+    assert len(fake.specs) == 3  # offer 2 is not triaged again by the first run
+    printed = capsys.readouterr().out
+    assert "2 triaged again, 0 skipped, 0 failed." in printed  # the second run
+    assert f"offer {first}: another run gave it the new card meanwhile" in printed
+    assert "0 triaged again, 1 skipped, 1 failed." in printed  # the first run
