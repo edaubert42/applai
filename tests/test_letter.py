@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from demo_profile import write_profile_without_cv_sources
+from pdf_fonts import embedded_fonts
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -182,3 +183,14 @@ def test_a_letter_over_one_page_fails_filling_and_a_shorter_one_succeeds_on_retr
     retried = _get(engine, application_id)
     assert retried.fill_error is None and retried.fill_plan is not None
     assert len(_pdf(data_dir, application_id).pages) == 1
+
+
+def test_the_letter_embeds_the_font_shipped_with_applai_and_no_other(
+    data_dir: Path, engine: Engine
+):
+    application_id = _checked(engine, None, _letter("fr", FIRST, SECOND))
+
+    _plan(data_dir, engine, application_id)
+
+    letter = data_dir / "applications" / str(application_id) / "cover_letter.pdf"
+    assert embedded_fonts(letter.read_bytes()) == {"GoogleSans-Regular"}

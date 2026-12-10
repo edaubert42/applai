@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 import yaml
+from pdf_fonts import embedded_fonts
 from pypdf import PdfReader
 
 from applai.cli import main
@@ -186,3 +187,21 @@ def test_the_english_demo_cv_is_one_page_too(data_dir: Path) -> None:
     assert rendered.checks.pages == 1
     assert rendered.checks.problems == []
     assert "Data engineer, reliable data pipelines" in _text(rendered.pdf)
+
+
+def test_the_cv_embeds_the_font_shipped_with_applai_and_no_other(data_dir: Path) -> None:
+    rendered = render_cv(data_dir, "fr", "permanent")
+
+    assert embedded_fonts(rendered.pdf) == {"GoogleSans-Regular"}
+
+
+def test_a_company_written_with_its_sector_keeps_its_text_in_order(data_dir: Path) -> None:
+    def add_sector(source: dict[str, Any]) -> None:
+        source["experience"][0]["company"] = "Transports Exemple - logistique, Lyon"
+
+    _edit(data_dir, add_sector)
+
+    rendered = render_cv(data_dir, "fr", "permanent")
+
+    assert rendered.checks.pages == 1
+    assert "Transports Exemple - logistique" in _text(rendered.pdf)
