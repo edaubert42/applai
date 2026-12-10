@@ -31,7 +31,7 @@
   /* Section titles: thin grey spaced label over a thin grey rule, so the blue stays for the headline and the companies */
   h2 { margin: calc(4.2mm * var(--gap)) 0 calc(1.7mm * var(--gap)); padding-bottom: 0.9mm; border-bottom: 0.5pt solid var(--rule); color: var(--title); font-size: {{ h2s|default('9.5pt') }}; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; }
   /* No heading for the summary: the line under the name already says what it is. Space keeps it off the contact row. */
-  .summary { margin: calc(5mm * var(--gap)) 0 0; }
+  .summary { margin: calc(5mm * var(--gap)) 0 0; text-align: justify; }
 
   /* Two-row entries: bold line + dates on the right, then company/degree + place on the right */
   .entry { margin-top: calc(2.3mm * var(--gap)); break-inside: avoid; }
