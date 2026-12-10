@@ -1,29 +1,77 @@
+{%- set accent = ["#0f766e", "#7c3aed", "#c2410c", "#1d4ed8", "#be185d"]["ABCDEFGHIJKLMNOPQRSTUVWXYZ".find(offer.company[:1] | upper) % 5] -%}
+{%- set identity = fields | length - 4 -%}
 <!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Candidature (démo ApplAI)</title>
+<title>Postuler · {{ offer.title }} · {{ offer.company }} (démo ApplAI)</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #161616; }
-  label { display: block; margin-top: 1rem; font-weight: 600; }
-  input, textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.3rem; font: inherit; }
-  textarea { min-height: 7rem; }
-  button { margin-top: 1.5rem; padding: 0.5rem 1rem; font: inherit; }
+  :root { --accent: {{ accent }}; }
+  body { margin: 0; background: #f4f5f7; color: #1c2230; font: 15px/1.5 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 0.7rem; padding: 0.9rem 2rem; background: #fff; border-bottom: 1px solid #e3e6ec; }
+  .logo { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.9rem; }
+  .brand { font-weight: 700; }
+  nav { margin-left: auto; display: flex; gap: 1.4rem; color: #5b6475; font-size: 0.9rem; }
+  nav b { color: var(--accent); }
+  .hero { padding: 1.8rem 2rem 4.5rem; background: var(--accent); color: #fff; }
+  .back { opacity: 0.8; font-size: 0.85rem; }
+  h1 { margin: 0.3rem 0 0.7rem; font-size: 1.7rem; letter-spacing: -0.01em; }
+  .tags span { display: inline-block; margin-right: 0.4rem; padding: 0.2rem 0.7rem; border-radius: 999px; background: #ffffff26; font-size: 0.85rem; }
+  main { margin: -3rem 2rem 0; padding: 1.6rem 2rem 2rem; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px #1c22301a, 0 10px 30px #1c223014; }
+  h2 { margin: 0; font-size: 1.05rem; }
+  h2 + p { margin: 0.15rem 0 0; color: #6b7385; font-size: 0.88rem; }
+  h2.next { margin-top: 1.8rem; padding-top: 1.4rem; border-top: 1px solid #eceef2; }
+  label { display: block; margin-top: 1.1rem; font-weight: 600; font-size: 0.9rem; }
+  input, textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.35rem; padding: 0.55rem 0.75rem; font: inherit; color: inherit; background: #fff; border: 1px solid #d5d9e2; border-radius: 8px; }
+  input[type=file] { padding: 0.45rem 0.6rem; border-style: dashed; background: #fafbfc; }
+  input::file-selector-button { margin-right: 0.75rem; padding: 0.3rem 0.8rem; font: inherit; font-size: 0.85rem; color: var(--accent); background: #fff; border: 1px solid currentColor; border-radius: 6px; }
+  textarea { min-height: 5.5rem; resize: vertical; field-sizing: content; }
+  input:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; }
+  button { margin-top: 1.8rem; padding: 0.7rem 1.6rem; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; cursor: pointer; }
+  footer { padding: 1.2rem 2rem 1.6rem; color: #8a91a0; font-size: 0.8rem; text-align: center; }
 </style>
 </head>
 <body>
-<h1>Candidature</h1>
-<p>Formulaire fictif de la démo ApplAI : son bouton n’envoie rien.</p>
+<header>
+  <span class="logo">{{ offer.company.split()[:2] | map("first") | join | upper }}</span>
+  <span class="brand">{{ offer.company }}</span>
+  <nav><span>Nos offres</span><span>Nos équipes</span><b>Postuler</b></nav>
+</header>
+<section class="hero">
+  <span class="back">← Toutes les offres</span>
+  <h1>{{ offer.title }}</h1>
+  <div class="tags">
+    {%- for tag in [offer.location, {"cdi": "CDI", "cdd": "CDD"}.get(offer.contract, offer.contract | capitalize) if offer.contract] if tag %}<span>{{ tag }}</span>{% endfor -%}
+  </div>
+</section>
+<main>
 <form onsubmit="return false">
 {%- for field in fields %}
+  {%- if loop.index0 == 0 and identity > 0 %}
+  <h2>Vos réponses</h2>
+  <p>Quelques questions pour mieux vous connaître.</p>
+  {%- endif %}
+  {%- if loop.index0 == identity %}
+  <h2{% if identity > 0 %} class="next"{% endif %}>Vos coordonnées</h2>
+  <p>Pour que l’équipe recrutement puisse vous recontacter.</p>
+  <div class="grid">
+  {%- endif %}
+  <div>
   <label for="field-{{ loop.index0 }}">{{ field.label }}</label>
   {%- if field.type == "textarea" %}
   <textarea id="field-{{ loop.index0 }}" name="field-{{ loop.index0 }}"></textarea>
   {%- else %}
   <input id="field-{{ loop.index0 }}" name="field-{{ loop.index0 }}" type="{{ {'phone': 'tel'}.get(field.type, field.type) }}">
   {%- endif %}
+  </div>
+  {%- if loop.last and identity >= 0 %}
+  </div>
+  {%- endif %}
 {%- endfor %}
   <button type="submit">Envoyer ma candidature</button>
 </form>
+</main>
+<footer>{{ offer.company }} · Page carrière fictive de la démo ApplAI : son bouton n’envoie rien.</footer>
 </body>
 </html>
