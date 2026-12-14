@@ -584,6 +584,8 @@ export const api = {
     return { blob: await response.blob(), name };
   },
   fillAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/fill-again`),
+  /** Back to drafted from reviewed or form_checked: the answers are corrected again (409 from any other state). */
+  reopenAnswers: (id: number) => requestEmpty("POST", `/api/applications/${id}/reopen-answers`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
   /** Record a send the candidate already made outside applAI: applAI sends nothing. */
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
