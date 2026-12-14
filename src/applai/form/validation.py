@@ -274,9 +274,12 @@ def rescue_application(session: Session, user_id: int, application_id: int) -> S
     app = session.get(Application, application_id)
     if app is None or app.user_id != user_id:
         raise NotFound(application_id)
-    before = session.scalar(
+    before = session.scalar(  # the state its last drop left
         select(StateChange.from_state)
-        .where(StateChange.application_id == app.id, StateChange.to_state == app.state)
+        .where(
+            StateChange.application_id == app.id,
+            StateChange.to_state == ApplicationState.DROPPED,
+        )
         .order_by(StateChange.id.desc())
         .limit(1)
     )

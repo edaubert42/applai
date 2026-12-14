@@ -156,6 +156,20 @@ def test_a_rescued_drop_keeps_its_label_but_no_longer_counts_as_a_correction(
     assert _state_and_labels(engine, application_id)[0] == "validated"
 
 
+def test_the_trace_shows_the_rescue_with_no_label_of_its_own(engine: Engine, client: TestClient):
+    application_id = _app(engine, state="form_checked")
+    assert client.post(f"/api/applications/{application_id}/validate").status_code == 204
+    assert _drop(client, application_id, ["salary"]) == 204
+    assert _rescue(client, application_id) == 204
+
+    steps = client.get(f"/api/applications/{application_id}/trace").json()["steps"]
+
+    assert [(s["to_state"], s["decision"], s["reasons"]) for s in steps] == [
+        ("validated", "validated", []), ("dropped", "dropped", ["salary"]),
+        ("validated", None, []),
+    ]  # fmt: skip
+
+
 def test_a_second_drop_after_a_rescue_counts_and_shows_its_own_reasons(
     engine: Engine, client: TestClient
 ):
