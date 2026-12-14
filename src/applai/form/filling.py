@@ -505,7 +505,9 @@ def plan_fill(
     """Plan an answers_checked application's fill, write its letter's PDF, store the plan.
 
     Any failure is raised and kept as its fill_error. No session is held while the agent runs.
-    The letter is dated the day clock gives.
+    The letter is dated the day clock gives. The plan is stored only if the application has not
+    moved since its answers were read: reopened and checked again (applai.app.reopen_answers),
+    the later plan holds the edits.
     """
     with Session(database) as session:
         application = session.get_one(Application, application_id)

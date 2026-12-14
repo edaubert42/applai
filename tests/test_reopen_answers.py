@@ -31,28 +31,31 @@ from applai.agents import AgentResult, FakeBackend, Usage
 from applai.models import CvChange, DraftAnswer, StateChange
 
 NOW = datetime(2026, 12, 14, 9, 0)
-WHY = {"label": "Pourquoi Brightlake ?", "type": "textarea", "required": True, "options": []}
-LETTER = {"label": "Lettre de motivation", "type": "file", "required": False, "options": []}
-FIELDS = [NAME, CV, WHY, LETTER]
+Field = dict[str, Any]
+WHY: Field = {"label": "Pourquoi Brightlake ?", "type": "textarea", "required": True, "options": []}
+LETTER: Field = {"label": "Lettre de motivation", "type": "file", "required": False, "options": []}
+FIELDS: list[Field] = [NAME, CV, WHY, LETTER]
 SIX_YEARS = "Je suis data engineer depuis six ans."
 FIXED = "Je suis data engineer depuis cinq ans."
 LETTER_TEXT = "Madame, Monsieur,\n\nJe candidate au poste de data engineer.\n\nCordialement,"
-PLAN = [{"field": 2, "label": WHY["label"], "kind": "fill", "value": SIX_YEARS}]
+PLAN: list[Field] = [{"field": 2, "label": WHY["label"], "kind": "fill", "value": SIX_YEARS}]
 FORGOTTEN = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
              "fill_error", "fill_failed_at", "fill_again_at", "review_problems", "review_error",
-             "fast_apply_at", "send_authorized_at")  # fmt: skip
+             "fast_apply_at", "fast_apply_stopped", "send_authorized_at")  # fmt: skip
 REOPENS = ["answers_checked", "filled", "reviewed", "form_checked"]
 STAYS = ["created", "form_captured", "drafted", "validated", "sent", "refused", "dropped"]
 
 
-def _checked(engine: Engine, state: str, fields: list[dict[str, Any]] = FIELDS, **more: Any) -> int:
+def _checked(engine: Engine, state: str, fields: list[Field] = FIELDS, **more: Any) -> int:
     """The fictional Brightlake application in state, its question accepted, its letter edited,
-    its CV change accepted, filled and reviewed, fast apply on and its send authorized."""
-    filled = {"fill_plan": PLAN, "fill_fields": fields, "fill_failed_at": NOW,
-              "filled_fields": [{"field": 2, "value": SIX_YEARS, "file": None, "unfilled": None}],
-              "fill_choices": [], "unread_fields": [], "fill_error": "fill_agent_timeout",
-              "fill_again_at": NOW, "review_problems": [], "review_error": "timeout",
-              "fast_apply_at": NOW, "send_authorized_at": NOW}  # fmt: skip
+    its CV change accepted, filled and reviewed, fast apply stopped and its send authorized."""
+    filled: dict[str, Any] = {
+        "fill_plan": PLAN, "fill_fields": fields, "fill_failed_at": NOW,
+        "filled_fields": [{"field": 2, "value": SIX_YEARS, "file": None, "unfilled": None}],
+        "fill_choices": [], "unread_fields": [], "fill_error": "fill_agent_timeout",
+        "fill_again_at": NOW, "review_problems": [], "review_error": "timeout",
+        "fast_apply_at": NOW, "fast_apply_stopped": "fill_again", "send_authorized_at": NOW,
+    }  # fmt: skip
     application_id = _application(engine, state=state, form_fields=fields, **(filled | more))
     with Session(engine) as session, session.begin():
         session.add_all([
@@ -204,7 +207,8 @@ def test_a_review_arriving_after_the_reopen_is_not_recorded(tmp_path: Path, engi
     hold = threading.Event()
     backend = FakeBackend([AgentResult(output={"problems": [problem]}, usage=usage)], hold)
 
-    with _client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+    app = _app(tmp_path, backend)
+    with TestClient(app, base_url="http://127.0.0.1") as client, ThreadPoolExecutor(1) as pool:
         review = pool.submit(client.post, f"/api/applications/{application_id}/review")
         try:
             assert backend.started.wait(10)
@@ -220,10 +224,9 @@ def test_a_review_arriving_after_the_reopen_is_not_recorded(tmp_path: Path, engi
     assert _moves(engine, application_id) == [("filled", "drafted", "candidate")]
 
 
-def test_a_form_read_page_by_page_reopens_the_answers_of_every_page(
-    tmp_path: Path, engine: Engine
-):
-    paged = [{**NAME, "page": 1}, {**CV, "page": 1}, {**WHY, "page": 1}, {**LETTER, "page": 2}]
+def test_a_form_read_page_by_page_reopens_the_answers_of_every_page(tmp_path: Path, engine: Engine):
+    paged: list[Field] = [{**NAME, "page": 1}, {**CV, "page": 1}, {**WHY, "page": 1},
+                          {**LETTER, "page": 2}]  # fmt: skip
     application_id = _checked(engine, "reviewed", fields=paged)
     with Session(engine) as session, session.begin():  # its second page had its own gate
         session.add(StateChange(user_id=1, offer_id=_get(engine, application_id).offer_id,

@@ -54,6 +54,9 @@ APPLICATION_MOVES[("validated", "reviewed")] = "filling"
 # The company says no to a sent application, and the candidate's undo (#796).
 APPLICATION_MOVES[("sent", "refused")] = "candidate"
 APPLICATION_MOVES[("refused", "sent")] = "candidate"
+# The candidate reopens the answers past their gate, below validated (#816, ADR 0003).
+for _reopened in ("answers_checked", "filled", "reviewed", "form_checked"):
+    APPLICATION_MOVES[(_reopened, "drafted")] = "candidate"
 # The supervisor drops an application whose offer the site closed, below validated (#471).
 BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed",
                    "form_checked"]  # fmt: skip

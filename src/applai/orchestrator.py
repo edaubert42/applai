@@ -79,6 +79,9 @@ OFFER_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType
     {pair: frozenset({actor}) for pair, actor in _OFFER_MOVES.items()}
 )
 
+# Past the answers gate, before final validation: a validated application keeps its send
+# authorization (ADR 0003).
+ANSWERS_REOPEN_STATES = (_A.ANSWERS_CHECKED, _A.FILLED, _A.REVIEWED, _A.FORM_CHECKED)
 _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.CREATED, _A.FORM_CAPTURED): Actor.FORM_CAPTURE,
     (_A.FORM_CAPTURED, _A.DRAFTED): Actor.DRAFTING,
@@ -96,11 +99,9 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     # The company's no to a sent application, and its undo: the only moves of either state.
     (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
     (_A.REFUSED, _A.SENT): Actor.CANDIDATE,
+    # The candidate reopens the answers to correct a text (applai.app.reopen_answers).
+    **{(state, _A.DRAFTED): Actor.CANDIDATE for state in ANSWERS_REOPEN_STATES},
 }
-# Past the answers gate, before final validation, the candidate reopens the answers to correct a
-# text (applai.app.reopen_answers); a validated application keeps its send authorization (ADR 0003).
-ANSWERS_REOPEN_STATES = (_A.ANSWERS_CHECKED, _A.FILLED, _A.REVIEWED, _A.FORM_CHECKED)
-_APPLICATION_STAGES |= {(state, _A.DRAFTED): Actor.CANDIDATE for state in ANSWERS_REOPEN_STATES}
 # Who else makes a move: fast apply passes the gates (ADR 0012), copilot the answers gate
 # (ADR 0014), and the watch records a refusal it read in a mail, which the candidate undoes.
 _ALSO_BY: dict[tuple[str, str], set[Actor]] = {
