@@ -108,6 +108,16 @@ describe("the demo", () => {
     }
   });
 
+  it.each([true, false])("shows « Rouvrir les réponses » on a reviewed application only outside the demo (demo: %s)", async (demo) => {
+    renderApp(demo, "fr", {
+      ...applicationsRoutes({ waiting: [aRow({ id: 3, offer_id: 3, title: "Analyste logistique", state: "reviewed" })] }),
+      "GET /api/applications/3/review": aFormReview({ application_id: 3, offer_id: 3, title: "Analyste logistique", state: "reviewed" }),
+    });
+    await openValidation(fr);
+
+    expect(screen.queryAllByRole("button", { name: fr["validation.reopen"] })).toHaveLength(demo ? 0 : 1);
+  });
+
   it("still shows the send buttons outside the demo", async () => {
     renderApp(false);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));

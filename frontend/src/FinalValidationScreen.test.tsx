@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { FormReview } from "./api";
-import { aFormReview, aReviewedField, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
+import { aDraft, aFormReview, aReviewedField, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 
@@ -585,5 +585,77 @@ describe("FinalValidationScreen", () => {
     expect(calls.filter((c) => c.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/1/validate-and-authorize", body: { state: "validated" } },
     ]);
+  });
+
+  describe("reopening the answers", () => {
+    const REOPEN = "POST /api/applications/1/reopen-answers";
+    const reopens = (calls: { method: string; path: string }[]) =>
+      calls.filter((c) => c.method === "POST" && c.path === "/api/applications/1/reopen-answers");
+
+    it.each(["reviewed", "form_checked"] as const)("asks to confirm, then opens the Correct screen of a %s application", async (state) => {
+      const { calls, words } = await openValidation({
+        [REOPEN]: new Response(null, { status: 204 }),
+        "GET /api/applications/1/draft": aDraft(),
+      }, "fr", aFormReview({ state }));
+
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen"] }));
+      expect(screen.getByText(words["validation.reopen_question"])).toBeTruthy();
+      expect(reopens(calls)).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen_confirm"] }));
+      await waitFor(() => expect(calls.some((c) => c.path === "/api/applications/1/draft")).toBe(true));
+      expect(reopens(calls)).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: words["validation.reopen"] })).toBeNull();
+    });
+
+    it("calls nothing when the confirmation is cancelled, and the screen stays", async () => {
+      const { calls, words } = await openValidation({ [REOPEN]: new Response(null, { status: 204 }) }, "en", aFormReview({ state: "reviewed" }));
+
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen"] }));
+      fireEvent.click(screen.getByRole("button", { name: words["correct.cancel"] }));
+
+      expect(reopens(calls)).toHaveLength(0);
+      expect(screen.queryByText(words["validation.reopen_question"])).toBeNull();
+      expect(screen.getByRole("button", { name: words["validation.reopen"] })).toBeTruthy();
+      expect(calls.some((c) => c.path === "/api/applications/1/draft")).toBe(false);
+    });
+
+    it("is not offered on a validated application", async () => {
+      const { words } = await openValidation({}, "fr", aFormReview({ state: "validated" }));
+
+      expect(screen.queryByRole("button", { name: words["validation.reopen"] })).toBeNull();
+    });
+
+    it("shows the refusal, keeps the screen, and a second click asks again", async () => {
+      let refuse = true;
+      const { calls, words } = await openValidation({
+        [REOPEN]: () => (refuse ? new Response("conflict", { status: 409 }) : new Response(null, { status: 204 })),
+        "GET /api/applications/1/draft": aDraft(),
+      }, "fr", aFormReview({ state: "reviewed" }));
+      const confirm = () => fireEvent.click(screen.getByRole("button", { name: words["validation.reopen_confirm"] }));
+
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen"] }));
+      confirm();
+      await screen.findByText(words["validation.action_failed"]);
+      expect(screen.getByRole("heading", { name: "Chef de quai" })).toBeTruthy();
+      expect(calls.some((c) => c.path === "/api/applications/1/draft")).toBe(false);
+
+      // The confirmation stays open: the same click asks again.
+      refuse = false;
+      confirm();
+      await waitFor(() => expect(calls.some((c) => c.path === "/api/applications/1/draft")).toBe(true));
+      expect(reopens(calls)).toHaveLength(2);
+    });
+
+    it("words the refusal the API gives a message code for", async () => {
+      const { words } = await openValidation({
+        [REOPEN]: () => Response.json({ detail: "validation_stale" }, { status: 409 }),
+      }, "en", aFormReview({ state: "form_checked" }));
+
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen"] }));
+      fireEvent.click(screen.getByRole("button", { name: words["validation.reopen_confirm"] }));
+
+      await screen.findByText(words["message.validation_stale"]);
+    });
   });
 });

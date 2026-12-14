@@ -31,8 +31,8 @@ function EyeIcon() {
 
 /** Final validation: review problems, filled fields, attached PDFs, screenshot, and gates. */
 export default function FinalValidationScreen({
-  row, onBack, onDone,
-}: { row: Row; onBack: () => void; onDone: () => void }) {
+  row, onBack, onDone, onReopen,
+}: { row: Row; onBack: () => void; onDone: () => void; onReopen: () => void }) {
   const { t, lookup } = useSettings();
   const demo = useDemo();
   const id = row.id;
@@ -43,6 +43,7 @@ export default function FinalValidationScreen({
   // Why the last action failed, in the candidate's language.
   const [actionFailed, setActionFailed] = useState<string | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
   // Bumped when a fill again ends, so the browser fetches the new tab's screenshot.
   const [shot, setShot] = useState(0);
   // The PDF shown in a dialog, and the eye to give the focus back to.
@@ -118,6 +119,8 @@ export default function FinalValidationScreen({
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
   const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
   // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
+  // The answers reopen before the form is validated, never after (POST /reopen-answers).
+  const canReopen = !demo && review !== null && ["reviewed", "form_checked"].includes(review.state);
   const canAuthorize = review !== null && ["reviewed", "form_checked", "validated"].includes(review.state);
 
   return (
@@ -324,10 +327,23 @@ export default function FinalValidationScreen({
                 {t(waiting ? "validation.resume_asked" : "validation.resume")}
               </button>
             )}
+            {canReopen && !confirmReopen && (
+              <button type="button" disabled={busy} onClick={() => setConfirmReopen(true)} className={button}>{t("validation.reopen")}</button>
+            )}
             {canDrop && !confirmDrop && (
               <button type="button" disabled={busy} onClick={() => setConfirmDrop(true)} className={button}>{t("validation.drop")}</button>
             )}
           </div>
+
+          {canReopen && confirmReopen && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="basis-full">{t("validation.reopen_question")}</p>
+              <button type="button" disabled={busy} onClick={() => run(() => api.reopenAnswers(id), onReopen)} className={button}>
+                {t("validation.reopen_confirm")}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setConfirmReopen(false)} className={button}>{t("correct.cancel")}</button>
+            </div>
+          )}
 
           {canDrop && confirmDrop && (
             <div className="rounded-block border border-outline p-4">

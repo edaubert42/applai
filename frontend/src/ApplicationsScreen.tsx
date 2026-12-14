@@ -81,7 +81,12 @@ export default function ApplicationsScreen() {
   }
   if (validating) {
     const back = () => setValidating(null);
-    return <FinalValidationScreen row={validating} onBack={back} onDone={back} />;
+    // The reopened application is drafted now: the Correct screen opens on it.
+    const reopen = () => {
+      setValidating(null);
+      setCorrecting({ ...validating, state: "drafted" });
+    };
+    return <FinalValidationScreen row={validating} onBack={back} onDone={back} onReopen={reopen} />;
   }
   if (tracing) return <TraceScreen row={tracing} onBack={() => setTracing(null)} />;
   return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
