@@ -38,11 +38,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
-from applai.models import Application, DraftAnswer, Offer
+from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
 from applai.text import fold, has_words
@@ -479,6 +479,7 @@ def write_cv(
 def _render_letter(
     data_dir: Path, application_id: int, profile: Profile,
     offer: tuple[str, str, str | None, str | None], text: str, day: date,
+    still_current: Callable[[], None],
 ) -> None:  # fmt: skip
     """Render the checked letter to the application's cover_letter.pdf, in the offer's language
     or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
@@ -489,6 +490,7 @@ def _render_letter(
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
+    still_current()  # raises if a newer plan owns the letter: nothing is written over it
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / LETTER_PDF).write_bytes(rendered.pdf)
@@ -505,7 +507,9 @@ def plan_fill(
     """Plan an answers_checked application's fill, write its letter's PDF, store the plan.
 
     Any failure is raised and kept as its fill_error. No session is held while the agent runs.
-    The letter is dated the day clock gives.
+    The letter is dated the day clock gives. The plan is stored only if the application has not
+    moved since its answers were read: reopened and checked again (applai.app.reopen_answers),
+    the later plan holds the edits.
     """
     with Session(database) as session:
         application = session.get_one(Application, application_id)
@@ -524,6 +528,7 @@ def plan_fill(
         cleared = frozenset(session.scalars(select(DraftAnswer.field_index).where(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status == AnswerStatus.CLEARED)))  # fmt: skip
+        read_at = _last_move(session, application_id)
     try:
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
@@ -541,8 +546,15 @@ def plan_fill(
             planned = _asked(runner, database, offer_id, application_id, fields, found, entries)
         for action in actions:
             if action.kind == "attach" and action.value == COVER_LETTER:
-                _render_letter(data_dir, application_id, profile, letter_offer,
-                               answers[action.field][1], clock().date())  # fmt: skip
+                _render_letter(
+                    data_dir,
+                    application_id,
+                    profile,
+                    letter_offer,
+                    answers[action.field][1],
+                    clock().date(),
+                    lambda: _check_not_moved(database, application_id, read_at),
+                )
         to_fill, at = _with_blocks(fields, found, planned)
         actions = [action.model_copy(update={"field": at[action.field]}) for action in actions]
         for section, blocks in zip(found, planned, strict=True):
@@ -550,12 +562,16 @@ def plan_fill(
         actions.sort(key=lambda action: action.field)
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | FillingError | CvError)
-        record_failure(database, application_id, str(error) if known else type(error).__name__)
+        with Session(database) as session, session.begin():
+            if _last_move(session, application_id) == read_at:  # else a newer plan owns it
+                _keep_failure(session, application_id,
+                              str(error) if known else type(error).__name__)  # fmt: skip
         raise
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if application.state != ApplicationState.ANSWERS_CHECKED:
-            raise FillingError(f"Application {application_id} moved while it was planned.")
+        moved = _last_move(session, application_id) != read_at  # reopened and checked again
+        if application.state != ApplicationState.ANSWERS_CHECKED or moved:
+            raise _Moved(f"Application {application_id} moved while it was planned.")
         application.fill_plan = [action.model_dump() for action in actions]
         application.fill_fields = to_fill
         if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
@@ -563,14 +579,35 @@ def plan_fill(
     return actions
 
 
+class _Moved(FillingError):
+    """The application moved since its answers were read: this run's results are stale."""
+
+
+def _check_not_moved(database: Engine, application_id: int, read_at: int | None) -> None:
+    with Session(database) as session:
+        if _last_move(session, application_id) != read_at:
+            raise _Moved(f"Application {application_id} moved while it was planned.")
+
+
+def _last_move(session: Session, application_id: int) -> int | None:
+    """The id of the application's last state change: a plan is stored only if none came since
+    its answers were read."""
+    query = select(func.max(StateChange.id)).where(StateChange.application_id == application_id)
+    return session.scalar(query)
+
+
 def record_failure(database: Engine, application_id: int, error: str) -> None:
     """Keep why Filling failed on an application still answers_checked, and drop its plan."""
     with Session(database) as session, session.begin():
-        application = session.get_one(Application, application_id)
-        if application.state == ApplicationState.ANSWERS_CHECKED:
-            application.fill_error = error
-            application.fill_plan = None  # an old plan is not offered after a failed re-plan
-            application.fill_fields = None
+        _keep_failure(session, application_id, error)
+
+
+def _keep_failure(session: Session, application_id: int, error: str) -> None:
+    application = session.get_one(Application, application_id)
+    if application.state == ApplicationState.ANSWERS_CHECKED:
+        application.fill_error = error
+        application.fill_plan = None  # an old plan is not offered after a failed re-plan
+        application.fill_fields = None
 
 
 def plan_in_background(
