@@ -309,6 +309,38 @@ def test_a_results_page_adds_one_offer_per_ats_offer_link_with_its_title_and_com
     assert _errors(running) == []
 
 
+def test_a_result_takes_its_company_from_the_urls_slug_not_from_the_headings_last_part(
+    running: TestClient, data_dir: Path
+):
+    workday = "https://brindille.wd3.myworkdayjobs.com/en-US/Careers/job/Paris/AI-Engineer_R1"
+    recruitee = "https://northwind.recruitee.com/o/ai-engineer"
+    smart = "https://jobs.smartrecruiters.com/Brindille"
+    lever = "https://jobs.lever.co/northwind-labs/0b9e2c6a-1f7d-4a5e-9c3b-2d8e7f6a5b4c"
+    greenhouse = "https://job-boards.greenhouse.io/northwind54/jobs/4012345007"
+    smart_title = f"{smart}/744000012345678-forward-deployed-engineer"
+    smart_prefixed = f"{smart}/744000012345678-applied-ai-engineer"
+    page = _results(
+        (workday, "AI Engineer - F/H - Myworkdayjobs.com"),
+        (recruitee, "AI Engineer H/F - Paris"),
+        (smart_title, "Forward Deployed Engineer - Industrial AI"),
+        (smart_prefixed, "Brindille Applied AI Engineer"),
+        (lever, "Data Engineer - Northwind Labs"),
+        (greenhouse, "Platform Engineer"),
+    )
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted([
+        (workday, "AI Engineer - F/H", "Brindille"),
+        (recruitee, "AI Engineer H/F - Paris", "Northwind"),
+        (smart_title, "Forward Deployed Engineer - Industrial AI", "Brindille"),
+        (smart_prefixed, "Applied AI Engineer", "Brindille"),
+        (lever, "Data Engineer", "Northwind Labs"),
+        (greenhouse, "Platform Engineer", "Northwind"),
+    ])  # fmt: skip
+    assert _errors(running) == []
+
+
 @pytest.mark.parametrize("html", [CAPTCHA, CONSENT, NO_LIST, None])
 def test_a_blocked_page_is_recorded_stops_the_scan_and_its_search_is_read_at_the_next(
     app: FastAPI,

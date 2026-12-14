@@ -58,7 +58,13 @@ _OFFERS = tuple(re.compile(pattern) for pattern in (
 ))  # fmt: skip
 _SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
 _APPLICATION = re.compile(r"Job Application for (.+) at (.+)")
-_SEPARATORS = (" @ ", " - ", " \N{EN DASH} ")
+_SEPARATOR = re.compile(r" @ | - | \N{EN DASH} ")
+# What a heading's part reads when it names the site, not the company (compacted, folded).
+_SITES = frozenset((
+    "ashby", "ashbyhq", "lever", "greenhouse", "workable", "smartrecruiters", "workday",
+    "myworkdayjobs", "welcomekit", "thejungle", "welcometothejungle", "teamtailor", "recruitee",
+    "personio", "taleez", "flatchr", "digitalrecruiters",
+))  # fmt: skip
 _BLOCKERS = ("unusual traffic", "trafic exceptionnel")  # Google's captcha page
 _NO_MATCH = ("aucun document ne correspond", "did not match any documents")  # an empty list
 
@@ -208,21 +214,51 @@ def _offer(href: str, heading: str) -> Match | None:
 
 
 def _title_company(heading: str, slug: str) -> tuple[str, str]:
-    """A result's title, less the company it names; the company, else the slug's."""
-    named = slug.replace("-", " ").replace("_", " ").strip()
-    named = named.title() if named.islower() else named
+    """A result's title and company. The heading's last part is often no company (the site's name,
+    a place, H/F), so the company comes from the URL's slug: a heading part that names it, else the
+    title's first words when they name it (dropped from the title), else the slug itself. The
+    title keeps the other heading parts, less the site's name. No slug: the last part."""
+    named = _slug_name(slug)
     if applied := _APPLICATION.fullmatch(heading):
-        return applied[1].strip(), applied[2].strip()
-    for separator in _SEPARATORS:
-        if separator not in heading:
-            continue
-        first, rest = heading.split(separator, 1)
-        # « Company - Title », as on Lever: the slug starts with the company (brindille-studio).
-        if _compact(first) and _compact(named).startswith(_compact(first)):
-            return rest.strip(), first.strip()
-        title, company = heading.rsplit(separator, 1)
-        return title.strip(), company.strip()
-    return heading.strip(), named
+        company = applied[2].strip()
+        return applied[1].strip(), company if not slug or _names(company, named) else named
+    parts = [part.strip() for part in _SEPARATOR.split(heading) if part.strip()]
+    if not parts:
+        return "", named
+    parts = [parts[0], *(part for part in parts[1:] if not _is_site(part))]
+    if not slug:
+        return (" - ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (parts[0], "")
+    # « Company - Title », as on Lever, only when the part starts the slug (brindille-studio): a
+    # first part that starts with the slug is a title (« Brindille Applied AI Engineer - Paris »).
+    for index, part in enumerate(parts if len(parts) > 1 else []):
+        if _names(part, named, as_title=index == 0):
+            return " - ".join(parts[:index] + parts[index + 1 :]), part
+    words = parts[0].split()
+    for count in range(len(words) - 1, 0, -1):  # « Brindille Applied AI Engineer », SmartRecruiters
+        if _compact(" ".join(words[:count])) == _compact(named):
+            return " - ".join([" ".join(words[count:]), *parts[1:]]), " ".join(words[:count])
+    return " - ".join(parts), named
+
+
+def _slug_name(slug: str) -> str:
+    """A slug read as a name: words apart, its trailing digits dropped (northwind54)."""
+    name = slug.replace("-", " ").replace("_", " ").strip()
+    name = re.sub(r"\d+$", "", name).strip() or name
+    return name.title() if name.islower() else name
+
+
+def _names(part: str, name: str, as_title: bool = False) -> bool:
+    """Whether a heading part names the company: compacted, one starts the other. The first part,
+    the title's place, only when it starts the name."""
+    part, name = _compact(part), _compact(name)
+    if len(part) < 3 or not name:
+        return False
+    return name.startswith(part) or (not as_title and part.startswith(name))
+
+
+def _is_site(part: str) -> bool:
+    """Whether a heading part is the ATS site's name (Myworkdayjobs.com, Teamtailor)."""
+    return re.sub(r"(?:com|co|io|fr|de)$", "", _compact(part)) in _SITES
 
 
 def _compact(name: str) -> str:
