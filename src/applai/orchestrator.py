@@ -4,7 +4,8 @@ Each allowed transition has its set of actors, one but for a drop. Agents stay i
 stage and every gate is the candidate's (ADR 0003): no agent can move anything to accepted,
 answers_checked, form_checked, validated or sent; fast apply, authorized in advance, passes the
 answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
-application it took, whose answers the candidate checks in their tab (ADR 0014). The
+application it took, whose answers the candidate checks in their tab (ADR 0014). Past the
+answers gate and below validated, the candidate alone moves an application back to drafted. The
 supervisor's only move drops an application below validated whose offer the site closed
 (control.supervisor). dropped is terminal, and sent moves only to refused, the company's no the
 candidate records or the watch reads in a mail (applai.watch.replies), and back, the candidate's
@@ -96,6 +97,10 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
     (_A.REFUSED, _A.SENT): Actor.CANDIDATE,
 }
+# Past the answers gate, before final validation, the candidate reopens the answers to correct a
+# text (applai.app.reopen_answers); a validated application keeps its send authorization (ADR 0003).
+ANSWERS_REOPEN_STATES = (_A.ANSWERS_CHECKED, _A.FILLED, _A.REVIEWED, _A.FORM_CHECKED)
+_APPLICATION_STAGES |= {(state, _A.DRAFTED): Actor.CANDIDATE for state in ANSWERS_REOPEN_STATES}
 # Who else makes a move: fast apply passes the gates (ADR 0012), copilot the answers gate
 # (ADR 0014), and the watch records a refusal it read in a mail, which the candidate undoes.
 _ALSO_BY: dict[tuple[str, str], set[Actor]] = {

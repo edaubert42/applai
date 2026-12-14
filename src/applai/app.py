@@ -1008,6 +1008,31 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
     session.commit()
 
 
+@api.post("/applications/{application_id}/reopen-answers", status_code=204)
+def reopen_answers(application_id: int, session: _Session) -> None:
+    """Send an application past the answers gate, below validated, back to drafted: its answers
+    and CV changes keep their text and decision, its fill and review are forgotten, planned
+    again at the next gate, and its send authorization and fast apply end (ADR 0003, 0012).
+    409 in any other state, or once another session moved it (orchestrator.move)."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    try:
+        move(session, application, ApplicationState.DRAFTED, Actor.CANDIDATE)
+    except TransitionError as error:  # nothing written
+        raise HTTPException(409, str(error)) from None
+    for column in _REOPEN_FORGETS:
+        setattr(application, column, None)
+    session.commit()
+
+
+# What a reopen forgets: the fill, its review, the send authorization and fast apply.
+_REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
+                   "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
+                   "review_error", "send_authorized_at", "fast_apply_at",
+                   "fast_apply_stopped")  # fmt: skip
+
+
 @api.delete("/applications/{application_id}/fast-apply", status_code=204)
 def fast_apply_off(application_id: int, session: _Session) -> None:
     """Turn fast apply off for one application, and forget why it stopped (ADR 0012).

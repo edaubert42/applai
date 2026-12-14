@@ -52,7 +52,7 @@ from applai.models import (
     WritingRule,
 )
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
+from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
@@ -279,16 +279,20 @@ def last_page(fields: Fields | None) -> int | None:
 def gate_page(session: Session, application: Application) -> range | None:
     """The indices of the fields a later answers gate is for: its form's last page, while a
     page posted after an answers gate is drafted and checked (applai.form.browser). None for the
-    first gate, which reads the whole form."""
+    first gate, which reads the whole form, and for answers the candidate reopened since the last
+    such page (applai.app.reopen_answers): every answer is theirs to correct again."""
     page = last_page(application.form_fields)
     if application.state not in (ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED):
         return None
-    reopened = select(StateChange.id).where(
-        StateChange.application_id == application.id,
-        StateChange.from_state == ApplicationState.ANSWERS_CHECKED,
-        StateChange.to_state == ApplicationState.FORM_CAPTURED,
+    later_page = (StateChange.from_state == ApplicationState.ANSWERS_CHECKED) & (
+        StateChange.to_state == ApplicationState.FORM_CAPTURED)  # fmt: skip
+    reopened = StateChange.from_state.in_(ANSWERS_REOPEN_STATES) & (
+        StateChange.to_state == ApplicationState.DRAFTED)  # fmt: skip
+    last = select(StateChange.to_state).where(
+        StateChange.application_id == application.id, later_page | reopened
     )
-    if page is None or session.scalar(reopened.limit(1)) is None:
+    if page is None or session.scalar(last.order_by(StateChange.id.desc()).limit(1)) in (
+        None, ApplicationState.DRAFTED):  # fmt: skip
         return None
     return page_range(application.form_fields or [], page)
 
