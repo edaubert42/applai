@@ -562,9 +562,10 @@ def plan_fill(
         actions.sort(key=lambda action: action.field)
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | FillingError | CvError)
-        if isinstance(error, _Moved):  # a newer plan owns the failure and the files
-            raise
-        record_failure(database, application_id, str(error) if known else type(error).__name__)
+        with Session(database) as session, session.begin():
+            if _last_move(session, application_id) == read_at:  # else a newer plan owns it
+                _keep_failure(session, application_id,
+                              str(error) if known else type(error).__name__)  # fmt: skip
         raise
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
@@ -598,11 +599,15 @@ def _last_move(session: Session, application_id: int) -> int | None:
 def record_failure(database: Engine, application_id: int, error: str) -> None:
     """Keep why Filling failed on an application still answers_checked, and drop its plan."""
     with Session(database) as session, session.begin():
-        application = session.get_one(Application, application_id)
-        if application.state == ApplicationState.ANSWERS_CHECKED:
-            application.fill_error = error
-            application.fill_plan = None  # an old plan is not offered after a failed re-plan
-            application.fill_fields = None
+        _keep_failure(session, application_id, error)
+
+
+def _keep_failure(session: Session, application_id: int, error: str) -> None:
+    application = session.get_one(Application, application_id)
+    if application.state == ApplicationState.ANSWERS_CHECKED:
+        application.fill_error = error
+        application.fill_plan = None  # an old plan is not offered after a failed re-plan
+        application.fill_fields = None
 
 
 def plan_in_background(

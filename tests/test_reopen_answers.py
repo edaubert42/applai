@@ -270,3 +270,33 @@ def test_a_plan_read_before_a_reopen_is_not_stored_over_the_plan_of_the_edit(
     assert (first, reopened) == (204, [204, 204])
     assert {a["field"]: a["value"] for a in plan if a["kind"] == "fill"}[2] == FIXED
     assert _get(engine, application_id).fill_error is None  # the stale run recorded no failure
+
+
+def test_a_plan_read_before_a_reopen_that_fails_records_no_failure_over_the_new_plan(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine, "drafted", fill_plan=None, fill_fields=None)
+    [_, letter] = [row.id for row in _rows(engine, application_id)]
+    with Session(engine) as session, session.begin():  # the letter read first is over one page
+        session.get_one(DraftAnswer, letter).edited_text = "\n\n".join([SIX_YEARS * 8] * 30)
+    url = f"/api/applications/{application_id}"
+    reopened: list[int] = []
+
+    def clock() -> datetime:  # read before the first plan renders its letter: the candidate
+        if armed.is_set() and not reopened:  # reopens, shortens the letter, checks it again
+            reopened.append(_reopen(client, application_id))
+            client.post(f"{url}/draft/{letter}", json={"decision": "edit", "text": LETTER_TEXT})
+            reopened.append(client.post(f"{url}/answers-checked").status_code)
+        return datetime.now(UTC)
+
+    armed = threading.Event()
+    with TestClient(_app(tmp_path, Chrome(), None, clock=clock),
+                    base_url="http://127.0.0.1") as client:  # fmt: skip
+        armed.set()
+        first = client.post(f"{url}/answers-checked").status_code
+
+    application = _get(engine, application_id)
+    assert (first, reopened) == (204, [204, 204])
+    assert [a["value"] for a in application.fill_plan or [] if a["field"] == 3] == [
+        "cover_letter"]  # fmt: skip
+    assert application.fill_error is None  # the stale run's failure is not the new plan's
