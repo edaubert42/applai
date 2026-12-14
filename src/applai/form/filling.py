@@ -479,6 +479,7 @@ def write_cv(
 def _render_letter(
     data_dir: Path, application_id: int, profile: Profile,
     offer: tuple[str, str, str | None, str | None], text: str, day: date,
+    still_current: Callable[[], None],
 ) -> None:  # fmt: skip
     """Render the checked letter to the application's cover_letter.pdf, in the offer's language
     or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
@@ -489,6 +490,7 @@ def _render_letter(
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
+    still_current()  # raises if a newer plan owns the letter: nothing is written over it
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / LETTER_PDF).write_bytes(rendered.pdf)
@@ -544,8 +546,15 @@ def plan_fill(
             planned = _asked(runner, database, offer_id, application_id, fields, found, entries)
         for action in actions:
             if action.kind == "attach" and action.value == COVER_LETTER:
-                _render_letter(data_dir, application_id, profile, letter_offer,
-                               answers[action.field][1], clock().date())  # fmt: skip
+                _render_letter(
+                    data_dir,
+                    application_id,
+                    profile,
+                    letter_offer,
+                    answers[action.field][1],
+                    clock().date(),
+                    lambda: _check_not_moved(database, application_id, read_at),
+                )
         to_fill, at = _with_blocks(fields, found, planned)
         actions = [action.model_copy(update={"field": at[action.field]}) for action in actions]
         for section, blocks in zip(found, planned, strict=True):
@@ -553,18 +562,30 @@ def plan_fill(
         actions.sort(key=lambda action: action.field)
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | FillingError | CvError)
+        if isinstance(error, _Moved):  # a newer plan owns the failure and the files
+            raise
         record_failure(database, application_id, str(error) if known else type(error).__name__)
         raise
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         moved = _last_move(session, application_id) != read_at  # reopened and checked again
         if application.state != ApplicationState.ANSWERS_CHECKED or moved:
-            raise FillingError(f"Application {application_id} moved while it was planned.")
+            raise _Moved(f"Application {application_id} moved while it was planned.")
         application.fill_plan = [action.model_dump() for action in actions]
         application.fill_fields = to_fill
         if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
             application.fill_error = None
     return actions
+
+
+class _Moved(FillingError):
+    """The application moved since its answers were read: this run's results are stale."""
+
+
+def _check_not_moved(database: Engine, application_id: int, read_at: int | None) -> None:
+    with Session(database) as session:
+        if _last_move(session, application_id) != read_at:
+            raise _Moved(f"Application {application_id} moved while it was planned.")
 
 
 def _last_move(session: Session, application_id: int) -> int | None:

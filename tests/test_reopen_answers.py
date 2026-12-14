@@ -269,3 +269,4 @@ def test_a_plan_read_before_a_reopen_is_not_stored_over_the_plan_of_the_edit(
     plan = _get(engine, application_id).fill_plan or []
     assert (first, reopened) == (204, [204, 204])
     assert {a["field"]: a["value"] for a in plan if a["kind"] == "fill"}[2] == FIXED
+    assert _get(engine, application_id).fill_error is None  # the stale run recorded no failure
