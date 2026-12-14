@@ -356,6 +356,11 @@ function ApplicationRow({
   const [confirmSent, setConfirmSent] = useState(false);
   const [sentBusy, setSentBusy] = useState(false);
   const [sentFailed, setSentFailed] = useState(false);
+  // « Repêcher »: asked first; the application goes back to its stage before the drop.
+  const canRescue = id !== null && row.state === "dropped";
+  const [confirmRescue, setConfirmRescue] = useState(false);
+  const [rescueBusy, setRescueBusy] = useState(false);
+  const [rescueFailed, setRescueFailed] = useState(false);
   // Fast apply is turned off while no send is queued (ADR 0012): the API answers 409 once one is.
   const canCancelFastApply = canDrop && row.fast_apply_at !== null && !(row.state === "validated" && row.send_authorized);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -393,6 +398,24 @@ function ApplicationRow({
         // 409: the application moved on meanwhile; the board shows where it stands.
         if (error instanceof ApiError && error.status === 409) onStale();
         else setSentFailed(true);
+      },
+    );
+  }
+
+  function rescue(id: number) {
+    if (rescueBusy) return; // clicked again while the call is on its way
+    setRescueBusy(true);
+    setRescueFailed(false);
+    api.rescueApplication(id).then(
+      () => {
+        setRescueBusy(false);
+        onStale(); // the board shows the row in progress
+      },
+      (error: unknown) => {
+        setRescueBusy(false);
+        // 409: it is no longer dropped; the board shows where it stands.
+        if (error instanceof ApiError && error.status === 409) onStale();
+        else setRescueFailed(true);
       },
     );
   }
@@ -542,6 +565,11 @@ function ApplicationRow({
             {t("validation.open")}
           </button>
         )}
+        {canRescue && !confirmRescue && (
+          <button type="button" onClick={() => setConfirmRescue(true)} className={button}>
+            {t("applications.rescue.open")}
+          </button>
+        )}
         {id !== null && canCancelFastApply && (
           <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
             {t("applications.fast_apply.cancel")}
@@ -665,6 +693,29 @@ function ApplicationRow({
       {sentFailed && (
         <p role="alert" className="basis-full text-sm text-minus">
           {t("applications.sent_outside.failed")}
+        </p>
+      )}
+      {canRescue && confirmRescue && (
+        <div className="flex basis-full flex-wrap items-center gap-3">
+          <p className="basis-full">{t("applications.rescue.question")}</p>
+          <button type="button" disabled={rescueBusy} onClick={() => rescue(id)} className={button}>
+            {t("applications.rescue.confirm")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmRescue(false);
+              setRescueFailed(false);
+            }}
+            className={button}
+          >
+            {t("decline.cancel")}
+          </button>
+        </div>
+      )}
+      {rescueFailed && (
+        <p role="alert" className="basis-full text-sm text-minus">
+          {t("applications.rescue.failed")}
         </p>
       )}
       {(retryFailed || refusal !== null) && (

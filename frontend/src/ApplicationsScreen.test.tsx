@@ -1061,6 +1061,101 @@ describe("recording a send made outside applAI", () => {
   });
 });
 
+describe("rescuing a dropped application", () => {
+  const dropped = aRow({ id: 21, offer_id: 21, title: "Préparateur de commandes", state: "dropped", reasons: ["salary"] });
+  const rowOf = (title: string) => within(screen.getByRole("heading", { name: title }).closest("li") as HTMLElement);
+  const boardOf = (groups: Parameters<typeof applicationsRoutes>[0]) => applicationsRoutes(groups)["GET /api/applications"];
+  const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method === "POST").map((call) => call.path);
+
+  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
+    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    render(<App />);
+    const words = language === "en" ? en : fr;
+    fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
+    await screen.findAllByRole("region");
+    return calls;
+  }
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("offers Rescue on a dropped row only, in %s", async (language, words) => {
+    const sent = aRow({ id: 20, offer_id: 20, title: "Envoyée", state: "sent" });
+    await openBoard(applicationsRoutes({ waiting: [aRow()], sent: [sent], dropped: [dropped] }), language);
+
+    expect(rowOf(dropped.title).getByRole("button", { name: words["applications.rescue.open"] })).toBeTruthy();
+    for (const title of [aRow().title, "Envoyée"]) {
+      expect(rowOf(title).queryByRole("button", { name: words["applications.rescue.open"] })).toBeNull();
+    }
+  });
+
+  it("asks for confirmation, is cancelled without a call, then the row shows in progress", async () => {
+    let board = boardOf({ dropped: [dropped] });
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/21/rescue": () => {
+        board = boardOf({ waiting: [{ ...dropped, state: "drafted", reasons: [] }] });
+        return new Response(null, { status: 204 });
+      },
+    });
+    const open = () => fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.open"] }));
+
+    open();
+    expect(screen.getByText(fr["applications.rescue.question"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: fr["decline.cancel"] }));
+    expect(screen.queryByText(fr["applications.rescue.question"])).toBeNull();
+    expect(posts(calls)).toEqual([]);
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
+
+    const inProgress = within(await screen.findByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 1 }) }));
+    expect(inProgress.getByText(fr["applications.state.drafted"])).toBeTruthy();
+    expect(inProgress.queryByRole("button", { name: fr["applications.rescue.open"] })).toBeNull();
+    expect(posts(calls)).toEqual(["/api/applications/21/rescue"]);
+  });
+
+  it("says so when the rescue was not saved, keeps the row dropped, and a retry rescues it once", async () => {
+    let fails = true;
+    let board = boardOf({ dropped: [dropped] });
+    const calls = await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/21/rescue": () => {
+        if (fails) return new Response("boom", { status: 500 });
+        board = boardOf({ waiting: [{ ...dropped, state: "drafted", reasons: [] }] });
+        return new Response(null, { status: 204 });
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.open"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["applications.rescue.failed"]);
+    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
+
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
+    expect(await screen.findByText(fr["applications.state.drafted"])).toBeTruthy();
+    expect(posts(calls)).toEqual(["/api/applications/21/rescue", "/api/applications/21/rescue"]);
+  });
+
+  it("loads the board again when another tab rescued it first", async () => {
+    let board = boardOf({ dropped: [dropped] });
+    await openBoard({
+      "GET /api/applications": () => board,
+      "POST /api/applications/21/rescue": () => {
+        board = boardOf({ waiting: [{ ...dropped, state: "drafted", reasons: [] }] });
+        return new Response("{}", { status: 409 });
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.open"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
+
+    expect(await screen.findByText(fr["applications.state.drafted"])).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("retrying a stage that failed", () => {
   const stages = [
     ["draft", "form_captured", { draft_error: "drafting_failed" }, "drafting"],
