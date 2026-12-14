@@ -19,6 +19,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer, Scan
 from applai.texts.capture import find_form
+from applai.watch.google import direct_form
 from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -1151,6 +1152,7 @@ HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"
 HELLOWORK_FORM = "https://www.hellowork.com/fr-fr/candidature/4242"  # its form as before
 GOOGLE_JOBS = "https://www.google.fr/search?q=Data+Engineer+Brightlake&ibp=htl;jobs"
 BRIGHTLAKE_LEVER = "https://jobs.lever.co/brightlake/42"
+BRIGHTLAKE_WORKDAY = "https://brightlake.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data_R-0042"
 INDEED = "https://fr.indeed.com/viewjob?jk=4242"
 
 
@@ -1201,7 +1203,7 @@ def test_the_employer_s_link_on_the_offer_s_google_card_is_its_form_after_redire
     ("link", "form"),
     [
         (BRIGHTLAKE_LEVER, BRIGHTLAKE_LEVER),
-        (f"{WORKDAY_JOB}/apply", f"{WORKDAY_JOB}/apply/applyManually"),  # the Workday rule
+        (f"{BRIGHTLAKE_WORKDAY}/apply", f"{BRIGHTLAKE_WORKDAY}/apply/applyManually"),  # Workday
     ],
 )
 def test_an_ats_link_on_the_offer_s_google_card_is_its_form(
@@ -1215,6 +1217,59 @@ def test_an_ats_link_on_the_offer_s_google_card_is_its_form(
 
     assert _form_url(engine, application_id) == (form, None)
     assert asked == []
+
+
+NORTHWIND_WORKDAY = "https://northwind.wd3.myworkdayjobs.com/fr-FR/careers/job/Lyon/Data_R-0042"
+ORION_TEAMTAILOR = "https://groupeorion-1700000000.teamtailor.com/jobs/5550001-data-engineer"
+
+
+def test_another_company_s_ats_link_on_the_card_is_skipped_for_the_offer_s_own(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    pages[HELLOWORK] = '<main>Data Engineer</main><a href="/fr-fr/candidature/4242">Postuler</a>'
+    application_id = _accept(engine, client, HELLOWORK, "alert_hellowork", title="Data Engineer",
+                             company="Northwind Audit", search=True)  # fmt: skip
+    page = _google("Northwind Audit", [("Teamtailor", ORION_TEAMTAILOR),
+                                       ("Workday", f"{NORTHWIND_WORKDAY}/apply")])  # fmt: skip
+
+    assert _post(client, application_id, page) == 204
+
+    taken = direct_form(page, "Data Engineer", "Northwind Audit", None)
+    assert taken == f"{NORTHWIND_WORKDAY}/apply"
+    assert _form_url(engine, application_id) == (f"{NORTHWIND_WORKDAY}/apply/applyManually", None)
+
+
+def test_with_only_another_company_s_ats_link_the_form_is_found_as_without_the_search(
+    engine: Engine, client: TestClient, pages: dict[str, str]
+):
+    pages[HELLOWORK] = '<main>Data Engineer</main><a href="/fr-fr/candidature/4242">Postuler</a>'
+    application_id = _accept(engine, client, HELLOWORK, "alert_hellowork", title="Data Engineer",
+                             company="Northwind Audit", search=True)  # fmt: skip
+    page = _google("Northwind Audit", [("Teamtailor", ORION_TEAMTAILOR)])
+
+    assert direct_form(page, "Data Engineer", "Northwind Audit", None) is None
+    assert _post(client, application_id, page) == 204
+
+    assert _form_url(engine, application_id) == (HELLOWORK_FORM, None)
+    assert _application(engine, application_id).state == "created"
+    assert _post(client, application_id, page) == 409  # searched once
+
+
+@pytest.mark.parametrize(
+    ("company", "link"),
+    [
+        ("Northwind Audit France", "https://northwind.teamtailor.com/jobs/5550001-data"),
+        ("Northwind Audit France", "https://northwind-audit.teamtailor.com/jobs/5550001-data"),
+        ("Northwind Audit", "https://northwindaudit2.teamtailor.com/jobs/5550001-data"),
+        ("Northwind Audit", "https://apply.workable.com/northwind-audit/j/AB12CD34EF"),
+        ("Northwind Audit", "https://careers.northwindaudit.example/jobs/42"),  # the employer's own
+        ("Northwind Audit", "https://jobs.taleez.com/apply/data-engineer-5550001"),  # no slug
+    ],
+)
+def test_an_ats_link_whose_slug_names_the_company_or_has_none_is_kept(company: str, link: str):
+    page = _google(company, [("ATS", link)])
+
+    assert direct_form(page, "Data Engineer", company, None) == link
 
 
 @pytest.mark.parametrize(

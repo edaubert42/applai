@@ -24,7 +24,7 @@ from applai.models import AtsSearch
 from applai.profile import Profile
 from applai.text import fold
 from applai.watch.details import is_consent_wall
-from applai.watch.google import is_ats_host, on_google
+from applai.watch.google import ats_offer, on_google
 from applai.watch.wttj import Match
 
 HOSTS = (
@@ -38,25 +38,6 @@ REREAD_AFTER = timedelta(hours=24)
 SOURCE = "search_ats"
 BLOCKED = "ats_search_blocked"  # recorded on the scan
 _SEARCH = "https://www.google.com/search"
-# An offer's address on its ATS, its /apply or /application suffix dropped: the company's slug
-# when it names one. A company's list of offers matches none.
-_OFFERS = tuple(re.compile(pattern) for pattern in (
-    r"jobs\.ashbyhq\.com/(?P<slug>[^/]+)/[0-9a-f-]{36}",
-    r"jobs\.(?:eu\.)?lever\.co/(?P<slug>[^/]+)/[0-9a-f-]{36}",
-    r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/\d+",
-    r"apply\.workable\.com/(?P<slug>[^/]+)/j/\w+",
-    r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/\d+(?:-[^/]*)?",
-    r"(?P<slug>[^./]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/job/.+",
-    r"(?P<slug>[^./]+)\.welcomekit\.co/(?:[a-z]{2}/)?jobs/[^/]+",
-    r"(?P<slug>[^./]+)\.teamtailor\.com/(?:[a-z]{2}(?:-[A-Z]{2})?/)?jobs/\d+[^/]*",
-    r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/[^/]+",
-    r"(?P<slug>[^./]+)\.jobs\.personio\.(?:com|de)/job/\d+",
-    r"taleez\.com/apply/[^/]+",
-    r"(?:careers\.)?flatchr\.io/(?:[a-z]{2}/)?company/(?P<slug>[^/]+)/vacancy/[^/]+",
-    r"(?P<slug>[^./]+)\.flatchr\.io/(?:[a-z]{2}/)?vacancy/[^/]+",
-    r"(?P<slug>[^./]+)\.digitalrecruiters\.com/(?:[a-z]{2}/)?annonce/[^/]+",
-))  # fmt: skip
-_SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
 _APPLICATION = re.compile(r"Job Application for (.+) at (.+)")
 _SEPARATORS = (" @ ", " - ", " \N{EN DASH} ")
 _BLOCKERS = ("unusual traffic", "trafic exceptionnel")  # Google's captcha page
@@ -194,17 +175,13 @@ def _offer(href: str, heading: str) -> Match | None:
     if link.path == "/url" and (not link.hostname or on_google(href)):
         query = parse_qs(link.query)
         link = urlsplit((query.get("q") or query.get("url") or [""])[0])
-    host = (link.hostname or "").rstrip(".").lower()
-    path = _SUFFIX.sub("", link.path)
-    if link.scheme not in {"http", "https"} or not is_ats_host(host):
+    if (found := ats_offer(link.geturl())) is None:
         return None
-    found = next((m for p in _OFFERS if (m := p.fullmatch(f"{host}{path}"))), None)
-    if found is None:
-        return None
-    title, company = _title_company(heading, found.groupdict().get("slug") or "")
+    url, match = found
+    title, company = _title_company(heading, match.groupdict().get("slug") or "")
     if not title:
         return None
-    return Match(url=f"https://{host}{path}", title=title, company=company)
+    return Match(url=url, title=title, company=company)
 
 
 def _title_company(heading: str, slug: str) -> tuple[str, str]:
