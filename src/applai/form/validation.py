@@ -9,17 +9,19 @@ mark it sent once submitted by hand (ADR 0003) — or marks a non-terminal appli
 outside applAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
 full-application level unless the offer closing is its only reason, which says nothing about
-the answers or the form. Functions write in the caller's session and do not commit.
+the answers or the form, or until the candidate rescues the application (rescue_application).
+Functions write in the caller's session and do not commit.
 """
 
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from applai.form.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
-from applai.models import Application, Label, SendCorrection
+from applai.models import Application, Label, SendCorrection, StateChange
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
@@ -260,6 +262,39 @@ def drop_application(
         "dropped", reasons=reasons, note=request.note,
         correction=any(reason != OFFER_CLOSED for reason in reasons),
     )  # fmt: skip
+
+
+def rescue_application(session: Session, user_id: int, application_id: int) -> StateChange:
+    """« Repêcher »: move a dropped application back to the state it left at its last drop.
+
+    Its drop label stays, no longer a correction: the candidate took the drop back. Fast apply
+    given before the drop ends, so the application passes every gate by the candidate's hand
+    (ADR 0003, 0012); its send authorization ended with the drop. Raises NotFound, and
+    TransitionError when it is not dropped or another session rescued it first."""
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise NotFound(application_id)
+    before = session.scalar(
+        select(StateChange.from_state)
+        .where(StateChange.application_id == app.id, StateChange.to_state == app.state)
+        .order_by(StateChange.id.desc())
+        .limit(1)
+    )
+    if app.state != ApplicationState.DROPPED or before is None:
+        raise TransitionError(app, app.state, "its stage before a drop", Actor.CANDIDATE,
+                              "only a dropped application is rescued")  # fmt: skip
+    change = move(session, app, before, Actor.CANDIDATE)
+    app.fast_apply_at = app.fast_apply_stopped = None
+    drop = session.scalar(
+        select(Label)
+        .where(Label.application_id == app.id, Label.level == APPLICATION_LEVEL,
+               Label.decision == ApplicationState.DROPPED)
+        .order_by(Label.id.desc())
+        .limit(1)
+    )  # fmt: skip
+    if drop is not None:  # none for an application dropped before labels were recorded
+        drop.correction = False
+    return change
 
 
 def drop_closed_offer(session: Session, user_id: int, application_id: int) -> Label:

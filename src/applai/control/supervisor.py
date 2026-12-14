@@ -19,6 +19,8 @@ Below validated, an offer the site closed blocks stage watch (offer_closed). The
 no tool (ADR 0002), picks drop_closed, a drop code makes, or hand_over, a mark with its
 reason; code refuses any other choice. A fix, a refusal or a failed call is a try, a row with
 its reason; after MAX_TRIES at a stage, code hands over unasked. No fix adds a word (ADR 0008).
+An application the candidate rescued from a drop is theirs: never dropped again, it is marked
+blocked at once, step check_offer.
 
 A drafted application blocks stage answers (answers_flagged) while it has a pending answer
 with a sentence the judge flagged (an issue on the whole answer is left to the candidate).
@@ -44,7 +46,7 @@ from applai.applications import Blocked
 from applai.form.filling import plan_in_background
 from applai.form.review_form import review_in_background
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
-from applai.models import Application, DraftAnswer, Offer, Supervision
+from applai.models import Application, DraftAnswer, Offer, StateChange, Supervision
 from applai.orchestrator import ENDED_STATES, ApplicationState, TransitionError
 from applai.texts.capture import WAITING
 from applai.texts.drafting import AGENT as DRAFTING
@@ -95,6 +97,7 @@ _BELOW_VALIDATED = (_S.CREATED, _S.FORM_CAPTURED, _S.DRAFTED, _S.ANSWERS_CHECKED
 _TRIES = (FIXED, REFUSED)  # a failed call is recorded but never counts
 _MARKS = (BLOCKED, HANDED_OVER)
 _WITH_CLOSED = select(Application, Offer.closed_at).join(Offer, Offer.id == Application.offer_id)
+_RESCUED = select(StateChange.application_id).where(StateChange.from_state == _S.DROPPED)
 _AGENT_ERROR = re.compile(r"agent \S+ failed: ")  # applai.agents.AgentError's message
 _FILL_RETRIED = ("fill_no_screenshot", "fill_not_loaded", "fill_not_filled")
 _FORM_STOPPED = ("form_sign_in_needed", "form_not_allowed", "form_not_read", "form_no_field")
@@ -211,6 +214,7 @@ def tick(engine: Engine, data_dir: Path, runner: AgentRunner, clock: Clock) -> N
     asked: list[tuple[int, _Failure]] = []
     with Session(engine) as session, session.begin():
         acts, answers = _acts(session), _drafted_answers(session)
+        rescued = set(session.scalars(_RESCUED))
         for application, closed_at in session.execute(_WITH_CLOSED):
             drafted = answers.get(application.id, [])
             for failure in _failures(application, closed_at is not None, drafted):
@@ -222,7 +226,8 @@ def tick(engine: Engine, data_dir: Path, runner: AgentRunner, clock: Clock) -> N
                     if now - application.updated_at >= MIN_AGE:
                         due.append((application.id, failure))
                     continue
-                fixable = failure.stage == WATCH  # the only stage the agent fixes
+                # The only stage the agent fixes, by a drop: never one the candidate rescued.
+                fixable = failure.stage == WATCH and application.id not in rescued
                 if fixable and sum(act.action in _TRIES for act in done) < MAX_TRIES:
                     asked.append((application.id, failure))
                     continue
@@ -292,14 +297,16 @@ def _act(
     engine: Engine, application_id: int, failure: _Failure, action: str, reason: str, now: datetime
 ) -> None:
     """Record what the agent's choice came to, and carry out the drop it chose, only if the
-    application still holds the failure: else the candidate or a stage acted first, and nothing
-    is written."""
+    application still holds the failure and the candidate never rescued it: else the candidate
+    or a stage acted first, and nothing is written."""
     try:
         with Session(engine) as session, session.begin():
             application, closed_at = session.execute(
                 _WITH_CLOSED.where(Application.id == application_id)
             ).one()
             if failure not in _failures(application, closed_at is not None):
+                return
+            if session.scalar(_RESCUED.where(StateChange.application_id == application_id)):
                 return
             if action == FIXED:
                 drop_closed_offer(session, application.user_id, application_id)

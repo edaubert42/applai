@@ -417,6 +417,52 @@ def test_an_application_whose_offer_closed_is_dropped_by_the_supervisor_with_off
     assert _runs(engine) == [("supervisor", "ok")]
 
 
+def test_an_application_the_supervisor_dropped_is_rescued_to_its_stage_and_not_dropped_again(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "filled")
+    backend = FakeBackend([_choice("drop_closed"), _choice("drop_closed")])
+    watch = _watch(backend)
+    _tick(engine, data_dir, watch, minutes=0)
+
+    with _client(data_dir, watch) as client:
+        rescued = client.post(f"/api/applications/{application_id}/rescue").status_code
+        _tick(engine, data_dir, watch, minutes=5)
+        row = _row(client, application_id)
+
+    assert rescued == 204
+    assert _moves(engine, application_id) == [
+        ("filled", "dropped", "supervisor"), ("dropped", "filled", "candidate")
+    ]  # fmt: skip
+    assert len(backend.specs) == 1  # the candidate took it back: the agent is not asked again
+    assert (row["state"], row["blocked"]) == ("filled", CLOSED_MARK)
+
+
+def test_a_drop_the_agent_chose_while_the_candidate_dropped_and_rescued_it_is_not_carried_out(
+    data_dir: Path, engine: Engine
+):
+    application_id = _closed(engine, "drafted")
+    hold = threading.Event()
+    backend = FakeBackend([_choice("drop_closed")], hold)
+    watch = _watch(backend)
+
+    with _client(data_dir, watch) as client, ThreadPoolExecutor(1) as pool:
+        ticking = pool.submit(_tick, engine, data_dir, watch, 0)
+        try:
+            assert backend.started.wait(10)
+            url = f"/api/applications/{application_id}"
+            dropped = client.post(f"{url}/drop", json={"reasons": ["offer_closed"]}).status_code
+            rescued = client.post(f"{url}/rescue").status_code
+        finally:
+            hold.set()
+        ticking.result(30)
+
+    assert (dropped, rescued, _get(engine, application_id).state) == (204, 204, "drafted")
+    assert _moves(engine, application_id) == [
+        ("drafted", "dropped", "candidate"), ("dropped", "drafted", "candidate")
+    ]  # fmt: skip
+
+
 REFUSED = _choice("clear_answer", "La réponse contredit l'offre.")
 
 

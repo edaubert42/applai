@@ -7,7 +7,8 @@ answers and form gates, never the send (ADR 0012); copilot passes the answers ga
 application it took, whose answers the candidate checks in their tab (ADR 0014). Past the
 answers gate and below validated, the candidate alone moves an application back to drafted. The
 supervisor's only move drops an application below validated whose offer the site closed
-(control.supervisor). dropped is terminal, and sent moves only to refused, the company's no the
+(control.supervisor). dropped moves only back to a stage, the candidate's rescue to the one it
+left (applai.form.validation.rescue_application), and sent only to refused, the company's no the
 candidate records or the watch reads in a mail (applai.watch.replies), and back, the candidate's
 undo; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
 
@@ -117,7 +118,8 @@ ENDED_STATES = (*SENT_STATES, _A.DROPPED)
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # applAI (applai.form.validation); applAI's own route to sent stays validated -> sent. Below
-# validated the supervisor also drops an application whose offer the site closed.
+# validated the supervisor also drops an application whose offer the site closed. The
+# candidate alone rescues a dropped application, back to any stage it can be dropped from.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {
         pair: frozenset({actor, *_ALSO_BY.get(pair, set())})
@@ -133,6 +135,7 @@ APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingPro
         if state not in ENDED_STATES
         for end in _TERMINAL_APPLICATION
     }
+    | {(_A.DROPPED, state): frozenset({Actor.CANDIDATE}) for state in _A if state not in ENDED_STATES}
 )
 
 
