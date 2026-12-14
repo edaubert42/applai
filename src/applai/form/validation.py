@@ -283,7 +283,7 @@ def rescue_application(session: Session, user_id: int, application_id: int) -> S
     if app.state != ApplicationState.DROPPED or before is None:
         raise TransitionError(app, app.state, "its stage before a drop", Actor.CANDIDATE,
                               "only a dropped application is rescued")  # fmt: skip
-    change = move(session, app, before, Actor.CANDIDATE)
+    change = move(session, app, before, Actor.CANDIDATE, rescue=True)
     app.fast_apply_at = app.fast_apply_stopped = None
     drop = session.scalar(
         select(Label)

@@ -118,8 +118,7 @@ ENDED_STATES = (*SENT_STATES, _A.DROPPED)
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # applAI (applai.form.validation); applAI's own route to sent stays validated -> sent. Below
-# validated the supervisor also drops an application whose offer the site closed. The
-# candidate alone rescues a dropped application, back to any stage it can be dropped from.
+# validated the supervisor also drops an application whose offer the site closed.
 APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
     {
         pair: frozenset({actor, *_ALSO_BY.get(pair, set())})
@@ -135,7 +134,11 @@ APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingPro
         if state not in ENDED_STATES
         for end in _TERMINAL_APPLICATION
     }
-    | {(_A.DROPPED, state): frozenset({Actor.CANDIDATE}) for state in _A if state not in ENDED_STATES}
+)
+# The candidate alone rescues a dropped application, back to a stage it can be dropped from.
+# Apart from the table: a gate's move to its own state never takes a dropped application.
+APPLICATION_RESCUES: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
+    {(_A.DROPPED, state): frozenset({Actor.CANDIDATE}) for state in _A if state not in ENDED_STATES}
 )
 
 
@@ -156,17 +159,26 @@ class StaleStateError(TransitionError):
     """Another session moved the item after this one read its state."""
 
 
-def move(session: Session, item: Offer | Application, to_state: str, actor: str) -> StateChange:
+def move(
+    session: Session, item: Offer | Application, to_state: str, actor: str, *, rescue: bool = False
+) -> StateChange:
     """Move item to to_state as actor, record the change, and return it.
 
     Accepting an offer also creates its application, in created, in the same transaction.
+    rescue: an application's move out of dropped (APPLICATION_RESCUES), and only that.
     Raises TransitionError for a move the table does not allow, StaleStateError if the item
     is no longer in the state the session read; then nothing is written.
     """
     session.flush()
     model = type(item)
     from_state = item.state
-    transitions = OFFER_TRANSITIONS if isinstance(item, Offer) else APPLICATION_TRANSITIONS
+    transitions = (
+        APPLICATION_RESCUES
+        if rescue
+        else OFFER_TRANSITIONS
+        if isinstance(item, Offer)
+        else APPLICATION_TRANSITIONS
+    )
     allowed = transitions.get((from_state, to_state))
     if allowed is None:
         raise TransitionError(item, from_state, to_state, actor, "no such transition")

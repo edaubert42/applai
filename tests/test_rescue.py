@@ -34,11 +34,15 @@ def _rescue(client: TestClient, application_id: int) -> int:
 
 
 def _moves(engine: Engine, application_id: int) -> list[tuple[str | None, str, str]]:
-    return [(c.from_state, c.to_state, c.actor) for c in _state_and_labels(engine, application_id)[1]]
+    return [
+        (c.from_state, c.to_state, c.actor) for c in _state_and_labels(engine, application_id)[1]
+    ]
 
 
 def _application_level(client: TestClient) -> tuple[int, int]:
-    [level] = [x for x in client.get("/api/control").json()["levels"] if x["level"] == "application"]
+    [level] = [
+        x for x in client.get("/api/control").json()["levels"] if x["level"] == "application"
+    ]
     return level["labels"], level["corrections"]
 
 
@@ -77,6 +81,21 @@ def test_only_the_candidate_rescues(engine: Engine, client: TestClient, actor: A
             move(session, application, "drafted", actor)
 
     assert _state_and_labels(engine, application_id)[0] == "dropped"
+    assert len(_moves(engine, application_id)) == 1
+
+
+@pytest.mark.parametrize(
+    "gate", ["answers-checked", "reopen-answers", "form-checked", "validate", "sent"]
+)
+def test_no_gate_takes_a_dropped_application_only_the_rescue_does(
+    engine: Engine, client: TestClient, gate: str
+):
+    application_id = _app(engine, state="form_checked")
+    assert _drop(client, application_id, ["salary"]) == 204
+
+    refused = client.post(f"/api/applications/{application_id}/{gate}").status_code
+
+    assert (refused, _state_and_labels(engine, application_id)[0]) == (409, "dropped")
     assert len(_moves(engine, application_id)) == 1
 
 

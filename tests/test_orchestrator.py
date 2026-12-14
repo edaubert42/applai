@@ -57,9 +57,9 @@ APPLICATION_MOVES[("refused", "sent")] = "candidate"
 # The candidate reopens the answers past their gate, below validated (#816, ADR 0003).
 for _reopened in ("answers_checked", "filled", "reviewed", "form_checked"):
     APPLICATION_MOVES[(_reopened, "drafted")] = "candidate"
-# The candidate rescues a dropped application, back to the stage before the drop (#824).
-for _origin, _, _ in APPLICATION_CHAIN:
-    APPLICATION_MOVES[("dropped", _origin)] = "candidate"
+# The candidate alone rescues a dropped application, back to a stage it can be dropped from,
+# and only as a rescue: no gate's move takes a dropped application (#824).
+RESCUES = [("dropped", origin) for origin, _, _ in APPLICATION_CHAIN]
 # The supervisor drops an application whose offer the site closed, below validated (#471).
 BELOW_VALIDATED = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed",
                    "form_checked"]  # fmt: skip
@@ -74,6 +74,7 @@ FAST_APPLY_GATES = [("drafted", "answers_checked"), ("reviewed", "form_checked")
 # Copilot passes the answers gate only, of an application copilot took (#618, ADR 0014).
 COPILOT_GATES = [("drafted", "answers_checked")]
 GATES = ["accepted", "answers_checked", "form_checked", "validated", "sent"]
+TERMINAL = {"application": ["dropped"]}
 # Each pair and the set of actors allowed to make it.
 MOVES = {
     kind: {pair: {actor} for pair, actor in moves.items()}
@@ -299,16 +300,53 @@ def test_a_second_session_moving_from_the_same_read_state_is_refused_as_stale(
         assert applications == (1 if kind == "application" or to == "accepted" else 0)
 
 
-def test_only_the_candidate_moves_a_dropped_application(engine: Engine):
+@pytest.mark.parametrize(
+    ("kind", "terminal"),
+    [(kind, state) for kind, states in TERMINAL.items() for state in states],
+)
+def test_dropped_is_terminal(engine: Engine, kind: str, terminal: str):
     with Session(engine) as session:
-        for to in STATES["application"]:
-            for actor in [actor for actor in ACTORS if actor != "candidate"]:
-                item = _item(session, "application", "dropped")
+        for to in STATES[kind]:
+            for actor in ACTORS:
+                item = _item(session, kind, terminal)
 
                 with pytest.raises(TransitionError):
                     move(session, item, to, actor)
 
-                assert _stored_state(session, item) == "dropped"
+                assert _stored_state(session, item) == terminal
+
+
+@pytest.mark.parametrize(("origin", "to"), RESCUES)
+def test_the_candidate_rescues_a_dropped_application_to_each_stage(
+    engine: Engine, origin: str, to: str
+):
+    with Session(engine) as session:
+        item = _item(session, "application", origin)
+
+        change = move(session, item, to, "candidate", rescue=True)
+        session.commit()
+
+        assert _stored_state(session, item) == to
+        assert (change.from_state, change.to_state, change.actor) == (origin, to, "candidate")
+
+
+def test_a_rescue_is_only_the_candidates_and_only_out_of_dropped(engine: Engine):
+    with Session(engine) as session:
+        for origin in STATES["application"]:
+            for to in STATES["application"]:
+                for actor in ACTORS:
+                    if (origin, to) in RESCUES and actor == "candidate":
+                        continue
+                    item = _item(session, "application", origin)
+
+                    with pytest.raises(TransitionError):
+                        move(session, item, to, actor, rescue=True)
+
+                    assert _stored_state(session, item) == origin
+                    assert _changes(session, item) == []
+        offer = _item(session, "offer", "screened_out")
+        with pytest.raises(TransitionError):
+            move(session, offer, "accepted", "candidate", rescue=True)
 
 
 def test_a_state_assigned_outside_move_is_refused_at_flush(engine: Engine):
