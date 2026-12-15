@@ -401,7 +401,8 @@ class MatchesToRead(BaseModel):
 
 
 class MatchesSent(BaseModel):
-    page: int = Field(ge=1, le=wttj.MAX_PAGES)
+    page: int = Field(ge=1, le=wttj.MAX_PAGES)  # in the extension's round, across the lists
+    url: str = Field(pattern=rf"^{wttj.PAGE.pattern}$")  # pydantic's pattern is unanchored
     html: str
 
 
@@ -441,7 +442,7 @@ def wttj_matches(request: Request) -> MatchesToRead:
 @router.post("/wttj-matches")
 def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTasks) -> MatchesRead:
     """Make each card not known yet a new offer, screened, read and triaged in the background as
-    the scan does; a page with no card records why on the last scan. next_page: the pager's."""
+    the scan does; a page with no card records why on the last scan, and ends the round."""
     state = request.app.state
     watch: Watch | None = state.watch
     if watch is None:
@@ -453,9 +454,9 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     why = [] if page.matches or page.empty else [missing]
     _matches_answered(request, why)
     later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
-    more = page.has_next and body.page < wttj.MAX_PAGES
+    more = body.page < wttj.MAX_PAGES and not why
     return MatchesRead(
-        new_offers=len(added), next_page=wttj.page_url(body.page + 1) if more else None
+        new_offers=len(added), next_page=wttj.next_page(body.url, page.has_next) if more else None
     )
 
 

@@ -1,7 +1,8 @@
 """The candidate's matches on Welcome to the Jungle, which replaced its job alerts.
 
 The matches page shows only when signed in, 10 cards a page. Once per scan the applAI extension
-reads it in an inactive tab of the candidate's Chrome, page after page (applai.form.browser); each
+reads it in an inactive tab of the candidate's Chrome, page after page, then the matches the
+candidate opened or saved, which leave the new ones (applai.form.browser); each
 card not known yet (same URL, or applai.watch.mail.same_offer) becomes a new offer with source
 alert_wttj. Its classes are hashed: a card is read by data-testid only.
 """
@@ -29,9 +30,26 @@ _EMPTY = "job-list-empty-state"  # no match published in the period read
 _TAGS = {"job-card-tag-contract-type": "contract", "job-card-tag-location": "location"}
 
 
-def page_url(number: int) -> str:
-    """Matches published in the last 3 days: fewer pages; a scan missed for a day loses none."""
-    return f"{SITE}/fr/jobs-matches?published_since=last_3d&page={number}"
+LISTS = ("", "/seen", "/saved")  # new matches, then those opened, then those saved
+# Published in the last 3 days: fewer pages; a scan missed for a day loses none.
+PAGE = re.compile(
+    rf"{re.escape(SITE)}/fr/jobs-matches(|/seen|/saved)\?published_since=last_3d&page=(\d+)"
+)
+
+
+def page_url(number: int, kind: str = "") -> str:
+    return f"{SITE}/fr/jobs-matches{kind}?published_since=last_3d&page={number}"
+
+
+def next_page(url: str, has_next: bool) -> str | None:
+    """The page after url, a PAGE: the next of its list, else the first of the next list."""
+    found = PAGE.fullmatch(url)
+    assert found, url  # checked where the extension posts it
+    kind, number = found[1], int(found[2])
+    if has_next:
+        return page_url(number + 1, kind)
+    following = LISTS.index(kind) + 1
+    return page_url(1, LISTS[following]) if following < len(LISTS) else None
 
 
 @dataclass
