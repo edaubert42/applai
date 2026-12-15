@@ -786,13 +786,145 @@ def test_a_linkedin_apply_link_that_redirects_is_stored_as_the_final_url(
 WTTJ_JOB = "https://www.welcometothejungle.com/fr/companies/brindille-logistique/jobs/chef-de-quai"
 
 
-@pytest.mark.parametrize("url", [WTTJ_JOB, f"{WTTJ_JOB}/apply"])
-def test_a_welcome_to_the_jungle_offer_is_its_own_form_though_the_extension_reads_its_page(
-    engine: Engine, client: TestClient, asked: list[str], url: str
+def test_a_welcome_to_the_jungle_apply_page_is_its_own_form(
+    engine: Engine, client: TestClient, asked: list[str]
 ):
+    url = f"{WTTJ_JOB}/apply"
+
     application = _application(engine, _accept(engine, client, url))
 
     assert (application.form_url, application.form_url_error, asked) == (url, None, [])
+    assert _listed(client) == []
+
+
+def _wttj(engine: Engine, client: TestClient, tmp_path: Path) -> int:
+    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    return _accept(engine, client, WTTJ_JOB, "alert_wttj")
+
+
+def _wttj_page(apply_url: str | None, button: str = "") -> str:
+    """A saved fictional Welcome to the Jungle job page: its data script holds the job as an
+    escaped JSON string, and the header's apply button follows."""
+    value = "null" if apply_url is None else r"\"" + apply_url + r"\""
+    data = r'<script>self.__next_f.push([1,"{\"job\":{\"name\":\"Chef de quai\",\"apply_url\":'
+    return data + value + r'}}"])</script>' + button
+
+
+def _wttj_button(href: str) -> str:
+    return f'<a data-testid="job_header-button-apply" href="{href}"><span>Postuler</span></a>'
+
+
+def test_an_accepted_welcome_to_the_jungle_job_page_waits_for_the_extension_and_no_request_is_made(
+    engine: Engine, client: TestClient, asked: list[str], tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "wttj_waiting")
+    assert _listed(client) == [{"application_id": application_id, "url": WTTJ_JOB}]
+    assert asked == []
+
+
+def test_a_welcome_to_the_jungle_apply_url_leaving_the_site_is_the_form(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+
+    assert _post(client, application_id, _wttj_page(LEVER)) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (LEVER, None)
+    assert application.state == "created"
+    assert _listed(client) == []
+
+
+def test_a_welcome_to_the_jungle_apply_button_leaving_the_site_is_the_form(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+    page = _wttj_page(None, _wttj_button("/fr/companies/x/jobs/y") + _wttj_button(GREENHOUSE))
+
+    assert _post(client, application_id, page) == 204
+
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+
+
+def test_a_welcome_to_the_jungle_apply_url_that_redirects_is_stored_as_the_final_url(
+    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
+    redirects: dict[str, str],
+):  # fmt: skip
+    application_id = _wttj(engine, client, tmp_path)
+    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
+
+    assert _post(client, application_id, _wttj_page(GO)) == 204
+
+    assert _form_url(engine, application_id) == (GREENHOUSE, None)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        _wttj_page(None),
+        _wttj_page(None, f'<a href="{LEVER}">Postuler</a>' + f"<p>{ASHBY}</p>"),  # not its button
+        _wttj_page(None, _wttj_button("/fr/companies/x/jobs/y")),  # a link on its own site
+        _wttj_page(WTTJ_JOB + "/apply"),
+        "",
+    ],
+)
+def test_a_welcome_to_the_jungle_page_without_an_apply_url_leaving_the_site_has_its_apply_page(
+    engine: Engine, client: TestClient, tmp_path: Path, page: str
+):
+    application_id = _wttj(engine, client, tmp_path)
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (f"{WTTJ_JOB}/apply", None)
+    assert application.state == "created"
+    assert _listed(client) == []
+
+
+def test_a_welcome_to_the_jungle_page_the_extension_failed_to_fetch_is_recorded_and_asked_once(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+
+    assert _fail(client, application_id, {"status": 403}) == 204
+
+    application = _application(engine, application_id)
+    assert (application.form_url, application.form_url_error) == (None, "page_http:403")
+    assert application.state == "created"
+    assert _listed(client) == []
+    assert _fail(client, application_id, {"status": 403}) == 409
+    assert _post(client, application_id, _wttj_page(LEVER)) == 409  # nothing recorded twice
+    assert _application(engine, application_id).form_url is None
+    assert _paste(client, application_id, LEVER).status_code == 200
+
+
+def test_a_welcome_to_the_jungle_page_saying_the_offer_is_closed_gives_no_form(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+    page = "<main>Chef de quai. Cette offre a expiré.</main>" + _wttj_page(LEVER)
+
+    assert _post(client, application_id, page) == 204
+
+    application = _application(engine, application_id)
+    assert (application.state, application.form_url) == ("created", None)
+    with Session(engine) as session:
+        assert session.get_one(Offer, application.offer_id).closed_at is not None
+    assert _listed(client) == []
+
+
+def test_a_url_pasted_while_the_welcome_to_the_jungle_page_was_fetched_is_kept(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    application_id = _wttj(engine, client, tmp_path)
+    assert _paste(client, application_id, ASHBY).status_code == 200
+
+    assert _post(client, application_id, _wttj_page(LEVER)) == 409
+
+    assert _form_url(engine, application_id) == (ASHBY, None)
 
 
 def test_a_linkedin_apply_link_landing_on_a_welcome_to_the_jungle_offer_is_stored_as_its_apply_page(

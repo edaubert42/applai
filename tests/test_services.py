@@ -437,7 +437,7 @@ def test_every_code_the_server_records_has_a_sentence_in_the_page(language: str)
     codes += ["page_not_ours", "page_http", "page_not_read", "page_no_form", "required_empty"]
     codes += [LETTER_MISSING, CV_MISSING]
     codes += ["linkedin_waiting", "linkedin_no_link", "jobteaser_waiting", "jobteaser_no_link"]
-    codes += ["google_waiting"]
+    codes += ["google_waiting", "wttj_waiting"]
     codes += [UNTAILORED, OVER_ONE_PAGE, NO_PHOTO, NO_PHOTO_FILE.split(":")[0]]
     codes += [NOT_JUDGED, "judge_sentence", "judge_unsupported"]
     codes += [f"judge_answer.{reason}" for reason in ANSWER_ISSUES]
