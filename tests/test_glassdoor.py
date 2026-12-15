@@ -70,7 +70,7 @@ class Network:
         if str(request.url) == HELD:
             self.reached.set()
             assert self.release.wait(10)
-            return httpx2.Response(404)
+            return httpx2.Response(500)  # the offer stays new for the next scan
         return httpx2.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
 
 

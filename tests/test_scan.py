@@ -24,9 +24,10 @@ from test_notion import _row as notion_row  # pyright: ignore[reportPrivateUsage
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, LinkedInRead, Offer, Scan
+from applai.models import Application, LinkedInRead, Offer, OfferState, Scan
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
+from applai.orchestrator import Actor, move
 from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.watch.scan import Scanner, Watch
 
@@ -345,6 +346,46 @@ def test_each_steps_error_is_recorded_and_returned_and_the_other_offers_go_on(
         states = {offer.id: offer.state for offer in session.scalars(select(Offer))}
     engine.dispose()
     assert states == {broken: "new", kept: "triaged"}
+
+
+def test_a_new_offer_whose_page_the_site_took_down_is_set_aside_as_closed_without_error(
+    data_dir: Path, network: Network, app: FastAPI
+):
+    network.pages[f"{SITE}/gone"] = (410, "gone")
+    absent, gone = _seed(data_dir, _offer("absent"), _offer("gone"))  # absent: HTTP 404
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert not any(error.startswith("Offer ") for error in errors)
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        offers = [session.get_one(Offer, offer_id) for offer_id in (absent, gone)]
+        assert [(o.state, o.screened_rule, o.detail_error) for o in offers] == [
+            ("screened_out", "closed", None)
+        ] * 2
+    engine.dispose()
+
+
+def test_a_taken_down_offer_another_reader_described_meanwhile_is_left_to_it(
+    data_dir: Path, network: Network, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, _offer("gone"))  # HTTP 404
+    network.held.add(f"{SITE}/gone")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert network.reached.wait(10)
+        engine = open_database(data_dir)
+        with Session(engine) as session, session.begin():  # the extension's page came first
+            move(session, session.get_one(Offer, offer_id), OfferState.DESCRIBED, Actor.WATCH)
+        engine.dispose()
+        network.release.set()
+        _scanner(client).wait()
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert not any(error.startswith("The scan stopped") for error in errors)
+    assert _states(data_dir)[offer_id] in ("described", "triaged")
 
 
 def test_a_triage_error_is_recorded_and_the_other_offers_go_on(
