@@ -143,8 +143,9 @@ def test_the_candidates_send_goes_through_while_review_runs_or_blocks_and_the_tr
     assert said == reasons
 
 
+@pytest.mark.parametrize("review", [CLEAN, BLOCKING])
 def test_a_send_unconfirmed_while_review_ran_keeps_its_note_when_confirmed_after_review(
-    data_dir: Path, engine: Engine
+    data_dir: Path, engine: Engine, review: AgentResult
 ):
     application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
     with _client(data_dir) as client:
@@ -153,8 +154,8 @@ def test_a_send_unconfirmed_while_review_ran_keeps_its_note_when_confirmed_after
             url = f"/api/browser/copilot/{application_id}/unconfirmed"
             assert client.post(url, headers=EXTENSION).status_code == 204
 
-        _fill(engine, data_dir, application_id, CLEAN, then=unconfirmed)
-        assert _get(engine, application_id).state == "filled"  # Review has ended, clean
+        _fill(engine, data_dir, application_id, review, then=unconfirmed)
+        assert _get(engine, application_id).state == "filled"  # Review has ended
         url = f"/api/browser/copilot/{application_id}/sent-by-hand"
         assert client.post(url, headers=EXTENSION).status_code == 204
         said = _sent_reasons(client, application_id)

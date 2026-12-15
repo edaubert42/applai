@@ -429,7 +429,7 @@ def record_sent(
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     unread = read_error or app.send_read_error is not None  # this read, or an earlier click's
     # Review never holds the send back (ADR 0016): the trace says it, as of the first click.
-    noted = [n for n in (_review_note(app) or app.copilot_send_note,) if n]
+    noted = [n for n in (app.copilot_send_note or _review_note(app),) if n]
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
     app.copilot_send_note = None
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
