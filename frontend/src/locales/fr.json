@@ -117,6 +117,7 @@
   "card.quota": "Quota chez {company} : {used}/{max} sur {days} jours",
   "card.quotaNext": " · prochaine place le {date}",
   "card.glassdoor": "Glassdoor {rating}",
+  "card.glassdoorName": "Glassdoor",
   "card.earlierApplicationMore": " · {n} candidatures au total",
   "card.reread": "Relire l’offre",
   "card.rereading": "Nouvelle lecture en cours…",
