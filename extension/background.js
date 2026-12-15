@@ -131,7 +131,29 @@ export async function readGlassdoor(fetch = globalThis.fetch, browser = globalTh
     }
     const posted = await send(fetch, browser, "/api/browser/glassdoor", { company: asked.company, html });
     asked = posted?.ok ? await posted.json().catch(() => null) : null;
+    if (asked?.logo) await readGlassdoorLogo(fetch, browser, asked.logo);
   }
+}
+
+// A logo applAI names, for a company with none: Glassdoor's media host answers 403 to applAI, so it
+// is fetched with the candidate's session and its bytes posted in base64. A logo off that host is
+// never fetched; one that fails is not posted, and applAI keeps nothing.
+const GLASSDOOR_MEDIA = "https://media.glassdoor.com"; // as the manifest's host permission
+async function readGlassdoorLogo(fetch, browser, { company, url }) {
+  let body;
+  try {
+    if (new URL(url).origin !== GLASSDOOR_MEDIA) return;
+    const image = await fetch(url, { credentials: "include" });
+    if (!image.ok) return;
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    let binary = "";
+    for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    const type = (image.headers.get("Content-Type") ?? "").split(";")[0].trim();
+    body = { company, type, data: btoa(binary) };
+  } catch {
+    return; // not a URL, or not fetched
+  }
+  await send(fetch, browser, "/api/browser/glassdoor/logo", body);
 }
 
 // During a scan, applAI gives the Google site: search on an ATS it wants read (applai.watch.ats_search);

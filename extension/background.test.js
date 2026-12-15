@@ -346,19 +346,23 @@ test("matchesDrawn sees a card or the signed-out landing, nothing else", () => {
 const GLASSDOOR = `${APPLAI}/api/browser/glassdoor`;
 const SEARCH = "https://www.glassdoor.fr/Search/results.htm?keyword=";
 
-// applAI asks for the companies in order, and answers each page posted with the next one.
-async function readGlassdoorWith(companies, { status } = {}) {
+// applAI asks for the companies in order, and answers each page posted with the next one and, when
+// logo is given, that logo for the company posted; image answers the logo's fetch.
+async function readGlassdoorWith(companies, { status, logo, image } = {}) {
   const calls = [];
   const chrome = chromeWith(calls, { status });
   chrome.scripting.executeScript = async ({ target, func }) =>
     func === readHtml ? calls.push(["run", target]) && [{ result: "<html>results</html>" }] : [];
-  const next = () => {
+  const next = (posted) => {
     const company = companies.shift() ?? null;
-    return Response.json({ company, url: company && SEARCH + company });
+    const named = posted && logo ? { company: posted.company, url: logo } : null;
+    return Response.json({ company, url: company && SEARCH + company, logo: named });
   };
   const fetch = async (address, init) => {
     calls.push([address, init]);
-    return next();
+    if (address === `${GLASSDOOR}/logo`) return new Response(null, { status: 204 });
+    if (!address.startsWith(APPLAI)) return image();
+    return next(init?.body && JSON.parse(init.body));
   };
   await readGlassdoor(fetch, chrome, async () => {});
   return plain(calls);
@@ -402,8 +406,41 @@ test("no more than 20 Glassdoor pages are read in a round, whatever applAI answe
   assert.equal(opened(calls).length, 20);
 });
 
-test("the extension may read Glassdoor, and nothing else is new in its manifest", () => {
+const MEDIA = "https://media.glassdoor.com/sqls/100/acme-squarelogo-1700000000000.png";
+const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+test("a logo applAI names is fetched with the browser's session, and its bytes are posted", async () => {
+  const image = () => new Response(PNG, { headers: { "Content-Type": "image/png; charset=binary" } });
+  const calls = await readGlassdoorWith(["Acme", "Brume"], { logo: MEDIA, image });
+
+  const logo = JSON.stringify({ company: "Acme", type: "image/png", data: "iVBORw0KGgo=" });
+  assert.deepEqual(calls.slice(4, 7), [
+    [GLASSDOOR, { ...SENT, body: JSON.stringify({ company: "Acme", html: "<html>results</html>" }) }],
+    [MEDIA, { credentials: "include" }],
+    [`${GLASSDOOR}/logo`, { ...SENT, body: logo }],
+  ]);
+  assert.deepEqual(opened(calls), [`${SEARCH}Acme`, `${SEARCH}Brume`]); // the round goes on
+});
+
+test("a logo that fails or is off Glassdoor's media is never posted, and the round goes on", async () => {
+  const failing = [ // [logo, its fetch, whether it is fetched]
+    [MEDIA, () => new Response("Forbidden", { status: 403 }), true],
+    [MEDIA, () => { throw new TypeError("Failed to fetch"); }, true],
+    ["https://media.glassdoor.com.example.org/acme.png", () => new Response(PNG), false],
+    ["http://media.glassdoor.com/acme.png", () => new Response(PNG), false],
+  ];
+  for (const [logo, image, fetched] of failing) {
+    const calls = await readGlassdoorWith(["Acme", "Brume"], { logo, image });
+
+    assert.equal(calls.some(([url]) => url === logo), fetched, logo);
+    assert.ok(!calls.some(([url]) => url === `${GLASSDOOR}/logo`), logo);
+    assert.deepEqual(opened(calls), [`${SEARCH}Acme`, `${SEARCH}Brume`]);
+  }
+});
+
+test("the extension may read Glassdoor and its logos, and nothing else is new in its manifest", () => {
   assert.ok(manifest.host_permissions.includes("https://*.glassdoor.fr/*"));
+  assert.ok(manifest.host_permissions.includes("https://media.glassdoor.com/*"));
   assert.deepEqual(manifest.permissions, ["alarms", "scripting", "storage", "tabGroups"]);
 });
 
