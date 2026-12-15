@@ -81,9 +81,10 @@ class _Reader(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {name: value or "" for name, value in attrs}
         testid = attributes.get("data-testid", "")
-        if testid == _NEXT:
+        # The opened and saved lists prefix both: "seen-job-list-…", "saved-job-list-…".
+        if testid.endswith(_NEXT):
             self.page.has_next = "disabled" not in attributes
-        self.page.empty |= testid == _EMPTY
+        self.page.empty |= testid.endswith(_EMPTY)
         if tag in VOID_TAGS or not (self._depth or _CARD.fullmatch(testid)):
             return
         if not self._depth:
