@@ -924,9 +924,12 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
     [("Why us? (100 words max)", 101, 100), ("Pourquoi nous ? 100 mots maximum", 101, 100),
      ("Why us? (250 words max)", 201, 200), ("Why us? (1,000 words max)", 201, 200),
      ("Question 2 (100 words max)", 101, 100), ("Motivation question (100 words max)", 101, 100),
-     ("Why us? Max 100 words, min 50 words", 101, 100)],
+     ("Why us? Max 100 words, min 50 words", 101, 100),
+     ("Why us? 50 words minimum, 100 words maximum", 101, 100),
+     ("Why us? No more than 100 words", 101, 100),
+     ("Pourquoi nous ? Pas plus de 100 mots", 101, 100)],
     ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
-         "question-then-limit", "max-then-min"],
+         "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
@@ -944,8 +947,13 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
 
 @pytest.mark.parametrize(
     "label",
-    ["Why us? (minimum 100 words)", "Pourquoi nous ? Au moins 100 mots", "Why us? 100 words min"],
-    ids=["minimum-before", "au-moins", "min-after"],
+    [
+        "Why us? (minimum 100 words)",
+        "Pourquoi nous ? Au moins 100 mots",
+        "Why us? 100 words min",
+        "Why us? 100 words minimum, 300 words maximum",
+    ],
+    ids=["minimum-before", "au-moins", "min-after", "min-then-a-max-over-it"],
 )
 def test_a_minimum_in_words_in_the_label_is_no_limit(engine: Engine, profile: Profile, label: str):
     application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])

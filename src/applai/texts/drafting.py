@@ -109,17 +109,16 @@ CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
-# A limit in words a label states (« 250 words max », « 100 mots maximum »), on folded labels,
-# where « 1,000 » reads « 1 000 ».
-_WORDS_LIMIT = re.compile(
-    r"(?P<before>\b(?:minimum|min|at least|au moins|plus de|more than)\s+)?"
-    # a minimum after the words, not one that starts the next limit (« 100 words, min 50 words »)
-    r"\b(?P<n>\d{1,3}(?: \d{3})*) (?:words?|mots?)\b(?P<after>\s*(?:minimum|min)\b(?!\s*\d))?"
+# A number of words in a folded clause of a label (« 250 words max », « 100 mots maximum »).
+_WORDS_LIMIT = re.compile(r"\b(?P<n>\d+) (?:words?|mots?)\b")
+# A minimum, not a limit, right before or right after that number, in a folded clause.
+_MINIMUM_BEFORE = re.compile(
+    r"\b(?:minimum|min|at least|au moins|(?<!no )(?<!not )more than|(?<!pas )plus de) $"
 )
-# A number that numbers the label's part (« Question 2 »), not a limit (« question 100 words »).
-_PART_NUMBER = re.compile(
-    r"\b(?:question|q|part|partie|section|step|etape)\s*\d+\b(?!\s*(?:words?|mots?)\b)"
-)
+_MINIMUM_AFTER = re.compile(r"^ (?:minimum|min)\b")
+# Where a label's clauses end: fold drops this punctuation, so a label is cut there first.
+_CLAUSE_END = re.compile(r"[,;:.!?()\[\]/\n]")
+_THOUSANDS = re.compile(r"(?<=\d)[,.\u00a0\u202f](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -741,11 +740,13 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
     rules hold."""
     if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
         return None
-    label = _PART_NUMBER.sub(" ", fold(field["label"]))
+    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
     stated = [
-        int(m["n"].replace(" ", ""))
-        for m in _WORDS_LIMIT.finditer(label)
-        if not (m["before"] or m["after"])
+        int(m["n"])
+        for clause in map(fold, clauses)
+        for m in _WORDS_LIMIT.finditer(clause)
+        if not _MINIMUM_BEFORE.search(clause[: m.start()])
+        and not _MINIMUM_AFTER.match(clause[m.end() :])
     ]
     return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
 
