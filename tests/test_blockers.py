@@ -71,6 +71,12 @@ ISSUES[46] = {**ISSUES[44], "comments": [ERROR_STOP, NORMAL_STOP]}
 # A start refused since (the label was off) is not the coder's stop.
 REFUSED = {"user": {"login": BOT}, "body": "Coder: not started: not labeled ready-for-agent"}
 ISSUES[47] = {**ISSUES[44], "comments": [ERROR_STOP, REFUSED]}
+# A blocker that is a pull request: the issues API closes it with no reason, merged or not.
+MERGED = {"merged_at": "2026-12-01T10:00:00Z"}
+ISSUES[48] = {**_issue("closed", "None.", []), "state_reason": None, "pull_request": MERGED}
+ISSUES[49] = {**ISSUES[48], "pull_request": {"merged_at": None}}
+ISSUES[50] = _issue("open", "#48", [_labeled(OWNER)])
+ISSUES[51] = _issue("open", "#49", [_labeled(OWNER)])
 BRANCHES = ["agent/issue-40-backup", "agent/issue-300-other", "agent/issue-41-pages",
             "agent/issue-42-pages", "agent/issue-43-pages", "agent/issue-44-pages",
             "agent/issue-45-pages", "agent/issue-46-pages", "agent/issue-47-pages"]  # fmt: skip
@@ -125,7 +131,11 @@ class FakeGh:
                 issue = self.issues[int(found.group(1))]
                 labels = [{"name": name} for name in self._labels(issue)]
                 return {
-                    **{k: issue[k] for k in ("state", "state_reason", "body")},
+                    **{
+                        k: issue[k]
+                        for k in ("state", "state_reason", "body", "pull_request")
+                        if k in issue
+                    },
                     "labels": labels,
                 }
             case ["gh", "issue", "list", "--label", label, "--state", "open", *_]:
@@ -166,6 +176,16 @@ def test_an_issue_starts_once_its_blockers_are_closed(capsys: pytest.CaptureFixt
 def test_a_blocker_closed_as_not_planned_keeps_blocking(capsys: pytest.CaptureFixture[str]):
     assert _run(capsys, ISSUES, "check", "39") == (0, "waiting for #38\n")
     assert _run(capsys, ISSUES, "unblocked", "38") == (0, "")
+
+
+def test_a_merged_pull_request_no_longer_blocks(capsys: pytest.CaptureFixture[str]):
+    assert _run(capsys, ISSUES, "check", "50") == (0, "ready\n")
+    assert _run(capsys, ISSUES, "unblocked", "48") == (0, "50\n")
+
+
+def test_a_pull_request_closed_unmerged_keeps_blocking(capsys: pytest.CaptureFixture[str]):
+    assert _run(capsys, ISSUES, "check", "51") == (0, "waiting for #49\n")
+    assert _run(capsys, ISSUES, "unblocked", "49") == (0, "")
 
 
 def test_an_issue_the_coder_already_started_does_not_start_again(

@@ -64,7 +64,9 @@ def _labeled_by_owner(run: Run, number: int, owner: str) -> bool:
 
 
 def _completed(issue: dict[str, Any]) -> bool:
-    """A blocker closed as not planned keeps blocking: what it was to deliver is missing."""
+    """A blocker closed as not planned, or a pull request closed unmerged, keeps blocking."""
+    if issue.get("pull_request"):  # the issues API gives a pull request no state_reason
+        return bool(issue["pull_request"].get("merged_at"))
     return issue["state"] == "closed" and issue.get("state_reason") == "completed"
 
 
