@@ -187,6 +187,7 @@
   "applications.refusal.received": "Refus reçu le {day} : “{quote}”",
   "applications.refusal.probable": "Refus probable : “{quote}”",
   "applications.refusal.confirm": "Confirmer",
+  "applications.acknowledged": "Réception confirmée le {day}",
   "applications.offer_closed": "Offre fermée sur le site",
   "applications.none": "Aucune candidature ici.",
   "applications.more": "Plus d’actions",

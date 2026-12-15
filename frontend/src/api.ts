@@ -166,6 +166,8 @@ export interface Row {
   /** A refusal read in a mail: its sentence and when it came; on a sent row, a probable one to confirm. */
   refusal_quote: string | null;
   refusal_received_at: string | null;
+  /** When the company acknowledged receipt, read in a mail: a fact, never a stage. */
+  acknowledged_at: string | null;
 }
 
 export interface BrowserStatus {
