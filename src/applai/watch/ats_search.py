@@ -46,6 +46,10 @@ _SITES = frozenset((
     "myworkdayjobs", "welcomekit", "thejungle", "welcometothejungle", "teamtailor", "recruitee",
     "personio", "taleez", "flatchr", "digitalrecruiters",
 ))  # fmt: skip
+# What a slug adds to the company's name (teamnorthwind, northwindioinc); folded. Only a word
+# that starts one is a prefix: a name may well start with io or inc (Iolite, Incline).
+_SUFFIXES = ("team", "jobs", "careers", "inc", "io", "hq", "technology", "linkedin")
+_PREFIXES = ("team", "jobs", "careers")
 _BLOCKERS = ("unusual traffic", "trafic exceptionnel")  # Google's captcha page
 _NO_MATCH = ("aucun document ne correspond", "did not match any documents")  # an empty list
 
@@ -190,6 +194,20 @@ def _offer(href: str, heading: str) -> Match | None:
     return Match(url=url, title=title, company=company)
 
 
+def repaired_company(url: str, company: str) -> str:
+    """The company of an offer the searches stored before #818 (migration 0055): its slug's name
+    when the stored company does not name it (Myworkdayjobs.com, Paris) or is the slug as it is
+    (Northwind54, Northwind 54 for northwind-54); else the stored one."""
+    found = ats_offer(url)
+    slug = (found[1].groupdict().get("slug") or "") if found else ""
+    named = _slug_name(slug)
+    if not slug or _compact(company) == _compact(named):
+        return company
+    spelled = {slug.lower(), re.sub(r"[-_]", " ", slug).lower()}
+    as_slug = " ".join(company.lower().split()) in spelled
+    return company if _names(company, named) and not as_slug else named
+
+
 def _title_company(heading: str, slug: str) -> tuple[str, str]:
     """A result's title and company. The heading's last part is often no company (the site's name,
     a place, H/F), so the company comes from the URL's slug: a heading part that names it, else the
@@ -218,10 +236,35 @@ def _title_company(heading: str, slug: str) -> tuple[str, str]:
 
 
 def _slug_name(slug: str) -> str:
-    """A slug read as a name: words apart, its trailing digits dropped (northwind54)."""
+    """A slug read as a name: words apart, its trailing digits dropped (northwind54), then its
+    known prefixes and suffixes (teamnorthwind, northwind-jobs)."""
     name = slug.replace("-", " ").replace("_", " ").strip()
     name = re.sub(r"\d+$", "", name).strip() or name
+    name = _unaffixed(name)
     return name.title() if name.islower() else name
+
+
+def _unaffixed(name: str) -> str:
+    """A name less its known prefixes and suffixes: whole words when it has several
+    (northwind jobs), else the word's start or end (northwindioinc), at least 3 letters left."""
+    words = name.split()
+    while len(words) > 1 and words[0].lower() in _PREFIXES:
+        del words[0]
+    while len(words) > 1 and words[-1].lower() in _SUFFIXES:
+        del words[-1]
+    if len(words) != 1:
+        return " ".join(words)
+    word = words[0]
+    while True:
+        lower = word.lower()
+        prefix = next((p for p in _PREFIXES if lower.startswith(p)), "")
+        suffix = next((s for s in _SUFFIXES if lower.endswith(s)), "")
+        if prefix and len(word) - len(prefix) >= 3:
+            word = word[len(prefix) :]
+        elif suffix and len(word) - len(suffix) >= 3:
+            word = word[: -len(suffix)]
+        else:
+            return word
 
 
 def _names(part: str, name: str, as_title: bool = False) -> bool:
