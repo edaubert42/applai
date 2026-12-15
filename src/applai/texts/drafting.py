@@ -115,17 +115,23 @@ _WORDS_LIMIT = re.compile(
     r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
     r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
 )
-# A bound on a number of words, in a folded clause: a maximum or a minimum. A negated one
-# (« no fewer than », « pas plus de ») starts further left, so it wins over the plain one.
+# A word that negates the bound it comes right before (« no more than », « pas moins de »).
+_NEGATION = r"(?:no|not|never|without|cannot|pas|non|jamais|sans)"
+# A bound on a number of words, in a folded clause: a maximum or a minimum, which a negation
+# right before it turns into the other.
 _BOUND = (
-    r"(?P<bound>(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than"
-    r"|fewer than|moins de|or less|or fewer|ou moins|no more than|not more than|pas plus de"
-    r"|limit of|limited to|limit|limite de|limite a|limite|under|within)"
+    rf"(?P<bound>(?P<neg>{_NEGATION} )?(?:"
+    r"(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than|fewer than"
+    r"|moins de|or less|or fewer|ou moins|limit of|limited to|limit|limite de|limite a|limite"
+    r"|under|below|within)"
     r"|(?P<min>minimum of|minimum|min|at least|au moins|more than|plus de|or more|ou plus"
-    r"|no fewer than|not fewer than|no less than|not less than|pas moins de))"
+    r"|over|above)))"
 )
 _BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
 _BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
+_BOUNDS = re.compile(rf"\b{_BOUND}\b")  # every bound of a clause
+# Every negation of a clause; fold reads « don't » as « don t ».
+_NEGATIONS = re.compile(rf"\b(?:{_NEGATION}|\w+n t)\b")
 # Where a clause of a label ends: fold drops this punctuation, so a label is cut there first.
 # A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
 _CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
@@ -760,16 +766,23 @@ def _maximums(clause: str) -> list[int]:
     """The numbers of words a folded clause of a label states as a maximum. A number takes the
     bound right before it, unless the number before took that one as its bound after
     (« 50 words min 100 words max »); else the bound right after it. A number with a minimum,
-    or with no bound this reads, is no limit: refusing an answer the label asks for blocks
-    its application, while a limit this misses leaves ANSWER_WORDS."""
+    or with no bound this reads, is no limit, and neither is any number of a clause with more
+    bounds than numbers (« minimum word limit: 100 words ») or a negation apart from its bound
+    (« not be under 100 words »): refusing an answer the label asks for blocks its
+    application, while a limit this misses leaves ANSWER_WORDS."""
+    numbers = list(_WORDS_LIMIT.finditer(clause))
+    bounds = list(_BOUNDS.finditer(clause))
+    negated = sum(1 for bound in bounds if bound["neg"])
+    if len(bounds) > len(numbers) or len(_NEGATIONS.findall(clause)) > negated:
+        return []
     maximums: list[int] = []
     taken = -1
-    for m in _WORDS_LIMIT.finditer(clause):
+    for m in numbers:
         bound = _BOUND_BEFORE.search(clause, 0, m.start("n"))
         if not bound or bound.start("bound") == taken:
             bound = _BOUND_AFTER.match(clause, m.end())
             taken = bound.start("bound") if bound else -1
-        if bound and bound["max"]:
+        if bound and bool(bound["max"]) != bool(bound["neg"]):
             maximums.append(int(m["n"].replace(" ", "")))
     return maximums
 
