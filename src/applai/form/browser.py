@@ -559,8 +559,8 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
                                  page if readable else None, utc(state.clock()))  # fmt: skip
         if not readable:
             _last_scan_errors(session, [glassdoor.UNREADABLE])
-    wanted = found and not cached_logo(body.company, state.data_dir / LOGOS_DIR)
-    logo = GlassdoorLogo(company=body.company, url=found) if wanted else None
+    kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
+    logo = GlassdoorLogo(company=body.company, url=found) if found and not kept else None
     return GlassdoorRead(**_glassdoor_next(request).model_dump(), logo=logo)
 
 

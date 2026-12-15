@@ -62,7 +62,9 @@ TODAY_PAGE = (
 MEDIA = "https://media.glassdoor.com/sqls/100/acme-robotics-squarelogo-1700000000000.png"
 LOGO_PAGE = TODAY_PAGE.replace('src="/logo.png"', f'src="{MEDIA}"')
 PNG = b"\x89PNG\r\n\x1a\nAcme Robotics"
-TODAY_PROFILE = "https://www.glassdoor.fr/Présentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm"
+TODAY_PROFILE = (
+    "https://www.glassdoor.fr/Présentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm"
+)
 
 
 class Network:
@@ -467,8 +469,9 @@ def test_an_image_that_fails_records_nothing_the_rating_is_kept_and_a_retry_is_k
 
 
 def test_data_that_is_not_base64_records_nothing(running: TestClient, data_dir: Path):
-    answer = running.post("/api/browser/glassdoor/logo", headers=EXTENSION,
-                          json={"company": "Acme Robotics", "type": "image/png", "data": "%%%"})  # fmt: skip
+    sent = {"company": "Acme Robotics", "type": "image/png", "data": "%%%"}
+
+    answer = running.post("/api/browser/glassdoor/logo", headers=EXTENSION, json=sent)
 
     assert answer.status_code == 422
     assert not (data_dir / "logos").exists()
