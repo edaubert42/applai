@@ -309,18 +309,27 @@ def _drafted_on(
 ) -> tuple[list[int], int | None]:
     """drafted_fields of the whole form, or of a page alone, indices counted across pages. A
     page's message stays a question when a cover letter is already stored (an earlier page
-    took it)."""
+    took it). A free file field takes the letter as on the whole form, as Filling and Review
+    read it: the CV's field may be on another page."""
     if page is None:
         return drafted_fields(fields)
     questions, letter = drafted_fields(fields[page.start : page.stop])
     questions = [i + page.start for i in questions]
-    if letter is None:
-        return questions, None
-    letter += page.start
+    if letter is not None:
+        letter += page.start
+    if letter is None or _free_file(fields[letter]):
+        whole = drafted_fields(fields)[1]
+        free = whole is not None and whole in page and _free_file(fields[whole])
+        return questions, whole if free else None
     taken = is_message(fields[letter]) and not _LETTER.search(fold(fields[letter]["label"]))
     if taken and letter_taken:
         return sorted([*questions, letter]), None
     return questions, letter
+
+
+def _free_file(field: dict[str, Any]) -> bool:
+    """Whether a file field takes the letter as a free slot, its label not asking for one."""
+    return field["type"] == "file" and not _LETTER.search(fold(field["label"]))
 
 
 def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]:

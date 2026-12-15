@@ -20,8 +20,9 @@ from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
 from applai.form.review_form import REVIEW_MODEL, review_form
-from applai.models import Application, DraftAnswer, Label, Offer
+from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
+from applai.texts.drafting import draft_application
 from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -283,3 +284,23 @@ def test_a_lone_generic_file_field_with_open_questions_keeps_the_cv_and_gets_no_
     assert "cover_letter" not in json.loads(backend.specs[0].input)
     assert kinds == {1: "question"}
     assert plan[2] == ("attach", "cv")
+
+
+def test_a_free_file_field_on_a_later_page_gets_the_letter_when_the_cv_is_on_an_earlier_one(
+    data_dir: Path, engine: Engine
+):
+    fields = [{**NAME, "page": 1}, {**CV, "page": 1}, {**_field("Documents", "file"), "page": 2}]
+    application_id = _application(engine, fields, "form_captured")
+    with Session(engine) as session, session.begin():  # page 2 posted after the answers gate
+        offer_id = session.get_one(Application, application_id).offer_id
+        session.add(StateChange(user_id=1, offer_id=offer_id, application_id=application_id,
+                                from_state="answers_checked", to_state="form_captured",
+                                actor="form_capture"))  # fmt: skip
+    backend = FakeBackend(_drafted([], letter=True))
+    draft_application(AgentRunner(backend), engine, application_id, load_profile(data_dir),
+                      data_dir)  # fmt: skip
+
+    assert json.loads(backend.specs[0].input)["cover_letter"]["label"] == "Documents"
+    with Session(engine) as session:
+        kinds = {a.field_index: a.kind for a in session.scalars(select(DraftAnswer))}
+    assert kinds == {2: "cover_letter"}
