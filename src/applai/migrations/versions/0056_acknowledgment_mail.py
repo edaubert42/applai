@@ -1,14 +1,14 @@
 """Watch: when the company acknowledged receipt of an application, read in a reply mail.
 
-Revision ID: 0055
-Revises: 0054
+Revision ID: 0056
+Revises: 0055
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0055"
-down_revision: str | None = "0054"
+revision = "0056"
+down_revision: str | None = "0055"
 branch_labels: str | None = None
 depends_on: str | None = None
 

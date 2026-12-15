@@ -100,7 +100,8 @@ def test_the_repair_is_the_migration_after_the_last_one_and_a_second_run_changes
     tmp_path: Path,
 ):
     head = (Path(__file__).parents[1] / "src/applai/migrations/HEAD").read_text().strip()
-    assert int(head) == int(BEFORE) + 1
+    assert int(head) >= int(BEFORE) + 1
+    assert list((Path(__file__).parents[1] / "src/applai/migrations/versions").glob("0055_*"))
     _stored_before_the_repair(tmp_path, *(_offer(u, c, s) for u, c, s, _ in OFFERS))
     first = _upgraded(tmp_path)
     engine = open_database(tmp_path)
