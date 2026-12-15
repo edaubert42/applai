@@ -108,12 +108,16 @@ def sent_problems(
 
     texts: list[tuple[str, str]] = []
     if cv := attached.get("cv"):
-        line, suffix = cv["title_line"], HEADLINE_SUFFIXES.get((contract or "", lang), "")
+        # The CV's language may differ from the letter's, and an offer naming no contract gets the
+        # profile's target (chosen_source): any language's suffix, or none, when contract is None.
+        line = cv["title_line"]
+        suffixes = [s for (kind, _), s in HEADLINE_SUFFIXES.items() if contract in (None, kind)]
+        suffix = next((s for s in suffixes if line.endswith(s)), "")
         title, name = line.removesuffix(suffix), re.escape(company.strip())
         if not line:
             block("CV", "no title line is read on page 1")
-        elif title == line and suffix:
-            block("CV", f"the title line {line!r} does not end with {suffix!r}")
+        elif not suffix and contract and suffixes:
+            block("CV", f"the title line {line!r} does not end with {' or '.join(suffixes)!r}")
         if name and re.search(rf"(?<!\w){name}(?!\w)", title, re.IGNORECASE):
             block("CV", f"the title line {line!r} holds the company's name")
         if CONTRACT_WORD.search(title):

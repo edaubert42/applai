@@ -119,6 +119,29 @@ def test_code_blocks_a_wrong_title_line_or_file_name_with_no_model_problem(
         _run("sent", checked)
 
 
+@pytest.mark.parametrize(
+    ("contract", "title_line"),
+    [("Stage", "Data engineer · 6-month internship"), (None, "Data engineer"),
+     (None, "Data engineer · 12-month apprenticeship")],
+)  # fmt: skip
+def test_a_cv_applai_renders_is_not_blocked_in_the_other_language_or_with_no_contract(
+    engine: Engine, files: dict[str, Path], contract: str | None, title_line: str
+):
+    with Session(engine) as session, session.begin():
+        session.scalars(select(Offer)).one().contract = contract
+    files["cv"].write_bytes(text_pdf("Jeanne Dupont", title_line, "Lyon"))
+
+    _run("check", files, FakeBackend([review_ok()]))
+    _run("sent", files)
+
+
+def test_one_file_given_as_cv_and_letter_is_refused_with_a_message(
+    engine: Engine, files: dict[str, Path]
+):
+    with pytest.raises(SystemExit, match="twice"):
+        _run("check", {"cv": files["cv"], "letter": files["cv"]}, FakeBackend([review_ok()]))
+
+
 def test_sent_keeps_the_files_checked_and_refuses_one_changed_since(
     tmp_path: Path, engine: Engine, files: dict[str, Path]
 ):

@@ -92,6 +92,8 @@ def read_files(files: dict[Slot, Path], answers: Path | None) -> dict[str, tuple
     names = {source: FILES[slot] for slot, source in files.items()}
     if answers is not None:
         names[answers] = ANSWERS
+    if len(names) != len(files) + (answers is not None):
+        raise SentError("The same file is given twice: each of the files is its own.")
     for source in names:
         if not source.is_file():
             raise SentError(f"{source} does not exist.")
