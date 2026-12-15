@@ -238,3 +238,9 @@ export async function readForm(root, open = true, values = false) {
 export function readHtml(root = document) {
   return root.documentElement.outerHTML;
 }
+
+// Whether Welcome to the Jungle's matches page shows a card, or the signed-out landing instead
+// (applai.watch.wttj reads the same two); its script draws them after the page loads.
+export function matchesDrawn(root = document) {
+  return !!root.querySelector('[data-testid^="job-card-"]') || root.body.innerText.includes("Parlez-nous de vous");
+}
