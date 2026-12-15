@@ -270,16 +270,16 @@ def _words(count: int, paragraphs: int = 3) -> list[list[dict[str, Any]]]:
 @pytest.mark.parametrize(
     ("body", "problem"),
     [(_words(220, 2), "2 paragraphs, not 3"), (_words(220, 4), "4 paragraphs, not 3"),
-     (_words(199), "199 words, not 200 to 250"), (_words(251), "251 words, not 200 to 250")],
-    ids=["2-paragraphs", "4-paragraphs", "199-words", "251-words"],
+     (_words(179), "179 words, not 180 to 275"), (_words(276), "276 words, not 180 to 275")],
+    ids=["2-paragraphs", "4-paragraphs", "179-words", "276-words"],
 )  # fmt: skip
-def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_is_refused_and_nothing_is_stored(
+def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_give_or_take_10_percent_is_refused(
     engine: Engine, profile: Profile, body: list[list[dict[str, Any]]], problem: str
 ):
     application_id = _application(engine, [LETTER_FIELD])
     runner = AgentRunner(FakeBackend([
         _result({"answers": {}, "cover_letter": body}),
-        _result({"answers": {}, "cover_letter": _words(200)}), SUPPORTED_3,
+        _result({"answers": {}, "cover_letter": _words(256)}), SUPPORTED_3,
     ]))  # fmt: skip
 
     with pytest.raises(DraftingError, match=problem):
@@ -291,7 +291,7 @@ def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_is_refused_and_nothing
     )  # fmt: skip
     with Session(engine) as session:
         assert session.scalars(select(AgentRun.outcome)).one() == "letter_structure"
-    # A retry drafts it once, with a letter of 200 words, the least allowed.
+    # A retry drafts it once, with a letter of 256 words: over 250, within the 10 % margin.
     draft_application(runner, engine, application_id, profile)
     assert _get(engine, application_id).state == "drafted"
     assert [a.application_id for a in _answers(engine)] == [application_id]
@@ -395,7 +395,7 @@ def test_a_letter_of_250_words_the_most_allowed_is_stored(engine: Engine, profil
     assert _get(engine, application_id).state == "drafted"
 
 
-def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_250_words(
+def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_275_words(
     engine: Engine, profile: Profile
 ):
     application_id = _application(engine, [LETTER_FIELD])
@@ -405,11 +405,11 @@ def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_250_w
     with Session(engine) as session, session.begin():
         session.get_one(DraftAnswer, letter.id).status = "rejected"
     runner = AgentRunner(FakeBackend([
-        _result({"answers": {}, "cover_letter": _words(251)}),
+        _result({"answers": {}, "cover_letter": _words(276)}),
         _result({"answers": {}, "cover_letter": PARAGRAPHS[::-1]}), LETTER_JUDGED,
     ]))  # fmt: skip
 
-    with pytest.raises(DraftingError, match="251 words"):
+    with pytest.raises(DraftingError, match="276 words"):
         redraft_answer(runner, engine, letter.id, "Plus court.", profile)
     redraft_answer(runner, engine, letter.id, "Commence par la prévision.", profile)
 
