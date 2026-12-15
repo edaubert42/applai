@@ -305,7 +305,9 @@ def test_a_results_page_adds_one_offer_per_ats_offer_link_with_its_title_and_com
     assert _found(data_dir) == sorted(FOUND)
     assert len(_offers(data_dir)) == len(FOUND) + 2
     added = [o for o in _offers(data_dir) if o.source == "search_ats"]
-    assert {o.state for o in added} <= {"described", "triaged"}  # read as any new offer
+    read = {o.state for o in added if o.url != WORKABLE}
+    assert read <= {"described", "triaged"}  # read as any new offer
+    assert [o.state for o in added if o.url == WORKABLE] == ["new"]  # the extension reads it
     assert _errors(running) == []
 
 
