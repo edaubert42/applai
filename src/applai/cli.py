@@ -33,6 +33,7 @@ from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import DatabaseError, database_path, open_database
 from applai.demo import demo
 from applai.demo.demo_history import DemoHistoryError
+from applai.form.extension_copy import copy_extension
 from applai.form.filling import Slot
 from applai.form.sent import SentError, keep
 from applai.models import LOCAL_USER_ID
@@ -51,6 +52,7 @@ from applai.watch.notion import TOKEN_VARIABLE
 from applai.watch.scan import Watch
 
 BACKUP_DIR_VARIABLE = "APPLAI_BACKUP_DIR"
+EXTENSION_DIR_VARIABLE = "APPLAI_EXTENSION_DIR"  # the folder Chrome loads the extension from
 HOST = "127.0.0.1"  # this machine only: the app has no authentication
 DEFAULT_PORT = 8000
 # Set by Railway, where the demo is hosted: the port to listen on, from its proxy, on every
@@ -272,6 +274,8 @@ def server(port: int = DEFAULT_PORT) -> uvicorn.Server:
         ms_client_id=os.environ.get(CLIENT_ID_VARIABLE),
     )
     app = create_app(Path(os.environ[DATA_DIR_VARIABLE]), watch=watch)
+    if copy_to := os.environ.get(EXTENSION_DIR_VARIABLE):  # a failed copy never stops the server
+        app.state.extension_copy_error = copy_extension(Path(copy_to))
     app.state.address = (
         f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.form.chrome)
     )

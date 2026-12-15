@@ -1410,6 +1410,7 @@ def services(request: Request, session: _Session) -> ServicesStatus:
         s.scanner,
         s.watch,
         s.extension_version,
+        s.extension_copy_error,
     )
 
 
@@ -1609,6 +1610,7 @@ def create_app(
     app = FastAPI(title="applAI", lifespan=lifespan)
     app.state.demo = demo
     app.state.address = None  # applAI's own URL, set by applai serve, for an agent's hook
+    app.state.extension_copy_error = None  # why applai serve could not copy the extension
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)

@@ -106,6 +106,7 @@ def services_status(
     scanner: Scanner | None,
     watch: Watch | None,
     ext_version: str | None = None,
+    copy_error: str | None = None,
 ) -> ServicesStatus:
     """Compute the health of every service applAI depends on."""
     local_now = clock()
@@ -113,7 +114,7 @@ def services_status(
     q = select(Scan).where(Scan.user_id == uid)
     scans = list(session.scalars(q.order_by(Scan.started_at.desc(), Scan.id.desc()).limit(20)))
     return ServicesStatus(
-        sites=_sites(session, uid, data_dir, local_now, asked, ext_version),
+        sites=_sites(session, uid, data_dir, local_now, asked, ext_version, copy_error),
         agents=_agents(session, uid, now),
         mailbox=[_mailbox(session, uid, data_dir, watch, scans)],
         applai=_applai(session, uid, data_dir, scanner, scans),
@@ -144,6 +145,7 @@ def _sites(
     local_now: datetime,
     asked: datetime | None,
     ext_version: str | None = None,
+    copy_error: str | None = None,
 ) -> list[dict[str, Any]]:
     offers = list(
         s.scalars(
@@ -175,7 +177,9 @@ def _sites(
         if not conn or outdated
         else "open_site"
     )
-    rows = [_row("extension", est, eread, ext_err or emsg, efail, ehint, connected=conn)]
+    rows = [
+        _row("extension", est, eread, ext_err or copy_error or emsg, efail, ehint, connected=conn)
+    ]
     by_src: dict[str, list[Offer]] = defaultdict(list)
     for o in offers:
         if o.source:

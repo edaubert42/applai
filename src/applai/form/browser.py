@@ -88,7 +88,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -140,6 +140,7 @@ MAX_TEXT = 20_000  # characters of a field's value
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
 EXTENSION_HEADER = "X-ApplAI-Extension"
+SHIPPED_HEADER = "X-ApplAI-Shipped-Extension"  # the version in extension/manifest.json
 EXTENSION_MANIFEST = Path(__file__).resolve().parents[3] / "extension" / "manifest.json"
 _VERSION = re.compile(r"\d+(?:\.\d+)*")
 
@@ -173,10 +174,15 @@ def extension_outdated(version: str | None, manifest: Path | None = None) -> boo
     return (*parsed, *(0,) * (width - len(parsed))) < (*shipped, *(0,) * (width - len(shipped)))
 
 
-def _record_extension_version(request: Request) -> None:
-    """Remember X-ApplAI-Extension on extension routes, never on /api/browser/status."""
+def _record_extension_version(request: Request, response: Response) -> None:
+    """Remember X-ApplAI-Extension on extension routes, never on /api/browser/status, and answer
+    with the shipped version: an older extension reloads itself from its folder."""
     if request.url.path != f"{router.prefix}/status":
         request.app.state.extension_version = request.headers.get(EXTENSION_HEADER)
+    with suppress(
+        OSError, ValueError
+    ):  # a broken manifest is the services' to say, not a failed ask
+        response.headers[SHIPPED_HEADER] = ".".join(map(str, shipped_extension_version()))
 
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(_record_extension_version)])
