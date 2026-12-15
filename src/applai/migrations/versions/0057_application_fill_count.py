@@ -18,7 +18,9 @@ def upgrade() -> None:
         "applications",
         sa.Column("fill_count", sa.Integer(), nullable=False, server_default="0"),
     )
+    op.add_column("applications", sa.Column("copilot_send_note", sa.String()))
 
 
 def downgrade() -> None:
+    op.drop_column("applications", "copilot_send_note")
     op.drop_column("applications", "fill_count")

@@ -410,6 +410,14 @@ def save_edits(
         app.copilot_saved = _merge_fields(app.copilot_saved, page)
 
 
+def _review_note(application: Application) -> str | None:
+    """What the trace says of Review at a send click: still running, or a blocking problem."""
+    if _review(application) == "running":
+        return REVIEW_RUNNING
+    blocking = any(p["severity"] == "blocking" for p in application.review_problems or [])
+    return REVIEW_BLOCKING if blocking else None
+
+
 def record_sent(
     session: Session, user_id: int, application_id: int,
     fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
@@ -420,10 +428,10 @@ def record_sent(
     if fields is not None and not read_error:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     unread = read_error or app.send_read_error is not None  # this read, or an earlier click's
-    review = _review(app)  # never holds the send back (ADR 0016): the trace says it
-    blocking = any(p["severity"] == "blocking" for p in app.review_problems or [])
-    noted = [REVIEW_RUNNING] if review == "running" else [REVIEW_BLOCKING] if blocking else []
+    # Review never holds the send back (ADR 0016): the trace says it, as of the first click.
+    noted = [n for n in (_review_note(app) or app.copilot_send_note,) if n]
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
+    app.copilot_send_note = None
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
     shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
@@ -466,6 +474,7 @@ def mark_unconfirmed(
     elif fields is not None:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     app.copilot_send_unconfirmed_at = now
+    app.copilot_send_note = app.copilot_send_note or _review_note(app)
 
 
 def finish_by_hand(session: Session, user_id: int, application_id: int, now: datetime) -> None:

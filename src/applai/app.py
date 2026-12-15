@@ -609,6 +609,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
                 application.fill_error = application.fill_failed_at = None
                 application.fill_plan = application.fill_fields = None
                 application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+                application.copilot_send_note = None
                 session.commit()
         except AlreadyRunning:
             raise HTTPException(409, f"Application {application.id} is being filled.") from None
@@ -983,6 +984,7 @@ def plan_again(
     application.fill_error = application.fill_failed_at = None
     application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+    application.copilot_send_note = None
     session.commit()
     s = request.app.state
     later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
