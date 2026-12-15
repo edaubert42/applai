@@ -41,7 +41,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
@@ -73,6 +73,7 @@ AGENT = FORM_FILLER
 FORM_FILLER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_FILLER_EFFORT: Effort = "medium"
 NO_SCREENSHOT, NOT_LOCKED = "no_screenshot", "not_locked"  # outcomes of a run code refuses
+MOVED_ON = "moved_on"  # the application no longer waited for the run's plan: no failure
 # The code a failed run leaves on the application, by the run's outcome (else FAILED).
 ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_timeout",
           NO_SCREENSHOT: "fill_agent_no_screenshot", UNREADABLE: "fill_agent_unreadable",
@@ -187,7 +188,7 @@ def _fill(
         copilot_tab = application.copilot_tab_id
         letter_lang = letter_language(offer, application)
     choices = choice_fields(fields)
-    result = None
+    result, called = None, False
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
         try:
@@ -202,6 +203,7 @@ def _fill(
             sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
+            called = True
             result = runner.run_in_chrome(spec, settings, cwd=workdir if uploads else None,
                                           database=engine, offer_id=offer.id,
                                           application_id=application_id)  # fmt: skip
@@ -210,10 +212,9 @@ def _fill(
             screenshot = shots[-1].read_bytes() if shots else None
         except Exception as error:  # in the trace, and on the application
             failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
-            if result is not None and result.run_id is not None:  # the run returned: say why
-                with Session(engine) as session, session.begin():
-                    session.get_one(AgentRun, result.run_id).outcome = failed
-            _record_error(engine, application_id, plan, failed)
+            run_id = result.run_id if result is not None else None
+            _record_error(engine, application_id, plan, failed, run_id,
+                          last_run=called and result is None)  # fmt: skip
             return False
     try:
         with Session(engine) as session, session.begin():
@@ -245,10 +246,7 @@ def _fill(
                                    else NOT_LOCKED if not locked else UNREADABLE)  # fmt: skip
     except OSError:  # rolled back: record the failure instead of retrying on the next ask
         outcome = UNEXPECTED
-    if result.run_id is not None:  # the run's outcome says why
-        with Session(engine) as session, session.begin():
-            session.get_one(AgentRun, result.run_id).outcome = outcome
-    _record_error(engine, application_id, plan, outcome)
+    _record_error(engine, application_id, plan, outcome, result.run_id)
     return False
 
 
@@ -365,10 +363,30 @@ def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
     return fill_agent_waiting(application) and application.fill_plan == plan
 
 
-def _record_error(engine: Engine, application_id: int, plan: list[dict[str, Any]], outcome: str):
+def _record_error(
+    engine: Engine,
+    application_id: int,
+    plan: list[dict[str, Any]],
+    outcome: str,
+    run_id: int | None,
+    *,
+    last_run: bool = False,
+):
     """Keep the code of a failed run on the application, unless it moved, was planned again or
-    holds another failure (its lock's)."""
+    holds another failure (its lock's), and say why in the run's outcome (run_id; given last_run,
+    which the runner ended with its own error, the application's last run). An application that
+    moved or was planned again meanwhile is no failure of the agent: the outcome is MOVED_ON."""
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
         if _still(application, plan):
             application.fill_error = ERRORS.get(outcome, FAILED)
+        elif application.fill_error is None:
+            outcome = MOVED_ON
+            if last_run:
+                run_id = session.scalars(
+                    select(AgentRun.id)
+                    .where(AgentRun.application_id == application_id, AgentRun.agent == AGENT)
+                    .order_by(AgentRun.id.desc())
+                ).first()
+        if run_id is not None and (outcome == MOVED_ON or not last_run):
+            session.get_one(AgentRun, run_id).outcome = outcome

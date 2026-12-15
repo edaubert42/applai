@@ -16,6 +16,7 @@ from applai.agents import FailureKind
 from applai.backup import BackupError, last_backup_at
 from applai.form.browser import CONNECTED_FOR, extension_outdated
 from applai.form.form_filler import AGENT as FORM_FILLER
+from applai.form.form_filler import MOVED_ON
 from applai.models import AgentRun, MailRead, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
@@ -222,8 +223,9 @@ _NOT_ENDED = (RUNNING, INTERRUPTED)
 _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
 
-# What the page held (no form, a sign-in, a captcha): the agent worked, the application stops.
-_PAGE_OUTCOMES = (*KEPT, "no_form")
+# What the page held (no form, a sign-in, a captcha), or the candidate did (sent the application
+# while the form_filler filled it): the agent worked, the application stops.
+_PAGE_OUTCOMES = (*KEPT, "no_form", MOVED_ON)
 
 
 def _worked(run: AgentRun) -> bool:

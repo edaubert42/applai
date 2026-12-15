@@ -3,6 +3,7 @@ to fill it again, and the agent fills it once more, in a new tab, with the same 
 app; the models are mocked, the hook is real."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,8 @@ from test_form_filler import profile as profile  # type: ignore[import-not-found
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.control import supervisor
-from applai.models import StateChange
+from applai.models import Application, StateChange
+from applai.orchestrator import Actor, move
 from applai.trace import trace
 
 OLD_TAB = 77  # the tab the first run filled
@@ -236,3 +238,54 @@ def test_a_failed_fill_again_shows_its_code_moves_nothing_never_runs_by_itself_a
     runs = trace(engine, application.offer_id).runs
     assert [(run.agent, run.outcome) for run in runs[:2]] == [
         ("form_filler", outcome), ("form_filler", "ok")]  # fmt: skip
+
+
+def _sent_meanwhile(engine: Engine, application_id: int) -> Callable[[Path], None]:
+    """The candidate sends the application while the agent fills: the lock is lifted, the
+    extension closes the tab, and the agent takes no screenshot."""
+
+    def during(settings: Path) -> None:
+        open_its_tab(settings)
+        with Session(engine) as session, session.begin():
+            move(session, session.get_one(Application, application_id), "sent", Actor.CANDIDATE)
+
+    return during
+
+
+@pytest.mark.parametrize(
+    "result",
+    [_filled(), AgentError("form_filler", FailureKind.TIMEOUT)],
+    ids=["no screenshot", "timeout"],
+)
+def test_a_run_whose_application_was_sent_meanwhile_is_moved_on_not_a_failure(
+    tmp_path: Path, engine: Engine, result: AgentResult | Exception
+):
+    application_id = _filled_in_chrome(engine, tmp_path, "validated")
+    backend = Chrome(result, during=_sent_meanwhile(engine, application_id))
+
+    with _client(tmp_path, backend) as client:
+        _again(client, application_id)
+        _fills(client)
+        _fills(client)  # sent: nothing to fill any more, no second run
+        agents = client.get("/api/services").json()["agents"]
+
+    application = _get(engine, application_id)
+    assert (application.state, application.fill_error) == ("sent", None)
+    assert [run.outcome for run in trace(engine, application.offer_id).runs] == ["moved_on"]
+    assert len(backend.hooks) == 1
+    assert [a["state"] for a in agents if a["id"] == "form_filler"] == ["green"]
+
+
+def test_a_run_ending_without_a_screenshot_on_an_application_still_waiting_is_a_failure(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _filled_in_chrome(engine, tmp_path, "validated")
+    backend = Chrome(_filled(), during=lambda settings: open_its_tab(settings))
+
+    with _client(tmp_path, backend) as client:
+        _again(client, application_id)
+        _fills(client)
+
+    application = _get(engine, application_id)
+    assert application.fill_error == "fill_agent_no_screenshot"
+    assert [run.outcome for run in trace(engine, application.offer_id).runs] == ["no_screenshot"]
