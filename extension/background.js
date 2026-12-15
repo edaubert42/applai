@@ -1,7 +1,7 @@
 // The applAI extension's service worker: it reads offer pages with this Chrome's session, locks the
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
 // authorized (ADR 0003). The form_filler agent fills every form. Setup: docs/extension.md.
-import { readForm, readHtml } from "./forms.js";
+import { matchesDrawn, readForm, readHtml } from "./forms.js";
 import { hideOverlay, showOverlay } from "./overlay.js";
 import { isConfirmed, submitForm } from "./send.js";
 
@@ -13,6 +13,7 @@ const RELOAD = "applai-reload"; // the type of the message its Relancer button s
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
+const DRAWN_WITHIN_MS = 15_000; // WTTJ's matches page, then its HTML is read as it is
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
 // Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
@@ -96,7 +97,7 @@ export async function readMatches(fetch = globalThis.fetch, browser = globalThis
   for (let page = 1; page <= MAX_MATCH_PAGES && url && onHosts(url, ["https://*.welcometothejungle.com/*"]); page++) {
     let html;
     try {
-      html = await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait));
+      html = await inTab(url, browser, wait, (tab) => matchesHtmlOf(tab, browser, wait));
     } catch {
       await send(fetch, browser, "/api/browser/wttj-matches/failure", {});
       return;
@@ -210,6 +211,18 @@ async function loaded(tab, browser, wait) {
 // Google's script draws the jobs after the page loads.
 async function htmlOf(tab, browser, wait) {
   await wait(2000);
+  const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readHtml });
+  return read?.result ?? "";
+}
+
+// The matches page's script draws its cards well after the page loads: check every second, up to
+// DRAWN_WITHIN_MS, then read the page as it is (applAI records wttj_no_card).
+async function matchesHtmlOf(tab, browser, wait) {
+  for (let waited = 0; waited < DRAWN_WITHIN_MS; waited += 1000) {
+    const [seen] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: matchesDrawn });
+    if (seen?.result) break;
+    await wait(1000);
+  }
   const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readHtml });
   return read?.result ?? "";
 }
