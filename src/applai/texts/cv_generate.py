@@ -14,7 +14,6 @@ from applai.texts.cv_tailoring import headline_problem
 Contract = Literal["permanent", "internship", "apprenticeship"]
 
 
-
 class TitleRefused(Exception):
     """A title the headline rules refuse; the message says which."""
 
