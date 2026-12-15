@@ -156,7 +156,9 @@ def _gate(change: StateChange, labels: list[Label], changes: list[StateChange]) 
             at=at, to_state=change.to_state, decision=None,
             corrections=sum(x.correction for x in mine), reasons=[], rejections=rejections,
         )  # fmt: skip
-    level = [x for x in labels if x.level == _GATE_LEVELS.get(change.to_state)]
+    # A rescue (applai.form.validation.rescue_application) records no label of its own.
+    rescue = change.from_state == "dropped"
+    level = [x for x in labels if x.level == _GATE_LEVELS.get(change.to_state) and not rescue]
     # move() and its label are written together: the nearest label in time is the gate's.
     label = min(level, key=lambda x: abs(x.created_at - at), default=None)
     if label is None:

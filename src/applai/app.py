@@ -1323,6 +1323,15 @@ def drop_application(
     )
 
 
+@api.post("/applications/{application_id}/rescue", status_code=204)
+def rescue_application(application_id: int, session: _Session) -> None:
+    """« Repêcher »: back to the stage before the drop, as the candidate; it sends nothing, and
+    the application passes its gates again (ADR 0003). 409 unless dropped."""
+    _run_gate(
+        session, lambda: validation.rescue_application(session, LOCAL_USER_ID, application_id)
+    )
+
+
 @api.get("/control")
 def control(session: _Session, request: Request) -> Control:
     """Each level's correction rate over its window, and whether it has autonomy (ADR 0004)."""

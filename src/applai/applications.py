@@ -292,13 +292,16 @@ def board(
         .outerjoin(last_change, last_change.c.application_id == Application.id)
         .where(Application.user_id == user_id)
     )
-    # Drops and sends are terminal: an application has at most one label of each.
+    # A send is terminal: one label at most. A rescued drop is followed by any later one: the
+    # latest gives the reasons a dropped row shows.
     terminal_labels = session.execute(
-        select(Label.application_id, Label.decision, Label.reasons).where(
+        select(Label.application_id, Label.decision, Label.reasons)
+        .where(
             Label.user_id == user_id,
             Label.level == "application",
             Label.decision.in_(("dropped", "sent")),
         )
+        .order_by(Label.id)
     )
     drop_reasons: dict[int, list[str]] = {}
     sent_outside: set[int] = set()
@@ -348,7 +351,9 @@ def board(
                     (waiting_on or {}).get(application.id),
                     (running or {}).get(application.id) == "form_reader",
                 ),
-                reasons=drop_reasons.get(application.id, []),
+                reasons=drop_reasons.get(application.id, [])
+                if application.state == _S.DROPPED
+                else [],
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract),
                 logo=offer.logo,

@@ -596,6 +596,8 @@ export const api = {
   cancelFastApply: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/fast-apply`),
   dropApplication: (id: number, reasons: DropReason[], note?: string) =>
     requestEmpty("POST", `/api/applications/${id}/drop`, note ? { reasons, note } : { reasons }),
+  /** « Repêcher »: a dropped application goes back to its stage before the drop (409 from any other state). */
+  rescueApplication: (id: number) => requestEmpty("POST", `/api/applications/${id}/rescue`),
   /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
   retryStage: (id: number, stage: RetryStage) =>
     stage === "capture"
