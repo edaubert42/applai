@@ -21,6 +21,7 @@ from applai.app import create_app
 from applai.control.services import Hint
 from applai.database import open_database
 from applai.form.browser import SendReason, shipped_extension_version
+from applai.form.review_form import CV_MISSING, LETTER_MISSING
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.offers.closed import failed_in_browser, read_in_browser
 from applai.offers.triage import TRIAGE_MODEL
@@ -394,6 +395,7 @@ def test_every_code_the_server_records_has_a_sentence_in_the_page(language: str)
     codes = [f"fill_{r}" for r in (*extension, "no_screenshot")]  # still on older applications
     codes += [f"send_{r}" for r in get_args(SendReason.__value__)]
     codes += ["page_not_ours", "page_http", "page_not_read", "page_no_form", "required_empty"]
+    codes += [LETTER_MISSING, CV_MISSING]
     codes += ["linkedin_waiting", "linkedin_no_link", "jobteaser_waiting", "jobteaser_no_link"]
     codes += ["google_waiting"]
     codes += [UNTAILORED, OVER_ONE_PAGE, NO_PHOTO, NO_PHOTO_FILE.split(":")[0]]

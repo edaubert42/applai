@@ -2,8 +2,8 @@
 
 Code picks the fields (drafted_fields): open questions are the textareas and the text fields
 that are not identity or contact; the cover letter fills the field that asks for one, else a
-message asking no question, else, on a form with no open question, a slot for other
-documents. A form with neither moves to drafted
+message asking no question, else a free file field: not a CV nor another named document.
+Review blocks that field left empty (applai.form.review_form). A form with neither moves to drafted
 with no agent run. Each answer is a list of sentences, each citing the facts it states; code
 checks every cited fact is in the profile, validated, and not of diffusion never (ADR 0008),
 else nothing is stored, the run's outcome says why, and the application stays form_captured
@@ -102,7 +102,7 @@ _IDENTITY = re.compile(
     r"|github|site web|website|portfolio)\b"
 )
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
-_CV = re.compile(r"\b(cv|resume|curriculum)\b")
+CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
@@ -226,9 +226,9 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
     With no field asking for a letter, the first message (is_message) whose label asks no
-    question takes the letter, as a field asking for one would; failing that, with no
-    question, the first file field that is not the CV nor another named document (a
-    portfolio, a diploma).
+    question takes the letter, as a field asking for one would; failing that, the first file
+    field that is not a CV nor another named document (a portfolio, a diploma), open
+    questions or not.
     A field of an add-another section is none: Filling plans it from the CV source. Nor is a
     question on where the candidate found the offer: Filling answers it from its source.
     """
@@ -250,9 +250,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     messages = [i for i in questions if is_message(fields[i]) and "?" not in fields[i]["label"]]
     if messages:
         return [i for i in questions if i != messages[0]], messages[0]
-    if questions:
-        return questions, None
-    others = [i for i in files if not _CV.search(fold(fields[i]["label"]))] or files[1:]
+    others = [i for i in files if not CV_LABEL.search(fold(fields[i]["label"]))]
     others = [i for i in others if not _OTHER_DOCUMENT.search(fold(fields[i]["label"]))]
     return questions, others[0] if others else None
 
