@@ -113,10 +113,13 @@ _MESSAGE = re.compile(r"\bmessage\b")
 # where « 1,000 » reads « 1 000 ».
 _WORDS_LIMIT = re.compile(
     r"(?P<before>\b(?:minimum|min|at least|au moins|plus de|more than)\s+)?"
-    r"\b(?P<n>\d{1,3}(?: \d{3})*) (?:words?|mots?)\b(?P<after>\s*(?:minimum|min)\b)?"
+    # a minimum after the words, not one that starts the next limit (« 100 words, min 50 words »)
+    r"\b(?P<n>\d{1,3}(?: \d{3})*) (?:words?|mots?)\b(?P<after>\s*(?:minimum|min)\b(?!\s*\d))?"
 )
-# A number that numbers the label's part (« Question 2 ») is no part of a limit.
-_PART_NUMBER = re.compile(r"\b(?:question|q|part|partie|section|step|etape)\s*\d+\b")
+# A number that numbers the label's part (« Question 2 »), not a limit (« question 100 words »).
+_PART_NUMBER = re.compile(
+    r"\b(?:question|q|part|partie|section|step|etape)\s*\d+\b(?!\s*(?:words?|mots?)\b)"
+)
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"

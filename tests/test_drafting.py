@@ -923,8 +923,10 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
     ("label", "words", "limit"),
     [("Why us? (100 words max)", 101, 100), ("Pourquoi nous ? 100 mots maximum", 101, 100),
      ("Why us? (250 words max)", 201, 200), ("Why us? (1,000 words max)", 201, 200),
-     ("Question 2 (100 words max)", 101, 100)],
-    ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question"],
+     ("Question 2 (100 words max)", 101, 100), ("Motivation question (100 words max)", 101, 100),
+     ("Why us? Max 100 words, min 50 words", 101, 100)],
+    ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
+         "question-then-limit", "max-then-min"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
