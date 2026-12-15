@@ -25,11 +25,13 @@ SIGNED_OUT, NO_CARD, NOT_READ = "wttj_signed_out", "wttj_no_card", "wttj_not_rea
 _SIGNED_OUT = "Parlez-nous de vous"  # the landing shown instead of the matches
 _CARD = re.compile(r"job-card-\d+")
 _NEXT = "job-list-pagination-arrow-next"
+_EMPTY = "job-list-empty-state"  # no match published in the period read
 _TAGS = {"job-card-tag-contract-type": "contract", "job-card-tag-location": "location"}
 
 
 def page_url(number: int) -> str:
-    return f"{SITE}/fr/jobs-matches?page={number}"
+    """Matches published in the last 3 days: fewer pages; a scan missed for a day loses none."""
+    return f"{SITE}/fr/jobs-matches?published_since=last_3d&page={number}"
 
 
 @dataclass
@@ -46,6 +48,7 @@ class MatchesPage:
     matches: list[Match] = field(default_factory=list[Match])
     has_next: bool = False  # the pager's next button is enabled
     signed_out: bool = False
+    empty: bool = False  # the page says no match: not an error
 
 
 class _Reader(HTMLParser):
@@ -62,6 +65,7 @@ class _Reader(HTMLParser):
         testid = attributes.get("data-testid", "")
         if testid == _NEXT:
             self.page.has_next = "disabled" not in attributes
+        self.page.empty |= testid == _EMPTY
         if tag in VOID_TAGS or not (self._depth or _CARD.fullmatch(testid)):
             return
         if not self._depth:
