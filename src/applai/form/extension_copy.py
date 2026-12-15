@@ -7,6 +7,7 @@ from uuid import uuid4
 
 EXTENSION_DIR = Path(__file__).resolve().parents[3] / "extension"
 MANIFEST = "manifest.json"
+EXTENSION_DIR_VARIABLE = "APPLAI_EXTENSION_DIR"  # the folder Chrome loads the extension from
 
 
 def copy_extension(folder: Path, source: Path = EXTENSION_DIR) -> str | None:

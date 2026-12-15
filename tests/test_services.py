@@ -469,6 +469,7 @@ def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
 ):
     from applai.form import browser
 
+    monkeypatch.setenv("APPLAI_EXTENSION_DIR", str(tmp_path))
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")
     monkeypatch.setattr(browser, "EXTENSION_MANIFEST", manifest)
@@ -502,7 +503,10 @@ def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
         assert (_ext_row(client)["state"], _ext_row(client)["hint"]) == ("green", None)
 
 
-def test_outdated_extension_with_site_failure_stays_red_with_reload_hint(data_dir: Path):
+def test_outdated_extension_with_site_failure_stays_red_with_reload_hint(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setenv("APPLAI_EXTENSION_DIR", str(tmp_path))
     (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
     failed = _offer(
         "jt-fail",
@@ -522,3 +526,60 @@ def test_outdated_extension_with_site_failure_stays_red_with_reload_hint(data_di
         _poll(client, "/api/browser/pages", "0.2.0")
         row = _ext_row(client)
         assert (row["state"], row["hint"], row["connected"]) == ("red", "reload_extension", True)
+
+
+def _extension_row_after_poll(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, polled: str | None
+) -> dict[str, object]:
+    """The extension's row once it polled with `polled` (never, when None); 0.10.0 is shipped."""
+    from applai.form import browser
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")
+    monkeypatch.setattr(browser, "EXTENSION_MANIFEST", manifest)
+    (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        if polled is not None:
+            _poll(client, "/api/browser/pages", polled)
+        return _ext_row(client)
+
+
+def test_outdated_extension_with_no_folder_named_is_orange_with_the_set_extension_dir_hint(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.delenv("APPLAI_EXTENSION_DIR", raising=False)
+
+    row = _extension_row_after_poll(data_dir, tmp_path, monkeypatch, "0.9.0")
+
+    assert (row["state"], row["hint"], row["connected"]) == ("orange", "set_extension_dir", True)
+
+
+def test_outdated_extension_with_a_folder_named_keeps_the_reload_hint(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setenv("APPLAI_EXTENSION_DIR", str(tmp_path))
+
+    row = _extension_row_after_poll(data_dir, tmp_path, monkeypatch, "0.9.0")
+
+    assert (row["state"], row["hint"], row["connected"]) == ("orange", "reload_extension", True)
+
+
+def test_up_to_date_extension_with_no_folder_named_is_green_without_a_hint(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.delenv("APPLAI_EXTENSION_DIR", raising=False)
+
+    row = _extension_row_after_poll(data_dir, tmp_path, monkeypatch, "0.10.0")
+
+    assert (row["state"], row["hint"], row["connected"]) == ("green", None, True)
+
+
+def test_extension_not_connected_keeps_the_reload_hint_whatever_the_folder(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.delenv("APPLAI_EXTENSION_DIR", raising=False)
+
+    row = _extension_row_after_poll(data_dir, tmp_path, monkeypatch, None)
+
+    assert (row["state"], row["hint"], row["connected"]) == ("red", "reload_extension", False)
