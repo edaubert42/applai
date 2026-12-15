@@ -23,7 +23,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import CursorResult, and_, not_, select, update
+from sqlalchemy import CursorResult, and_, not_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -609,6 +609,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
                 application.fill_error = application.fill_failed_at = None
                 application.fill_plan = application.fill_fields = None
                 application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+                application.copilot_send_note = None
                 session.commit()
         except AlreadyRunning:
             raise HTTPException(409, f"Application {application.id} is being filled.") from None
@@ -983,6 +984,7 @@ def plan_again(
     application.fill_error = application.fill_failed_at = None
     application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+    application.copilot_send_note = None
     session.commit()
     s = request.app.state
     later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
@@ -1077,11 +1079,14 @@ def read_review(application_id: int, session: _Session, request: Request) -> rev
 
 
 @api.post("/applications/{application_id}/review", status_code=202)
+@api.post("/browser/copilot/{application_id}/review", status_code=202)
 def retry_review(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
     """Run Review again in the background on a filled application, or on a form filled again
-    whose review failed (reviewed, no problems, an error)."""
+    whose review failed (reviewed, no problems, an error). A copilot application's, from the
+    extension's window too, only once its Review failed: its error is taken in one UPDATE, so
+    two retries review once."""
     application = _for_agents(session, application_id)
     failed_after_refill = (
         application.state == ApplicationState.REVIEWED
@@ -1089,13 +1094,18 @@ def retry_review(
         and application.review_error is not None
     )
     waiting = application.state == ApplicationState.FILLED or failed_after_refill
-    if not waiting or application.copilot_at is not None:  # copilot's is never reviewed
+    if not waiting:
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     watch: Watch | None = request.app.state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    application.review_error = None
+    failed = Application.review_error.is_not(None) if application.copilot_at else true()
+    taken = session.execute(
+        update(Application).where(Application.id == application_id, failed).values(
+            review_error=None))  # fmt: skip
     session.commit()
+    if cast(CursorResult[Any], taken).rowcount != 1:
+        raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     s = request.app.state
     later.add_task(
         review_form.review_in_background,

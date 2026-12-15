@@ -1,4 +1,5 @@
-"""Review (« Relecture »): fresh-context Sonnet checks the filled form before the form gate.
+"""Review (« Relecture »): fresh-context Sonnet checks the filled form before the form gate, and
+a copilot application's before the candidate's send, which it never holds back (ADR 0016).
 
 review_form() compares what is sent against the offer, validated facts (ADR 0008), and checked
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
@@ -26,7 +27,7 @@ from applai.form.filling import CV, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.text import fold
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
@@ -288,20 +289,19 @@ def review_form(
 ) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (form.browser) is reviewed in reviewed, and stays there. The problems,
-    or the error, are written only while the fields reviewed are still the form's: a fill again
-    meanwhile is reviewed on its own. A CV source it cannot read is an error, like the model's.
-    Fast apply may then pass the form gate, in the same transaction (apply.fast_apply), at the
-    time clock gives. An application copilot took is not reviewed (ADR 0014): it is refused with
-    nothing recorded, and stays filled."""
+    or the error, are written only while the fill reviewed is still the form's (_fill): a fill
+    again meanwhile is reviewed on its own. A CV source it cannot read is an error, like the
+    model's. Fast apply may then pass the form gate, in the same transaction (apply.fast_apply),
+    at the time clock gives. An application copilot took stays filled, its send the candidate's
+    click (ADR 0016): its problems warn in the extension's window, and are kept when they come
+    after the send."""
     from applai.apply.fast_apply import pass_form_gate  # imported here: it imports this module
 
     with Session(database) as session:
         app = session.get_one(Application, application_id)
         if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             raise ReviewError(f"Application {application_id} is {app.state}.")
-        if app.copilot_at is not None:  # the candidate checks the filled form in their tab
-            raise ReviewError(f"Application {application_id} is copilot's: it is not reviewed.")
-        reviewed = app.state, app.filled_fields, app.unread_fields
+        reviewed = _fill(app)
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -344,7 +344,7 @@ def review_form(
         known = isinstance(error, AgentError | ReviewError | CvError)
         with Session(database) as session, session.begin():
             app = session.get_one(Application, application_id)
-            if (app.state, app.filled_fields, app.unread_fields) == reviewed:
+            if _fill(app) == reviewed:
                 app.review_error = str(error) if known else type(error).__name__
         raise
 
@@ -357,14 +357,26 @@ def review_form(
 
     with Session(database) as session, session.begin():
         app = session.get_one(Application, application_id)
-        if (app.state, app.filled_fields, app.unread_fields) != reviewed:
+        if _fill(app) != reviewed:
             raise ReviewError(f"Application {application_id} moved while being reviewed.")
         app.review_problems = [p.model_dump() for p in problems]
         app.review_agent_run_id, app.review_error = res.run_id, None
-        if app.state == ApplicationState.FILLED:
-            move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
-        pass_form_gate(session, app, profile, clock().astimezone(UTC).replace(tzinfo=None))
+        if app.copilot_at is None:
+            if app.state == ApplicationState.FILLED:
+                move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+            pass_form_gate(session, app, profile, clock().astimezone(UTC).replace(tzinfo=None))
     return problems
+
+
+def _fill(app: Application) -> tuple[Any, ...]:
+    """The fill Review reads: its state, fields and count (applai.form.browser.form_filled). A
+    copilot application's send does not make it another fill; its drop does."""
+    copilot = app.copilot_at is not None
+    state = None if copilot and app.state in _COPILOT_REVIEWED else app.state
+    return state, app.filled_fields, app.unread_fields, app.fill_count
+
+
+_COPILOT_REVIEWED = (ApplicationState.FILLED, *SENT_STATES)
 
 
 def record_failure(database: Engine, application_id: int, error: str) -> None:

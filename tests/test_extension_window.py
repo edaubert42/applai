@@ -343,7 +343,8 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         shown = _steps(page)
         return {"steps": shown, "buttons": page.locator("button").all_inner_texts(),
-                "sub": page.locator(".offer").inner_text()}  # fmt: skip
+                "sub": page.locator(".offer").inner_text(),
+                "review": page.locator(".review").count()}  # fmt: skip
 
     with _client(data_dir) as client:
         done = _window(client, act)
@@ -354,6 +355,7 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
     assert [s for _, s in done["steps"]] == steps
     assert done["buttons"] == buttons
     assert "Français · Photo auto" in done["sub"]
+    assert done["review"] == 0  # filled before Review ran on copilot: none is shown
 
 
 @pytest.mark.parametrize(
@@ -474,6 +476,54 @@ def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
     assert done["buttons"] == []
     application = _get(engine, application_id)
     assert (application.state, application.copilot_send_unconfirmed_at) == ("sent", None)
+
+
+@pytest.mark.parametrize(
+    ("values", "said", "blocking", "buttons"),
+    [
+        ({}, ["Relecture en cours"], 0, []),
+        ({"review_problems": []}, ["Relecture : rien à signaler"], 0, []),
+        ({"review_problems": [
+            {"severity": "warning", "field": "Ville", "message": "Ville à vérifier."},
+            {"severity": "blocking", "field": "CV", "message": "cv_title_not_tailored"},
+            {"severity": "blocking", "field": "Nom", "message": "unread_field:2"}]},
+         ["Relecture : 3 problèmes",
+          "CV : La ligne de titre du CV joint n'est pas adaptée à l'offre.",
+          "Nom : page 2 : champ non lu, à remplir dans l'onglet",
+          "Ville : Ville à vérifier."], 2, []),
+        ({"review_error": "review: timeout"}, ["La relecture a échoué"], 0,
+         ["Relancer la relecture"]),
+    ],
+)  # fmt: skip
+def test_the_window_shows_review_running_clean_each_problem_blocking_first_or_failed(
+    engine: Engine, data_dir: Path, values: dict[str, Any], said: list[str], blocking: int,
+    buttons: list[str],
+):  # fmt: skip
+    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    _set(engine, application_id, fill_plan=[{"field": 0, "value": "Jeanne"}], fill_count=1,
+         **values)  # fmt: skip
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        _steps(page)
+        page.locator(".review").wait_for()
+        shown = {"said": page.locator(".review strong, .review li").all_inner_texts(),
+                 "blocking": page.locator(".review li.blocking").count(),
+                 "buttons": page.locator("button").all_inner_texts()}  # fmt: skip
+        if buttons:
+            page.get_by_role("button", name=buttons[0]).click()
+            page.wait_for_function("!document.querySelector('.review button')")
+        return shown | {"seen": seen}
+
+    clean = AgentResult(output={"problems": []}, usage=Usage(model="claude-sonnet-5-5"))
+    with _client(data_dir, clean) as client:  # the retry's Review
+        done = _window(client, act)
+
+    assert done["said"] == said
+    assert done["blocking"] == blocking
+    assert done["buttons"] == buttons
+    retried = [c for c in done["seen"].calls if c[1].endswith("/review")]
+    assert [(c[0], c[3]) for c in retried] == ([("POST", 202)] if buttons else [])
+    assert _get(engine, application_id).review_error is None
 
 
 def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_tab(

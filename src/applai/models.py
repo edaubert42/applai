@@ -236,6 +236,7 @@ class Application(Base):
     fill_error: Mapped[str | None]  # why the last plan or fill failed, until a fill succeeds
     fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
     fill_again_at: Mapped[datetime | None]  # the candidate's ask to fill again, until it ends
+    fill_count: Mapped[int] = mapped_column(server_default="0")  # the fills stored, for Review
     # Review (form.review_form): problems found on the filled form, and the run that checked it.
     review_problems: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     review_agent_run_id: Mapped[int | None] = mapped_column(
@@ -270,6 +271,7 @@ class Application(Base):
     # Copilot send: page reads kept until the send, unconfirmed send, and finish-by-hand.
     copilot_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     copilot_send_unconfirmed_at: Mapped[datetime | None]
+    copilot_send_note: Mapped[str | None]  # review_running/review_blocking at a first send click
     copilot_by_hand_at: Mapped[datetime | None]
     # Saved from the candidate's tab, for « Réessayer ». Never a correction.
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)

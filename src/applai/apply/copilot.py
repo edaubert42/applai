@@ -17,12 +17,14 @@ form capture and Drafting, or resumes them.
 Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), and the click on
 an application already drafted does too: the candidate
 checks the answers in their tab, so copilot passes the gate on its own, with no label, and
-filling starts. Review does not run after its fill (applai.form.review_form): it stays filled.
+filling starts. Review runs after its fill (applai.form.review_form) and warns in the window: it
+stays filled, and the send stays the candidate's click; one sent before Review's result, or over
+a blocking problem, says so in its send's label (ADR 0016).
 
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
-refusal it would answer. After it, status() says where the application stands and, once its
-fill is planned, the files it attaches, each with the URL that serves it.
+refusal it would answer. After it, status() says where the application stands, its Review and,
+once its fill is planned, the files it attaches, each with the URL that serves it.
 """
 
 import threading
@@ -40,6 +42,7 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
 from applai.form.filling import CV, Slot, file_path, letter_language
+from applai.form.review_form import ReviewProblem
 from applai.form.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.offers.offer_reader import MAX_NAME
@@ -61,6 +64,9 @@ NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
 TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI »."
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
+# What the send's label says when it went out before Review's result, or over a blocking problem.
+REVIEW_RUNNING, REVIEW_BLOCKING = "review_running", "review_blocking"
+type ReviewState = Literal["running", "done", "failed"]
 # Held by a click from its read of the known offers to its commit (applai.app): two clicks on
 # one new offer, at one URL or at two, would each create it.
 CLICKS = threading.Lock()
@@ -146,6 +152,8 @@ class Status(BaseModel):
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
+    review: ReviewState | None = None  # of the filled form, none before it is filled (_review)
+    problems: list[ReviewProblem] = []  # Review's, blocking ones first
 
 
 class Duplicate(Exception):
@@ -289,7 +297,10 @@ def status(
                   by_hand=application.copilot_by_hand_at is not None,
                   send_read_error=application.send_read_error,
                   language=application.copilot_language, photo=application.copilot_photo,
-                  failed=_failed(application))  # fmt: skip
+                  failed=_failed(application), review=_review(application),
+                  problems=sorted((ReviewProblem.model_validate(p)
+                                   for p in application.review_problems or []),
+                                  key=lambda p: p.severity != "blocking"))  # fmt: skip
 
 
 def _read(page: PageRequest) -> Details:
@@ -322,6 +333,17 @@ def _failed(application: Application) -> Literal["read", "draft", "fill"] | None
     if application.draft_error and application.state == ApplicationState.FORM_CAPTURED:
         return "draft"
     return "fill" if application.fill_error else None
+
+
+def _review(application: Application) -> ReviewState | None:
+    """Where Review of a filled form stands: failed (review_error, for a retry), done (its
+    problems), else running; none before the form is filled, once it is sent, and for a fill
+    stored before Review ran on copilot (no fill counted, migration 0057): it never will."""
+    if application.state != ApplicationState.FILLED or application.fill_count == 0:
+        return None
+    if application.review_error is not None:
+        return "failed"
+    return "running" if application.review_problems is None else "done"
 
 
 def _copilot_app(session: Session, user_id: int, application_id: int) -> Application:
@@ -388,6 +410,14 @@ def save_edits(
         app.copilot_saved = _merge_fields(app.copilot_saved, page)
 
 
+def _review_note(application: Application) -> str | None:
+    """What the trace says of Review at a send click: still running, or a blocking problem."""
+    if _review(application) == "running":
+        return REVIEW_RUNNING
+    blocking = any(p["severity"] == "blocking" for p in application.review_problems or [])
+    return REVIEW_BLOCKING if blocking else None
+
+
 def record_sent(
     session: Session, user_id: int, application_id: int,
     fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
@@ -398,18 +428,22 @@ def record_sent(
     if fields is not None and not read_error:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     unread = read_error or app.send_read_error is not None  # this read, or an earlier click's
+    # Review never holds the send back (ADR 0016): the trace says it, as of the first click.
+    noted = [n for n in (app.copilot_send_note or _review_note(app),) if n]
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
+    app.copilot_send_note = None
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
     shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
     compared = record_send_corrections(session, app, shown)
 
-    def add(level: str, decision: str, correction: bool = False, **more: Any) -> None:
+    def add(level: str, decision: str, correction: bool = False, reasons: list[str] | None = None,
+            **more: Any) -> None:  # fmt: skip
         session.add(Label(user_id=user_id, offer_id=app.offer_id, application_id=app.id,
-                          level=level, decision=decision, reasons=[], correction=correction,
-                          **more))  # fmt: skip
+                          level=level, decision=decision, reasons=reasons or [],
+                          correction=correction, **more))  # fmt: skip
 
-    add(APPLICATION_LEVEL, "sent")
+    add(APPLICATION_LEVEL, "sent", reasons=noted)
     if compared is not None:
         by_field = {at: (filled, sent) for at, _, filled, sent in compared}
         query = select(DraftAnswer).where(DraftAnswer.application_id == app.id)
@@ -440,6 +474,7 @@ def mark_unconfirmed(
     elif fields is not None:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     app.copilot_send_unconfirmed_at = now
+    app.copilot_send_note = app.copilot_send_note or _review_note(app)
 
 
 def finish_by_hand(session: Session, user_id: int, application_id: int, now: datetime) -> None:

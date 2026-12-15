@@ -1,5 +1,5 @@
 """Copilot passes the answers gate of an application it took on its own, with actor copilot and
-no label, then filling starts; Review does not run after its fill: it stays filled (ADR 0014).
+no label, then filling starts (ADR 0014); Review after its fill is test_copilot_review's.
 Real SQLite, migrations and app; the models are mocked, the hook is real."""
 
 from collections.abc import Callable
@@ -140,23 +140,6 @@ def test_a_later_pages_answers_gate_of_a_copilot_application_is_passed_as_the_fi
     ]  # fmt: skip
 
 
-def test_review_does_not_run_after_a_copilot_applications_fill_it_stays_filled(
-    data_dir: Path, engine: Engine
-):
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
-
-    filled_in_chrome(engine, data_dir, application_id, FILLED)  # no Review answer is given
-    with _client(data_dir) as client:
-        retried = client.post(f"/api/applications/{application_id}/review")
-
-    application = _get(engine, application_id)
-    assert (application.state, application.review_problems) == ("filled", None)
-    assert application.review_error is None
-    assert retried.status_code == 409
-    assert _moves(engine, application_id)[-1] == ("answers_checked", "filled", "filling")
-    assert "review" not in _agents(engine, application_id)
-
-
 def test_a_failed_fill_of_a_copilot_application_is_kept_below_filled_and_a_retry_fills_once(
     data_dir: Path, engine: Engine
 ):
@@ -186,7 +169,7 @@ def test_a_failed_fill_of_a_copilot_application_is_kept_below_filled_and_a_retry
     assert (application.state, application.fill_error) == ("filled", None)
     assert row["state"] == "filled"
     assert _moves(engine, application_id).count(("answers_checked", "filled", "filling")) == 1
-    assert _agents(engine, application_id)[-2:] == ["form_filler", "form_filler"]
+    assert _agents(engine, application_id)[-3:] == ["form_filler", "form_filler", "review"]
 
 
 def test_a_non_copilot_applications_answers_gate_waits_for_the_candidate_and_review_runs(

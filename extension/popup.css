@@ -180,6 +180,10 @@ button.ghost {
 .block.warn strong { color: var(--unknown); }
 .block p { margin: 4px 0 0; }
 .block a { color: var(--link); }
+.block.review:not(.warn) { border-color: var(--border); background: var(--background); }
+.block.review:not(.warn) strong { color: inherit; }
+.review ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.review li.blocking { color: var(--minus); font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .sent { margin: 0; color: var(--plus); font-weight: 600; text-align: center; }
 

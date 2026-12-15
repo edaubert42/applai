@@ -61,6 +61,11 @@ def _idle(app: Any, agent: str, app_id: int) -> bool:
     return True
 
 
+def _in_tab(backend: Any) -> list[Any]:
+    """The runs of the agents that work in the tab: Review after a fill reads no tab."""
+    return [spec for spec in backend.specs if spec.name != "review"]
+
+
 def _post(url: str, path: str, body: dict[str, Any] | None = None, ext: bool = False) -> Any:
     return httpx2.post(f"{url}{path}", json=body, headers=fr.EXTENSION if ext else None)
 
@@ -178,7 +183,7 @@ def test_copilot_reader_filler_and_retry_use_candidates_tab_and_keep_lock_set(
         httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)
         fr._until(lambda: got().state == "filled")
         locks = httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION).json()
-    assert [json.loads(s.input)["tab_id"] for s in backend.specs] == [TAB, TAB]
+    assert [json.loads(s.input)["tab_id"] for s in _in_tab(backend)] == [TAB, TAB]
     for prompt in (form_reader.SYSTEM_PROMPT, form_filler.SYSTEM_PROMPT):
         flat = " ".join(prompt.split())
         assert "tab_id" in flat and "never call tabs_create_mcp" in flat
@@ -264,5 +269,5 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
     assert (r_fill.status_code, busy_fill.status_code, reopen_fill.status_code) == (409, 409, 202)
     assert all("Remplir" in r.json()["detail"] for r in (r_cap, res_cap, r_fill, refill))
     assert "Remplir avec applAI" in r_cap.json()["detail"]
-    assert [json.loads(s.input)["tab_id"] for s in backend.specs] == [TAB, TAB2, TAB2, TAB3]
+    assert [json.loads(s.input)["tab_id"] for s in _in_tab(backend)] == [TAB, TAB2, TAB2, TAB3]
     assert got().state == "filled"
