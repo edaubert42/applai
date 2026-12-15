@@ -25,6 +25,7 @@ carries a generic User-Agent, never anything about the candidate.
 import json
 import math
 import re
+import threading
 from collections.abc import Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -48,6 +49,7 @@ LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
 USER_AGENT = f"applAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
+_LOGOS_LOCK = threading.Lock()  # a logo is looked for, then written, by one thread at a time
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
 # Workday answers applAI's requests HTTP 429 and Workable's pages have no text without script.
 EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr",
@@ -367,14 +369,26 @@ def download_logo(
         except (httpx2.HTTPError, httpx2.InvalidURL):  # InvalidURL: a page's broken link
             continue
         kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
-        size = len(response.content)
-        if response.is_success and kind in IMAGE_TYPES and 0 < size <= MAX_LOGO_BYTES:
-            if _another_companys(logos, stem, response.content):
-                continue  # an image shared by companies is the site's, not a company's
-            logos.mkdir(parents=True, exist_ok=True)
-            (logos / f"{stem}{IMAGE_TYPES[kind]}").write_bytes(response.content)
-            return f"{stem}{IMAGE_TYPES[kind]}"
+        if response.is_success and (kept := keep_logo(company, kind, response.content, logos)):
+            return kept
     return None
+
+
+def keep_logo(company: str, kind: str, content: bytes, logos: Path) -> str | None:
+    """The company's logo file in logos: the one already there, else content written as one when
+    it is a raster image of at most MAX_LOGO_BYTES that no other company's file holds. Two
+    overlapping calls never replace each other's file."""
+    stem = slugify(company)
+    if not (stem and kind in IMAGE_TYPES and 0 < len(content) <= MAX_LOGO_BYTES):
+        return None
+    with _LOGOS_LOCK:
+        if cached := cached_logo(company, logos):
+            return cached
+        if _another_companys(logos, stem, content):
+            return None  # an image shared by companies is the site's, not a company's
+        logos.mkdir(parents=True, exist_ok=True)
+        (logos / f"{stem}{IMAGE_TYPES[kind]}").write_bytes(content)
+        return f"{stem}{IMAGE_TYPES[kind]}"
 
 
 def _another_companys(logos: Path, stem: str, content: bytes) -> bool:
