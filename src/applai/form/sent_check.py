@@ -2,9 +2,8 @@
 
 check() runs code checks (sent_problems) and the Review agent (applai.form.review_form) on the
 CV's title line and the letter's text, read from their PDFs, and the SentAnswers. With no
-blocking problem it records each file's SHA-256 (record_checked), which applai sent requires
-(applai.form.sent); a failed agent records none. Never sends (ADR 0003).
-"""
+blocking problem it records each file's SHA-256 (record_checked), which applai sent requires;
+a failed agent records none. Never sends (ADR 0003)."""
 
 import io
 import json
@@ -99,10 +98,9 @@ def sent_problems(
     attached: dict[str, Any], sent: kept.SentAnswers | None, identity: Identity, company: str,
     contract: str | None, lang: Lang,
 ) -> list[ReviewProblem]:  # fmt: skip
-    """Code checks, each blocking: the CV's title line ends with the suffix of the offer's
-    contract (HEADLINE_SUFFIXES) and, before it, holds no gender marker, no company name and no
-    contract word; the files are named as applAI names them; no text sent holds a gender
-    marker."""
+    """Code checks, each blocking: the CV's title line ends with the offer contract's suffix and,
+    before it, holds no gender marker, company name or contract word; the files are named as
+    applAI names them; no text sent holds a gender marker."""
     found: list[ReviewProblem] = []
 
     def block(field: str, message: str) -> None:

@@ -88,8 +88,7 @@ def application_of(session: Session, user_id: int, offer_url: str) -> Applicatio
 
 
 def read_files(files: dict[Slot, Path], answers: Path | None) -> dict[str, tuple[Path, bytes]]:
-    """Each file, by the name it is kept under, with its bytes, read once; SentError for one
-    missing, a CV or letter that is not a PDF, answers that are not a SentAnswers JSON."""
+    """Each file by its kept name, with its bytes read once; SentError when one is refused."""
     names = {source: FILES[slot] for slot, source in files.items()}
     if answers is not None:
         names[answers] = ANSWERS

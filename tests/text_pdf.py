@@ -1,10 +1,10 @@
-"""A real one-page PDF of a few lines of text, as a CV or a letter made outside applAI is."""
+"""A real PDF of a few lines of text, as a CV or a letter made outside applAI is."""
 
 import re
 
 
 def text_pdf(*lines: str) -> bytes:
-    """The PDF of lines, one under the other at the top of page 1, in Helvetica (WinAnsi)."""
+    """One page: lines, one under the other at its top, in Helvetica (WinAnsi)."""
     shown = " ".join("(" + re.sub(r"([\\()])", r"\\\1", line) + ") '" for line in lines)
     stream = f"BT /F1 12 Tf 72 800 Td 14 TL {shown} ET".encode("cp1252")
     objects = [

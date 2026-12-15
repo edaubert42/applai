@@ -39,8 +39,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     with Session(eng) as session, session.begin():
         offer = Offer(
             user_id=1, url=OFFER_URL, title="Data engineer", company="Pivoine Analytics",
-            contract="Stage", state="accepted",
-            description="Nous cherchons un stagiaire pour notre équipe data à Lyon.",
+            contract="Stage", state="accepted", description="Un stage dans notre équipe à Lyon.",
         )  # fmt: skip
         session.add(offer)
         session.flush()
