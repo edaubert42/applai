@@ -218,6 +218,18 @@ def test_a_card_holding_its_link_gives_the_rating_and_the_page(running: TestClie
     assert _review(running) == {"Acme Robotics": {"rating": 3.9, "url": url}}
 
 
+def test_a_card_named_by_the_first_words_of_the_company_gives_its_rating_the_longest_first(
+    running: TestClient, data_dir: Path
+):
+    _offer(data_dir, "Acme Robotics Systems France", "robots-1")
+    page = _cards(("Acme", "2,0", 200), ("Acme Robotics", "3,9", 100), ("Robotics", "1,0", 300))
+
+    _read(running, _ask(running)["company"], page)
+
+    expected = {"rating": 3.9, "url": PROFILE.format("Acme-Robotics", 100)}
+    assert _review(running) == {"Acme Robotics Systems France": expected}
+
+
 def test_a_company_with_no_matching_card_has_no_rating_and_no_error_until_30_days_pass(
     app: FastAPI, running: TestClient, network: Network, now: list[datetime], data_dir: Path
 ):
