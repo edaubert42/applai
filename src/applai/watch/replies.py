@@ -93,8 +93,8 @@ def read_replies(
     engine: Engine, mailbox: Mailbox, runner: AgentRunner, data_dir: Path,
     user_id: int = LOCAL_USER_ID,
 ) -> list[str]:  # fmt: skip
-    """Check the replies not read yet for refusals and acknowledgments; the errors, "sender: error", of those left
-    unread for the next run."""
+    """Check the replies not read yet for refusals and acknowledgments; the errors, "sender:
+    error", of those left unread for the next run."""
     from applai.watch.notion import write_refusal_in_background  # notion -> drafting -> scan
 
     with Session(engine) as session:
@@ -130,8 +130,14 @@ def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
     )
     with Session(engine) as session:
         rows = session.execute(
-            select(Application.id, Application.offer_id, Offer.company, Offer.title,
-                   Application.state, sent_at.c.at)  # fmt: skip
+            select(
+                Application.id,
+                Application.offer_id,
+                Offer.company,
+                Offer.title,
+                Application.state,
+                sent_at.c.at,
+            )
             .join(Offer, Offer.id == Application.offer_id)
             .outerjoin(sent_at, sent_at.c.application_id == Application.id)
             .where(
@@ -197,9 +203,12 @@ def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) 
         if answer.kind == "acknowledgment":
             application = session.get(Application, answer.applications[0]) if sure else None
             # A fact whatever its state now; an earlier acknowledgment keeps its date.
-            if application is not None and application.user_id == user_id:
-                if application.acknowledged_at is None:
-                    application.acknowledged_at = reply.received_at
+            if (
+                application is not None
+                and application.user_id == user_id
+                and application.acknowledged_at is None
+            ):
+                application.acknowledged_at = reply.received_at
             return []
         refused: list[int] = []
         for application_id in answer.applications:

@@ -248,7 +248,7 @@ function ApplicationRow({
   /** The panel closes: dropped is true once the application moved, the board loads again. */
   onDropEnd: (dropped: boolean) => void;
 }) {
-  const { t, lookup, formatTime } = useSettings();
+  const { t, lookup, formatTime, language } = useSettings();
   const notionOnly = row.id === null;
   // An application's state is translated; a Notion status stays as written.
   const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
@@ -536,6 +536,14 @@ function ApplicationRow({
         <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
           {t("applications.fast_apply.stopped", {
             reason: lookup(`fast_apply.stopped.${row.fast_apply_stopped}`) ?? row.fast_apply_stopped,
+          })}
+        </p>
+      )}
+      {/* The company's acknowledgment of receipt, read in a mail: a fact, not a stage. */}
+      {row.acknowledged_at && (row.state === "sent" || row.state === "refused") && (
+        <p className="basis-full text-sm text-muted">
+          {t("applications.acknowledged", {
+            day: new Date(row.acknowledged_at).toLocaleDateString(language, { day: "numeric", month: "short" }),
           })}
         </p>
       )}

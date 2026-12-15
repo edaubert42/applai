@@ -30,6 +30,7 @@ from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, FakeB
 
 SAID = "nous avons bien reçu votre candidature au poste de Data Engineer"
 AT = f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}"
+STORED = RECEIVED.replace(tzinfo=None)  # as the database keeps it
 
 
 def _ack(applications: list[int], sure: bool = True) -> AgentResult:
@@ -68,7 +69,7 @@ def test_an_acknowledgment_of_a_validated_application_is_recorded_and_it_stays_v
     assert [(a["id"], a["state"]) for a in given] == [(app_id, "validated")]
     application = _app(engine, app_id)
     assert application.state == "validated" and _changes(engine, app_id) == []
-    assert application.acknowledged_at == RECEIVED.replace(tzinfo=None)
+    assert application.acknowledged_at == STORED
 
 
 @pytest.mark.parametrize("doubt", ["not sure", "two applications"])
@@ -102,7 +103,7 @@ def test_a_second_acknowledgment_keeps_the_first_date(
     assert _read(engine, tmp_path, microsoft, backend) == []
 
     assert len(backend.specs) == 2
-    assert _app(engine, app_id).acknowledged_at == RECEIVED.replace(tzinfo=None)
+    assert _app(engine, app_id).acknowledged_at == STORED
 
 
 def test_a_failed_model_call_leaves_the_mail_unread_and_a_retry_records_it_once(
@@ -122,7 +123,7 @@ def test_a_failed_model_call_leaves_the_mail_unread_and_a_retry_records_it_once(
     assert _read(engine, tmp_path, microsoft, backend) == []
 
     application = _app(engine, app_id)
-    assert (application.state, application.acknowledged_at) == ("sent", RECEIVED.replace(tzinfo=None))
+    assert (application.state, application.acknowledged_at) == ("sent", STORED)
     assert _mails_read(engine) == [("reply-1", "reply")]
     assert len(backend.specs) == 2
 
@@ -165,4 +166,4 @@ def test_two_overlapping_runs_record_each_acknowledgment_once_and_keep_both_mail
     assert sorted(_mails_read(engine)) == [("reply-1", "reply"), ("reply-2", "reply")]
     for app_id in (brindille, pivoine):
         application = _app(engine, app_id)
-        assert (application.state, application.acknowledged_at) == ("sent", RECEIVED.replace(tzinfo=None))
+        assert (application.state, application.acknowledged_at) == ("sent", STORED)
