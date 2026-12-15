@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from applai.agents import FailureKind
 from applai.backup import BackupError, last_backup_at
 from applai.form.browser import CONNECTED_FOR, extension_outdated
+from applai.form.extension_copy import EXTENSION_DIR_VARIABLE
 from applai.form.form_filler import AGENT as FORM_FILLER
 from applai.form.form_filler import MOVED_ON
 from applai.models import AgentRun, MailRead, Offer, OfferOrigin, OfferState, Scan, StateChange
@@ -41,6 +42,7 @@ State = Literal["green", "orange", "red"]
 Hint = Literal[
     "set_extension_id",
     "reload_extension",
+    "set_extension_dir",
     "open_site",
     "connect_linkedin",
     "check_linkedin",
@@ -173,6 +175,8 @@ def _sites(
         if est == "green"
         else "set_extension_id"
         if not ext_id
+        else "set_extension_dir"
+        if outdated and not os.environ.get(EXTENSION_DIR_VARIABLE)
         else "reload_extension"
         if not conn or outdated
         else "open_site"

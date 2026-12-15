@@ -118,6 +118,18 @@ describe("the header's services chip", () => {
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
+  it("says in the open list to set APPLAI_EXTENSION_DIR for an outdated extension, with no Relancer button", async () => {
+    const extension = aService({ id: "extension", state: "orange", hint: "set_extension_dir", connected: true });
+    fakeApi({ ...reviewRoutes(), "GET /api/services": () => ({ ...servicesRoutes()["GET /api/services"], sites: [extension] }) });
+    render(<App />);
+
+    fireEvent.click(await header().findByRole("button", { name: CHIP }));
+
+    const item = within(screen.getByRole("list", { name: fr["services.errors"] })).getByRole("listitem");
+    expect(within(item).getByText(fr["settings.hint.set_extension_dir"])).toBeTruthy();
+    expect(within(item).queryByRole("button", { name: fr["services.reload"] })).toBeNull();
+  });
+
   it("closes the open list on a click outside it, not on a click inside", async () => {
     openReview({ mailbox: [red] });
 

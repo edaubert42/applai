@@ -402,6 +402,7 @@
   "settings.service.notion": "Notion",
   "settings.hint.set_extension_id": "Set extension_id in settings.yaml.",
   "settings.hint.reload_extension": "Reload the applAI extension in chrome://extensions.",
+  "settings.hint.set_extension_dir": "Set APPLAI_EXTENSION_DIR to the folder Chrome loads the extension from, then restart applAI.",
   "settings.hint.open_site": "Open the site in your Chrome so the extension reads it.",
   "settings.hint.connect_linkedin": "Set APPLAI_LINKEDIN_MCP to connect LinkedIn.",
   "settings.hint.check_linkedin": "Check the LinkedIn session.",

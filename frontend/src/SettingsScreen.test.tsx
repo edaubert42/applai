@@ -280,6 +280,14 @@ describe("the Settings page", () => {
       expect(extensionRow().getByText(fr["settings.hint.reload_extension"])).toBeTruthy();
     });
 
+    it("shows the hint set_extension_dir in French on the extension's row, with no Relancer button", async () => {
+      await openWith(aService({ id: "extension", state: "orange", hint: "set_extension_dir", connected: true }));
+
+      expect(extensionRow().getByText(fr["settings.hint.set_extension_dir"])).toBeTruthy();
+      expect(fr["settings.hint.set_extension_dir"]).toContain("APPLAI_EXTENSION_DIR");
+      expect(reloadButton()).toBeNull();
+    });
+
     it.each(["open_site", "set_extension_id", null])("does not show for the hint %s", async (hint) => {
       await openWith(aService({ id: "extension", state: hint ? "red" : "green", hint, connected: true }));
 
