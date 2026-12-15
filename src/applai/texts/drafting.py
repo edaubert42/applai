@@ -115,14 +115,14 @@ _WORDS_LIMIT = re.compile(
     r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
     r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
 )
-_MINIMUM = r"(?:minimum|min|at least|au moins|(?<!no )(?<!not )more than|(?<!pas )plus de)"
-_MINIMUM_BEFORE = re.compile(rf"\b{_MINIMUM} $")  # right before a number, in a folded clause
-_MINIMUM_AFTER = re.compile(rf"^ {_MINIMUM}\b")  # right after it
-# A bound right before a clause's first number: its bounds all come before their numbers
-# (« min 50 words max 100 words »), else all after (« 50 words min 100 words max »).
-_BOUND_BEFORE = re.compile(
-    rf"\b(?:{_MINIMUM}|maximum|max|at most|au plus|up to|jusqu a|less than|moins de) $"
+# A bound on a number of words, in a folded clause: a maximum or a minimum.
+_BOUND = (
+    r"(?P<bound>(?P<max>maximum|max|at most|au plus|up to|jusqu a|less than|fewer than|moins de"
+    r"|or less|or fewer|ou moins|no more than|not more than|pas plus de)"
+    r"|(?P<min>minimum|min|at least|au moins|more than|plus de))"
 )
+_BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
+_BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
 # Where a label's clauses end: fold drops this punctuation, so a label is cut there first.
 _CLAUSE_END = re.compile(r"[,;:.!?()\[\]/\n]")
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
@@ -753,18 +753,18 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
 
 
 def _maximums(clause: str) -> list[int]:
-    """The numbers of words a folded clause of a label states, its minimums left out."""
-    numbers = list(_WORDS_LIMIT.finditer(clause))
-    before = bool(numbers) and _BOUND_BEFORE.search(clause[: numbers[0].start("n")])
-    return [
-        int(m["n"].replace(" ", ""))
-        for m in numbers
-        if not (
-            _MINIMUM_BEFORE.search(clause[: m.start("n")])
-            if before
-            else _MINIMUM_AFTER.match(clause[m.end() :])
-        )
-    ]
+    """The numbers of words a folded clause of a label states, its minimums left out. A number
+    takes the bound right before it, unless the number before took that one as its bound after
+    (« 50 words min 100 words max »); else the bound right after it."""
+    maximums, taken = [], -1
+    for m in _WORDS_LIMIT.finditer(clause):
+        bound = _BOUND_BEFORE.search(clause, 0, m.start("n"))
+        if not bound or bound.start("bound") == taken:
+            bound = _BOUND_AFTER.match(clause, m.end())
+            taken = bound.start("bound") if bound else -1
+        if not (bound and bound["min"]):
+            maximums.append(int(m["n"].replace(" ", "")))
+    return maximums
 
 
 def _check_length(
