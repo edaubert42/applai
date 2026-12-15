@@ -351,6 +351,22 @@ def test_the_offers_after_the_first_ten_wait_for_the_visitor_two_set_aside_for_l
     assert isolated == []
 
 
+def test_the_cards_show_the_glassdoor_rating_of_every_company_but_the_unrated_one(
+    monkeypatch: pytest.MonkeyPatch, isolated: list[object]
+):
+    def visit(client: TestClient) -> dict[str, Any]:
+        return {card["company"]: card["glassdoor"] for view in ("to_review", "later")
+                for card in client.get("/api/review", params={"view": view}).json()}  # fmt: skip
+
+    cards = _run_demo(monkeypatch, visit)
+
+    assert cards[demo.UNRATED] is None
+    rated = [rating for company, rating in cards.items() if company != demo.UNRATED]
+    assert rated and all(r and r["url"].startswith("https://www.example.org/") for r in rated)
+    assert len({r["rating"] for r in rated}) >= 3
+    assert isolated == []
+
+
 def test_the_demo_opens_with_the_search_that_found_its_offers_and_a_visitor_can_search_again(
     monkeypatch: pytest.MonkeyPatch, isolated: list[object]
 ):

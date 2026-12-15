@@ -9,6 +9,7 @@ as the candidate would, its form is the demo's own (applai.demo.demo_fill), and 
 (Drafting, the judge, CV tailoring). The others are only triaged. The candidate then acts on
 the drafted ones (run_demo): the fill of the checked ones is replayed (applai.demo.demo_fill) and
 reviewed, and the first goes on to sent as the candidate's labels. Nothing reaches a form.
+Each offer's company but UNRATED has a Glassdoor rating, as a scan would have read it.
 
 applai demo serves the demo (demo_app): each start builds the board again in a new
 database, so whatever a visitor changed is gone at the next one.
@@ -60,6 +61,7 @@ from applai.form.validation import (
 from applai.models import (
     LOCAL_USER_ID,
     Application,
+    CompanyRating,
     CvChange,
     DraftAnswer,
     Offer,
@@ -77,6 +79,8 @@ from applai.texts.correct import AnswerDecision, AnswerRequest
 from applai.texts.cv import CvError
 from applai.texts.drafting import AnswerStatus, DraftingError, draft_application
 from applai.trace import utc_now
+from applai.watch.glassdoor import REREAD_AFTER
+from applai.watch.notion import company_names
 from applai.watch.scan import Watch, local_now
 
 OFFERS = DEMO_DIR / "offers"
@@ -85,6 +89,8 @@ SENT_ANSWERS = "sent_answers.json"  # in demo/candidate: what the sent applicati
 DECIDED = 10  # the candidate decides the first offers; the others wait in À revoir for a visitor
 LATER = 2  # of those waiting, the last ones the candidate put in Plus tard
 SCAN_AGO = timedelta(minutes=45)  # the search that found the offers: past the cooldown of a new one
+RATINGS = (4.3, 3.6, 2.9, 4.1, 3.8)  # the Glassdoor ratings of the offers' companies, in turn
+UNRATED = "Mimosa Voyages"  # the one company Glassdoor has no page for
 
 
 def demo_offers(profile: Profile) -> list[tuple[str, OfferCase]]:
@@ -112,7 +118,22 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     _fill(runner, database, data_dir, checked)
     failures += _send_first(database, data_dir, checked)
     _seed_scan(database)
+    _seed_ratings(database)
     return failures + _stuck(database, checked)
+
+
+def _seed_ratings(database: Engine) -> None:
+    """The Glassdoor rating of each offer's company but UNRATED, as a scan would have read it."""
+    now = utc_now()
+    with Session(database) as session, session.begin():
+        for index, (name, case) in enumerate(demo_offers(load_profile(DEMO_DIR))):
+            rated, company = case.company != UNRATED, case.company
+            session.add(CompanyRating(
+                user_id=LOCAL_USER_ID, company=company, names=sorted(company_names(company)),
+                rating=RATINGS[index % len(RATINGS)] if rated else None,
+                url=f"https://www.example.org/glassdoor/{Path(name).stem}" if rated else None,
+                read_at=now, due_at=now + REREAD_AFTER,
+            ))  # fmt: skip
 
 
 def _seed_scan(database: Engine) -> None:
