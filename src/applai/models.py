@@ -408,9 +408,9 @@ class Triage(Base):
 
     Its fields are those of offers.triage.CARD_SCHEMA, which the card was checked against, but
     fixed_term_months; cons may end with what code adds about a CDD's length. card_version is
-    applai.offers.triage.CARD_VERSION for a card written since #858 (it reads sells), 2 since
-    #779 (a point carries a topic, a tag the offer does not give is null), 1 before: pros were
-    plain strings then.
+    applai.offers.triage.CARD_VERSION for a card written since #866 (it reads trains), 3 since
+    #858 (it reads sells), 2 since #779 (a point carries a topic, a tag the offer does not give
+    is null), 1 before: pros were plain strings then.
     """
 
     __tablename__ = "triages"

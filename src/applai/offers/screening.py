@@ -3,16 +3,17 @@
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
 `title_word:<word>`, `contract`, `years`, `location`, `already_applied`, `fixed_term`,
-`seniority`, `hands_on` or `selling`, kept on the offer. A passing offer stays new (the next stage
-is another issue's); it may carry a note for Triage to mark it down.
+`seniority`, `hands_on`, `selling` or `training`, kept on the offer. A passing offer stays new
+(the next stage is another issue's); it may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length, the
-seniority sought and whether the person hired builds or sells, so screen_triaged() runs the rules
-again after Triage, with a CDD shorter than the targets' minimum, a senior or confirmed profile
-sought, for a hands-on-only profile a job that only manages, and for a no-selling profile a
-selling job as four more: the offer then moves described → screened_out, by Watch. A rule added
-to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
-scan, when the file changed; already_applied, which a send can make true, at every scan.
+seniority sought and whether the person hired builds, sells or trains, so screen_triaged() runs
+the rules again after Triage, with a CDD shorter than the targets' minimum, a senior or confirmed
+profile sought, for a hands-on-only profile a job that only manages, for a no-selling profile a
+selling job and for a no-training profile a trainer job as five more: the offer then moves
+described → screened_out, by Watch. A rule added to profile.yaml reaches the offers already
+waiting: rescreen_waiting() at startup and at each scan, when the file changed; already_applied,
+which a send can make true, at every scan.
 
 An excluded title word is not matched in a part of the title (split on a spaced hyphen, en
 dash or bar) that names the offer's company: « Brightlake Data & AI » is an entity, not a role.
@@ -58,6 +59,8 @@ SCREENED_SENIORITIES = ("senior", "confirmed")
 HANDS_ON = "hands_on"
 # An offer Triage reads as a selling job, for a profile with triage.no_selling.
 SELLING = "selling"
+# An offer Triage reads as a trainer job, for a profile with triage.no_training.
+TRAINING = "training"
 # The wording a source gives a contract, folded, and what it means; anything else is unknown.
 CONTRACTS = {
     "cdi": "permanent",
@@ -132,9 +135,11 @@ def screen_triaged(
     seniority: str | None,
     hands_on: bool | None,
     sells: bool | None,
+    trains: bool | None,
 ) -> str | None:
     """Screen a described offer again after Triage, with the CDD length, the seniority,
-    whether the person hired builds and whether they sell, as Triage read them.
+    whether the person hired builds, whether they sell and whether they train, as Triage read
+    them.
 
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
@@ -155,6 +160,8 @@ def screen_triaged(
         rule = HANDS_ON
     if rule is None and profile.triage.no_selling and sells is True:
         rule = SELLING
+    if rule is None and profile.triage.no_training and trains is True:
+        rule = TRAINING
     if rule:
         set_aside(session, offer, rule)
     return rule

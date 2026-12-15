@@ -76,6 +76,7 @@ class Env:
                 "seniority": None,
                 "hands_on": None,
                 "sells": None,
+                "trains": None,
             }
             | self.read
         )  # none left: it fails
