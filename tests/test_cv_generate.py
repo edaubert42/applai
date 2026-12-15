@@ -71,7 +71,7 @@ def test_an_internship_cv_has_the_suffixed_headline_the_photo_and_the_contract_i
     assert response.headers["content-disposition"] == 'attachment; filename="CV_Jeanne_Dupont.pdf"'
     assert len(PdfReader(io.BytesIO(response.content)).pages) == 1
     text = _text(response.content)
-    assert "AI Engineer · Stage de 6 mois" in text.splitlines()
+    assert "AI Engineer · Stage 6 mois" in text.splitlines()
     assert INTERNSHIP_INTRO in text.replace("\n", " ")
     assert _images(response.content) == 1
 
@@ -147,7 +147,7 @@ def test_a_source_without_the_contracts_headline_is_an_error_and_a_second_click_
         retried = _get(client, contract="apprenticeship")
 
     assert retried.status_code == 200
-    assert "AI Engineer · Alternance de 12 mois" in _text(retried.content).splitlines()
+    assert "AI Engineer · Alternance 12 mois" in _text(retried.content).splitlines()
 
 
 def test_a_missing_photo_is_an_error_and_a_second_click_renders(data_dir: Path):

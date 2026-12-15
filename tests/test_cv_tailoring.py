@@ -171,6 +171,26 @@ def test_a_headline_a_reorder_and_a_reword_citing_a_validated_fact_reach_the_ser
     )  # fmt: skip
 
 
+@pytest.mark.parametrize(("contract", "line"), [
+    ("Stage", "Analytics engineer · Stage 6 mois"),
+    ("Alternance", "Analytics engineer · Alternance 12 mois"),
+    ("CDI", "Analytics engineer"),
+])  # fmt: skip
+def test_a_tailored_headline_keeps_the_contracts_suffix_on_the_served_cv(
+    engine: Engine, data_dir: Path, contract: str, line: str
+):
+    path = data_dir / "cv" / "cv_fr.yaml"
+    source = yaml.safe_load(path.read_text(encoding="utf-8"))
+    source["headlines"]["apprenticeship"] = "Alternant data"
+    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
+
+    application_id = _drafted(engine, data_dir, _tailored(), contract=contract)
+
+    text = _text(_filled(data_dir, application_id)[0])
+    assert line in text
+    assert f"{line} ·" not in text
+
+
 def test_a_reword_citing_a_fact_it_may_not_use_or_adding_a_capitalized_word_is_refused(
     engine: Engine, data_dir: Path
 ):

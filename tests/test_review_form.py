@@ -379,7 +379,8 @@ def test_the_agents_input_holds_the_cv_title_line_and_the_letter_attached(
     sent = _reviewed(engine, data_dir, app_id)[1]
 
     assert sent["attachments"] == {
-        "cv": {"title_line": "Portfolio Analytics & AI", "tailored": True, "file": CV_FILE},
+        "cv": {"title_line": "Portfolio Analytics & AI · Stage 6 mois", "tailored": True,
+               "file": CV_FILE},
         "cover_letter": {"company": "Pivoine Analytics",
                          "subject": "Objet : Stage - Portfolio Analytics & AI Intern",
                          "text": LETTER, "file": LETTER_FILE},
