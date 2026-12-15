@@ -12,6 +12,18 @@ const WORK_MODES = { remote: "Télétravail", hybrid: "Hybride", onsite: "Sur pl
 const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
 const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
+// The problems Review's code finds, as the app words them (frontend/src/locales/fr.json, message.*).
+const CODES = {
+  required_empty: "Champ obligatoire vide.",
+  letter_missing: "Lettre de motivation manquante.",
+  cv_missing: "CV manquant.",
+  cv_title_not_tailored: "La ligne de titre du CV joint n'est pas adaptée à l'offre.",
+  gender_marker: "Le texte porte la marque de genre de l'offre (H/F, (e)…).",
+};
+const worded = (message) => {
+  const [code, page] = message.split(":");
+  return code === "unread_field" && page ? `page ${page} : champ non lu, à remplir dans l'onglet` : CODES[message] ?? message;
+};
 
 const view = document.getElementById("view");
 const header = document.querySelector("header .state");
@@ -211,10 +223,17 @@ function progress(tab, card, first) {
     drawn = shape;
     const states = stepStates(status), sent = status.state === "sent";
     const actions = status.failed && [button("Réessayer", retry), status.failed === "fill" && !status.by_hand && button("Je finis à la main", () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
+    // Review warns and never holds the send back (ADR 0016); its problems come blocking first.
+    const { review, problems } = status, count = problems.length;
+    const reviewed = review && !sent && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
+      h("strong", {}, { running: "Relecture en cours", failed: "La relecture a échoué" }[review] ?? (count ? `Relecture : ${count} problème${count > 1 ? "s" : ""}` : "Relecture : rien à signaler")),
+      review === "done" && count > 0 && h("ul", {}, problems.map((p) => h("li", { class: p.severity }, `${p.field} : ${worded(p.message)}`))),
+      review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
       status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      reviewed,
       typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
       status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
       sent && h("p", { class: "sent" }, "Envoyée"),

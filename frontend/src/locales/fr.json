@@ -164,6 +164,8 @@
   "reason.already_applied": "Déjà postulé",
   "reason.offer_closed": "Offre expirée",
   "reason.outside_applai": "Envoyée hors d’applAI",
+  "reason.review_running": "Envoyée pendant la relecture",
+  "reason.review_blocking": "Envoyée malgré un problème bloquant de la relecture",
   "drop.title": "Abandonner : pourquoi ?",
   "drop.hint": "Une raison au moins. Une offre expirée ne compte pas contre le travail d’applAI.",
   "drop.keys": "Touches 1 à 8 : choisir une raison · Entrée : enregistrer · Échap : annuler",

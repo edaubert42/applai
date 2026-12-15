@@ -913,9 +913,11 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
 def form_filled(session: Session, application: Application) -> None:
     """Move an application whose form was just filled, in the caller's session: to filled; or,
     filled again, a form checked or validated back to reviewed, its ask ended and its old
-    problems and send authorization dropped (ADR 0003). Raises TransitionError."""
+    problems and send authorization dropped (ADR 0003). Counts the fill: Review keeps only the
+    latest fill's result (applai.form.review_form). Raises TransitionError."""
     again = application.fill_again_at is not None
     application.fill_again_at = None
+    application.fill_count += 1
     if not again:
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
         return

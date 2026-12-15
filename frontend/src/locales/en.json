@@ -164,6 +164,8 @@
   "reason.already_applied": "Already applied",
   "reason.offer_closed": "Offer closed",
   "reason.outside_applai": "Sent outside applAI",
+  "reason.review_running": "Sent while Review ran",
+  "reason.review_blocking": "Sent with a blocking Review problem",
   "drop.title": "Drop: why?",
   "drop.hint": "At least one reason. A closed offer does not count against applAI’s work.",
   "drop.keys": "Keys 1 to 8: choose a reason · Enter: save · Esc: cancel",

@@ -89,8 +89,9 @@ def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_t
         "answers_checked", "fill_tab_left", None)  # fmt: skip
     assert (stopped.copilot_tab_id, stopped.lock_tab, lock_after) == (TAB, None, None)
     assert row["cause"] == {"code": "tab_left", "count": None}
-    assert retry.status_code == 202 and len(backend.specs) == 3  # nothing filled twice
-    inputs = [json.loads(spec.input) for spec in backend.specs[1:]]
+    in_tab = ct._in_tab(backend)
+    assert retry.status_code == 202 and len(in_tab) == 3  # nothing filled twice
+    inputs = [json.loads(spec.input) for spec in in_tab[1:]]
     assert [i["tab_id"] for i in inputs] == [TAB, TAB]
     texts = [[a for a in i["actions"] if a["kind"] == "fill"] for i in inputs]
     assert texts[0] and texts[0] == texts[1]  # the drafted answers, again
