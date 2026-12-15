@@ -16,7 +16,10 @@ def copy_extension(folder: Path, source: Path = EXTENSION_DIR) -> str | None:
     once, or a Chrome reading meanwhile, see each file whole. The manifest goes last: the version
     that makes the extension reload is never there before the files it ships.
     """
-    files = sorted((p for p in source.rglob("*") if p.is_file()), key=lambda p: (p.name == MANIFEST, p))
+    files = sorted(
+        (p for p in source.rglob("*") if p.is_file()),
+        key=lambda p: (p.name == MANIFEST, p),
+    )
     try:
         if not folder.is_dir():
             raise NotADirectoryError(f"{folder} is not a folder")
