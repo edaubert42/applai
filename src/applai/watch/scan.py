@@ -14,7 +14,7 @@ others. Without the profile nothing is screened, so nothing is read or triaged u
 
 Scanner runs one scan at a time: at each of scan_times while applai serve runs, at startup
 when the last slot has no scan, and by hand, refused for COOLDOWN after a scan without
-errors. Every time comes from its clock: tests move the clock instead of waiting.
+errors unless forced. Every time comes from its clock: tests move the clock instead of waiting.
 """
 
 import math
@@ -364,14 +364,15 @@ class Scanner:
         self._active_service: str | None = None
         self._services_used: tuple[str, ...] = ()
 
-    def start(self, by_hand: bool = True) -> int:
-        """Start a scan in the background and return its id, or raise ScanRefused."""
+    def start(self, by_hand: bool = True, force: bool = False) -> int:
+        """Start a scan in the background and return its id, or raise ScanRefused; force: past
+        the cooldown, to test a change."""
         if not self._running.acquire(blocking=False):
             raise ScanRefused("A scan is running.")
         try:
             now = _utc(self._clock())
             with Session(self._engine) as session:
-                if by_hand:
+                if by_hand and not force:
                     _refuse_if_too_soon(self._last(session), now)
                 scan = Scan(user_id=self._user_id, by_hand=by_hand, started_at=now)
                 session.add(scan)

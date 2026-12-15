@@ -1448,10 +1448,11 @@ def remove_writing_rule(rule_id: int, session: _Session) -> None:
 
 
 @api.post("/scan", status_code=202)
-def start_scan(scanner: _Scanner) -> ScanStarted:
-    """Start a scan by hand: 409 while one runs, 429 too soon after one without errors."""
+def start_scan(scanner: _Scanner, force: bool = False) -> ScanStarted:
+    """Start a scan by hand: 409 while one runs, 429 too soon after one without errors, unless
+    forced."""
     try:
-        return ScanStarted(scan_id=scanner.start())
+        return ScanStarted(scan_id=scanner.start(force=force))
     except ScanRefused as refused:
         if refused.seconds_left is None:
             raise HTTPException(409, str(refused)) from None
