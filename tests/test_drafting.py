@@ -836,6 +836,184 @@ def test_a_draft_that_crashed_does_not_block_its_application(data_dir: Path, eng
     assert _get(engine, application_id).state == "drafted"
 
 
+def _long(field: str, words: int) -> AgentResult:
+    """An answer to the field of words words, citing F3."""
+    return _result({"answers": {field: [{"text": " ".join(["mot"] * words), "facts": ["F3"]}]}})
+
+
+def test_the_prompt_asks_a_plain_open_answer_of_about_150_words_the_essential_first(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [*IDENTITY, QUESTION])
+    backend = FakeBackend([ANSWER, SUPPORTED])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    prompt = " ".join(backend.specs[0].system_prompt.split())
+    assert 'Any other question, not "text" nor a message: about 150 words, 200 at most' in prompt
+    assert "its first sentences carry the essential" in prompt
+
+
+def test_a_plain_answer_of_201_words_is_refused_nothing_is_stored_and_a_retry_drafts_200(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [*IDENTITY, QUESTION])
+    runner = AgentRunner(FakeBackend([_long("4", 201), _long("4", 200), SUPPORTED]))
+
+    with pytest.raises(DraftingError, match="201 words, more than 200"):
+        draft_application(runner, engine, application_id, profile)
+
+    application = _get(engine, application_id)
+    assert (application.state, _answers(engine)) == ("form_captured", [])
+    assert application.draft_error == "Drafting refused: the answer has 201 words, more than 200."
+    draft_application(runner, engine, application_id, profile)
+    [answer] = _answers(engine)
+    assert (len(answer.text.split()), _get(engine, application_id).state) == (200, "drafted")
+    with Session(engine) as session:
+        query = select(AgentRun.outcome).where(AgentRun.agent == "drafting").order_by(AgentRun.id)
+        assert list(session.scalars(query)) == ["answer_too_long", "ok"]
+
+
+def test_a_rejected_answer_drafted_again_over_200_words_is_refused_and_keeps_its_version(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [*IDENTITY, QUESTION])
+    draft_application(AgentRunner(FakeBackend([ANSWER, SUPPORTED])), engine, application_id,
+                      profile)  # fmt: skip
+    [answer] = _answers(engine)
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        session.get_one(DraftAnswer, answer.id).status = "rejected"
+    runner = AgentRunner(FakeBackend([_long("4", 201), _long("4", 120), SUPPORTED]))
+
+    with pytest.raises(DraftingError, match="201 words, more than 200"):
+        redraft_answer(runner, engine, answer.id, "Plus précis.", profile)
+
+    assert [(a.text, a.status) for a in _answers(engine)] == [(SENTENCE, "rejected")]
+    redraft_answer(runner, engine, answer.id, "Plus précis.", profile)
+    assert [len(a.text.split()) for a in _answers(engine)] == [120]
+
+
+@pytest.mark.parametrize("field", [JOB, MESSAGE_FIELD], ids=["text", "message"])
+def test_a_short_field_and_a_message_keep_their_own_rules_not_the_200_words(
+    engine: Engine, profile: Profile, field: dict[str, Any]
+):
+    application_id = _application(engine, [*IDENTITY, field])
+    backend = FakeBackend([_long("4", 201), SUPPORTED])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    assert _get(engine, application_id).state == "drafted"
+    prompt = " ".join(backend.specs[0].system_prompt.split())
+    assert "at most 5 words" in prompt and "110 words at most in all" in prompt
+
+
+def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [*IDENTITY, {**QUESTION, "max_chars": 300}])
+    runner = AgentRunner(FakeBackend([_long("4", 100)]))
+
+    with pytest.raises(DraftingError, match="399 characters, more than 300"):
+        draft_application(runner, engine, application_id, profile)
+
+    assert (_get(engine, application_id).state, _answers(engine)) == ("form_captured", [])
+
+
+@pytest.mark.parametrize(
+    ("label", "words", "limit"),
+    [("Why us? (100 words max)", 101, 100), ("Pourquoi nous ? 100 mots maximum", 101, 100),
+     ("Why us? (250 words max)", 201, 200), ("Why us? (1,000 words max)", 201, 200),
+     ("Question 2 (100 words max)", 101, 100), ("Motivation question (100 words max)", 101, 100),
+     ("Why us? Max 100 words, min 50 words", 101, 100),
+     ("Why us? 50 words minimum, 100 words maximum", 101, 100),
+     ("Why us? No more than 100 words", 101, 100),
+     ("Pourquoi nous ? Pas plus de 100 mots", 101, 100),
+     ("Why us? 50 words min 100 words max", 101, 100),
+     ("Why us? min 50 words max 100 words", 101, 100),
+     ("Motivation (1 100 mots max)", 201, 200), ("Question 2 100 words max", 101, 100),
+     ("Why us? max 100 words 50 words min", 101, 100),
+     ("Why us? min 50 words 100 words max", 101, 100),
+     ("Why us? A maximum of 100 words", 101, 100),
+     ("Why us? Max 100 words. Min 50 words", 101, 100),
+     ("Why us? 50 words. Max 100 words", 101, 100), ("Why us? (100-word limit)", 101, 100),
+     ("Why us? Under 100 words", 101, 100), ("Why us? Not over 100 words", 101, 100)],
+    ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
+         "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de",
+         "unpunctuated-min-after", "unpunctuated-min-before", "1-100-mots",
+         "unpunctuated-numbered-question", "mixed-max-before", "mixed-min-before",
+         "a-maximum-of", "max-then-min-sentences", "bare-then-max-sentences", "word-limit",
+         "under", "not-over"],
+)  # fmt: skip
+def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
+    engine: Engine, profile: Profile, label: str, words: int, limit: int
+):
+    application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])
+    runner = AgentRunner(FakeBackend([_long("4", words), _long("4", limit), SUPPORTED]))
+
+    with pytest.raises(DraftingError, match=f"{words} words, more than {limit}"):
+        draft_application(runner, engine, application_id, profile)
+
+    assert (_get(engine, application_id).state, _answers(engine)) == ("form_captured", [])
+    draft_application(runner, engine, application_id, profile)  # at the limit, it passes
+    assert _get(engine, application_id).state == "drafted"
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Why us? (minimum 100 words)",
+        "Pourquoi nous ? Au moins 100 mots",
+        "Why us? 100 words min",
+        "Why us? 100 words minimum, 300 words maximum",
+        "Why us? (Min. 100 words)",
+        "Why us? Minimum: 100 words",
+        "Why us? 100 words (minimum)",
+        "Why us? A minimum of 100 words",
+        "Why us? 100 words or more",
+        "Why us? No fewer than 100 words",
+        "Pourquoi nous ? Pas moins de 100 mots",
+        "Why us? 300 words. Minimum 100 words",
+        "Why us? 300 words. At least 100 words",
+        "Why us? (100+ words)",
+        "Why us? 100 words required",
+        "Why us? Not under 100 words",
+        "Why us? It should not be under 100 words",
+        "Why us? Minimum word limit: 100 words",
+        "Why us? Don't go under 100 words",
+    ],
+    ids=[
+        "minimum-before",
+        "au-moins",
+        "min-after",
+        "min-then-a-max-over-it",
+        "min-dot",
+        "minimum-colon",
+        "minimum-in-brackets",
+        "a-minimum-of",
+        "or-more",
+        "no-fewer-than",
+        "pas-moins-de",
+        "bare-then-minimum",
+        "bare-then-at-least",
+        "100-plus",
+        "unknown-wording",
+        "not-under",
+        "negation-apart-from-its-bound",
+        "two-bounds-one-number",
+        "contracted-negation",
+    ],
+)
+def test_a_number_of_words_the_label_does_not_state_as_a_maximum_is_no_limit(
+    engine: Engine, profile: Profile, label: str
+):
+    application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])
+
+    draft_application(AgentRunner(FakeBackend([_long("4", 150), SUPPORTED])), engine,
+                      application_id, profile)  # fmt: skip
+
+    assert _get(engine, application_id).state == "drafted"
+
+
 SALARY = {**_field("Quelles sont vos prétentions salariales ?", "textarea"), "required": True}  # 5
 ADDRESS = _field("Adresse", "textarea")  # field 5, optional
 NO_SALARY = "Les faits ne donnent pas de prétentions salariales."

@@ -12,7 +12,9 @@ the facts do not say in place of sentences: it is stored with no text, missing, 
 candidate to write (applai.texts.correct). A question on the salary expected or the start date is
 not sent: code copies the profile's base answer, which cites no fact (BASE_QUESTIONS), when it
 has one. A short field (type text) is asked for its value
-alone; a message (a textarea labeled message) for a note to the company. The cover letter's
+alone; a message (a textarea labeled message) for a note to the company; any other open
+question for about 150 words, refused over 200, or over a lower limit in words its label
+states, as one over its field's max_chars is. The cover letter's
 body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words, or is
 refused the same way; it follows the candidate's base letter in its language, when the profile
 has one. Code adds its greeting and sign-off, and a message's, which cite no fact, in the
@@ -69,7 +71,8 @@ INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations co
 # The outcome of a run whose letter code refused for its structure; past runs have
 # letter_too_long, when a letter was refused only over 300 words.
 LETTER_STRUCTURE = "letter_structure"
-ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its field's max_chars
+ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or words
+ANSWER_WORDS = 200  # the most words of an open answer neither short nor a message; 150 asked
 LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
 LETTER_WORDS = (200, 250)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
@@ -106,6 +109,33 @@ CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
+# A number of words in a folded clause of a label (« 250 words max », « 1 100 mots »): a part
+# number before it (« question 2 100 words ») is not its thousands.
+_WORDS_LIMIT = re.compile(
+    r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
+    r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
+)
+# A word that negates the bound it comes right before (« no more than », « pas moins de »).
+_NEGATION = r"(?:no|not|never|without|cannot|pas|non|jamais|sans)"
+# A bound on a number of words, in a folded clause: a maximum or a minimum, which a negation
+# right before it turns into the other.
+_BOUND = (
+    rf"(?P<bound>(?P<neg>{_NEGATION} )?(?:"
+    r"(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than|fewer than"
+    r"|moins de|or less|or fewer|ou moins|limit of|limited to|limit|limite de|limite a|limite"
+    r"|under|below|within)"
+    r"|(?P<min>minimum of|minimum|min|at least|au moins|more than|plus de|or more|ou plus"
+    r"|over|above)))"
+)
+_BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
+_BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
+_BOUNDS = re.compile(rf"\b{_BOUND}\b")  # every bound of a clause
+# Every negation of a clause; fold reads « don't » as « don t ».
+_NEGATIONS = re.compile(rf"\b(?:{_NEGATION}|\w+n t)\b")
+# Where a clause of a label ends: fold drops this punctuation, so a label is cut there first.
+# A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
+_CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
+_THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -161,6 +191,9 @@ about the candidate you may rely on.
 - A question with "message": true is a note to the company: name the company, say in one or
   two sentences why this offer, cite at most 3 facts, 110 words at most in all, with no
   greeting and no closing line: they are added for you.
+- Any other question, not "text" nor a message: about 150 words, 200 at most, fewer when
+  its label states a lower limit in words; its first sentences carry the essential (why
+  this offer, what the candidate brings), the rest backs it with facts.
 - cover_letter, when asked: the letter's body as exactly 3 paragraphs, each a list of
   sentences, 200 to 250 words in all, that name the company at least once, with no
   address, no greeting and no sign-off: they are added for you.
@@ -655,7 +688,7 @@ def _draft_by_agent(
             continue
         row.kind, row.sentences = texts[i]
         row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language)
-        _check_chars(database, run_id, fields[i], row.text)
+        _check_length(database, run_id, row.kind, fields[i], row.text)
         rows.append(row)
     return rows
 
@@ -718,10 +751,52 @@ def _check_structure(
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
-def _check_chars(database: Engine, run_id: int, field: dict[str, Any], text: str) -> None:
-    """Refuse the run if an answer's text is over its field's max_chars, when it has one."""
+def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
+    """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
+    limit its label states. None for a short field, a message and the letter: their own
+    rules hold."""
+    if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
+        return None
+    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
+    stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]
+    return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
+
+
+def _maximums(clause: str) -> list[int]:
+    """The numbers of words a folded clause of a label states as a maximum. A number takes the
+    bound right before it, unless the number before took that one as its bound after
+    (« 50 words min 100 words max »); else the bound right after it. A number with a minimum,
+    or with no bound this reads, is no limit, and neither is any number of a clause with more
+    bounds than numbers (« minimum word limit: 100 words ») or a negation apart from its bound
+    (« not be under 100 words »): refusing an answer the label asks for blocks its
+    application, while a limit this misses leaves ANSWER_WORDS."""
+    numbers = list(_WORDS_LIMIT.finditer(clause))
+    bounds = list(_BOUNDS.finditer(clause))
+    negated = sum(1 for bound in bounds if bound["neg"])
+    if len(bounds) > len(numbers) or len(_NEGATIONS.findall(clause)) > negated:
+        return []
+    maximums: list[int] = []
+    taken = -1
+    for m in numbers:
+        bound = _BOUND_BEFORE.search(clause, 0, m.start("n"))
+        if not bound or bound.start("bound") == taken:
+            bound = _BOUND_AFTER.match(clause, m.end())
+            taken = bound.start("bound") if bound else -1
+        if bound and bool(bound["max"]) != bool(bound["neg"]):
+            maximums.append(int(m["n"].replace(" ", "")))
+    return maximums
+
+
+def _check_length(
+    database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
+) -> None:
+    """Refuse the run if an answer's text is over its field's max_chars, when it has one, or
+    over its _words_limit."""
     if (limit := field.get("max_chars")) and len(text) > limit:
         problem = f"the answer has {len(text)} characters, more than {limit}"
+        _refuse(database, run_id, ANSWER_TOO_LONG, problem)
+    if (most := _words_limit(kind, field)) and (count := len(text.split())) > most:
+        problem = f"the answer has {count} words, more than {most}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 
 
@@ -830,7 +905,7 @@ def redraft_answer(
         _check_structure(database, run_id, sentences, LETTER_WORDS)
     kind = COVER_LETTER if is_letter else QUESTION
     text = answer_text(kind, fields[index], sentences, sent, profile, language)
-    _check_chars(database, run_id, fields[index], text)  # a missing answer's is empty
+    _check_length(database, run_id, kind, fields[index], text)  # a missing answer's is empty
     # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
