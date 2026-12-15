@@ -15,11 +15,11 @@ has one. A short field (type text) is asked for its value
 alone; a message (a textarea labeled message) for a note to the company; any other open
 question for about 150 words, refused over 200, or over a lower limit in words its label
 states, as one over its field's max_chars is. The cover letter's
-body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words, or is
-refused the same way; it follows the candidate's base letter in its language, when the profile
-has one. Code adds its greeting and sign-off, and a message's, which cite no fact, in the
-offer's language, or the one the candidate chose in the extension (copilot): that one Drafting
-receives as an input, and writes in. Then the judge checks
+body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words give or take
+10 %, or is refused the same way; it follows the candidate's base letter in its language, when
+the profile has one. Code adds its greeting and sign-off, and a message's, which cite no fact,
+in the offer's language, or the one the candidate chose in the extension (copilot): that one
+Drafting receives as an input, and writes in. Then the judge checks
 each sentence against its facts (applai.texts.drafting_judge); its warnings are kept, never
 blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
@@ -76,6 +76,7 @@ ANSWER_WORDS = 200  # the most words of an open answer neither short nor a messa
 LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
 LETTER_WORDS = (200, 250)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
+WORDS_MARGIN = 0.1  # a letter this much shorter or longer than its range still passes (owner)
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
@@ -746,8 +747,10 @@ def letter_problem(
 def _check_structure(
     database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
 ) -> None:
-    """Refuse the run if its letter's body misses its structure (letter_problem)."""
-    if problem := letter_problem(letter, words):
+    """Refuse the run if its letter's body misses its structure (letter_problem), its words
+    given WORDS_MARGIN on each side; the bench keeps the range itself."""
+    low, high = round(words[0] * (1 - WORDS_MARGIN)), round(words[1] * (1 + WORDS_MARGIN))
+    if problem := letter_problem(letter, (low, high)):
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 

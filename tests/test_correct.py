@@ -630,11 +630,11 @@ def test_the_short_letters_label_keeps_the_long_letters_text(data_dir: Path, eng
 
 @pytest.mark.parametrize(
     ("words", "paragraphs", "problem"),
-    [(67, 3, "201 words, not 150 to 200"), (49, 3, "147 words, not 150 to 200"),
+    [(74, 3, "222 words, not 135 to 220"), (44, 3, "132 words, not 135 to 220"),
      (88, 2, "2 paragraphs, not 3")],
-    ids=["201-words", "147-words", "2-paragraphs"],
+    ids=["222-words", "132-words", "2-paragraphs"],
 )  # fmt: skip
-def test_a_short_letter_not_in_3_paragraphs_of_150_to_200_words_is_refused_and_earlier_stays(
+def test_a_short_letter_not_in_3_paragraphs_of_150_to_200_words_give_or_take_10_percent_is_refused(
     data_dir: Path, engine: Engine, words: int, paragraphs: int, problem: str
 ):
     refused = [[{"text": " ".join(["mot"] * words), "facts": ["F1"]}]] * paragraphs
