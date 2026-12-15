@@ -272,3 +272,14 @@ def test_an_optional_cv_field_left_empty_blocks_unless_another_cv_field_took_the
 
     assert _reviewed(data_dir, engine, fields, empty)[0] == [("blocking", "CV", "cv_missing")]
     assert _reviewed(data_dir, engine, fields, taken)[0] == []
+
+
+def test_a_lone_generic_file_field_with_open_questions_keeps_the_cv_and_gets_no_letter(
+    data_dir: Path, engine: Engine
+):
+    fields = [NAME, WHY, _field("Documents", "file")]
+    backend, kinds, plan = _draft_and_plan(data_dir, engine, fields, _drafted([1], letter=False))
+
+    assert "cover_letter" not in json.loads(backend.specs[0].input)
+    assert kinds == {1: "question"}
+    assert plan[2] == ("attach", "cv")

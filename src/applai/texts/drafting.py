@@ -228,7 +228,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     With no field asking for a letter, the first message (is_message) whose label asks no
     question takes the letter, as a field asking for one would; failing that, the first file
     field that is not a CV nor another named document (a portfolio, a diploma), open
-    questions or not.
+    questions or not, provided another file field remains for the CV.
     A field of an add-another section is none: Filling plans it from the CV source. Nor is a
     question on where the candidate found the offer: Filling answers it from its source.
     """
@@ -252,7 +252,8 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
         return [i for i in questions if i != messages[0]], messages[0]
     others = [i for i in files if not CV_LABEL.search(fold(fields[i]["label"]))]
     others = [i for i in others if not _OTHER_DOCUMENT.search(fold(fields[i]["label"]))]
-    return questions, others[0] if others else None
+    # the CV keeps a file field of its own: a lone file field is its slot, not the letter's
+    return questions, others[0] if others and len(files) > 1 else None
 
 
 def is_message(field: dict[str, Any]) -> bool:
