@@ -38,6 +38,7 @@ from applai.texts.cv_tailoring import (
     AGENT,
     CV_TAILORING_MODEL,
     checked,
+    headline_problem,
     store,
     system_prompt,
     tailor_cv,
@@ -264,7 +265,38 @@ def test_the_offers_english_title_cut_short_is_kept_on_a_french_cv(engine: Engin
     assert headline in _text(pdf) and _headline("fr", "permanent") not in _text(pdf)
 
 
+@pytest.mark.parametrize("headline", ["IA Engineer", "IA Engineer - Agents", "Senior IA Developer"])
+def test_a_headline_mixing_ia_with_an_english_word_is_refused(headline: str):
+    assert headline_problem(headline, "Brightlake") == "holds IA next to an English word"
+
+
+@pytest.mark.parametrize("headline", ["AI Engineer", "Ingénieur IA", "Développeur IA"])
+def test_a_headline_writing_ai_or_ia_in_french_only_is_kept(headline: str):
+    assert headline_problem(headline, "Brightlake") is None
+
+
+def test_a_headline_copying_ia_engineer_falls_back_to_the_source_headline(
+    engine: Engine, data_dir: Path
+):
+    tailored = _tailored(headline="IA Engineer - Agents")
+
+    application_id = _drafted(engine, data_dir, tailored, title="IA Engineer - Agents (H/F)",
+                              company="Brightlake")  # fmt: skip
+    pdf, _ = _filled(data_dir, application_id)
+
+    assert _application(engine, application_id).cv_headline is None
+    assert "headline: holds IA next to an English word" in _run(engine).outcome
+    assert _headline("fr", "permanent") in _text(pdf) and "IA Engineer" not in _text(pdf)
+
+
 SYSTEM_PROMPT = system_prompt(reword_bullets=False)
+
+
+def test_the_prompt_writes_ia_next_to_an_english_word_as_ai():
+    assert '"IA" next to an English word (Engineer, Engineering, Developer, Builder)' in (
+        " ".join(SYSTEM_PROMPT.split())
+    )
+    assert '"IA Engineer - Agents (H/F)" → "AI Engineer - Agents"' in SYSTEM_PROMPT
 
 
 def test_the_prompt_states_the_headline_rules_and_their_examples():
