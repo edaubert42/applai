@@ -166,6 +166,15 @@ describe("the header's services chip", () => {
     expect(header().queryByRole("button", { name: CHIP })).toBeNull();
   });
 
+  it("shows no count when every service is green, whatever error it once had", async () => {
+    const over = aService({ id: "triage", state: "green", last_error: "exit", last_error_at: "2026-11-20T09:00:00Z" });
+    openReview({ sites: [aService()], agents: [over] });
+
+    await header().findByRole("img", { name: fr["services.green"] });
+    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
+    expect(header().queryByText(/\d/)).toBeNull();
+  });
+
   it("shows no dot when the services' state is unknown", async () => {
     fakeApi({ ...reviewRoutes(), "GET /api/services": new Response("boom", { status: 500 }) });
     render(<App />);

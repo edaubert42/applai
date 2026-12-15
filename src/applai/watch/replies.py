@@ -19,10 +19,16 @@ earlier one did (#833). It moves no state, a validated application's either: it 
 application, not a stage, and the watch never moves an application on the candidate's behalf. A
 doubtful one, or one naming several applications, records nothing.
 
-A failed agent run leaves its mail unread and stops the reading there, so the next run, starting
-from the last reply read, reads it again and skips nothing after it. The write holds the database's
-write lock and reads mails_read and the application again, so of two overlapping runs one records
-the mail and what it says, and the other does neither.
+A sure acknowledgment of one application also goes to the candidate's Outlook folder of job
+updates, acknowledgment_folder in settings.yaml, before the mail is recorded read (#880). applAI
+moves acknowledgments and nothing else: every other mail stays where it is, and without the setting
+nothing moves. Moving a mail again where it already is does no harm.
+
+A failed agent run, a folder the mailbox does not have, or a failed move leaves its mail unread and
+stops the reading there, so the next run, starting from the last reply read, reads it again and
+skips nothing after it. The write holds the database's write lock and reads mails_read and the
+application again, so of two overlapping runs one records the mail and what it says, and the other
+does neither.
 """
 
 import json
@@ -31,6 +37,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx2
 from pydantic import BaseModel
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -39,6 +46,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, MailRead, Offer, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.settings import acknowledgment_folder
 from applai.text import names_company
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 
@@ -106,6 +114,7 @@ def read_replies(
             MailRead.user_id == user_id, MailRead.received_at >= since
         )))  # fmt: skip
     sent = _sent_applications(engine, user_id)
+    folder, folder_id = acknowledgment_folder(data_dir), None
     for reply in mailbox.replies(since):
         if reply.message_id in read:
             continue
@@ -115,6 +124,19 @@ def read_replies(
             answer = _ask(runner, engine, reply, named) if named else None
         except AgentError as error:
             return [f"{reply.sender}: {error}"]
+        if folder and answer is not None and answer.kind == "acknowledgment" and _sure(answer):
+            folder_id = folder_id or mailbox.folder_id(folder)
+            if folder_id is None:
+                return [f"{reply.sender}: Outlook has no folder « {folder} »"]
+            try:
+                mailbox.move(reply.message_id, folder_id)
+            except httpx2.HTTPError as error:  # its message holds the URL
+                cause = (
+                    f"HTTP {error.response.status_code}"
+                    if isinstance(error, httpx2.HTTPStatusError)
+                    else type(error).__name__
+                )
+                return [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
         for application_id in _record(engine, user_id, reply, answer):
             write_refusal_in_background(engine, data_dir, application_id)
         read.add(reply.message_id)
@@ -186,6 +208,11 @@ def _schema(ids: list[int]) -> dict[str, Any]:
     }
 
 
+def _sure(answer: _Answer) -> bool:
+    """Whether the answer is sure of what the mail says, and of the one application it is about."""
+    return answer.sure and len(answer.applications) == 1
+
+
 def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
     """Record the mail read and what its answer says, unless another run recorded it first; the
     applications moved to refused."""
@@ -199,7 +226,7 @@ def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) 
                              sender=reply.sender, received_at=reply.received_at))  # fmt: skip
         if answer is None or answer.kind == "other":
             return []
-        sure = answer.sure and len(answer.applications) == 1
+        sure = _sure(answer)
         if answer.kind == "acknowledgment":
             application = session.get(Application, answer.applications[0]) if sure else None
             # A fact whatever its state now; an earlier acknowledgment keeps its date.

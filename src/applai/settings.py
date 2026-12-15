@@ -83,6 +83,15 @@ def extension_id(data_dir: Path | str | None = None) -> str | None:
     return value
 
 
+def acknowledgment_folder(data_dir: Path | str | None = None) -> str | None:
+    """The display name of the top-level Outlook folder a mail confirming an application goes
+    to; None, the default, leaves every mail where it is."""
+    value = _read(data_dir).get("acknowledgment_folder")
+    if value is not None and not (type(value) is str and value.strip()):
+        raise SettingsError(f"{SETTINGS_FILE}: acknowledgment_folder must be a folder name")
+    return value
+
+
 def _read(data_dir: Path | str | None) -> dict[str, Any]:
     if data_dir is None:
         data_dir = os.environ.get(DATA_DIR_VARIABLE)

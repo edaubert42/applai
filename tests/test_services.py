@@ -31,6 +31,8 @@ from applai.texts.drafting import INVALID_CITATION
 from applai.texts.drafting_judge import ANSWER_ISSUES
 from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
 from applai.watch.details import PageError, describe_offer, page_answered
+from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
+from applai.watch.mail import TOKEN_FILE
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -89,15 +91,14 @@ def test_sites_report_offer_counts_error_count_and_state(data_dir: Path):
     assert sites["alert_google"]["boards"] == ["Indeed"]
 
 
-def test_site_state_is_red_orange_or_green_from_page_history(data_dir: Path):
+def test_site_state_is_red_until_a_page_is_read_after_its_failure(data_dir: Path):
     engine = open_database(data_dir)
     fail_http, ok_http = _http(503), _http(200, "<main><p>Brindille.</p></main>")
     with Session(engine) as s:
-        pairs = (("red", "alert_hellowork"), ("orange", "alert_wttj"), ("green", "alert_lesjeudis"))
-        offers = [_offer(n, src) for n, src in pairs]
+        offers = [_offer(n, src) for n, src in (("red", "alert_hellowork"), ("ok", "alert_wttj"))]
         s.add_all(offers)
         s.flush()
-        for o, fail_ago, read_ago in zip(offers, (1, 3, 25), (None, 1, 24), strict=True):
+        for o, fail_ago, read_ago in zip(offers, (1, 3), (None, 1), strict=True):
             with pytest.raises(PageError):
                 describe_offer(s, o, data_dir, fail_http)
             failed_at = _utc(NOON - timedelta(hours=fail_ago))
@@ -114,8 +115,8 @@ def test_site_state_is_red_orange_or_green_from_page_history(data_dir: Path):
     engine.dispose()
 
     sites = {row["id"]: row for row in _services(data_dir)["sites"]}
-    got = [sites[k]["state"] for k in ("alert_hellowork", "alert_wttj", "alert_lesjeudis")]
-    assert got == ["red", "orange", "green"]
+    assert [sites[k]["state"] for k in ("alert_hellowork", "alert_wttj")] == ["red", "green"]
+    assert sites["alert_wttj"]["last_error_at"] is not None  # what failed stays shown
 
 
 def test_unconnected_mailbox_and_unset_linkedin_mcp_are_red_with_what_to_do(data_dir: Path):
@@ -184,7 +185,7 @@ def test_offer_the_site_removed_leaves_its_site_and_the_extension_green(
     assert sites["extension"]["last_error"] is None
 
 
-def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_orange(
+def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_green(
     data_dir: Path,
 ):
     """A closed check that reads the page is a read: the light stops being red."""
@@ -204,7 +205,46 @@ def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_or
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _poll(client, "/api/browser/pages", ".".join(map(str, shipped_extension_version())))
         sites = {row["id"]: row for row in client.get("/api/services").json()["sites"]}
-    assert (sites["alert_jobteaser"]["state"], sites["extension"]["state"]) == ("orange", "orange")
+    assert (sites["alert_jobteaser"]["state"], sites["extension"]["state"]) == ("green", "green")
+
+
+def _mail_setup(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(MAIL_VAR, "client-id-example")
+    (data_dir / TOKEN_FILE).write_text(json.dumps({"Account": {"home_account_id": "example"}}))
+
+
+def _scans(failed_hours_ago: float, ok_hours_ago: float) -> list[Scan]:
+    """A scan whose Outlook step failed and a clean one, each ended at its hour."""
+    error = ["Outlook could not be read."]
+    return [
+        Scan(user_id=1, by_hand=False, started_at=at, finished_at=at, errors=errs)
+        for at, errs in (
+            (_utc(NOON - timedelta(hours=failed_hours_ago)), error),
+            (_utc(NOON - timedelta(hours=ok_hours_ago)), []),
+        )
+    ]
+
+
+@pytest.mark.parametrize(("failed", "ok", "state"), [(3, 1, "green"), (1, 3, "red")])
+def test_the_mailbox_and_the_scan_are_green_once_a_scan_succeeds_after_their_failure(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, failed: float, ok: float, state: str
+):
+    _mail_setup(data_dir, monkeypatch)
+    data = _services(data_dir, *_scans(failed, ok))
+    scan = next(row for row in data["applai"] if row["id"] == "scan")
+    for row in (data["mailbox"][0], scan):
+        assert row["state"] == state
+        assert row["last_error"] == "Outlook could not be read."
+        assert row["last_error_at"] is not None
+
+
+@pytest.mark.parametrize(("failed", "ok", "state"), [(3, 1, "green"), (1, 3, "red")])
+def test_an_agent_is_green_once_a_run_succeeds_after_its_failure(
+    data_dir: Path, failed: float, ok: float, state: str
+):
+    row = _runs(data_dir, ("review", failed, "exit"), ("review", ok, "ok"))["review"]
+    assert (row["state"], row["last_error"]) == (state, "exit")
+    assert row["last_error_at"] is not None
 
 
 def _runs(data_dir: Path, *runs: tuple[str, float, str]) -> dict[str, dict[str, object]]:

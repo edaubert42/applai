@@ -4,7 +4,7 @@ import json
 import os
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -92,10 +92,9 @@ def _row(
     }
 
 
-def _state(now: datetime, ok: _Dt, fail: _Dt, *, conn: bool = True, lost: bool = False) -> State:
-    if not conn or lost or (fail and (not ok or fail > ok)):
-        return "red"
-    return "orange" if fail and fail >= now - timedelta(hours=24) else "green"
+def _state(ok: _Dt, fail: _Dt, *, conn: bool = True, lost: bool = False) -> State:
+    """Red while the last failure is newer than the last success; green once a success follows."""
+    return "red" if not conn or lost or (fail and (not ok or fail > ok)) else "green"
 
 
 def services_status(
@@ -115,15 +114,15 @@ def services_status(
     q = select(Scan).where(Scan.user_id == uid)
     scans = list(session.scalars(q.order_by(Scan.started_at.desc(), Scan.id.desc()).limit(20)))
     return ServicesStatus(
-        sites=_sites(session, uid, data_dir, local_now, now, asked, ext_version, copy_error),
+        sites=_sites(session, uid, data_dir, local_now, asked, ext_version, copy_error),
         agents=_agents(session, uid, now),
-        mailbox=[_mailbox(session, uid, data_dir, now, watch, scans)],
-        applai=_applai(session, uid, data_dir, now, scanner, scans),
+        mailbox=[_mailbox(session, uid, data_dir, watch, scans)],
+        applai=_applai(session, uid, data_dir, scanner, scans),
     )
 
 
 def _site_health(
-    now: datetime, offers: list[Offer], reads: dict[int, datetime], *, ext: bool, conn: bool = True
+    offers: list[Offer], reads: dict[int, datetime], *, ext: bool, conn: bool = True
 ) -> tuple[State, datetime | None, datetime | None, str | None]:
     def fail_of(o: Offer) -> datetime | None:
         return (o.page_failed_at or o.detail_failed_at) if ext else o.detail_failed_at
@@ -136,7 +135,7 @@ def _site_health(
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
     lost = any(o.detail_error and not fail_of(o) for o in offers)
-    return _state(now, read_at, fail_at, conn=conn, lost=lost), read_at, fail_at, msg
+    return _state(read_at, fail_at, conn=conn, lost=lost), read_at, fail_at, msg
 
 
 def _sites(
@@ -144,7 +143,6 @@ def _sites(
     uid: int,
     data_dir: Path,
     local_now: datetime,
-    now: datetime,
     asked: datetime | None,
     ext_version: str | None = None,
     copy_error: str | None = None,
@@ -162,7 +160,6 @@ def _sites(
     ext_err, ext_id = _try(lambda: extension_id(data_dir), SettingsError)
     conn = ext_id is not None and asked is not None and local_now - asked <= CONNECTED_FOR
     est, eread, efail, emsg = _site_health(
-        now,
         [o for o in offers if read_by_extension(o.url)],
         reads,
         ext=True,
@@ -195,9 +192,7 @@ def _sites(
         is_li = any(on_linkedin(o.url) for o in items) if items else src == "alert_linkedin"
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
-        st, read_at, fail_at, msg = _site_health(
-            now, items, reads, ext=is_ext, conn=s_conn is not False
-        )
+        st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
         hint = _site_hint(st, is_ext, is_li, s_conn)
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
@@ -264,7 +259,7 @@ def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
         last_ok = next((r.started_at for r in items if r.outcome == OK), None)
         fail = next((r for r in items if r.outcome != OK), None)
         fail_at = fail.started_at if fail else None
-        st = _state(now, last_ok, fail_at, lost=latest is not None and latest.outcome != OK)
+        st = _state(last_ok, fail_at, lost=latest is not None and latest.outcome != OK)
         cost = sum(r.cost_usd or 0.0 for r in runs if r.started_at >= day)
         err = fail.outcome if fail else None
         hint = None if st == "green" else _AGENT_HINTS.get(err or "", _AGENT_HINT)
@@ -292,7 +287,7 @@ def _claude_in_chrome(by_agent: dict[str, list[AgentRun]]) -> list[dict[str, Any
 
 
 def _mailbox(
-    s: Session, uid: int, data_dir: Path, now: datetime, watch: Watch | None, scans: list[Scan]
+    s: Session, uid: int, data_dir: Path, watch: Watch | None, scans: list[Scan]
 ) -> dict[str, Any]:
     client_id = watch.ms_client_id if watch is not None else os.environ.get(MAIL_VAR)
     signed_in = bool(client_id) and _has_mail_account(data_dir)
@@ -310,13 +305,13 @@ def _mailbox(
     fail_at, msg = max(pairs, key=lambda p: p[0]) if pairs else (None, None)
     if done and not _mail_errs(done[0]) and done[0].finished_at:
         last_ok = max(t for t in (last_ok, done[0].finished_at) if t is not None)
-    st = _state(now, last_ok, fail_at, conn=signed_in)
+    st = _state(last_ok, fail_at, conn=signed_in)
     hint: Hint | None = None if signed_in and st == "green" else "mail_login"
     return _row("mailbox", st, last_read, msg, fail_at, hint, connected=signed_in)
 
 
 def _applai(
-    s: Session, uid: int, data_dir: Path, now: datetime, scanner: Scanner | None, scans: list[Scan]
+    s: Session, uid: int, data_dir: Path, scanner: Scanner | None, scans: list[Scan]
 ) -> list[dict[str, Any]]:
     st = scanner.status() if scanner else None
     latest, running = scans[0] if scans else None, st.running if st else False
@@ -328,7 +323,7 @@ def _applai(
     fail = failed[0] if failed else None
     fail_at = (fail.finished_at or fail.started_at) if fail else None
     scan_err = "Scan stopped early." if crashed else ("; ".join(fail.errors) if fail else None)
-    scan_st = _state(now, ok_at, fail_at, lost=crashed or bool(latest and latest.errors))
+    scan_st = _state(ok_at, fail_at, lost=crashed or bool(latest and latest.errors))
     next_at = st.next_slot.astimezone(UTC).replace(tzinfo=None) if st and st.next_slot else None
     scan_at = (latest.finished_at or latest.started_at) if latest else None
     prof_err, _ = _try(lambda: load_profile(data_dir), ProfileError)
@@ -340,7 +335,7 @@ def _applai(
     )
     ws = last_write_status(data_dir)
     n_ok = max((t for t in (s.scalar(q_n), ws.last_ok_at) if t is not None), default=None)
-    n_st = _state(now, n_ok, ws.last_error_at, conn=tok)
+    n_st = _state(n_ok, ws.last_error_at, conn=tok)
     s_hint: Hint | None = "scan_errors" if scan_st != "green" else None
     p_hint: Hint | None = "fix_profile" if prof_err else None
     b_hint: Hint | None = "backup_dir" if bak_msg else None

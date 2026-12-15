@@ -929,8 +929,9 @@ def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries
     assert "upstream-secret" not in str(failed)
     assert len(_queries(notion_setup)) == 2  # one per scan
     assert len(_old_workflow(data_dir)) == 1
-    assert retried["state"] == "orange"  # read again, after a failure of the last 24 hours
+    assert retried["state"] == "green"  # read again: the failure is over
     assert retried["last_error"] is None
+    assert retried["last_error_at"] == failed["last_error_at"]  # and still shown
 
 
 @pytest.mark.parametrize("read_fails", [False, True])
@@ -949,5 +950,5 @@ def test_a_scan_reading_notion_never_hides_nor_replaces_a_failed_write(
         _scanner(client).wait()
         row = _notion_row(client)
 
-    assert row["state"] == ("red" if read_fails else "orange")  # never green: the write failed
+    assert row["state"] == ("red" if read_fails else "green")  # a read after the failed write
     assert row["last_error"] == write_error
