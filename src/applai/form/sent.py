@@ -5,8 +5,7 @@ applications/<id>/sent/ in the data directory, under fixed names, for the applic
 offer at URL; the Final validation screen shows them. Their own folder keeps them apart from
 the files applAI's stages write. Every file is checked before any is copied, so a refused one
 keeps nothing; keeping the same files again replaces them. The answers are a SentAnswers JSON.
-A file applai check did not pass (applai.form.sent_check), its SHA-256 not in record_checked's
-list, is refused.
+Only files applai check passed (applai.form.sent_check, record_checked), byte for byte, are kept.
 """
 
 import hashlib
@@ -133,8 +132,7 @@ def keep(
     files: dict[Slot, Path],
     answers: Path | None = None,
 ) -> Path:
-    """Copy what was sent for the application of the offer at offer_url; returns the folder.
-    Only files applai check passed (applai.form.sent_check), byte for byte, are kept."""
+    """Copy what was sent for the application of the offer at offer_url; returns the folder."""
     application = application_of(session, user_id, offer_url)
     read = read_files(files, answers)
     checked = set(application.checked_files or [])

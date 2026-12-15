@@ -9,9 +9,10 @@ from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
+from test_sent_check import review_ok
 from text_pdf import text_pdf
 
-from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.cli import main
 from applai.database import open_database
@@ -100,9 +101,7 @@ def _keep(sources: dict[str, Path], url: str = OFFER_URL, *only: str) -> None:
     argv = ["--offer-url", url]
     for name in only or ("cv", "letter", "answers"):
         argv += [f"--{name}", str(sources[name])]
-    usage = Usage(model="claude-sonnet-5-5", duration_ms=90, input_tokens=300, output_tokens=40)
-    clean = AgentResult(output={"problems": []}, usage=usage)
-    main(["check", *argv], runner=AgentRunner(FakeBackend([clean])))
+    main(["check", *argv], runner=AgentRunner(FakeBackend([review_ok()])))
     main(["sent", *argv])
 
 

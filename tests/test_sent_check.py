@@ -25,7 +25,7 @@ ANSWERS = {"questions": [{"label": "Pourquoi nous ?", "answer": "J'ai prévu 120
            "notes": ["Salaire non demandé."]}  # fmt: skip
 
 
-def _ok(*problems: dict[str, str]) -> AgentResult:
+def review_ok(*problems: dict[str, str]) -> AgentResult:
     usage = Usage(model=REVIEW_MODEL, duration_ms=90, input_tokens=300, output_tokens=40)
     return AgentResult(output={"problems": list(problems)}, usage=usage)
 
@@ -51,8 +51,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
 
 @pytest.fixture
 def files(tmp_path: Path) -> dict[str, Path]:
-    folder = tmp_path / "outside"
-    folder.mkdir()
+    (folder := tmp_path / "outside").mkdir()
     made = {"cv": folder / CV, "letter": folder / "Lettre_de_motivation_Jeanne_Dupont.pdf",
             "answers": folder / "reponses.json"}  # fmt: skip
     made["cv"].write_bytes(text_pdf("Jeanne Dupont", TITLE, "Lyon"))
@@ -62,20 +61,18 @@ def files(tmp_path: Path) -> dict[str, Path]:
 
 
 def _run(command: str, files: dict[str, Path], backend: FakeBackend | None = None) -> None:
-    argv = [command, "--offer-url", OFFER_URL]
-    for name, path in files.items():
-        argv += [f"--{name}", str(path)]
+    argv = [command, "--offer-url", OFFER_URL, *(f"--{key}={file}" for key, file in files.items())]
     main(argv, runner=AgentRunner(backend) if backend else None)
 
 
 def test_the_review_agent_gets_the_files_against_the_offer_and_a_blocking_problem_exits_1(
     engine: Engine, files: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ):
-    clean = FakeBackend([_ok()])
+    clean = FakeBackend([review_ok()])
     _run("check", files, clean)
     problem = {"severity": "blocking", "field": "Lettre", "message": "La lettre parle d'un CDI."}
     with pytest.raises(SystemExit) as exit:
-        _run("check", files, FakeBackend([_ok(problem)]))
+        _run("check", files, FakeBackend([review_ok(problem)]))
 
     payload = json.loads(clean.specs[0].input)
     assert (clean.specs[0].name, clean.specs[0].model) == ("review", REVIEW_MODEL)
@@ -115,7 +112,7 @@ def test_code_blocks_a_wrong_title_line_or_file_name_with_no_model_problem(
         checked["letter"] = files["letter"].rename(files["letter"].with_name(names[1]))
 
     with pytest.raises(SystemExit) as exit:
-        _run("check", checked, FakeBackend([_ok()]))
+        _run("check", checked, FakeBackend([review_ok()]))
 
     assert exit.value.code == 1
     assert found in capsys.readouterr().out
@@ -126,7 +123,7 @@ def test_code_blocks_a_wrong_title_line_or_file_name_with_no_model_problem(
 def test_sent_keeps_the_files_checked_and_refuses_one_changed_since(
     tmp_path: Path, engine: Engine, files: dict[str, Path]
 ):
-    _run("check", files, FakeBackend([_ok()]))
+    _run("check", files, FakeBackend([review_ok()]))
     _run("sent", files)
     files["cv"].write_bytes(text_pdf("Jeanne Dupont", TITLE, "Paris"))
 
@@ -150,7 +147,7 @@ def test_a_review_agent_failure_records_no_hash_and_a_second_run_checks_again(
         assert session.scalars(select(AgentRun.outcome)).all() == ["timeout"]
     with pytest.raises(SystemExit, match="applai check"):
         _run("sent", files)
-    _run("check", files, FakeBackend([_ok()]))
+    _run("check", files, FakeBackend([review_ok()]))
     _run("sent", files)
 
 
@@ -161,7 +158,7 @@ def test_two_overlapping_checks_of_one_application_keep_both_sets_of_hashes(
     other["cv"].parent.mkdir()
     other["cv"].write_bytes(text_pdf("Jeanne Dupont", TITLE, "Paris"))
     hold = threading.Event()
-    backends = [FakeBackend([_ok()], hold), FakeBackend([_ok()], hold)]
+    backends = [FakeBackend([review_ok()], hold), FakeBackend([review_ok()], hold)]
 
     with ThreadPoolExecutor(2) as pool:
         runs = [pool.submit(_run, "check", checked, backend)
