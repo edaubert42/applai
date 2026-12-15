@@ -202,15 +202,17 @@ def read_new_offer(
             ):
                 if offer.source:
                     report(offer.source)
-                describe_offer(session, offer, data_dir, watch.http)
+                try:
+                    describe_offer(session, offer, data_dir, watch.http)
+                except PageError as error:
+                    if not offer_removed(str(error)):
+                        raise
+                    offer.detail_error = None
+                    set_aside(session, offer, CLOSED)  # stale: caught below
         except StaleStateError:
             return False  # rolled back as the session closes
         except PageError as error:  # recorded on the offer too: committed below
-            if offer_removed(str(error)):
-                offer.detail_error = None
-                set_aside(session, offer, CLOSED)
-            else:
-                errors.append(f"Offer {offer_id}: its page was not read: {error}.")
+            errors.append(f"Offer {offer_id}: its page was not read: {error}.")
         except Exception as error:
             session.rollback()
             errors.append(f"Offer {offer_id} was not screened nor read: {_plain(error)}.")
