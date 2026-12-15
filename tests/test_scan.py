@@ -347,6 +347,26 @@ def test_each_steps_error_is_recorded_and_returned_and_the_other_offers_go_on(
     assert states == {broken: "new", kept: "triaged"}
 
 
+def test_a_new_offer_whose_page_the_site_took_down_is_set_aside_as_closed_without_error(
+    data_dir: Path, network: Network, app: FastAPI
+):
+    network.pages[f"{SITE}/gone"] = (410, "gone")
+    absent, gone = _seed(data_dir, _offer("absent"), _offer("gone"))  # absent: HTTP 404
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert not any(error.startswith("Offer ") for error in errors)
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        offers = [session.get_one(Offer, offer_id) for offer_id in (absent, gone)]
+        assert [(o.state, o.screened_rule, o.detail_error) for o in offers] == [
+            ("screened_out", "closed", None)
+        ] * 2
+    engine.dispose()
+
+
 def test_a_triage_error_is_recorded_and_the_other_offers_go_on(
     data_dir: Path, network: Network, app: FastAPI
 ):
