@@ -313,6 +313,31 @@ def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
     assert _offers(data_dir) == []
 
 
+def test_an_empty_saved_list_is_no_error(data_dir: Path, app: FastAPI):
+    _seed(data_dir, _done())
+    saved = f"{MATCHES}/saved?published_since=last_3d&page=1"
+    empty = ('<html><body><div data-testid="saved-job-list-empty-state">'
+             "Vous n'avez pas encore enregistré de job.</div></body></html>")  # fmt: skip
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        answer = _sent(client, 3, empty, saved)
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+    assert answer == {"new_offers": 0, "next_page": None}
+    assert errors == []
+
+
+def test_the_second_page_of_the_seen_matches_is_read(data_dir: Path, app: FastAPI):
+    _seed(data_dir, _done())
+    seen = f"{MATCHES}/seen?published_since=last_3d&page="
+    page = _page(1).replace('"job-list-pagination', '"seen-job-list-pagination')
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        answer = _sent(client, 2, page, seen + "1")
+
+    assert answer == {"new_offers": 10, "next_page": seen + "2"}
+
+
 def test_the_extension_reads_nothing_with_the_watch_off(data_dir: Path):
     _seed(data_dir, _done())
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=None, clock=lambda: NOON)
