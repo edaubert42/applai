@@ -281,15 +281,6 @@ def code_problems(
     ]
 
 
-def profile_input(profile: Profile) -> dict[str, Any]:
-    """What Review knows of the candidate: identity, targets, the facts it may cite (ADR 0008)."""
-    return {
-        "identity": profile.identity.model_dump(),
-        "targets": profile.targets.model_dump(mode="json", exclude_none=True),
-        "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
-    }
-
-
 def review_form(
     runner: AgentRunner,
     database: Engine,
@@ -326,7 +317,11 @@ def review_form(
         payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
-            "profile": profile_input(profile),
+            "profile": {
+                "identity": profile.identity.model_dump(),
+                "targets": profile.targets.model_dump(mode="json", exclude_none=True),
+                "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
+            },
             "checked_answers": answers,
             "filled_fields": [f.model_dump(exclude={"drafted"}) for f in fields],
         }  # fmt: skip

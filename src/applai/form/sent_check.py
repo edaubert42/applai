@@ -23,6 +23,7 @@ from applai.form import sent as kept
 from applai.form.filling import LETTER_PREFIX, Slot, cv_name, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.models import Offer
+from applai.offers.triage import prompt_facts
 from applai.profile import Identity, Profile
 from applai.text import fold
 from applai.texts.cv import HEADLINE_SUFFIXES, Lang, offer_contract_type
@@ -45,7 +46,9 @@ def check(
         payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
-            "profile": review.profile_input(profile),
+            "profile": {"identity": profile.identity.model_dump(),  # as review_form gives them
+                        "targets": profile.targets.model_dump(mode="json", exclude_none=True),
+                        "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]},
         }  # fmt: skip
     attached: dict[str, Any] = {}
     for slot in files:

@@ -134,11 +134,10 @@ def main(
                 _retriage(client, runner or AgentRunner(ClaudeCLI()))
             return
         if arguments.command == "check":
-            _check(runner or AgentRunner(ClaudeCLI()), arguments.offer_url,
-                   _files(arguments.cv, arguments.letter), arguments.answers)  # fmt: skip
+            _check(runner or AgentRunner(ClaudeCLI()), arguments)
             return
         if arguments.command == "sent":
-            _sent(arguments.offer_url, _files(arguments.cv, arguments.letter), arguments.answers)
+            _sent(arguments.offer_url, arguments.cv, arguments.letter, arguments.answers)
             return
         if arguments.command == "demo" and arguments.demo_command is None:
             _demo()
@@ -155,17 +154,14 @@ def main(
         raise SystemExit(str(error)) from None
 
 
-def _files(cv: Path, letter: Path | None) -> dict[Slot, Path]:
-    return {"cv": cv, "cover_letter": letter} if letter else {"cv": cv}
-
-
-def _check(
-    runner: AgentRunner, offer_url: str, files: dict[Slot, Path], answers: Path | None
-) -> None:
-    profile = load_profile()
-    engine = open_database()
+def _check(runner: AgentRunner, arguments: argparse.Namespace) -> None:
+    files: dict[Slot, Path] = {"cv": arguments.cv}
+    if arguments.letter:
+        files["cover_letter"] = arguments.letter
+    profile, engine = load_profile(), open_database()
     try:
-        problems = check(runner, engine, LOCAL_USER_ID, profile, offer_url, files, answers)
+        problems = check(runner, engine, LOCAL_USER_ID, profile, arguments.offer_url, files,
+                         arguments.answers)  # fmt: skip
     finally:
         engine.dispose()
     for problem in problems:
@@ -175,7 +171,10 @@ def _check(
     print("OK: applai sent keeps these files.")
 
 
-def _sent(offer_url: str, files: dict[Slot, Path], answers: Path | None) -> None:
+def _sent(offer_url: str, cv: Path, letter: Path | None, answers: Path | None) -> None:
+    files: dict[Slot, Path] = {"cv": cv}
+    if letter:
+        files["cover_letter"] = letter
     engine = open_database()
     try:
         with Session(engine) as session:
