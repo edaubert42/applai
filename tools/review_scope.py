@@ -29,23 +29,17 @@ def scope(previous: str, head: str) -> str:
 
 def previous(run: Run, branch: str, run_id: int) -> str:
     """The head of the latest successful reviewer run on the branch but this one, else ''."""
-    fields = ("--event", "pull_request", "--limit", "20", "--json", "databaseId,headSha,conclusion")
-    listed = run(
-        ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch", branch, *fields],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    runs = json.loads(listed.stdout)
-    return next(
-        (r["headSha"] for r in runs if r["databaseId"] != run_id and r["conclusion"] == "success"),
-        "",
-    )
+    args = ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch", branch, "--event",
+            "pull_request", "--limit", "20", "--json", "databaseId,headSha,conclusion"]  # fmt: skip
+    runs = json.loads(run(args, capture_output=True, text=True, check=True).stdout)
+    ok = [r["headSha"] for r in runs if r["databaseId"] != run_id and r["conclusion"] == "success"]
+    return ok[0] if ok else ""
 
 
 def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     branch, run_id, head = argv if argv is not None else sys.argv[1:]
     reviewed = previous(run, branch, int(run_id))
-    print(f"previous={reviewed}")
-    print(f"mode={scope(reviewed, head)}")
+    print(f"previous={reviewed}\nmode={scope(reviewed, head)}")
     return 0
 
 

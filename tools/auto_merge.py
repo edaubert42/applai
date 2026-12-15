@@ -1,15 +1,14 @@
 """Merge a PR whose latest reviewer verdict is ready to merge on its head (ADR 0010, 0015).
 
-Run by .github/workflows/agent-merge.yml each time a check of a PR completes (the reviewer's
-among them), on the open PR of this repository on that branch; or on a PR the owner names. Each
-run checks once: the last check to finish merges the PR (#835). Unless AUTO_MERGE is `on`,
-MERGE_TOKEN is set and `refusal` finds nothing, it writes why to the job summary only.
-It merges only when every check is green and the latest verdict is `ready to merge`, posted by a
-reviewer run on the head it merges; else it says why in the job summary only. `--match-head-commit`
-refuses a push that lands meanwhile. Only the merge uses MERGE_TOKEN, the owner's token: it passes
-the ruleset's code owner review, and as a merge by a person it starts agent-unblock and
-agent-learner like the owner's own merges. A failing merge posts one PR comment; the next run
-tries again. A PR another run merged first is `not open`.
+Run by .github/workflows/agent-merge.yml on each completed check of a PR (#835). Unless AUTO_MERGE
+is `on`, MERGE_TOKEN is set and `refusal` finds nothing, it writes why to the job summary only.
+Each run checks once, so the last check to finish merges: it waits for none, and
+merges only when all are green and the latest verdict is `ready to merge`, posted by a reviewer
+run on the head it merges. `--match-head-commit` refuses a push that lands meanwhile. Only the
+merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner review, and as a
+merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
+Blocked, it says why in the job summary only; a failing merge posts one PR comment.
+A PR merged by another run is `not open`.
 
 Usage: python3 tools/auto_merge.py PR | --branch BRANCH
 """
