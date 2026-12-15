@@ -970,9 +970,19 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
         "Why us? No fewer than 100 words",
         "Pourquoi nous ? Pas moins de 100 mots",
     ],
-    ids=["minimum-before", "au-moins", "min-after", "min-then-a-max-over-it", "min-dot",
-         "minimum-colon", "minimum-in-brackets", "a-minimum-of", "or-more", "no-fewer-than",
-         "pas-moins-de"],
+    ids=[
+        "minimum-before",
+        "au-moins",
+        "min-after",
+        "min-then-a-max-over-it",
+        "min-dot",
+        "minimum-colon",
+        "minimum-in-brackets",
+        "a-minimum-of",
+        "or-more",
+        "no-fewer-than",
+        "pas-moins-de",
+    ],
 )
 def test_a_minimum_in_words_in_the_label_is_no_limit(engine: Engine, profile: Profile, label: str):
     application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])
