@@ -33,7 +33,12 @@ def _ago(delta: timedelta, at: datetime = NOW) -> str:
 def _pr(number: int, head: str = HEAD, branch: str = "", **fields: Any) -> dict[str, Any]:
     """One PR as `gh pr list --json` prints it, opened a day ago."""
     pr = {"number": number, "headRefName": branch or f"agent/issue-{number}-watch"}
-    pr |= {"headRefOid": head, "isCrossRepository": False, "isDraft": False}
+    pr |= {
+        "headRefOid": head,
+        "isCrossRepository": False,
+        "isDraft": False,
+        "mergeable": "MERGEABLE",
+    }
     return pr | {"createdAt": _ago(timedelta(days=1))} | fields
 
 
@@ -102,6 +107,10 @@ class FakeGitHub:
                 self.started.append(("fixer", int(arg.removeprefix("run="))))
             case ["gh", "workflow", "run", "agent-fixer.yml", "-f", arg] if arg.startswith("pr="):
                 self.started.append(("fixer-review", int(arg.removeprefix("pr="))))
+            case ["gh", "workflow", "run", "agent-fixer.yml", "-f", arg] if arg.startswith(
+                "conflict="
+            ):
+                self.started.append(("fixer-conflict", int(arg.removeprefix("conflict="))))
             case ["gh", "api", "--method", "POST", path, "-f", body]:
                 number, text = int(path.split("/")[4]), body.removeprefix("body=")
                 comment = {"user": {"login": BOT}, "body": text, "created_at": self.now.isoformat()}
@@ -223,6 +232,7 @@ def test_a_refused_fixer_waits_for_a_new_red_run():
 
 def test_a_pr_from_a_fork_a_draft_or_another_branch_is_never_selected():
     prs = [_pr(7, isCrossRepository=True), _pr(8, isDraft=True), _pr(9, branch="watch-careers")]
+    prs = [pr | {"mergeable": "CONFLICTING"} for pr in prs]
     runs = {n: [_run(500 + n, "Agent reviewer"), _run(600 + n, "CI")] for n in (7, 8, 9)}
     github = FakeGitHub(prs, runs=runs, pushed=timedelta(hours=3))
     assert main(["sweep"], run=github) == 0
@@ -338,6 +348,74 @@ def test_pr_restart_pending_reports_whether_a_pr_agent_is_due(capsys: pytest.Cap
     broken = FakeGitHub([_pr(7)], {7: [_changes(HOUR_1_01)]}, {7: []})
     broken.fail = "pr list"
     assert main(["pending"], run=broken) == 1
+
+
+CONFLICT = "fixer (conflict)"
+
+
+def test_an_agent_pr_in_conflict_with_main_starts_the_fixer_at_once():
+    """#834: main moved under the PR, so no CI, no reviewer, no fixer ran until the owner saw it."""
+    comments = {n: [_changes(timedelta(hours=2))] for n in (7, 8, 9)}
+    prs = [_pr(7, mergeable="CONFLICTING"), _pr(8, mergeable="UNKNOWN"), _pr(9)]
+    runs = {n: [_run(600 + n, "CI")] for n in (7, 8, 9)}
+    github = FakeGitHub(prs, comments, runs, pushed=timedelta(minutes=5))
+    assert _sweep(github) == 0
+    # The conflict comes first, with no wait; UNKNOWN and MERGEABLE go on as before.
+    assert github.started == [("fixer-conflict", 7), ("fixer", 608), ("fixer", 609)]
+    assert github.posted[0] == (7, _again(CONFLICT, 1))
+    # Started again 1 hour after the last conflict restart, not before.
+    assert _sweep(github, NOW + MINUTES_59) == 0
+    assert [s for s in github.started if s[0] == "fixer-conflict"] == [("fixer-conflict", 7)]
+    assert _sweep(github, NOW + HOUR_1_01) == 0
+    assert github.started.count(("fixer-conflict", 7)) == 2
+    assert (7, _again(CONFLICT, 2)) in github.posted
+
+
+def test_a_fourth_conflict_restart_the_same_day_is_refused_once_and_resumes_the_next_day():
+    github = FakeGitHub([_pr(7, mergeable="CONFLICTING")], {7: _restarted(CONFLICT)})
+    assert _sweep(github) == 0
+    assert github.started == []
+    [(_, refused)] = github.posted
+    assert refused.startswith(f"Sweep: {CONFLICT} not started again") and "owner" in refused
+    assert _sweep(github, NOW + HOUR_1_01) == 0
+    assert (github.started, len(github.posted)) == ([], 1)
+    assert _sweep(github, TOMORROW) == 0
+    assert github.started == [("fixer-conflict", 7)]
+    assert github.posted[-1] == (7, _again(CONFLICT, 1))
+
+
+def test_a_failed_conflict_dispatch_posts_nothing_and_the_next_sweep_tries_again(
+    capsys: pytest.CaptureFixture[str],
+):
+    github = FakeGitHub([_pr(7, mergeable="CONFLICTING")])
+    github.fail = "conflict="
+    assert _sweep(github) == 1
+    assert (github.started, github.posted) == ([], [])
+    assert "#7: gh failed" in capsys.readouterr().out
+    github.fail = ""
+    assert _sweep(github) == 0
+    assert github.started == [("fixer-conflict", 7)]
+
+
+def test_pending_is_true_for_an_agent_pr_in_conflict(capsys: pytest.CaptureFixture[str]):
+    github = FakeGitHub([_pr(7, mergeable="CONFLICTING")], {7: [_verdict(MINUTES_59)]})
+    assert pending(github, NOW) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+
+def test_the_fixer_merges_main_on_a_sweep_s_conflict_dispatch_only_on_agent_branches():
+    fixer = yaml.safe_load((WORKFLOWS / "agent-fixer.yml").read_text())
+    assert "conflict" in fixer[True]["workflow_dispatch"]["inputs"]
+    job = fixer["jobs"]["on-conflict"]
+    assert "github.event_name == 'workflow_dispatch'" in job["if"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert "inputs.conflict != ''" in job["if"]
+    target = job["steps"][0]["run"]
+    assert all(word in target for word in ("isCrossRepository", "agent/*", "CONFLICTING"))
+    agent = next(s for s in job["steps"] if "claude-code-action" in s.get("uses", ""))
+    assert "github-actions[bot]" in agent["with"]["allowed_bots"]
+    assert "git merge origin/main" in agent["with"]["prompt"]
+    assert "--force" not in agent["with"]["claude_args"]
 
 
 def test_fixer_and_reviewer_workflows_accept_sweep_restarts():
