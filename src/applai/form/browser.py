@@ -449,7 +449,8 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     page = wttj.read_matches(body.html)
     with Session(state.engine) as session, session.begin():
         added = wttj.add_matches(session, page.matches, utc(state.clock()))
-    why = [] if page.matches else [wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD]
+    missing = wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD
+    why = [] if page.matches or page.empty else [missing]
     _matches_answered(request, why)
     later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
     more = page.has_next and body.page < wttj.MAX_PAGES

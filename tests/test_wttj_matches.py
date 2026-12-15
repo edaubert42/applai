@@ -138,7 +138,7 @@ def test_pages_1_and_2_make_20_new_offers_then_none_read_again(data_dir: Path, a
         first, second = _sent(client, 1, _page(1)), _sent(client, 2, _page(2))
         again = [_sent(client, 1, _page(1)), _sent(client, 2, _page(2))]
 
-    assert first == {"new_offers": 10, "next_page": f"{MATCHES}?page=2"}
+    assert first == {"new_offers": 10, "next_page": f"{MATCHES}?published_since=last_3d&page=2"}
     assert second == {"new_offers": 10, "next_page": None}  # its next button is disabled
     assert [answer["new_offers"] for answer in again] == [0, 0]
     offers = _offers(data_dir)
@@ -187,11 +187,11 @@ def test_a_page_without_card_records_why_and_the_next_scan_reads_again(
         network.release.set()
         app.state.scanner.wait()
 
-    assert asked == {"url": f"{MATCHES}?page=1"}
+    assert asked == {"url": f"{MATCHES}?published_since=last_3d&page=1"}
     assert answer == {"new_offers": 0, "next_page": None}
     assert code in errors  # kept when the scan ended
     assert asked_again == after == {"url": None}  # a page answered waits for the next scan
-    assert next_scan == {"url": f"{MATCHES}?page=1"}
+    assert next_scan == {"url": f"{MATCHES}?published_since=last_3d&page=1"}
     assert [offer.url for offer in _offers(data_dir)] == [HELD]
 
 
@@ -244,8 +244,26 @@ def test_a_scan_that_ended_before_the_extension_asked_has_its_matches_read_once(
         _sent(client, 1, _page(1))
         asked_again = client.get("/api/browser/wttj-matches", headers=EXTENSION).json()
 
-    assert asked == {"url": f"{MATCHES}?page=1"}
+    assert asked == {"url": f"{MATCHES}?published_since=last_3d&page=1"}
     assert asked_again == {"url": None}
+
+
+def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
+    data_dir: Path, app: FastAPI
+):
+    _seed(data_dir, _done())
+    empty = ('<html><body><div data-testid="job-list-empty-state">'
+             "Aucun job ne correspond pour le moment.</div></body></html>")  # fmt: skip
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        answer = _sent(client, 1, empty)
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+        asked_again = client.get("/api/browser/wttj-matches", headers=EXTENSION).json()
+
+    assert answer == {"new_offers": 0, "next_page": None}
+    assert errors == []
+    assert asked_again == {"url": None}  # answered: the next scan reads it again
+    assert _offers(data_dir) == []
 
 
 def test_the_extension_reads_nothing_with_the_watch_off(data_dir: Path):
