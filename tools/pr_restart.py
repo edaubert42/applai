@@ -7,6 +7,9 @@ The hourly sweep reads each open PR from an `agent/*` branch of this repository 
             (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
             with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
+  conflict  GitHub marks the PR `CONFLICTING` with main: no CI and no reviewer can run on it, so
+            the sweep dispatches agent-fixer.yml with `conflict=<n>` at once, before any other
+            restart, then 1 hour after its last one (#836).
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
             with no `Verdict:` since, a head already reviewed excepted. The sweep reruns the
             reviewer's latest run on the head.
@@ -47,6 +50,9 @@ CHECKS = ("CI", "Frontend", "Screenshots")  # the workflows agent-fixer.yml repa
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
 REFUSED = "Sweep: {} not started again"
+CONFLICT = "fixer (conflict)"
+AGENTS = ("fixer", "reviewer", CONFLICT)
+FIELDS = "number,headRefName,headRefOid,isCrossRepository,isDraft,createdAt,mergeable"
 
 
 def _login(item: Item) -> str:
@@ -89,6 +95,19 @@ def _due(thread: list[Item], agent: str, since: datetime, now: datetime) -> bool
     return now - max([since, *restarts]) > WAIT
 
 
+def _conflict_due(thread: list[Item], now: datetime) -> bool:
+    """True unless the conflict fixer started in the last hour or was refused today (UTC)."""
+    for c in thread:
+        if _login(c) != BOT:
+            continue
+        if _body(c).startswith(STARTED.format(CONFLICT)) and now - _time(c) <= WAIT:
+            return False
+        today = _time(c).astimezone(UTC).date() == now.date()
+        if _body(c).startswith(REFUSED.format(CONFLICT)) and today:
+            return False
+    return True
+
+
 def _unreviewed(
     run: Run, runs: list[Item], thread: list[Item], head: str, pushed: datetime
 ) -> bool:
@@ -127,6 +146,11 @@ def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
 
 def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str, list[str]] | None:
     """The agent to start again on the PR and the call that starts it, else None."""
+    if pr.get("mergeable") == "CONFLICTING":
+        if not _conflict_due(thread, now):
+            return None  # nothing else runs on a PR GitHub cannot merge
+        dispatch = f"conflict={pr['number']}"
+        return CONFLICT, ["gh", "workflow", "run", "agent-fixer.yml", "-f", dispatch]
     branch, head = str(pr["headRefName"]), str(pr["headRefOid"])
     query = f"branch={quote(branch, safe='')}&event=pull_request&per_page=100"
     path = f"repos/{{owner}}/{{repo}}/actions/runs?{query}"
@@ -163,7 +187,7 @@ def _comment(thread: list[Item], agent: str, now: datetime) -> str:
         c
         for c in thread
         if _login(c) == BOT
-        and _body(c).startswith(tuple(STARTED.format(a) for a in ("fixer", "reviewer")))
+        and _body(c).startswith(tuple(STARTED.format(a) for a in AGENTS))
         and _time(c).astimezone(UTC).date() == now.date()
     ]
     if len(today) >= RESTARTS:
@@ -176,9 +200,8 @@ def _comment(thread: list[Item], agent: str, now: datetime) -> str:
 
 def pending(run: Run, now: datetime) -> int:
     """Print `true` when any open agent PR needs a fixer or reviewer restarted, else `false`."""
-    fields = "number,headRefName,headRefOid,isCrossRepository,isDraft,createdAt"
     try:
-        listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", fields, "--limit", "100")
+        listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", FIELDS, "--limit", "100")
     except subprocess.CalledProcessError as error:
         print(f"PRs: gh failed ({error.returncode}); the next run tries again", file=sys.stderr)
         return 1
@@ -204,9 +227,8 @@ def pending(run: Run, now: datetime) -> int:
 
 def sweep(run: Run, now: datetime) -> int:
     """Start the fixer or the reviewer again on each PR that needs it; 1 when a call failed."""
-    fields = "number,headRefName,headRefOid,isCrossRepository,isDraft,createdAt"
     try:
-        listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", fields, "--limit", "100")
+        listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", FIELDS, "--limit", "100")
     except subprocess.CalledProcessError as error:
         print(f"PRs: gh failed ({error.returncode}); the next run tries again")
         return 1
