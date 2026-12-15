@@ -296,7 +296,7 @@ def test_a_fixer_restart_that_fails_says_so_and_leaves_no_sweep_comment(
     github.fail = fail
     assert _sweep(github) == 1
     assert ([run for _, run in github.started], github.posted) == (started, [])
-    assert "#7: gh failed" in capsys.readouterr().out
+    assert "#7: gh failed (1): HTTP 502" in capsys.readouterr().out  # GitHub's own reason
 
 
 def test_unanswered_changes_needed_over_an_hour_old_starts_the_fixer():
@@ -430,6 +430,10 @@ def test_fixer_and_reviewer_workflows_accept_sweep_restarts():
         assert "github.ref == 'refs/heads/main'" in job["if"]
         agent = next(s for s in job["steps"] if "claude-code-action" in s.get("uses", ""))
         assert "github-actions[bot]" in agent["with"]["allowed_bots"]
+
+    # The `Sweep:` comment goes on a PR: GitHub refuses it with `pull-requests: read`.
+    sweep_job = yaml.safe_load((WORKFLOWS / "agent-sweep.yml").read_text())["jobs"]["sweep"]
+    assert sweep_job["permissions"]["pull-requests"] == "write"
 
     reviewer = yaml.safe_load((WORKFLOWS / "agent-reviewer.yml").read_text())
     review_agent = next(

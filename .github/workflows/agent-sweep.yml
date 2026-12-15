@@ -70,7 +70,7 @@ jobs:
       actions: write # gh workflow run / gh run rerun, to start stopped agents again
       contents: read
       issues: write # `Default answers:` and `Sweep:` comments
-      pull-requests: read # gh pr list for tools/pr_restart.py
+      pull-requests: write # gh pr list, and `Sweep:` comments on PRs (tools/pr_restart.py)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

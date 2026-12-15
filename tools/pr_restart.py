@@ -254,9 +254,9 @@ def sweep(run: Run, now: datetime) -> int:
             path = f"repos/{{owner}}/{{repo}}/issues/{number}/comments"
             _gh(run, "gh", "api", "--method", "POST", path, "-f", f"body={body}")
         except subprocess.CalledProcessError as error:
-            print(
-                f"#{number}: {error.cmd[0]} failed ({error.returncode}); the next run tries again"
-            )
+            reason = (error.stderr or "").strip().splitlines()[-1:]  # GitHub's own reason
+            print(f"#{number}: {error.cmd[0]} failed ({error.returncode}): {''.join(reason)}; "
+                  "the next run tries again")  # fmt: skip
             failed = 1
     return failed
 
