@@ -414,7 +414,8 @@ def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
     scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
                           .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
     if scan is not None and errors:
-        scan.errors = [*scan.errors, *errors]  # the scan's end keeps them (applai.watch.scan)
+        # Once each: the scan may have written it too. Its end keeps them (applai.watch.scan).
+        scan.errors = list(dict.fromkeys([*scan.errors, *errors]))
     return scan and scan.id
 
 

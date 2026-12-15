@@ -475,7 +475,8 @@ class Scanner:
                 scan = session.get_one(Scan, scan_id)
                 scan.finished_at = _utc(self._clock())
                 scan.new_offers = found.new_offers  # and the errors written meanwhile stay
-                scan.errors = [*scan.errors, *found.errors]  # (applai.form.browser)
+                # The extension's readers may have written the same line: kept once.
+                scan.errors = list(dict.fromkeys([*scan.errors, *found.errors]))
                 session.commit()
         finally:
             self._linkedin = None
