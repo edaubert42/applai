@@ -5,14 +5,15 @@ company in an inactive tab of the candidate's Chrome (applai.form.browser). A ra
 company, not to an offer: kept once per company, two names being the same company when
 applai.watch.notion.company_names says so, and read again after REREAD_AFTER. A page that is not the
 results (a captcha, an error page) stores nothing and the company is asked again after
-RETRY_AFTER; the page's own markup is read by data-test only.
+RETRY_AFTER; the page's own markup is read by data-test only. The card that gives the rating also
+gives its square logo, kept for a company with none yet (applai.form.browser).
 """
 
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import unquote, urlencode, urljoin, urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ from applai.watch.alerts import VOID_TAGS
 from applai.watch.notion import company_names
 
 SITE = "https://www.glassdoor.fr"
+MEDIA = "media.glassdoor.com"  # the host of the cards' logos, which answers only Chrome
 MAX_PER_SCAN = 20
 REREAD_AFTER = timedelta(days=30)
 RETRY_AFTER = timedelta(days=1)
@@ -39,6 +41,16 @@ class Employer:
     name: str = ""
     url: str = ""
     rating: float | None = None
+    logo: str = ""  # its card's first image on MEDIA, the square logo
+
+
+def _media(src: str) -> str:
+    """src, an image's, when it is on Glassdoor's MEDIA: the only images the extension fetches."""
+    try:
+        url = urljoin(SITE, src)
+        return url if urlsplit(url).netloc == MEDIA and url.startswith("https://") else ""
+    except ValueError:  # a broken host
+        return ""
 
 
 @dataclass
@@ -65,6 +77,9 @@ class _Reader(HTMLParser):
             self._links.append(attributes.get("href", ""))
         marker = attributes.get("data-test")
         self.search.readable |= marker in {"companies-module", "company-card"}
+        if tag == "img" and self._depth:
+            employer = self.search.employers[-1]
+            employer.logo = employer.logo or _media(attributes.get("src", ""))
         if tag in VOID_TAGS or not (self._depth or marker == "company-card"):
             return
         if not self._depth:
@@ -152,12 +167,13 @@ def next_company(
 
 def record(
     session: Session, user_id: int, company: str, search: Search | None, now: datetime
-) -> None:
+) -> str | None:
     """Keep what the search for company gave, or (search none) that its page was unreadable.
 
     The first employer whose name is the company's gives the rating, else the longest whose name
     is the company's first words; none gives no rating. An
-    unreadable page leaves a rating already kept. Does not commit.
+    unreadable page leaves a rating already kept. Answers that employer's logo, if its card
+    shows one. Does not commit.
     """
     names = company_names(company)
     rows = session.scalars(select(CompanyRating).where(CompanyRating.user_id == user_id)).all()
@@ -170,7 +186,7 @@ def record(
     row.read_at = now
     if search is None:
         row.due_at = now + RETRY_AFTER
-        return
+        return None
     found = next((e for e in search.employers if company_names(e.name) & names), None)
     # Glassdoor names a company short: « Acme » for « Acme Robotics Systems ».
     short = [e for e in search.employers if any(_leads(n, names) for n in company_names(e.name))]
@@ -178,6 +194,7 @@ def record(
     row.rating = found.rating if found else None
     row.url = found.url if found and found.rating is not None else None
     row.due_at = now + REREAD_AFTER
+    return (found.logo if found else "") or None
 
 
 def _leads(name: str, names: set[str]) -> bool:

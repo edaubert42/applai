@@ -63,7 +63,9 @@ last scan. The extension reads them again at the next scan.
 Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
 to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
 the next; a page that is not the results is recorded on the last scan, and the scan reads no
-more.
+more. For a company with no file in logos/, the answer also names the logo of the card that gave
+the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
+to /glassdoor/logo, which keeps them unless the company has a logo by then.
 
 Offers posted only on an ATS (applai.watch.ats_search): while a scan runs, GET /ats-search gives
 the next Google site: search to read, POST /ats-search takes its results page's HTML (none: the
@@ -76,6 +78,8 @@ post within CONNECTED_FOR the answer is unknown, not closed. An agent's tab is i
 it shows open while its lock stands, closed once the extension reports the lock failed.
 """
 
+import base64
+import binascii
 import json
 import re
 from collections.abc import Callable, Mapping
@@ -116,9 +120,13 @@ from applai.texts.capture import (
 )
 from applai.watch import ats_search, details, glassdoor, notion, wttj
 from applai.watch.details import (
+    LOGOS_DIR,
+    MAX_LOGO_BYTES,
     MAX_PAGE_FAILURES,
     PageError,
+    cached_logo,
     describe_offer,
+    keep_logo,
     on_jobteaser,
     on_linkedin,
     read_by_extension,
@@ -492,6 +500,21 @@ class GlassdoorSent(BaseModel):
     html: str | None = None  # none: the tab did not load
 
 
+class GlassdoorLogo(BaseModel):
+    company: str  # the company just read, which has no logo yet
+    url: str  # its card's logo, on glassdoor.MEDIA
+
+
+class GlassdoorRead(GlassdoorToRead):
+    logo: GlassdoorLogo | None  # the image the extension fetches and posts to /glassdoor/logo
+
+
+class GlassdoorLogoSent(BaseModel):
+    company: str = Field(min_length=1, max_length=200)
+    type: str = Field(max_length=100)  # the image's Content-Type
+    data: str = Field(max_length=4 * -(-MAX_LOGO_BYTES // 3))  # its bytes, in base64
+
+
 def _glassdoor_next(request: Request) -> GlassdoorToRead:
     """The next company to read, while a scan runs: none once the scan found a page it could
     not read, or read as many as it may (applai.watch.glassdoor)."""
@@ -524,18 +547,34 @@ def glassdoor_asked(request: Request) -> GlassdoorToRead:
 
 
 @router.post("/glassdoor")
-def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorToRead:
+def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
     """Keep the rating of a company's search page, or that the page was unreadable: recorded on
-    the last scan, whose other companies then wait. Answers the next company to read."""
+    the last scan, whose other companies then wait. Answers the next company to read, and the
+    logo of the card that gave the rating when the company has none in logos/ yet."""
     state = request.app.state
     page = glassdoor.read_search(body.html) if body.html is not None else None
     readable = page is not None and page.readable
     with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        glassdoor.record(session, LOCAL_USER_ID, body.company, page if readable else None,
-                         utc(state.clock()))  # fmt: skip
+        found = glassdoor.record(session, LOCAL_USER_ID, body.company,
+                                 page if readable else None, utc(state.clock()))  # fmt: skip
         if not readable:
             _last_scan_errors(session, [glassdoor.UNREADABLE])
-    return _glassdoor_next(request)
+    wanted = found and not cached_logo(body.company, state.data_dir / LOGOS_DIR)
+    logo = GlassdoorLogo(company=body.company, url=found) if wanted else None
+    return GlassdoorRead(**_glassdoor_next(request).model_dump(), logo=logo)
+
+
+@router.post("/glassdoor/logo", status_code=204)
+def glassdoor_logo(body: GlassdoorLogoSent, request: Request) -> None:
+    """Keep the logo the extension fetched from Glassdoor for a company that has none; one
+    already kept stays. An image that is not one, or too big, keeps nothing: 422."""
+    try:
+        content = base64.b64decode(body.data, validate=True)
+    except binascii.Error:
+        raise HTTPException(422, "not base64") from None
+    logos = request.app.state.data_dir / LOGOS_DIR
+    if not keep_logo(body.company, body.type.lower(), content, logos):
+        raise HTTPException(422, "not a logo")
 
 
 class AtsSearchToRead(BaseModel):

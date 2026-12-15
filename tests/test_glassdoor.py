@@ -1,6 +1,7 @@
 """A company's Glassdoor rating, read by the extension during a scan and shown on the cards: the
 real app, the real database; only the pages Glassdoor would serve are fixtures."""
 
+import base64
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -58,6 +59,10 @@ TODAY_PAGE = (
     "<div><div><span>Acme Robotics</span><span>3,9<span>★</span></span></div>"
     "<div>Informatique</div></div></a></div></div></body></html>"
 )
+MEDIA = "https://media.glassdoor.com/sqls/100/acme-robotics-squarelogo-1700000000000.png"
+LOGO_PAGE = TODAY_PAGE.replace('src="/logo.png"', f'src="{MEDIA}"')
+PNG = b"\x89PNG\r\n\x1a\nAcme Robotics"
+TODAY_PROFILE = "https://www.glassdoor.fr/Présentation/Travailler-chez-Acme-Robotics-EI_IE100.11,25.htm"
 
 
 class Network:
@@ -307,7 +312,7 @@ def test_a_page_that_is_not_the_results_is_recorded_stops_the_scan_and_is_asked_
 
     answer = _read(running, asked["company"], html)
 
-    assert answer == {"company": None, "url": None}  # the rest of the scan reads nothing
+    assert answer == {"company": None, "url": None, "logo": None}  # the scan reads nothing more
     assert _ask(running) == {"company": None, "url": None}
     [row] = _rows(data_dir)
     assert (row.rating, row.url, row.company) == (None, None, asked["company"])
@@ -328,7 +333,7 @@ def test_a_tab_that_did_not_load_is_recorded_like_an_unreadable_page(
     failed = running.post("/api/browser/glassdoor", json={"company": asked["company"]},
                           headers=EXTENSION)  # fmt: skip
 
-    assert failed.json() == {"company": None, "url": None}
+    assert failed.json() == {"company": None, "url": None, "logo": None}
     assert "glassdoor_unreadable" in _scan_errors(running)
     [row] = _rows(data_dir)
     assert (row.rating, row.company) == (None, asked["company"])
@@ -383,3 +388,110 @@ def test_nothing_is_asked_while_no_scan_runs(app: FastAPI, data_dir: Path):
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert _ask(client) == {"company": None, "url": None}
+
+
+def _logo(client: TestClient, company: str, content: bytes = PNG, kind: str = "image/png") -> int:
+    """Post the bytes of a logo applAI named, as the extension fetched them; the status."""
+    data = base64.b64encode(content).decode()
+    answer = client.post("/api/browser/glassdoor/logo", headers=EXTENSION,
+                         json={"company": company, "type": kind, "data": data})  # fmt: skip
+    return answer.status_code
+
+
+def _logos(client: TestClient) -> dict[str, str | None]:
+    return {card["company"]: card["logo"] for card in client.get(
+        "/api/review", params={"view": "to_review"}).json()}  # fmt: skip
+
+
+def test_a_company_with_no_logo_gets_its_matching_cards_logo_and_its_offers_show_it(
+    running: TestClient, data_dir: Path
+):
+    _offer(data_dir, "Acme Robotics", "robots-1")
+
+    answer = _read(running, _ask(running)["company"], LOGO_PAGE)
+
+    assert answer["logo"] == {"company": "Acme Robotics", "url": MEDIA}
+    assert _logo(running, "Acme Robotics") == 204
+    assert (data_dir / "logos" / "acme-robotics.png").read_bytes() == PNG
+    assert _logos(running) == {"Acme Robotics": "acme-robotics.png"}
+
+
+def test_a_search_with_no_matching_card_or_a_logo_off_glassdoors_media_asks_for_none(
+    running: TestClient, data_dir: Path
+):
+    _offer(data_dir, "Zenith Labs", "zenith-1")
+    _offer(data_dir, "Acme Robotics", "robots-1")
+
+    assert _read(running, "Zenith Labs", LOGO_PAGE)["logo"] is None
+    assert _read(running, "Acme Robotics", TODAY_PAGE)["logo"] is None  # its img is /logo.png
+
+
+def test_a_company_that_has_a_logo_keeps_it_and_no_image_is_asked_for(
+    running: TestClient, data_dir: Path
+):
+    _offer(data_dir, "Acme Robotics", "robots-1")
+    logos = data_dir / "logos"
+    logos.mkdir()
+    (logos / "acme-robotics.jpg").write_bytes(b"the offer's own logo")
+
+    assert _read(running, "Acme Robotics", LOGO_PAGE)["logo"] is None
+    assert _logo(running, "Acme Robotics") == 204  # posted anyway: nothing to do
+
+    assert [file.name for file in logos.iterdir()] == ["acme-robotics.jpg"]
+    assert (logos / "acme-robotics.jpg").read_bytes() == b"the offer's own logo"
+    assert _logos(running) == {"Acme Robotics": "acme-robotics.jpg"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "content"),
+    [
+        ("text/html", b"<html>Forbidden</html>"),  # not an image
+        ("image/svg+xml", b"<svg></svg>"),  # it can hold scripts
+        ("image/png", b""),
+        ("image/png", b"\x89PNG" + b"0" * 1_000_000),  # too big
+    ],
+)
+def test_an_image_that_fails_records_nothing_the_rating_is_kept_and_a_retry_is_kept(
+    running: TestClient, data_dir: Path, kind: str, content: bytes
+):
+    _offer(data_dir, "Acme Robotics", "robots-1")
+    _read(running, "Acme Robotics", LOGO_PAGE)
+
+    assert _logo(running, "Acme Robotics", content, kind) == 422
+
+    assert not (data_dir / "logos").exists() or not list((data_dir / "logos").iterdir())
+    assert _review(running) == {"Acme Robotics": {"rating": 3.9, "url": TODAY_PROFILE}}
+    assert _logos(running) == {"Acme Robotics": None}
+    assert _logo(running, "Acme Robotics") == 204  # the next try is kept
+    assert _logos(running) == {"Acme Robotics": "acme-robotics.png"}
+
+
+def test_data_that_is_not_base64_records_nothing(running: TestClient, data_dir: Path):
+    answer = running.post("/api/browser/glassdoor/logo", headers=EXTENSION,
+                          json={"company": "Acme Robotics", "type": "image/png", "data": "%%%"})  # fmt: skip
+
+    assert answer.status_code == 422
+    assert not (data_dir / "logos").exists()
+
+
+def test_two_logos_posted_at_once_for_a_company_keep_one_never_both(
+    running: TestClient, data_dir: Path
+):
+    _offer(data_dir, "Acme Robotics", "robots-1")
+    start = threading.Barrier(2)
+    posted: list[int] = []
+
+    def post(kind: str) -> None:
+        start.wait()
+        posted.append(_logo(running, "Acme Robotics", PNG, kind))
+
+    threads = [threading.Thread(target=post, args=(kind,)) for kind in ("image/png", "image/jpeg")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert posted == [204, 204]
+    [kept] = list((data_dir / "logos").iterdir())
+    assert kept.read_bytes() == PNG
+    assert _logos(running) == {"Acme Robotics": kept.name}
