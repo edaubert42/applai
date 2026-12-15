@@ -109,16 +109,19 @@ def _words(query: str) -> int:
 
 
 class Network:
-    """Every offer page answers PAGE; HELD waits for release."""
+    """Every offer page answers PAGE, HTTP 500 for those in failing; HELD waits for release."""
 
     def __init__(self) -> None:
         self.reached, self.release = threading.Event(), threading.Event()
+        self.failing: set[str] = set()
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         if str(request.url) == HELD:
             self.reached.set()
             assert self.release.wait(10)
             return httpx2.Response(500)  # the offer stays new for the next scan
+        if str(request.url) in self.failing:
+            return httpx2.Response(500)
         return httpx2.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
 
 
@@ -305,7 +308,9 @@ def test_a_results_page_adds_one_offer_per_ats_offer_link_with_its_title_and_com
     assert _found(data_dir) == sorted(FOUND)
     assert len(_offers(data_dir)) == len(FOUND) + 2
     added = [o for o in _offers(data_dir) if o.source == "search_ats"]
-    assert {o.state for o in added} <= {"described", "triaged"}  # read as any new offer
+    read = {o.state for o in added if o.url != WORKABLE}
+    assert read <= {"described", "triaged"}  # read as any new offer
+    assert [o.state for o in added if o.url == WORKABLE] == ["new"]  # the extension reads it
     assert _errors(running) == []
 
 
@@ -391,3 +396,22 @@ def test_two_overlapping_posts_of_one_page_add_each_offer_once_and_read_the_sear
     assert _found(data_dir) == sorted(FOUND)
     assert len(_offers(data_dir)) == len(FOUND) + 2
     assert _searches_read(data_dir) == [asked]
+
+
+def test_an_offer_both_the_search_and_the_scan_failed_to_read_is_reported_once(
+    app: FastAPI, data_dir: Path, network: Network
+):
+    # A waiting offer holds the scan before it reads the new offers, which the search adds.
+    _seed(data_dir, Offer(user_id=1, url=HELD, title="Data engineer", company="Houle Data",
+                          state="triaged"))  # fmt: skip
+    network.failing.add(LEVER)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert network.reached.wait(10)
+        _post(client, str(_ask(client)), PAGE_OF_RESULTS)  # its offers are read in the background
+        network.release.set()
+        app.state.scanner.wait()  # then read again by the scan, as they are still new
+        errors = _errors(client)
+
+    [lever] = [o.id for o in _offers(data_dir) if o.url == LEVER]
+    assert errors.count(f"Offer {lever}: its page was not read: the page answered HTTP 500.") == 1

@@ -1,5 +1,6 @@
-"""JobTeaser's, Welcome to the Jungle's and Google's pages, and the applications' forms filled and
-sent, through the applAI extension in the candidate's own Chrome (ADR 0005).
+"""JobTeaser's, Welcome to the Jungle's, Google's, Workday's and Workable's pages, and the
+applications' forms filled and sent, through the applAI extension in the candidate's own Chrome
+(ADR 0005).
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.watch.details). Every minute the extension (extension/) asks for them, fetches each page with
@@ -414,7 +415,8 @@ def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
     scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
                           .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
     if scan is not None and errors:
-        scan.errors = [*scan.errors, *errors]  # the scan's end keeps them (applai.watch.scan)
+        # Once each: the scan may have written it too. Its end keeps them (applai.watch.scan).
+        scan.errors = list(dict.fromkeys([*scan.errors, *errors]))
     return scan and scan.id
 
 
