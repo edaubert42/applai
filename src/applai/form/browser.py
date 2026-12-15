@@ -429,14 +429,12 @@ def _matches_answered(request: Request, errors: list[str]) -> None:
 
 @router.get("/wttj-matches")
 def wttj_matches(request: Request) -> MatchesToRead:
-    """Welcome to the Jungle's matches page (applai.watch.wttj), to read while a scan runs and the
-    extension has not answered for it yet."""
+    """Welcome to the Jungle's matches page (applai.watch.wttj), to read once per scan, running or
+    ended: the extension asks once a minute, after a short scan has ended."""
     state = request.app.state
-    scanner: Scanner | None = state.scanner
     with Session(state.engine) as session:
         last = _last_scan_errors(session, [])
-    due = state.watch is not None and scanner is not None and scanner.status().running
-    due = due and last is not None and last != state.wttj_answered
+    due = state.watch is not None and last is not None and last != state.wttj_answered
     return MatchesToRead(url=wttj.page_url(1) if due else None)
 
 

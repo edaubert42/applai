@@ -234,8 +234,23 @@ def test_an_offer_page_is_left_to_the_extension_whatever_the_site_answers_over_h
     assert [page["offer_id"] for page in listed] == [offer.id for offer in offers]
 
 
-def test_the_extension_reads_nothing_without_a_running_scan(data_dir: Path, app: FastAPI):
+def test_a_scan_that_ended_before_the_extension_asked_has_its_matches_read_once(
+    data_dir: Path, app: FastAPI
+):
     _seed(data_dir, _done())
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        asked = client.get("/api/browser/wttj-matches", headers=EXTENSION).json()
+        _sent(client, 1, _page(1))
+        asked_again = client.get("/api/browser/wttj-matches", headers=EXTENSION).json()
+
+    assert asked == {"url": f"{MATCHES}?page=1"}
+    assert asked_again == {"url": None}
+
+
+def test_the_extension_reads_nothing_with_the_watch_off(data_dir: Path):
+    _seed(data_dir, _done())
+    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=None, clock=lambda: NOON)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         asked = client.get("/api/browser/wttj-matches", headers=EXTENSION)
