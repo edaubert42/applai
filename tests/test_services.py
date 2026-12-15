@@ -320,6 +320,13 @@ def test_claude_in_chrome_is_broken_with_what_to_do_until_a_chrome_agent_run_suc
     assert (chrome["state"], chrome["hint"]) == ("green", None)
 
 
+def test_a_fill_run_whose_application_moved_on_leaves_the_form_filler_green(data_dir: Path):
+    """The candidate sent the application while it filled: the agent did nothing wrong."""
+    agents = _chrome_runs(data_dir, ("form_filler", 5, "ok"), ("form_filler", 1, "moved_on"))
+    filler = {row["id"]: row for row in agents}["form_filler"]
+    assert (filler["state"], filler["last_error"], filler["hint"]) == ("green", None, None)
+
+
 def test_claude_in_chrome_is_listed_only_once_an_agent_ran_in_it(data_dir: Path):
     agents = _chrome_runs(data_dir, ("triage", 1, NOT_CONNECTED))
     assert "claude_in_chrome" not in [row["id"] for row in agents]
