@@ -33,11 +33,17 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AlreadyRunning, FailureKind
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState, Scan
 from applai.offers.closed import check_closed
-from applai.offers.screening import rescreen_waiting, screen_offer
+from applai.offers.screening import CLOSED, rescreen_waiting, screen_offer, set_aside
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError, TransitionError
 from applai.profile import Profile, ProfileError, load_profile
-from applai.watch.details import PageError, describe_offer, on_linkedin, read_by_extension
+from applai.watch.details import (
+    PageError,
+    describe_offer,
+    offer_removed,
+    on_linkedin,
+    read_by_extension,
+)
 from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
 from applai.watch.replies import read_replies
@@ -180,8 +186,9 @@ def read_new_offer(
     report: ServiceReport = _ignore_service,
 ) -> bool:
     """Screen a new offer and read its page, except LinkedIn's and the extension's, which have
-    their own readers; whether it is now described. A failure goes to errors, the offer staying
-    new for the next scan; an offer another reader took meanwhile (form.browser) is left to it."""
+    their own readers; whether it is now described. A page the site took down (HTTP 404 or 410)
+    sets the offer aside as closed; another failure goes to errors, the offer staying new for the
+    next scan; an offer another reader took meanwhile (form.browser) is left to it."""
     from applai.watch.notion import applied_statuses  # here: notion -> drafting -> scan is a cycle
 
     with Session(engine) as session:
@@ -195,7 +202,13 @@ def read_new_offer(
             ):
                 if offer.source:
                     report(offer.source)
-                describe_offer(session, offer, data_dir, watch.http)
+                try:
+                    describe_offer(session, offer, data_dir, watch.http)
+                except PageError as error:
+                    if not offer_removed(str(error)):
+                        raise
+                    offer.detail_error = None
+                    set_aside(session, offer, CLOSED)  # stale: caught below
         except StaleStateError:
             return False  # rolled back as the session closes
         except PageError as error:  # recorded on the offer too: committed below

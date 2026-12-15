@@ -7,7 +7,8 @@ answers and form gates, never the send (ADR 0012); copilot passes the answers ga
 application it took, whose answers the candidate checks in their tab (ADR 0014). Past the
 answers gate and below validated, the candidate alone moves an application back to drafted. The
 supervisor's only move drops an application below validated whose offer the site closed
-(control.supervisor). dropped is terminal, and sent moves only to refused, the company's no the
+(control.supervisor). dropped moves only back to a stage, the candidate's rescue to the one it
+left (applai.form.validation.rescue_application), and sent only to refused, the company's no the
 candidate records or the watch reads in a mail (applai.watch.replies), and back, the candidate's
 undo; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
 
@@ -134,6 +135,11 @@ APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingPro
         for end in _TERMINAL_APPLICATION
     }
 )
+# The candidate alone rescues a dropped application, back to a stage it can be dropped from.
+# Apart from the table: a gate's move to its own state never takes a dropped application.
+APPLICATION_RESCUES: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType(
+    {(_A.DROPPED, state): frozenset({Actor.CANDIDATE}) for state in _A if state not in ENDED_STATES}
+)
 
 
 class TransitionError(Exception):
@@ -153,17 +159,26 @@ class StaleStateError(TransitionError):
     """Another session moved the item after this one read its state."""
 
 
-def move(session: Session, item: Offer | Application, to_state: str, actor: str) -> StateChange:
+def move(
+    session: Session, item: Offer | Application, to_state: str, actor: str, *, rescue: bool = False
+) -> StateChange:
     """Move item to to_state as actor, record the change, and return it.
 
     Accepting an offer also creates its application, in created, in the same transaction.
+    rescue: an application's move out of dropped (APPLICATION_RESCUES), and only that.
     Raises TransitionError for a move the table does not allow, StaleStateError if the item
     is no longer in the state the session read; then nothing is written.
     """
     session.flush()
     model = type(item)
     from_state = item.state
-    transitions = OFFER_TRANSITIONS if isinstance(item, Offer) else APPLICATION_TRANSITIONS
+    transitions = (
+        APPLICATION_RESCUES
+        if rescue
+        else OFFER_TRANSITIONS
+        if isinstance(item, Offer)
+        else APPLICATION_TRANSITIONS
+    )
     allowed = transitions.get((from_state, to_state))
     if allowed is None:
         raise TransitionError(item, from_state, to_state, actor, "no such transition")

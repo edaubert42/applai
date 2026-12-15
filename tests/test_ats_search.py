@@ -119,7 +119,7 @@ class Network:
         if str(request.url) == HELD:
             self.reached.set()
             assert self.release.wait(10)
-            return httpx2.Response(404)
+            return httpx2.Response(500)  # the offer stays new for the next scan
         if str(request.url) in self.failing:
             return httpx2.Response(500)
         return httpx2.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
@@ -432,8 +432,5 @@ def test_an_offer_both_the_search_and_the_scan_failed_to_read_is_reported_once(
         app.state.scanner.wait()  # then read again by the scan, as they are still new
         errors = _errors(client)
 
-    assert [e for e in errors if e.endswith("the page answered HTTP 500.")] == [
-        f"Offer {o.id}: its page was not read: the page answered HTTP 500."
-        for o in _offers(data_dir)
-        if o.url == LEVER
-    ]
+    [lever] = [o.id for o in _offers(data_dir) if o.url == LEVER]
+    assert errors.count(f"Offer {lever}: its page was not read: the page answered HTTP 500.") == 1
