@@ -47,6 +47,9 @@ You receive JSON: the offer, identity, targets, validated facts, checked answers
 and attachments: the CV's title line (tailored or not) and file name; the cover letter's
 company, subject, text and file name. Attachments is empty when the form takes no file: that
 is not a problem (code checks a required file field).
+Files made outside applAI come with no filled fields nor checked answers: the CV's title line
+is read from its PDF, the cover letter's text too (its subject within), and `sent_answers` holds
+what the candidate pastes in the form: a letter, answers to its questions, short fields.
 Return JSON `{problems: [{severity, field, message}]}` in concise French (empty list when clean).
 Nothing sent may contradict the offer. Use `blocking` for each field, answer, CV or letter sent
 that contradicts the offer: its company, job title, contract (internship, apprenticeship,
@@ -278,6 +281,15 @@ def code_problems(
     ]
 
 
+def profile_input(profile: Profile) -> dict[str, Any]:
+    """What Review knows of the candidate: identity, targets, the facts it may cite (ADR 0008)."""
+    return {
+        "identity": profile.identity.model_dump(),
+        "targets": profile.targets.model_dump(mode="json", exclude_none=True),
+        "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
+    }
+
+
 def review_form(
     runner: AgentRunner,
     database: Engine,
@@ -314,11 +326,7 @@ def review_form(
         payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
-            "profile": {
-                "identity": profile.identity.model_dump(),
-                "targets": profile.targets.model_dump(mode="json", exclude_none=True),
-                "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
-            },
+            "profile": profile_input(profile),
             "checked_answers": answers,
             "filled_fields": [f.model_dump(exclude={"drafted"}) for f in fields],
         }  # fmt: skip
