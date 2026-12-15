@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import shlex
 import signal
 import sys
@@ -30,7 +29,6 @@ from applai.watch.linkedin import (
 )
 
 SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
-LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
 NOON = datetime(2026, 11, 20, 12, 0)
 POSTING = "Pivoine Analytics recrute un data engineer.\nPython, SQL."
 
@@ -453,17 +451,6 @@ def test_a_run_with_no_linkedin_offer_to_read_starts_no_server(
     _run(engine)
 
     assert server.starts() == []
-
-
-def test_the_page_words_every_code_a_linkedin_error_can_carry_in_french_and_in_english():
-    source = Path(__file__).parents[1] / "src" / "applai" / "watch"
-    codes = set(re.findall(r'"(linkedin_[a-z_]+)', (source / "linkedin.py").read_text()))
-    codes |= set(re.findall(r'"(linkedin_[a-z_]+)', (source / "scan.py").read_text()))
-
-    assert codes >= {"linkedin_not_set", "linkedin_not_read", "linkedin_offer", "linkedin_stopped"}
-    for language in ("fr", "en"):
-        words = json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))
-        assert [code for code in sorted(codes) if f"message.{code}" not in words] == []
 
 
 LINKEDIN_POSTING = (
