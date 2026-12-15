@@ -68,6 +68,7 @@ dependencies = [
     { name = "msal" },
     { name = "playwright" },
     { name = "pydantic" },
+    { name = "pypdf" },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
@@ -76,7 +77,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "actionlint-py" },
-    { name = "pypdf" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -98,6 +98,7 @@ requires-dist = [
     { name = "msal", specifier = ">=1.39.0" },
     { name = "playwright", specifier = ">=1.65.2" },
     { name = "pydantic", specifier = ">=2.14.3" },
+    { name = "pypdf", specifier = ">=7.1.1" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlalchemy", specifier = ">=2.1.9" },
     { name = "uvicorn", specifier = ">=0.54.0" },
@@ -106,7 +107,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "actionlint-py", specifier = ">=1.7.12.25" },
-    { name = "pypdf", specifier = ">=7.1.1" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
