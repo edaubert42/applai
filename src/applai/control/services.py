@@ -21,6 +21,7 @@ from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
 from applai.profile import ProfileError, load_profile
 from applai.settings import SettingsError, extension_id
+from applai.texts.cv_tailoring import REFUSED
 from applai.texts.drafting import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT
@@ -223,6 +224,13 @@ _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
 # What the page held (no form, a sign-in, a captcha): the agent worked, the application stops.
 _PAGE_OUTCOMES = (*KEPT, "no_form")
+
+
+def _worked(run: AgentRun) -> bool:
+    """The agent answered: a page's stop, or a run code refused a part of and kept the rest."""
+    return run.outcome in _PAGE_OUTCOMES or run.outcome.startswith(f"{REFUSED}:")
+
+
 # Claude's own limits: over once any agent's run succeeds after them.
 _CLAUDE_WIDE = (FailureKind.RATE_LIMIT, FailureKind.OVERLOADED)
 
@@ -245,7 +253,7 @@ def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
     for name in [TRIAGE_AGENT, *sorted(set(by_agent) - {TRIAGE_AGENT})]:
         runs = by_agent.get(name, [])
         # A Claude-wide failure that another agent's success followed is over.
-        items = [r for r in runs if r.outcome not in _PAGE_OUTCOMES and not _over(r, any_ok)]
+        items = [r for r in runs if not _worked(r) and not _over(r, any_ok)]
         latest = items[0] if items else None
         last_ok = next((r.started_at for r in items if r.outcome == OK), None)
         fail = next((r for r in items if r.outcome != OK), None)
