@@ -160,7 +160,8 @@ def record(
 ) -> None:
     """Keep what the search for company gave, or (search none) that its page was unreadable.
 
-    The first employer whose name is the company's gives the rating; none gives no rating. An
+    The first employer whose name is the company's gives the rating, else the longest whose name
+    is the company's first words; none gives no rating. An
     unreadable page leaves a rating already kept. Does not commit.
     """
     names = company_names(company)
@@ -176,9 +177,17 @@ def record(
         row.due_at = now + RETRY_AFTER
         return
     found = next((e for e in search.employers if company_names(e.name) & names), None)
+    # Glassdoor names a company short: « Acme » for « Acme Robotics Systems ».
+    short = [e for e in search.employers if any(_leads(n, names) for n in company_names(e.name))]
+    found = found or max(short, key=lambda e: len(e.name), default=None)
     row.rating = found.rating if found else None
     row.url = found.url if found and found.rating is not None else None
     row.due_at = now + REREAD_AFTER
+
+
+def _leads(name: str, names: set[str]) -> bool:
+    """Whether name's words are the first words of one of names."""
+    return any(other.startswith(f"{name} ") for other in names)
 
 
 def ratings(session: Session, user_id: int, companies: list[str]) -> dict[str, Rating]:
