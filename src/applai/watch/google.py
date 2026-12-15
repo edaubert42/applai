@@ -29,6 +29,25 @@ ATS_DOMAINS = frozenset({
     "flatchr.io", "taleez.com", "beetween.com", "beetween.fr", "softy.pro", "jobaffinity.fr",
     "jobaffinity.com",
 })  # fmt: skip
+# An offer's address on its ATS, its /apply or /application suffix dropped: the company's slug
+# when it names one. A company's list of offers matches none.
+_OFFERS = tuple(re.compile(pattern) for pattern in (
+    r"jobs\.ashbyhq\.com/(?P<slug>[^/]+)/[0-9a-f-]{36}",
+    r"jobs\.(?:eu\.)?lever\.co/(?P<slug>[^/]+)/[0-9a-f-]{36}",
+    r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/\d+",
+    r"apply\.workable\.com/(?P<slug>[^/]+)/j/\w+",
+    r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/\d+(?:-[^/]*)?",
+    r"(?P<slug>[^./]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/job/.+",
+    r"(?P<slug>[^./]+)\.welcomekit\.co/(?:[a-z]{2}/)?jobs/[^/]+",
+    r"(?P<slug>[^./]+)\.teamtailor\.com/(?:[a-z]{2}(?:-[A-Z]{2})?/)?jobs/\d+[^/]*",
+    r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/[^/]+",
+    r"(?P<slug>[^./]+)\.jobs\.personio\.(?:com|de)/job/\d+",
+    r"taleez\.com/apply/[^/]+",
+    r"(?:careers\.)?flatchr\.io/(?:[a-z]{2}/)?company/(?P<slug>[^/]+)/vacancy/[^/]+",
+    r"(?P<slug>[^./]+)\.flatchr\.io/(?:[a-z]{2}/)?vacancy/[^/]+",
+    r"(?P<slug>[^./]+)\.digitalrecruiters\.com/(?:[a-z]{2}/)?annonce/[^/]+",
+))  # fmt: skip
+_SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
 _ALIASES = {"francetravail": ("francetravail", "poleemploi"), "wttj": ("welcometothejungle",)}
 _SLDS = frozenset({"co", "com", "org", "net", "gov", "gouv", "ac", "edu"})
 # No "template": Google keeps each offer's details and apply links in one.
@@ -114,6 +133,30 @@ def is_ats_host(host: str) -> bool:
     return any(h == d or h.endswith(f".{d}") for d in ATS_DOMAINS)
 
 
+def ats_offer(url: str) -> tuple[str, re.Match[str]] | None:
+    """An offer's address on an ATS, its /apply or /application suffix dropped, and its match
+    of _OFFERS (whose slug names the company, when the ATS has one); None for any other URL."""
+    link = urlsplit(url)
+    host = (link.hostname or "").rstrip(".").lower()
+    if link.scheme not in {"http", "https"} or not is_ats_host(host):
+        return None
+    path = _SUFFIX.sub("", link.path)
+    found = next((m for p in _OFFERS if (m := p.fullmatch(f"{host}{path}"))), None)
+    return (f"https://{host}{path}", found) if found else None
+
+
+def _names_company(url: str, company: str) -> bool:
+    """False when url is an offer on an ATS under a slug that names another company: the
+    slug, less its trailing digits, and the company start the same (northwind-audit-2 and
+    northwind for Northwind Audit France). True for any other URL."""
+    found = ats_offer(url)
+    if not (slug := found and found[1].groupdict().get("slug")):
+        return True
+    named = re.sub(r"\d+$", "", fold(slug).replace(" ", ""))
+    wanted = fold(company).replace(" ", "")
+    return len(named) >= 2 and (wanted.startswith(named) or named.startswith(wanted))
+
+
 def order_allowed_links(
     urls: Sequence[str], company: str, trusted_boards: Sequence[str]
 ) -> list[str]:
@@ -152,13 +195,14 @@ def jobs_search_url(title: str, company: str) -> str:
 
 
 def direct_form(html: str, title: str, company: str, location: str | None) -> str | None:
-    """The first employer's or ATS link of this offer's card on a Google Jobs page; None when
-    the page has no card for this title at this company, or the card links only boards."""
+    """The first employer's or ATS link of this offer's card on a Google Jobs page, an ATS link
+    under another company's slug skipped; None when the page has no card for this title at this
+    company, or the card links only boards."""
     try:
         links, _, _ = parse_google_offer(html, title, company, location)
     except details.PageError:
         return None
-    return next(iter(direct_links(links, company)), None)
+    return next((u for u in direct_links(links, company) if _names_company(u, company)), None)
 
 
 def parse_google_offer(
