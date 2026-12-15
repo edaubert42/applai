@@ -12,7 +12,9 @@ the facts do not say in place of sentences: it is stored with no text, missing, 
 candidate to write (applai.texts.correct). A question on the salary expected or the start date is
 not sent: code copies the profile's base answer, which cites no fact (BASE_QUESTIONS), when it
 has one. A short field (type text) is asked for its value
-alone; a message (a textarea labeled message) for a note to the company. The cover letter's
+alone; a message (a textarea labeled message) for a note to the company; any other open
+question for about 150 words, refused over 200, or over a lower limit in words its label
+states, as one over its field's max_chars is. The cover letter's
 body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words, or is
 refused the same way; it follows the candidate's base letter in its language, when the profile
 has one. Code adds its greeting and sign-off, and a message's, which cite no fact, in the
@@ -69,7 +71,8 @@ INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations co
 # The outcome of a run whose letter code refused for its structure; past runs have
 # letter_too_long, when a letter was refused only over 300 words.
 LETTER_STRUCTURE = "letter_structure"
-ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its field's max_chars
+ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or words
+ANSWER_WORDS = 200  # the most words of an open answer neither short nor a message; 150 asked
 LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
 LETTER_WORDS = (200, 250)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
@@ -106,6 +109,9 @@ CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
+# A limit in words a label states (« 250 words max », « 100 mots maximum »), on folded labels,
+# where « 1,000 » reads « 1 000 ».
+_WORDS_LIMIT = re.compile(r"\b(\d{1,3}(?: \d{3})*) (?:words?|mots?)\b")
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -161,6 +167,9 @@ about the candidate you may rely on.
 - A question with "message": true is a note to the company: name the company, say in one or
   two sentences why this offer, cite at most 3 facts, 110 words at most in all, with no
   greeting and no closing line: they are added for you.
+- Any other question, not "text" nor a message: about 150 words, 200 at most, fewer when
+  its label states a lower limit in words; its first sentences carry the essential (why
+  this offer, what the candidate brings), the rest backs it with facts.
 - cover_letter, when asked: the letter's body as exactly 3 paragraphs, each a list of
   sentences, 200 to 250 words in all, that name the company at least once, with no
   address, no greeting and no sign-off: they are added for you.
@@ -655,7 +664,7 @@ def _draft_by_agent(
             continue
         row.kind, row.sentences = texts[i]
         row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language)
-        _check_chars(database, run_id, fields[i], row.text)
+        _check_length(database, run_id, row.kind, fields[i], row.text)
         rows.append(row)
     return rows
 
@@ -718,10 +727,26 @@ def _check_structure(
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
-def _check_chars(database: Engine, run_id: int, field: dict[str, Any], text: str) -> None:
-    """Refuse the run if an answer's text is over its field's max_chars, when it has one."""
+def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
+    """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
+    limit its label states. None for a short field, a message and the letter: their own
+    rules hold."""
+    if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
+        return None
+    stated = [int(n.replace(" ", "")) for n in _WORDS_LIMIT.findall(fold(field["label"]))]
+    return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
+
+
+def _check_length(
+    database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
+) -> None:
+    """Refuse the run if an answer's text is over its field's max_chars, when it has one, or
+    over its _words_limit."""
     if (limit := field.get("max_chars")) and len(text) > limit:
         problem = f"the answer has {len(text)} characters, more than {limit}"
+        _refuse(database, run_id, ANSWER_TOO_LONG, problem)
+    if (most := _words_limit(kind, field)) and (count := len(text.split())) > most:
+        problem = f"the answer has {count} words, more than {most}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 
 
@@ -830,7 +855,7 @@ def redraft_answer(
         _check_structure(database, run_id, sentences, LETTER_WORDS)
     kind = COVER_LETTER if is_letter else QUESTION
     text = answer_text(kind, fields[index], sentences, sent, profile, language)
-    _check_chars(database, run_id, fields[index], text)  # a missing answer's is empty
+    _check_length(database, run_id, kind, fields[index], text)  # a missing answer's is empty
     # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,

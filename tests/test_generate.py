@@ -368,11 +368,11 @@ def test_drafting_spec_as_the_bench_and_the_pipeline_call_it_is_todays_byte_for_
                              language="en")  # fmt: skip
 
     assert [_digest(bench.system_prompt), _digest(bench.input)] == [
-        "f185000e4dce2c7334de1e683a61166b701c20a62f254bdb09353bbd143c4a47",
+        "8a4bfcfbd37b259585608fa22735a91084d625e6a1475ff44a28704e8e5f813a",  # 150 words (#865)
         "4e15ee030ccc0bf89d2286f76a23fe8af17dfbf55295cc9d1982cb3bc63f9e96",
     ]
     assert [_digest(pipeline.system_prompt), _digest(pipeline.input)] == [
-        "6a72aeee2146f91146910bb891f1bea84f4102c2e1ca67a46fdc7e21c52941d3",
+        "445750723587556f7993d91af0d87626e633c3b0aa42b58ec09698ff1ef6eda3",
         "b12e5f90a3c0a3bbbbf1b3f3819175bcf32f35f156e0d0a04cc599001d0a9af6",
     ]
 
