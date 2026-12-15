@@ -119,16 +119,16 @@ _WORDS_LIMIT = re.compile(
 # (« no fewer than », « pas plus de ») starts further left, so it wins over the plain one.
 _BOUND = (
     r"(?P<bound>(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than"
-    r"|fewer than|moins de|or less|or fewer|ou moins|no more than|not more than|pas plus de)"
+    r"|fewer than|moins de|or less|or fewer|ou moins|no more than|not more than|pas plus de"
+    r"|limit of|limited to|limit|limite de|limite a|limite|under|within)"
     r"|(?P<min>minimum of|minimum|min|at least|au moins|more than|plus de|or more|ou plus"
     r"|no fewer than|not fewer than|no less than|not less than|pas moins de))"
 )
 _BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
 _BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
-# Where one limit of a label ends and the next starts (« max 100 words, min 50 words »): fold
-# drops it, so a label is cut there first. Other punctuation stays inside a clause, as it can
-# sit between a bound and its number (« Min. 100 words », « 100 words (minimum) »).
-_CLAUSE_END = re.compile(r"[,;\n]")
+# Where a clause of a label ends: fold drops this punctuation, so a label is cut there first.
+# A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
+_CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
@@ -757,9 +757,11 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
 
 
 def _maximums(clause: str) -> list[int]:
-    """The numbers of words a folded clause of a label states, its minimums left out. A number
-    takes the bound right before it, unless the number before took that one as its bound after
-    (« 50 words min 100 words max »); else the bound right after it."""
+    """The numbers of words a folded clause of a label states as a maximum. A number takes the
+    bound right before it, unless the number before took that one as its bound after
+    (« 50 words min 100 words max »); else the bound right after it. A number with a minimum,
+    or with no bound this reads, is no limit: refusing an answer the label asks for blocks
+    its application, while a limit this misses leaves ANSWER_WORDS."""
     maximums: list[int] = []
     taken = -1
     for m in _WORDS_LIMIT.finditer(clause):
@@ -767,7 +769,7 @@ def _maximums(clause: str) -> list[int]:
         if not bound or bound.start("bound") == taken:
             bound = _BOUND_AFTER.match(clause, m.end())
             taken = bound.start("bound") if bound else -1
-        if not (bound and bound["min"]):
+        if bound and bound["max"]:
             maximums.append(int(m["n"].replace(" ", "")))
     return maximums
 

@@ -934,12 +934,15 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
      ("Why us? max 100 words 50 words min", 101, 100),
      ("Why us? min 50 words 100 words max", 101, 100),
      ("Why us? A maximum of 100 words", 101, 100),
-     ("Why us? Max 100 words. Min 50 words", 101, 100)],
+     ("Why us? Max 100 words. Min 50 words", 101, 100),
+     ("Why us? 50 words. Max 100 words", 101, 100), ("Why us? (100-word limit)", 101, 100),
+     ("Why us? Under 100 words", 101, 100)],
     ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
          "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de",
          "unpunctuated-min-after", "unpunctuated-min-before", "1-100-mots",
          "unpunctuated-numbered-question", "mixed-max-before", "mixed-min-before",
-         "a-maximum-of", "max-then-min-sentences"],
+         "a-maximum-of", "max-then-min-sentences", "bare-then-max-sentences", "word-limit",
+         "under"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
@@ -969,6 +972,10 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
         "Why us? 100 words or more",
         "Why us? No fewer than 100 words",
         "Pourquoi nous ? Pas moins de 100 mots",
+        "Why us? 300 words. Minimum 100 words",
+        "Why us? 300 words. At least 100 words",
+        "Why us? (100+ words)",
+        "Why us? 100 words required",
     ],
     ids=[
         "minimum-before",
@@ -982,9 +989,15 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
         "or-more",
         "no-fewer-than",
         "pas-moins-de",
+        "bare-then-minimum",
+        "bare-then-at-least",
+        "100-plus",
+        "unknown-wording",
     ],
 )
-def test_a_minimum_in_words_in_the_label_is_no_limit(engine: Engine, profile: Profile, label: str):
+def test_a_number_of_words_the_label_does_not_state_as_a_maximum_is_no_limit(
+    engine: Engine, profile: Profile, label: str
+):
     application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])
 
     draft_application(AgentRunner(FakeBackend([_long("4", 150), SUPPORTED])), engine,
