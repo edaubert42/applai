@@ -111,7 +111,12 @@ _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de note
 _MESSAGE = re.compile(r"\bmessage\b")
 # A limit in words a label states (« 250 words max », « 100 mots maximum »), on folded labels,
 # where « 1,000 » reads « 1 000 ».
-_WORDS_LIMIT = re.compile(r"\b(\d{1,3}(?: \d{3})*) (?:words?|mots?)\b")
+_WORDS_LIMIT = re.compile(
+    r"(?P<before>\b(?:minimum|min|at least|au moins|plus de|more than)\s+)?"
+    r"\b(?P<n>\d{1,3}(?: \d{3})*) (?:words?|mots?)\b(?P<after>\s*(?:minimum|min)\b)?"
+)
+# A number that numbers the label's part (« Question 2 ») is no part of a limit.
+_PART_NUMBER = re.compile(r"\b(?:question|q|part|partie|section|step|etape)\s*\d+\b")
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -733,7 +738,12 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
     rules hold."""
     if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
         return None
-    stated = [int(n.replace(" ", "")) for n in _WORDS_LIMIT.findall(fold(field["label"]))]
+    label = _PART_NUMBER.sub(" ", fold(field["label"]))
+    stated = [
+        int(m["n"].replace(" ", ""))
+        for m in _WORDS_LIMIT.finditer(label)
+        if not (m["before"] or m["after"])
+    ]
     return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
 
 

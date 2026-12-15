@@ -922,8 +922,9 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
 @pytest.mark.parametrize(
     ("label", "words", "limit"),
     [("Why us? (100 words max)", 101, 100), ("Pourquoi nous ? 100 mots maximum", 101, 100),
-     ("Why us? (250 words max)", 201, 200), ("Why us? (1,000 words max)", 201, 200)],
-    ids=["100-words", "100-mots", "250-words", "1000-words"],
+     ("Why us? (250 words max)", 201, 200), ("Why us? (1,000 words max)", 201, 200),
+     ("Question 2 (100 words max)", 101, 100)],
+    ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
@@ -936,6 +937,20 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
 
     assert (_get(engine, application_id).state, _answers(engine)) == ("form_captured", [])
     draft_application(runner, engine, application_id, profile)  # at the limit, it passes
+    assert _get(engine, application_id).state == "drafted"
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["Why us? (minimum 100 words)", "Pourquoi nous ? Au moins 100 mots", "Why us? 100 words min"],
+    ids=["minimum-before", "au-moins", "min-after"],
+)
+def test_a_minimum_in_words_in_the_label_is_no_limit(engine: Engine, profile: Profile, label: str):
+    application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])
+
+    draft_application(AgentRunner(FakeBackend([_long("4", 150), SUPPORTED])), engine,
+                      application_id, profile)  # fmt: skip
+
     assert _get(engine, application_id).state == "drafted"
 
 
