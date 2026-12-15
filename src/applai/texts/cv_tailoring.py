@@ -109,7 +109,9 @@ about the candidate you may rely on, the candidate's photo rule and grammatical 
   30 characters. Never a generic title, never a translation. Never two forms: no "H/F",
   "F/H", "(e)", "/" or a middle dot.
   1. Keep the offer title's own words, in their language, even when the CV is in another
-     one. No translation, no synonym, no generic title.
+     one. No translation, no synonym, no generic title. One exception: "IA" next to an
+     English word (Engineer, Engineering, Developer, Builder) is written "AI", never mixing
+     French and English.
   2. Drop what is not the job: the contract (Stage, Intern, Internship, Stagiaire, CDI, CDD,
      Alternance, Alternant, Apprenti, Apprenticeship, Freelance); the gender marker (H/F,
      F/H, (e)); the company, the place, the reference; "-", "|" and "," used as separators.
@@ -122,6 +124,7 @@ about the candidate you may rely on, the candidate's photo rule and grammatical 
   - "Data Engineer - Kafka (H/F) - CDI" → "Data Engineer"
   - "Alternance - Chargé de projet IA F/H" → "Chargé de projet IA"
   - "Ingénieur(e) IA - Plateforme Workflow - Lyon" → "Ingénieur IA Workflow"
+  - "IA Engineer - Agents (H/F)" → "AI Engineer - Agents"
 - photo: "with" or "without", by the candidate's photo rule applied to the offer; "unknown"
   when the rule or the offer does not settle it. photo_reason says why in one sentence, in
   French, whatever the CV's language.
@@ -180,6 +183,7 @@ CONTRACT_WORD = re.compile(
     r"|apprenticeship|freelance)\b",
     re.IGNORECASE,
 )
+_IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)\b", re.IGNORECASE)
 _TOKEN = re.compile(r"\w+")
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
 _DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
@@ -205,6 +209,8 @@ def headline_problem(headline: str, company: str) -> str | None:
         return "over 30 characters"
     if _BOTH_FORMS.search(headline):
         return "holds two forms (H/F, (e), / or a middle dot)"
+    if _IA_ENGLISH.search(headline):
+        return "holds IA next to an English word"
     return None
 
 
