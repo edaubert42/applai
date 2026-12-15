@@ -756,7 +756,8 @@ def _maximums(clause: str) -> list[int]:
     """The numbers of words a folded clause of a label states, its minimums left out. A number
     takes the bound right before it, unless the number before took that one as its bound after
     (« 50 words min 100 words max »); else the bound right after it."""
-    maximums, taken = [], -1
+    maximums: list[int] = []
+    taken = -1
     for m in _WORDS_LIMIT.finditer(clause):
         bound = _BOUND_BEFORE.search(clause, 0, m.start("n"))
         if not bound or bound.start("bound") == taken:
