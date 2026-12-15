@@ -244,6 +244,9 @@ def applications(session: _Session, request: Request) -> Board:
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
     rows += found.archived
+    rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
+    for row in rows:
+        row.glassdoor = rated.get(row.company)
     _company_logos(request, rows)
     return found
 

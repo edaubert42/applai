@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { FormReview } from "./api";
+import type { FormReview, Row } from "./api";
 import { aFormReview, aReviewedField, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
@@ -42,9 +42,14 @@ function sentByApplai(overrides: Partial<FormReview> = {}): FormReview {
   });
 }
 
-async function openBoard(reviews: Record<number, FormReview>, extra: Record<string, unknown> = {}, language: "fr" | "en" = "fr") {
+async function openBoard(
+  reviews: Record<number, FormReview>,
+  extra: Record<string, unknown> = {},
+  language: "fr" | "en" = "fr",
+  row: Partial<Row> = {},
+) {
   const rows = Object.values(reviews).map((review) =>
-    aRow({ id: review.application_id, offer_id: review.application_id, title: review.title, company: review.company, state: "sent", changed_at: SENT_AT }));
+    aRow({ id: review.application_id, offer_id: review.application_id, title: review.title, company: review.company, state: "sent", changed_at: SENT_AT, ...row }));
   const calls = fakeApi({
     ...reviewRoutes(),
     ...applicationsRoutes({ sent: rows }),
@@ -89,6 +94,28 @@ describe("the side panel of a sent application", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(document.activeElement).toBe(open);
+  });
+
+  it("starts with the company and its Glassdoor rating: stars filled to it, a link to the company's page", async () => {
+    const glassdoor = { rating: 4.3, url: "https://www.glassdoor.fr/Pr%C3%A9sentation/Travailler-chez-Brindille-Logistique-EI_IE100.11,25.htm" };
+    const { words } = await openBoard({ 1: sentByApplai() }, {}, "fr", { glassdoor });
+    fireEvent.click(viewButtons(words)[0] as HTMLElement);
+
+    const side = within(await panel());
+    const link = side.getByRole("link", { name: "Glassdoor 4,3" });
+    expect(link.getAttribute("href")).toBe(glassdoor.url);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    const fills = Array.from(link.querySelectorAll<HTMLElement>("[data-star-fill]")).map((star) => star.style.width);
+    expect(fills).toEqual(["100%", "100%", "100%", "100%", "30%"]);
+    expect(link.parentElement?.textContent).toMatch(/^Brindille Logistique/);
+  });
+
+  it("shows no rating when its company has none", async () => {
+    const { words } = await openBoard({ 1: sentByApplai() });
+    fireEvent.click(viewButtons(words)[0] as HTMLElement);
+
+    expect(within(await panel()).queryByRole("link", { name: /Glassdoor/ })).toBeNull();
   });
 
   it("shows another sent application when its row is opened, in the same panel", async () => {

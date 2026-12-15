@@ -105,6 +105,13 @@ class Cause(BaseModel):
     count: int | None = None
 
 
+class Rating(BaseModel):
+    """A company's Glassdoor rating and its page (applai.watch.glassdoor)."""
+
+    rating: float
+    url: str
+
+
 class Row(BaseModel):
     """One application, or one offer of the old workflow, which has no application: no id.
 
@@ -146,6 +153,8 @@ class Row(BaseModel):
     # permanent, fixed_term, internship or apprenticeship, as the review cards have it
     contract_type: str | None = None
     logo: str | None = None  # the company's logo file in logos/, as the review cards have it
+    # The company's Glassdoor rating and page, none when none was read, as the review cards have it.
+    glassdoor: Rating | None = None
     # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
     fast_apply_at: datetime | None = None
     fast_apply_stopped: str | None = None

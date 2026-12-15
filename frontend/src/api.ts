@@ -149,6 +149,8 @@ export interface Row {
   contract_type: Card["contract_type"];
   /** The company's logo file, as on its review card. */
   logo: string | null;
+  /** The company's Glassdoor rating and page, none when none was read, as on its review card. */
+  glassdoor: { rating: number; url: string } | null;
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
   fast_apply_at: string | null;
   fast_apply_stopped: string | null;

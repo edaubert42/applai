@@ -14,10 +14,10 @@ from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlencode, urlsplit
 
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.applications import Rating
 from applai.models import CompanyRating, Offer, OfferOrigin, OfferState
 from applai.offers.screening import screen_offer
 from applai.profile import Profile
@@ -32,11 +32,6 @@ UNREADABLE = "glassdoor_unreadable"  # recorded on the scan
 _PROFILE = re.compile(r"/Présentation/Travailler-chez-.+-EI_IE\d+\.\d+,\d+\.htm")
 _RATING = re.compile(r"(\d)[,.](\d)\s*★")
 _WAITING = (OfferState.NEW, OfferState.DESCRIBED, OfferState.TRIAGED)
-
-
-class Rating(BaseModel):
-    rating: float
-    url: str
 
 
 @dataclass
