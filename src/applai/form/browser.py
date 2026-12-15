@@ -402,7 +402,7 @@ class MatchesToRead(BaseModel):
 
 class MatchesSent(BaseModel):
     page: int = Field(ge=1, le=wttj.MAX_PAGES)  # in the extension's round, across the lists
-    url: str = Field(pattern=wttj.PAGE.pattern)
+    url: str = Field(pattern=rf"^{wttj.PAGE.pattern}$")  # pydantic's pattern is unanchored
     html: str
 
 

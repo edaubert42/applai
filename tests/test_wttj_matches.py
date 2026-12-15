@@ -278,11 +278,16 @@ def test_a_card_the_candidate_opened_on_wttj_becomes_an_offer(data_dir: Path, ap
     assert {offer.company for offer in _offers(data_dir)} == set(COMPANIES[10:])
 
 
-def test_a_page_off_the_matches_lists_is_refused(data_dir: Path, app: FastAPI):
+@pytest.mark.parametrize("url", [
+    f"{WTTJ}/fr/jobs?page=1",
+    f"{MATCHES}?published_since=last_3d&page=1#more",  # only contains a matches page
+    f"https://evil.example.org/?{MATCHES}?published_since=last_3d&page=1",
+])  # fmt: skip
+def test_a_page_off_the_matches_lists_is_refused(data_dir: Path, app: FastAPI, url: str):
     _seed(data_dir, _done())
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        body = {"page": 1, "url": f"{WTTJ}/fr/jobs?page=1", "html": _page(1)}
+        body = {"page": 1, "url": url, "html": _page(1)}
         refused = client.post("/api/browser/wttj-matches", json=body, headers=EXTENSION)
 
     assert refused.status_code == 422
