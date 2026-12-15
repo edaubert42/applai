@@ -197,13 +197,14 @@ def _offer(href: str, heading: str) -> Match | None:
 def repaired_company(url: str, company: str) -> str:
     """The company of an offer the searches stored before #818 (migration 0055): its slug's name
     when the stored company does not name it (Myworkdayjobs.com, Paris) or is the slug as it is
-    (Northwind54); else the stored one."""
+    (Northwind54, Northwind 54 for northwind-54); else the stored one."""
     found = ats_offer(url)
     slug = (found[1].groupdict().get("slug") or "") if found else ""
     named = _slug_name(slug)
     if not slug or _compact(company) == _compact(named):
         return company
-    as_slug = company.lower() == slug.lower()
+    spelled = {slug.lower(), re.sub(r"[-_]", " ", slug).lower()}
+    as_slug = " ".join(company.lower().split()) in spelled
     return company if _names(company, named) and not as_slug else named
 
 

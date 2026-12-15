@@ -45,6 +45,7 @@ OFFERS = [
     (WORKDAY, "Myworkdayjobs.com", "search_ats", "Brindille"),
     (RECRUITEE, "Paris", "search_ats", "Northwind"),
     (GREENHOUSE, "Northwind54", "search_ats", "Northwind"),
+    (_greenhouse("northwind-54"), "Northwind 54", "search_ats", "Northwind"),  # words apart
     (LEVER, "Northwind Labs", "search_ats", "Northwind Labs"),  # names its slug already
     (_greenhouse("brindillestudio"), "Brindille Studio", "search_ats", "Brindille Studio"),
     (TALEEZ, "Paris", "search_ats", "Paris"),  # no slug
