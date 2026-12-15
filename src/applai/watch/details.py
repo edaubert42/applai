@@ -49,7 +49,9 @@ TIMEOUT = 20.0  # seconds
 USER_AGENT = f"applAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
-EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr")
+# Workday answers applAI's requests HTTP 429 and Workable's pages have no text without script.
+EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr",
+                   "myworkdayjobs.com", "workable.com")  # fmt: skip
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
 _BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
 MAX_PAGE_FAILURES = (

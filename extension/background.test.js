@@ -169,7 +169,7 @@ test("a redirect to a longer id, or from a root path to another page, is a failu
 const GOOGLE = "https://www.google.fr/search?q=data+engineer&ibp=htl%3Bjobs";
 const DRAWN = "<html>Postuler sur Lever</html>"; // the jobs Google's script draws, a fetch never sees
 
-async function readGoogle(options) {
+async function readGoogle(options, page = GOOGLE) {
   const calls = [];
   const chrome = chromeWith(calls, options);
   chrome.scripting.executeScript = async ({ target, func }) =>
@@ -177,7 +177,7 @@ async function readGoogle(options) {
   await readPages(
     async (url, init) => {
       calls.push([url, init]);
-      return url === `${APPLAI}/api/browser/pages` ? Response.json([{ offer_id: 7, url: GOOGLE }]) : new Response(null, { status: 204 });
+      return url === `${APPLAI}/api/browser/pages` ? Response.json([{ offer_id: 7, url: page }]) : new Response(null, { status: 204 });
     },
     chrome,
     async () => {}, // no real wait
@@ -194,6 +194,21 @@ test("a Google page is read in an inactive tab, where its jobs are drawn, never 
     [`${APPLAI}/api/browser/pages/7`, { ...SENT, body: JSON.stringify({ html: DRAWN }) }],
   ]);
 });
+
+for (const page of [
+  "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100",
+  "https://apply.workable.com/givre-energie/j/A1B2C3D4E5",
+]) {
+  test(`an ATS page drawn by script is read in an inactive tab, never fetched: ${new URL(page).host}`, async () => {
+    assert.deepEqual(await readGoogle(undefined, page), [
+      [`${APPLAI}/api/browser/pages`, ASKED],
+      ["open", { url: page, active: false }],
+      ["run", { tabId: 3 }],
+      ["close", 3],
+      [`${APPLAI}/api/browser/pages/7`, { ...SENT, body: JSON.stringify({ html: DRAWN }) }],
+    ]);
+  });
+}
 
 test("an offer's Google Jobs search is read once in an inactive tab, never fetched, and its failure reported", async () => {
   const read = async (options) => {

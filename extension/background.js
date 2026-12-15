@@ -16,9 +16,9 @@ const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
 // Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
-// JobTeaser's, Welcome to the Jungle's and Google's, as the manifest's host permissions, and LinkedIn's offers already read once,
-// which applAI asks for once a day to see whether they closed. Google draws its jobs with
-// JavaScript: its page is read in an inactive tab instead. A page that fails is reported: applAI
+// JobTeaser's, Welcome to the Jungle's, Google's, Workday's and Workable's, as the manifest's host permissions, and LinkedIn's
+// offers already read once, which applAI asks for once a day to see whether they closed. Google, Workday and Workable draw
+// their pages with JavaScript (Workday also refuses applAI's requests): their page is read in an inactive tab instead. A page that fails is reported: applAI
 // asks for it again only after its next scan, never every minute.
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
@@ -33,7 +33,7 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
     if (!onAllowedHost(url)) continue;
     let path = "", body;
     try {
-      if (onGoogle(url)) {
+      if (drawnByScript(url)) {
         body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
       } else {
         const page = await fetch(url, { credentials: "include" });
@@ -762,8 +762,10 @@ function onHosts(url, patterns) {
   }
 }
 
-const HOSTS = [".jobteaser.com", ".welcometothejungle.com", ".google.com", ".google.fr", ".linkedin.com"]; // LinkedIn: to see if an offer closed
-const onGoogle = (url) => onHosts(url, ["https://*.google.com/*", "https://*.google.fr/*"]);
+const HOSTS = [".jobteaser.com", ".welcometothejungle.com", ".google.com", ".google.fr", ".myworkdayjobs.com", ".workable.com", ".linkedin.com"]; // LinkedIn: to see if an offer closed
+const GOOGLE = ["https://*.google.com/*", "https://*.google.fr/*"];
+const onGoogle = (url) => onHosts(url, GOOGLE);
+const drawnByScript = (url) => onHosts(url, [...GOOGLE, "https://*.myworkdayjobs.com/*", "https://*.workable.com/*"]);
 
 function onAllowedHost(url) {
   try {

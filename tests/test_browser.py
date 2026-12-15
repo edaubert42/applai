@@ -28,6 +28,8 @@ EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
 WTTJ = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris"
+WORKDAY = "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100"
+WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
 SITE = "https://jobs.example.org/pivoine-analytics/data-engineer"
 POSTING = {
     "@context": "https://schema.org",
@@ -141,23 +143,25 @@ def test_a_scan_leaves_a_jobteaser_offer_new_unread_and_lists_it_for_the_extensi
     assert pages.json() == [{"offer_id": jobteaser, "url": JOBTEASER}]
 
 
-def test_a_scan_leaves_a_welcome_to_the_jungle_offer_new_unread_without_error(
-    data_dir: Path, asked: list[str], app: FastAPI
+# Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script: Chrome reads.
+@pytest.mark.parametrize("url", [WTTJ, WORKDAY, WORKABLE])
+def test_a_scan_leaves_an_extension_site_offer_new_unread_without_error(
+    data_dir: Path, asked: list[str], app: FastAPI, url: str
 ):
-    wttj, other = _seed(data_dir, WTTJ, SITE, scanned=False)
+    offer_id, other = _seed(data_dir, url, SITE, scanned=False)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         app.state.scanner.wait()
         pages = client.get("/api/browser/pages", headers=EXTENSION)
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
-    assert WTTJ not in asked
+    assert url not in asked
     assert SITE in asked
     assert not any(error.startswith("Offer ") for error in errors)
     states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
-    assert states == {wttj: "new", other: "triaged"}
-    assert _offers(data_dir)[wttj].detail_error is None
-    assert pages.json() == [{"offer_id": wttj, "url": WTTJ}]
+    assert states == {offer_id: "new", other: "triaged"}
+    assert _offers(data_dir)[offer_id].detail_error is None
+    assert pages.json() == [{"offer_id": offer_id, "url": url}]
 
 
 def test_a_page_sent_for_a_welcome_to_the_jungle_offer_describes_it(
