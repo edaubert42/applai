@@ -1,9 +1,10 @@
 """The candidate's Outlook.com mailbox, where the watch reads job alerts.
 
-Access is Microsoft Graph with Mail.Read only: applAI never sends, moves or deletes mail.
-applai mail login signs in once with the device-code flow. MSAL's token cache, which holds
-a refresh token, goes to ms_token.json in the data directory, readable by the candidate only;
-nothing applAI prints or raises holds a token.
+Access is Microsoft Graph with Mail.ReadWrite, for one write: applAI moves acknowledgments, the
+mails confirming an application, to the folder of job updates the candidate names (#880), and
+nothing else. It never sends, deletes or flags mail. applai mail login signs in once with the
+device-code flow. MSAL's token cache, which holds a refresh token, goes to ms_token.json in the
+data directory, readable by the candidate only; nothing applAI prints or raises holds a token.
 
 read_alerts() reads the alerts received since the last one read, and records each alert
 read, with the error that kept its offers from being read if any. A network failure stops
@@ -38,7 +39,7 @@ from applai.watch.details import LOGOS_DIR, download_logo
 CLIENT_ID_VARIABLE = "APPLAI_MS_CLIENT_ID"
 TOKEN_FILE = "ms_token.json"
 AUTHORITY = "https://login.microsoftonline.com/consumers"  # personal accounts: Outlook.com
-SCOPES = ["Mail.Read"]
+SCOPES = ["Mail.ReadWrite"]  # to move acknowledgments (Mailbox.move), nothing else
 GRAPH = "https://graph.microsoft.com/v1.0"
 FIRST_READ = timedelta(days=14)  # how far back the first read goes
 ALERT, REPLY = "alert", "reply"  # the kinds of mail read (MailRead.kind)
@@ -146,6 +147,23 @@ class Mailbox:
         message = self._graph(f"{GRAPH}/me/messages/{alert.message_id}", {"$select": "body"})
         return message["body"]["content"]
 
+    def folder_id(self, name: str) -> str | None:
+        """The id of the top-level folder of that display name, None if there is none."""
+        url: str | None = f"{GRAPH}/me/mailFolders"
+        params: dict[str, str] | None = {"$select": "id,displayName", "$top": "100"}
+        while url:
+            page = self._graph(url, params)
+            for folder in page["value"]:
+                if folder.get("displayName") == name:
+                    return str(folder["id"])
+            url, params = page.get("@odata.nextLink"), None
+        return None
+
+    def move(self, message_id: str, folder_id: str) -> None:
+        """Move a mail to a folder, its immutable id kept: the only write applAI makes here."""
+        url = f"{GRAPH}/me/messages/{message_id}/move"
+        self._graph(url, None, method="POST", body={"destinationId": folder_id})
+
     def where_leads(self, link: str) -> str:
         """Where a click-tracking link leads, without reading the page it leads to."""
         with self._http.stream("GET", link, follow_redirects=True) as response:
@@ -155,13 +173,16 @@ class Mailbox:
         """The company's logo file in logos/, downloaded from url if not cached yet."""
         return download_logo(self._http, company, [url], self._data_dir / LOGOS_DIR)
 
-    def _graph(self, url: str, params: dict[str, str] | None, text: bool = False) -> dict[str, Any]:
+    def _graph(
+        self, url: str, params: dict[str, str] | None, text: bool = False,
+        method: str = "GET", body: dict[str, str] | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
         prefer = 'IdType="ImmutableId"'  # an id that stays when the mail is moved
         headers = {
             "Authorization": f"Bearer {self._access_token()}",
             "Prefer": f'{prefer}, outlook.body-content-type="text"' if text else prefer,
         }
-        response = self._http.get(url, params=params, headers=headers)
+        response = self._http.request(method, url, params=params, headers=headers, json=body)
         if response.status_code == 401:
             raise MailAuthError("Microsoft refused applAI's sign-in: run applai mail login.")
         response.raise_for_status()

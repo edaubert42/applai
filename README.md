@@ -63,7 +63,7 @@ flowchart LR
 
 ### Watch
 
-The watch finds offers without being asked. It reads the job alerts of an Outlook.com mailbox through Microsoft Graph with read-only access, LinkedIn offers through the candidate's LinkedIn MCP server, the candidate's matches on Welcome to the Jungle, Google's job results (only from employers, ATS pages and trusted boards), and the Notion database of the workflow applAI replaces. Sites that refuse plain requests are read by the applAI extension in the candidate's own Chrome, with the session Chrome already has. An offer is identified by its official URL, so the same job found in two places is one offer. A company's Glassdoor rating is shown on its offers' cards.
+The watch finds offers without being asked. It reads the job alerts of an Outlook.com mailbox through Microsoft Graph, which it only reads, except to move a mail confirming an application to the candidate's folder of job updates, LinkedIn offers through the candidate's LinkedIn MCP server, the candidate's matches on Welcome to the Jungle, Google's job results (only from employers, ATS pages and trusted boards), and the Notion database of the workflow applAI replaces. Sites that refuse plain requests are read by the applAI extension in the candidate's own Chrome, with the session Chrome already has. An offer is identified by its official URL, so the same job found in two places is one offer. A company's Glassdoor rating is shown on its offers' cards.
 
 ### Triage
 
@@ -192,7 +192,7 @@ applAI runs locally, for one candidate.
 |---|---|
 | `applai serve` | runs applAI |
 | `applai demo` | runs the public demo; `applai demo record` records the agent runs it lacks |
-| `applai mail login`, `applai mail read` | signs in to the mailbox of job alerts once, then records the offers of unread alerts |
+| `applai mail login`, `applai mail read` | signs in to the mailbox of job alerts once, then records the offers of unread alerts; applAI moves acknowledgments to `acknowledgment_folder` (`settings.yaml`) and nothing else |
 | `applai cv build` | renders the CV to a one-page PDF and checks it |
 | `applai sent` | keeps what was sent outside applAI |
 | `python -m applai.bench triage` | runs a bench |

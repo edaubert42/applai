@@ -110,6 +110,14 @@ class FakeMicrosoft:
             "image/png",
         )
         self.unique_logos = False  # each logo URL gets its own bytes, as each company's does
+        self.scopes_asked: list[str] = []  # by each sign-in
+        # The top-level folders, display name: id, after the two every mailbox has.
+        self.folders: dict[str, str] = {}
+        self.folder_lookups = 0
+        self.moves: list[tuple[str, str]] = []  # (message id, folder id) of each move done
+        self.move_failures: list[int | Exception] = []  # what the next moves get instead
+        self.writes: list[tuple[str, str]] = []  # (method, path) of every non-GET Graph request
+        self.forbidden: list[str] = []  # any write other than a move: the fixture fails on it
         self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
@@ -158,6 +166,7 @@ class FakeMicrosoft:
                 "issuer": f"https://login.microsoftonline.com/{TENANT}/v2.0",
             })  # fmt: skip
         if path.endswith("devicecode"):
+            self.scopes_asked.append(parse_qs(request.content.decode())["scope"][0])
             message = f"To sign in, open the page {SIGN_IN_PAGE} and enter the code {USER_CODE}."
             return httpx2.Response(200, json={
                 "device_code": "device-code", "user_code": USER_CODE, "interval": 0,
@@ -171,7 +180,7 @@ class FakeMicrosoft:
                   "iat": now, "exp": now + 3600, "oid": "jeanne", "tid": TENANT,
                   "preferred_username": "jeanne.dupont@example.org"}  # fmt: skip
         return httpx2.Response(200, json={
-            "token_type": "Bearer", "scope": "Mail.Read", "expires_in": self.lifetime,
+            "token_type": "Bearer", "scope": "Mail.ReadWrite", "expires_in": self.lifetime,
             "access_token": ACCESS_TOKEN, "refresh_token": REFRESH_TOKEN,
             "id_token": f"x.{_b64(claims)}.x", "client_info": _b64({"uid": "j", "utid": TENANT}),
         })  # fmt: skip
@@ -179,6 +188,10 @@ class FakeMicrosoft:
     def _graph(self, request: httpx2.Request) -> httpx2.Response:
         if self.revoked or request.headers.get("Authorization") != f"Bearer {ACCESS_TOKEN}":
             return httpx2.Response(401, json={"error": {"code": "InvalidAuthenticationToken"}})
+        if request.method != "GET":
+            return self._write(request)
+        if request.url.path == "/v1.0/me/mailFolders":
+            return self._folders(request)
         message_id = request.url.path.removeprefix("/v1.0/me/messages").strip("/")
         if message_id:
             self.bodies_read.append(message_id)
@@ -201,12 +214,49 @@ class FakeMicrosoft:
             page["@odata.nextLink"] = str(request.url.copy_merge_params({"$skip": skip + 2}))
         return httpx2.Response(200, json=page)
 
+    def _folders(self, request: httpx2.Request) -> httpx2.Response:
+        """The top-level folders, two a page."""
+        skip = int(request.url.params.get("$skip", 0))
+        if not skip:
+            self.folder_lookups += 1
+        folders = {"Boîte de réception": "inbox-id", "Archive": "archive-id", **self.folders}
+        listed = [{"id": id, "displayName": name} for name, id in folders.items()]
+        page: dict[str, object] = {"value": listed[skip : skip + 2]}
+        if len(listed) > skip + 2:
+            page["@odata.nextLink"] = str(request.url.copy_merge_params({"$skip": skip + 2}))
+        return httpx2.Response(200, json=page)
+
+    def _write(self, request: httpx2.Request) -> httpx2.Response:
+        """A move of a listed mail to a top-level folder, by immutable id; anything else is
+        refused and recorded as forbidden."""
+        path = request.url.path
+        self.writes.append((request.method, path))
+        moved = re.fullmatch(r"/v1\.0/me/messages/([^/]+)/move", path)
+        destination = json.loads(request.content or b"{}").get("destinationId")
+        if (
+            request.method != "POST"
+            or moved is None
+            or not any(mail.id == moved[1] for mail in self.mails)
+            or destination not in self.folders.values()
+            or 'IdType="ImmutableId"' not in request.headers.get("Prefer", "")
+        ):
+            self.forbidden.append(f"{request.method} {path}")
+            return httpx2.Response(405, json={"error": {"code": "ErrorAccessDenied"}})
+        if self.move_failures:
+            failure = self.move_failures.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx2.Response(failure, json={"error": {"code": "ServiceUnavailable"}})
+        self.moves.append((moved[1], destination))
+        return httpx2.Response(201, json={"id": moved[1], "parentFolderId": destination})
+
 
 @pytest.fixture
 def microsoft() -> Iterator[FakeMicrosoft]:
     fake = FakeMicrosoft()
     yield fake
     fake.client.close()
+    assert fake.forbidden == []  # applAI never deletes, sends or flags mail (#880)
 
 
 @pytest.fixture
