@@ -276,14 +276,15 @@ test("WTTJ's matches are read page after page in an inactive tab, 20 pages at mo
     ["open", { url: `${MATCHES}?page=1`, active: false }],
     ["run", { tabId: 3 }],
     ["close", 3],
-    [MATCHES_URL, { ...SENT, body: JSON.stringify({ page: 1, html: "<html>matches</html>" }) }],
+    [MATCHES_URL, { ...SENT, body: JSON.stringify({ page: 1, url: `${MATCHES}?page=1`, html: "<html>matches</html>" }) }],
   ]);
   assert.equal(opened(calls).length, 20);
   assert.equal(opened(calls).at(-1), `${MATCHES}?page=20`);
 });
 
-test("the matches stop at the first page with no new offer, or with no next page", async () => {
-  assert.deepEqual(opened(await readMatchesWith((page) => (page < 3 ? 10 : 0))), [1, 2, 3].map((n) => `${MATCHES}?page=${n}`));
+test("the matches go on past a page with no new offer, and stop with no next page", async () => {
+  const next = (n) => (n < 3 ? `${MATCHES}?page=${n + 1}` : null);
+  assert.deepEqual(opened(await readMatchesWith(() => 0, { next })), [1, 2, 3].map((n) => `${MATCHES}?page=${n}`));
   assert.deepEqual(opened(await readMatchesWith(() => 10, { next: () => null })), [`${MATCHES}?page=1`]);
 });
 

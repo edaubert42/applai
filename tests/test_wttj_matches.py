@@ -112,8 +112,10 @@ def _offers(data_dir: Path) -> list[Offer]:
     return offers
 
 
-def _sent(client: TestClient, page: int, html: str) -> dict[str, object]:
-    body = {"page": page, "html": html}
+def _sent(client: TestClient, page: int, html: str, url: str = "") -> dict[str, object]:
+    """Page page of the extension's round; url: the page read, by default page page of the new."""
+    url = url or f"{MATCHES}?published_since=last_3d&page={page}"
+    body = {"page": page, "url": url, "html": html}
     answer = client.post("/api/browser/wttj-matches", json=body, headers=EXTENSION)
     assert answer.status_code == 200, answer.text
     return answer.json()
@@ -139,7 +141,8 @@ def test_pages_1_and_2_make_20_new_offers_then_none_read_again(data_dir: Path, a
         again = [_sent(client, 1, _page(1)), _sent(client, 2, _page(2))]
 
     assert first == {"new_offers": 10, "next_page": f"{MATCHES}?published_since=last_3d&page=2"}
-    assert second == {"new_offers": 10, "next_page": None}  # its next button is disabled
+    seen = f"{MATCHES}/seen?published_since=last_3d&page=1"
+    assert second == {"new_offers": 10, "next_page": seen}  # its next button is disabled
     assert [answer["new_offers"] for answer in again] == [0, 0]
     offers = _offers(data_dir)
     assert len(offers) == 20
@@ -248,6 +251,44 @@ def test_a_scan_that_ended_before_the_extension_asked_has_its_matches_read_once(
     assert asked_again == {"url": None}
 
 
+def test_the_matches_seen_then_saved_are_read_after_the_new_ones(data_dir: Path, app: FastAPI):
+    _seed(data_dir, _done())
+    seen, saved = (f"{MATCHES}/{kind}?published_since=last_3d&page=1" for kind in ("seen", "saved"))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        new = _sent(client, 1, _page(1))
+        after_new = _sent(client, 2, _page(2))
+        after_seen = _sent(client, 3, _page(2), seen)  # known already: the saved come next anyway
+        after_saved = _sent(client, 4, _page(2), saved)
+
+    assert new["next_page"] == f"{MATCHES}?published_since=last_3d&page=2"
+    assert after_new["next_page"] == seen
+    assert after_seen == {"new_offers": 0, "next_page": saved}
+    assert after_saved == {"new_offers": 0, "next_page": None}  # the last list's last page
+
+
+def test_a_card_the_candidate_opened_on_wttj_becomes_an_offer(data_dir: Path, app: FastAPI):
+    _seed(data_dir, _done())
+    seen = f"{MATCHES}/seen?published_since=last_3d&page=1"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        answer = _sent(client, 1, _page(2), seen)
+
+    assert answer["new_offers"] == 10
+    assert {offer.company for offer in _offers(data_dir)} == set(COMPANIES[10:])
+
+
+def test_a_page_off_the_matches_lists_is_refused(data_dir: Path, app: FastAPI):
+    _seed(data_dir, _done())
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        body = {"page": 1, "url": f"{WTTJ}/fr/jobs?page=1", "html": _page(1)}
+        refused = client.post("/api/browser/wttj-matches", json=body, headers=EXTENSION)
+
+    assert refused.status_code == 422
+    assert _offers(data_dir) == []
+
+
 def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
     data_dir: Path, app: FastAPI
 ):
@@ -260,7 +301,8 @@ def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
         asked_again = client.get("/api/browser/wttj-matches", headers=EXTENSION).json()
 
-    assert answer == {"new_offers": 0, "next_page": None}
+    seen = f"{MATCHES}/seen?published_since=last_3d&page=1"
+    assert answer == {"new_offers": 0, "next_page": seen}  # the matches opened may be new
     assert errors == []
     assert asked_again == {"url": None}  # answered: the next scan reads it again
     assert _offers(data_dir) == []

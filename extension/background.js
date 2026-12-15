@@ -82,8 +82,8 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
 
 // During a scan, applAI asks once for Welcome to the Jungle's matches, shown only when signed in.
 // Each page is read in an inactive tab, with the candidate's session, and its HTML posted; applAI
-// answers its new offers and the next page. It stops at a page with no new offer, at the last
-// page, after MAX_MATCH_PAGES, or at a page that fails, reported: applAI asks again at its next scan.
+// answers its new offers and the next page, which it alone chooses. It stops with no next page,
+// after MAX_MATCH_PAGES, or at a page that fails, reported: applAI asks again at its next scan.
 const MAX_MATCH_PAGES = 20;
 export async function readMatches(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let url;
@@ -102,10 +102,9 @@ export async function readMatches(fetch = globalThis.fetch, browser = globalThis
       await send(fetch, browser, "/api/browser/wttj-matches/failure", {});
       return;
     }
-    const posted = await send(fetch, browser, "/api/browser/wttj-matches", { page, html });
+    const posted = await send(fetch, browser, "/api/browser/wttj-matches", { page, url, html });
     const read = posted?.ok ? await posted.json().catch(() => null) : null;
-    if (!read?.new_offers) return;
-    url = read.next_page;
+    url = read?.next_page;
   }
 }
 
