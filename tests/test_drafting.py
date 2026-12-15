@@ -932,11 +932,14 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
      ("Why us? min 50 words max 100 words", 101, 100),
      ("Motivation (1 100 mots max)", 201, 200), ("Question 2 100 words max", 101, 100),
      ("Why us? max 100 words 50 words min", 101, 100),
-     ("Why us? min 50 words 100 words max", 101, 100)],
+     ("Why us? min 50 words 100 words max", 101, 100),
+     ("Why us? A maximum of 100 words", 101, 100),
+     ("Why us? Max 100 words. Min 50 words", 101, 100)],
     ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
          "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de",
          "unpunctuated-min-after", "unpunctuated-min-before", "1-100-mots",
-         "unpunctuated-numbered-question", "mixed-max-before", "mixed-min-before"],
+         "unpunctuated-numbered-question", "mixed-max-before", "mixed-min-before",
+         "a-maximum-of", "max-then-min-sentences"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
@@ -959,8 +962,17 @@ def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
         "Pourquoi nous ? Au moins 100 mots",
         "Why us? 100 words min",
         "Why us? 100 words minimum, 300 words maximum",
+        "Why us? (Min. 100 words)",
+        "Why us? Minimum: 100 words",
+        "Why us? 100 words (minimum)",
+        "Why us? A minimum of 100 words",
+        "Why us? 100 words or more",
+        "Why us? No fewer than 100 words",
+        "Pourquoi nous ? Pas moins de 100 mots",
     ],
-    ids=["minimum-before", "au-moins", "min-after", "min-then-a-max-over-it"],
+    ids=["minimum-before", "au-moins", "min-after", "min-then-a-max-over-it", "min-dot",
+         "minimum-colon", "minimum-in-brackets", "a-minimum-of", "or-more", "no-fewer-than",
+         "pas-moins-de"],
 )
 def test_a_minimum_in_words_in_the_label_is_no_limit(engine: Engine, profile: Profile, label: str):
     application_id = _application(engine, [*IDENTITY, _field(label, "textarea")])

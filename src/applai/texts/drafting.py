@@ -115,16 +115,20 @@ _WORDS_LIMIT = re.compile(
     r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
     r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
 )
-# A bound on a number of words, in a folded clause: a maximum or a minimum.
+# A bound on a number of words, in a folded clause: a maximum or a minimum. A negated one
+# (« no fewer than », « pas plus de ») starts further left, so it wins over the plain one.
 _BOUND = (
-    r"(?P<bound>(?P<max>maximum|max|at most|au plus|up to|jusqu a|less than|fewer than|moins de"
-    r"|or less|or fewer|ou moins|no more than|not more than|pas plus de)"
-    r"|(?P<min>minimum|min|at least|au moins|more than|plus de))"
+    r"(?P<bound>(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than"
+    r"|fewer than|moins de|or less|or fewer|ou moins|no more than|not more than|pas plus de)"
+    r"|(?P<min>minimum of|minimum|min|at least|au moins|more than|plus de|or more|ou plus"
+    r"|no fewer than|not fewer than|no less than|not less than|pas moins de))"
 )
 _BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
 _BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
-# Where a label's clauses end: fold drops this punctuation, so a label is cut there first.
-_CLAUSE_END = re.compile(r"[,;:.!?()\[\]/\n]")
+# Where one limit of a label ends and the next starts (« max 100 words, min 50 words »): fold
+# drops it, so a label is cut there first. Other punctuation stays inside a clause, as it can
+# sit between a bound and its number (« Min. 100 words », « 100 words (minimum) »).
+_CLAUSE_END = re.compile(r"[,;\n]")
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
