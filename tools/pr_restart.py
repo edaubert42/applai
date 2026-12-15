@@ -1,6 +1,7 @@
-"""Start the fixer or the reviewer again on an agent PR where an error stopped them.
+"""Start the fixer or the reviewer again on a PR where an error stopped them.
 
-The hourly sweep reads each open PR from an `agent/*` branch of this repository (no fork, no draft):
+The hourly sweep reads each open PR of this repository (no fork, no draft). The fixer and the
+conflict fixer run on `agent/*` branches only; the reviewer on every branch (#835):
 
   fixer     the latest CI, Frontend or Screenshots run on the head failed over 1 hour ago, with
             no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
@@ -146,25 +147,26 @@ def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
 
 def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str, list[str]] | None:
     """The agent to start again on the PR and the call that starts it, else None."""
+    branch, head = str(pr["headRefName"]), str(pr["headRefOid"])
+    fixer = branch.startswith("agent/")  # the reviewer reviews every PR, the fixer agents' only
     if pr.get("mergeable") == "CONFLICTING":
-        if not _conflict_due(thread, now):
+        if not fixer or not _conflict_due(thread, now):
             return None  # nothing else runs on a PR GitHub cannot merge
         dispatch = f"conflict={pr['number']}"
         return CONFLICT, ["gh", "workflow", "run", "agent-fixer.yml", "-f", dispatch]
-    branch, head = str(pr["headRefName"]), str(pr["headRefOid"])
     query = f"branch={quote(branch, safe='')}&event=pull_request&per_page=100"
     path = f"repos/{{owner}}/{{repo}}/actions/runs?{query}"
     # One run per line: `--slurp` is missing from older gh versions.
     listed = _gh(run, "gh", "api", "--paginate", "--jq", ".workflow_runs[]", path)
     runs = [json.loads(line) for line in listed.splitlines()]
-    red = red_run(runs, head, thread)
+    red = red_run(runs, head, thread) if fixer else None
     if red and _due(thread, "fixer", _time(red, "updated_at"), now):
         return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"run={red['id']}"]
     path = f"repos/{{owner}}/{{repo}}/commits/{head}"
     committed = datetime.fromisoformat(
         _gh(run, "gh", "api", "--jq", ".commit.committer.date", path).strip()
     )
-    changes = unanswered_changes(thread, committed)
+    changes = unanswered_changes(thread, committed) if fixer else None
     if changes and _due(thread, "fixer", _time(changes), now):
         return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"pr={pr['number']}"]
     pushed = max(committed, _time(pr, "createdAt"))
@@ -199,7 +201,7 @@ def _comment(thread: list[Item], agent: str, now: datetime) -> str:
 
 
 def pending(run: Run, now: datetime) -> int:
-    """Print `true` when any open agent PR needs a fixer or reviewer restarted, else `false`."""
+    """Print `true` when any open PR needs a fixer or reviewer restarted, else `false`."""
     try:
         listed = _gh(run, "gh", "pr", "list", "--state", "open", "--json", FIELDS, "--limit", "100")
     except subprocess.CalledProcessError as error:
@@ -207,8 +209,8 @@ def pending(run: Run, now: datetime) -> int:
         return 1
     failed = 0
     for pr in json.loads(listed):
-        number, branch = int(pr["number"]), str(pr["headRefName"])
-        if pr["isCrossRepository"] or pr["isDraft"] or not branch.startswith("agent/"):
+        number = int(pr["number"])
+        if pr["isCrossRepository"] or pr["isDraft"]:
             continue
         try:
             thread = comments(run, number)
@@ -234,8 +236,8 @@ def sweep(run: Run, now: datetime) -> int:
         return 1
     failed = 0
     for pr in json.loads(listed):
-        number, branch = int(pr["number"]), str(pr["headRefName"])
-        if pr["isCrossRepository"] or pr["isDraft"] or not branch.startswith("agent/"):
+        number = int(pr["number"])
+        if pr["isCrossRepository"] or pr["isDraft"]:
             continue  # the agents' job conditions refuse them too
         try:
             thread = comments(run, number)

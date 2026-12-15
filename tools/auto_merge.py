@@ -1,15 +1,17 @@
 """Merge a PR whose latest reviewer verdict is ready to merge on its head (ADR 0010, 0015).
 
-Run by .github/workflows/agent-merge.yml on a `Verdict: ready to merge` comment. Unless AUTO_MERGE
-is `on`, MERGE_TOKEN is set and `refusal` finds nothing, it writes why to the job summary only.
-Then it waits up to 30 minutes for every check of the PR (the reviewer's run among them) and
-merges only when all are green and the latest verdict is `ready to merge`, posted by a reviewer
-run on the head it merges. `--match-head-commit` refuses a push that lands meanwhile. Only the
-merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner review, and as a
-merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
-When the merge is blocked, one PR comment says why. A run started again after a merge refuses it.
+Run by .github/workflows/agent-merge.yml each time a check of a PR completes (the reviewer's
+among them), on the open PR of this repository on that branch; or on a PR the owner names. Each
+run checks once: the last check to finish merges the PR (#835). Unless AUTO_MERGE is `on`,
+MERGE_TOKEN is set and `refusal` finds nothing, it writes why to the job summary only.
+It merges only when every check is green and the latest verdict is `ready to merge`, posted by a
+reviewer run on the head it merges; else it says why in the job summary only. `--match-head-commit`
+refuses a push that lands meanwhile. Only the merge uses MERGE_TOKEN, the owner's token: it passes
+the ruleset's code owner review, and as a merge by a person it starts agent-unblock and
+agent-learner like the owner's own merges. A failing merge posts one PR comment; the next run
+tries again. A PR another run merged first is `not open`.
 
-Usage: python3 tools/auto_merge.py PR
+Usage: python3 tools/auto_merge.py PR | --branch BRANCH
 """
 
 import argparse
@@ -22,7 +24,6 @@ from typing import Any
 from lesson import REVIEWER, Run, by_login, gh_json, gh_list
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
-WAIT = 30 * 60  # seconds the PR's checks may take
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
 
@@ -46,11 +47,8 @@ def _gh(run: Run, *args: str, **options: Any) -> subprocess.CompletedProcess[str
 
 
 def blocked(run: Run, number: int, pr: dict[str, Any]) -> str | None:
-    """Wait for the checks, then why the head must not merge, or None."""
-    try:
-        checks = _gh(run, "pr", "checks", str(number), "--watch", "--interval", "30", timeout=WAIT)
-    except subprocess.TimeoutExpired:
-        return f"the checks did not finish within {WAIT // 60} minutes"
+    """Why the head must not merge now, or None."""
+    checks = _gh(run, "pr", "checks", str(number))
     if checks.returncode != 0:
         return f"a check is red, pending or cancelled, or gh failed: {checks.stderr.strip()}"
     # Every agent comments as the reviewer's login: a reviewer run on the head must post it.
@@ -90,8 +88,11 @@ def main(
     env: Mapping[str, str] = os.environ,
 ) -> int:
     parser = argparse.ArgumentParser(description="Merge a PR found ready on its head.")
-    parser.add_argument("pr", type=int)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("pr", type=int, nargs="?")
+    target.add_argument("--branch", help="the branch of a completed check: its open PR")
     args = parser.parse_args(argv)
+    name = f"#{args.pr}" if args.pr else args.branch
 
     def report(line: str) -> None:
         print(line)
@@ -100,38 +101,44 @@ def main(
                 file.write(line + "\n")
 
     if env.get("AUTO_MERGE") != "on":
-        report(f"Not merged #{args.pr}: AUTO_MERGE is not on.")
+        report(f"Not merged {name}: AUTO_MERGE is not on.")
         return 0
     if not (token := env.get("MERGE_TOKEN")):
-        report(f"Not merged #{args.pr}: MERGE_TOKEN is not set in the `merge` environment.")
+        report(f"Not merged {name}: MERGE_TOKEN is not set in the `merge` environment.")
         return 0
+    view = ("pr", "view", "--json", "state,headRefName,headRefOid,isCrossRepository")
     try:
-        pr = gh_json(
-            run,
-            "pr",
-            "view",
-            str(args.pr),
-            "--json",
-            "state,headRefName,headRefOid,isCrossRepository",
-        )
+        if args.branch:
+            fields = ("--state", "open", "--json", "number,isCrossRepository")
+            listed = gh_json(run, "pr", "list", "--head", args.branch, *fields)
+            ours = [p["number"] for p in listed if not p["isCrossRepository"]]
+            if not ours:
+                report(f"Nothing to merge: no open PR of this repository on {args.branch}.")
+                return 0
+            args.pr, name = ours[0], f"#{ours[0]}"
+        number = str(args.pr)
+        pr = gh_json(run, *view[:2], number, *view[2:])
         if reason := refusal(run, args.pr, pr):
-            report(f"Not merged #{args.pr}: {reason}.")
+            report(f"Not merged {name}: {reason}.")
             return 0
-        failure = blocked(run, args.pr, pr)
-    except subprocess.CalledProcessError as error:
-        report(f"Not merged #{args.pr}: gh failed ({' '.join(error.cmd)}): {error.stderr}".strip())
-        return 1
-    if failure is None:
-        merge = ("pr", "merge", str(args.pr), "--squash", "--admin", "--match-head-commit")
+        if reason := blocked(run, args.pr, pr):
+            report(f"Not merged {name} yet: {reason}.")
+            return 0
+        merge = ("pr", "merge", number, "--squash", "--admin", "--match-head-commit")
         merged = _gh(run, *merge, pr["headRefOid"], env={**env, "GH_TOKEN": token})
         if merged.returncode == 0:
-            report(f"Merged #{args.pr} at {pr['headRefOid']}.")
+            report(f"Merged {name} at {pr['headRefOid']}.")
             return 0
-        failure = f"the merge failed: {merged.stderr.strip()}"
-    body = f"Auto-merge stopped: {failure}. The PR stays open for the owner."
+        if gh_json(run, *view[:2], number, *view[2:])["state"] != "OPEN":
+            report(f"Not merged {name}: not open (another run merged or closed it).")
+            return 0
+    except subprocess.CalledProcessError as error:
+        report(f"Not merged {name}: gh failed ({' '.join(error.cmd)}): {error.stderr}".strip())
+        return 1
+    body = f"Auto-merge failed: {merged.stderr.strip()}. The next completed check tries again."
     report(body)
-    if _gh(run, "pr", "comment", str(args.pr), "--body", body).returncode != 0:
-        report(f"The comment on #{args.pr} failed too.")
+    if _gh(run, "pr", "comment", number, "--body", body).returncode != 0:
+        report(f"The comment on {name} failed too.")
     return 1
 
 

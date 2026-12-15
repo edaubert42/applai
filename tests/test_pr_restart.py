@@ -230,7 +230,26 @@ def test_a_refused_fixer_waits_for_a_new_red_run():
     assert github.started == [("fixer", 611)]
 
 
-def test_a_pr_from_a_fork_a_draft_or_another_branch_is_never_selected():
+def test_a_pr_off_agent_branches_gets_the_reviewer_again_but_never_the_fixer():
+    """#829: a `fix/…` PR whose reviewer ended without a verdict, red CI on its head."""
+    prs = [_pr(7, branch="fix/offer-state"), _pr(8, branch="fix/x", mergeable="CONFLICTING")]
+    runs = {7: [_run(507, "Agent reviewer"), _run(607, "CI")], 8: [_run(508, "Agent reviewer")]}
+    github = FakeGitHub(prs, {8: [_changes()]}, runs)
+    assert _sweep(github) == 0
+    assert (github.started, github.posted) == ([("reviewer", 507)], [(7, _again("reviewer", 1))])
+
+
+def test_a_fourth_reviewer_restart_off_agent_branches_is_refused_too():
+    runs = {7: [_run(501, "Agent reviewer")]}
+    pr = _pr(7, branch="fix/offer-state")
+    github = FakeGitHub([pr], {7: _restarted("reviewer")}, runs, pushed=timedelta(hours=9))
+    assert _sweep(github) == 0
+    [(number, refused)] = github.posted
+    assert (number, github.started) == (7, [])
+    assert refused.startswith("Sweep: reviewer not started again")
+
+
+def test_a_pr_from_a_fork_or_a_draft_is_never_selected():
     prs = [_pr(7, isCrossRepository=True), _pr(8, isDraft=True), _pr(9, branch="watch-careers")]
     prs = [pr | {"mergeable": "CONFLICTING"} for pr in prs]
     runs = {n: [_run(500 + n, "Agent reviewer"), _run(600 + n, "CI")] for n in (7, 8, 9)}

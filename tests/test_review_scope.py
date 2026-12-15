@@ -1,9 +1,11 @@
+import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
-from review_scope import scope
+from review_scope import main, scope
 
 REVIEWER = Path(__file__).parents[1] / ".github/workflows/agent-reviewer.yml"
 
@@ -73,13 +75,51 @@ def test_a_review_fix_or_an_owner_commit_reads_only_what_changed(repo: Path, sub
     assert scope(reviewed, _head(repo)) == "delta"
 
 
+def _reviewer_runs(runs: list[dict[str, Any]]):
+    """gh run list of the reviewer's runs on the branch `work`, newest first (the network)."""
+
+    def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        assert args[:6] == ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch"]
+        assert args[6] == "work"
+        return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+
+    return run
+
+
+def _review(run_id: int, sha: str, conclusion: str) -> dict[str, Any]:
+    return {"databaseId": run_id, "headSha": sha, "conclusion": conclusion}
+
+
+def test_a_failed_review_on_the_head_is_no_review_so_the_next_run_reviews_it(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    """#829: a run that ended without a verdict, then a description edit on the same head."""
+    reviewed = _head(repo)
+    head = _commit(repo, "watch.py", "Watch: go on")
+    runs = [_review(3, head, ""), _review(2, head, "failure"), _review(1, reviewed, "success")]
+    assert main(["work", "3", head], run=_reviewer_runs(runs)) == 0
+    assert capsys.readouterr().out.splitlines() == [f"previous={reviewed}", "mode=delta"]
+
+    assert main(["work", "3", head], run=_reviewer_runs(runs[:2])) == 0
+    assert capsys.readouterr().out.splitlines() == ["previous=", "mode=full"]
+
+
+def test_a_review_that_succeeded_on_the_head_skips_the_next_run_on_it(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    head = _head(repo)
+    assert main(["work", "3", head], run=_reviewer_runs([_review(2, head, "success")])) == 0
+    assert capsys.readouterr().out.splitlines() == [f"previous={head}", "mode=skip"]
+
+
 def test_the_workflow_runs_on_every_push_and_skips_the_review_on_skip():
     workflow = yaml.safe_load(REVIEWER.read_text())
     job = workflow["jobs"]["review"]
     assert "claude[bot]" not in job["if"]  # every push, whoever pushed it
     steps = job["steps"]
     run = "\n".join(step.get("run", "") for step in steps)
-    assert "tools/review_scope.py" in run
+    assert 'tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA"' in run
+    assert "--status success" not in run  # the tool reads each run's conclusion itself
     review = next(step for step in steps if "prompt" in step.get("with", {}))
     assert review["if"] == "steps.scope.outputs.mode != 'skip'"
     assert "steps.scope.outputs.previous" in review["with"]["prompt"]
