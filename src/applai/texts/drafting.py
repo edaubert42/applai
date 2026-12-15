@@ -109,16 +109,23 @@ CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
-# A number of words in a folded clause of a label (« 250 words max », « 100 mots maximum »).
-_WORDS_LIMIT = re.compile(r"\b(?P<n>\d+) (?:words?|mots?)\b")
-# A minimum, not a limit, right before or right after that number, in a folded clause.
-_MINIMUM_BEFORE = re.compile(
-    r"\b(?:minimum|min|at least|au moins|(?<!no )(?<!not )more than|(?<!pas )plus de) $"
+# A number of words in a folded clause of a label (« 250 words max », « 1 100 mots »): a part
+# number before it (« question 2 100 words ») is not its thousands.
+_WORDS_LIMIT = re.compile(
+    r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
+    r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
 )
-_MINIMUM_AFTER = re.compile(r"^ (?:minimum|min)\b")
+_MINIMUM = r"(?:minimum|min|at least|au moins|(?<!no )(?<!not )more than|(?<!pas )plus de)"
+_MINIMUM_BEFORE = re.compile(rf"\b{_MINIMUM} $")  # right before a number, in a folded clause
+_MINIMUM_AFTER = re.compile(rf"^ {_MINIMUM}\b")  # right after it
+# A bound right before a clause's first number: its bounds all come before their numbers
+# (« min 50 words max 100 words »), else all after (« 50 words min 100 words max »).
+_BOUND_BEFORE = re.compile(
+    rf"\b(?:{_MINIMUM}|maximum|max|at most|au plus|up to|jusqu a|less than|moins de) $"
+)
 # Where a label's clauses end: fold drops this punctuation, so a label is cut there first.
 _CLAUSE_END = re.compile(r"[,;:.!?()\[\]/\n]")
-_THOUSANDS = re.compile(r"(?<=\d)[,.\u00a0\u202f](?=\d{3}\b)")  # « 1,000 » reads 1000
+_THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
@@ -741,14 +748,23 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
     if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
         return None
     clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
-    stated = [
-        int(m["n"])
-        for clause in map(fold, clauses)
-        for m in _WORDS_LIMIT.finditer(clause)
-        if not _MINIMUM_BEFORE.search(clause[: m.start()])
-        and not _MINIMUM_AFTER.match(clause[m.end() :])
-    ]
+    stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]
     return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
+
+
+def _maximums(clause: str) -> list[int]:
+    """The numbers of words a folded clause of a label states, its minimums left out."""
+    numbers = list(_WORDS_LIMIT.finditer(clause))
+    before = bool(numbers) and _BOUND_BEFORE.search(clause[: numbers[0].start("n")])
+    return [
+        int(m["n"].replace(" ", ""))
+        for m in numbers
+        if not (
+            _MINIMUM_BEFORE.search(clause[: m.start("n")])
+            if before
+            else _MINIMUM_AFTER.match(clause[m.end() :])
+        )
+    ]
 
 
 def _check_length(

@@ -927,9 +927,14 @@ def test_a_field_whose_max_chars_is_under_200_words_is_still_refused_over_it(
      ("Why us? Max 100 words, min 50 words", 101, 100),
      ("Why us? 50 words minimum, 100 words maximum", 101, 100),
      ("Why us? No more than 100 words", 101, 100),
-     ("Pourquoi nous ? Pas plus de 100 mots", 101, 100)],
+     ("Pourquoi nous ? Pas plus de 100 mots", 101, 100),
+     ("Why us? 50 words min 100 words max", 101, 100),
+     ("Why us? min 50 words max 100 words", 101, 100),
+     ("Motivation (1 100 mots max)", 201, 200), ("Question 2 100 words max", 101, 100)],
     ids=["100-words", "100-mots", "250-words", "1000-words", "numbered-question",
-         "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de"],
+         "question-then-limit", "max-then-min", "min-then-max", "no-more-than", "pas-plus-de",
+         "unpunctuated-min-after", "unpunctuated-min-before", "1-100-mots",
+         "unpunctuated-numbered-question"],
 )  # fmt: skip
 def test_a_limit_in_words_in_the_label_refuses_over_the_lower_of_it_and_200(
     engine: Engine, profile: Profile, label: str, words: int, limit: int
