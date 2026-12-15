@@ -117,7 +117,9 @@ class MailRead(Base):
     """A mail the watch has read, so it is never read again: a job alert, or any other mail, a
     reply, checked for a refusal or an acknowledgment of an application (applai.watch.replies).
 
-    error says why an alert's offers could not be read; none means they were.
+    error says why an alert's offers could not be read; none means they were. agent_read says
+    whether the mail_reply agent read a reply: false when no sent application named its company
+    then; none for the rows from before the column, and for alerts, which count as read.
     """
 
     __tablename__ = "mails_read"
@@ -130,7 +132,8 @@ class MailRead(Base):
     sender: Mapped[str]  # the address the mail came from
     received_at: Mapped[datetime]
     error: Mapped[str | None]
-    read_at: Mapped[datetime] = mapped_column(default=_utc_now)
+    read_at: Mapped[datetime] = mapped_column(default=_utc_now)  # or last checked, if agent_read
+    agent_read: Mapped[bool | None]
 
 
 class CompanyRating(Base):

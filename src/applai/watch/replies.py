@@ -24,6 +24,13 @@ updates, acknowledgment_folder in settings.yaml, before the mail is recorded rea
 moves acknowledgments and nothing else: every other mail stays where it is, and without the setting
 nothing moves. Moving a mail again where it already is does no harm.
 
+A reply read while no sent application named its company is recorded with agent_read false. When an
+application moves to sent, the replies read so, received at most 3 days before the move, are
+fetched again (mailbox.replies from the oldest) and read first, as a new mail would be (#896). The
+write updates a row only while it is still agent_read false: of two overlapping runs the second
+does nothing. A reply checked again that still names no sent application is not fetched again
+until another application moves to sent.
+
 A failed agent run, a folder the mailbox does not have, or a failed move leaves its mail unread and
 stops the reading there, so the next run, starting from the last reply read, reads it again and
 skips nothing after it. The write holds the database's write lock and reads mails_read and the
@@ -33,13 +40,13 @@ does neither.
 
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx2
 from pydantic import BaseModel
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec
@@ -50,6 +57,7 @@ from applai.settings import acknowledgment_folder
 from applai.text import names_company
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 
+EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
@@ -109,25 +117,25 @@ def read_replies(
         last = session.scalar(select(func.max(MailRead.received_at)).where(
             MailRead.user_id == user_id, MailRead.kind == REPLY
         ))  # fmt: skip
-        since = last or datetime.now(UTC).replace(tzinfo=None) - FIRST_READ
+        now = datetime.now(UTC).replace(tzinfo=None)
+        since = last or now - FIRST_READ
         read = set(session.scalars(select(MailRead.message_id).where(
             MailRead.user_id == user_id, MailRead.received_at >= since
         )))  # fmt: skip
     sent = _sent_applications(engine, user_id)
     folder, folder_id = acknowledgment_folder(data_dir), None
-    for reply in mailbox.replies(since):
-        if reply.message_id in read:
-            continue
-        words = f"{reply.sender} {reply.subject} {reply.text}"
-        named = [s for s in sent if names_company(words, s.company)]
+
+    def read_one(reply: Reply, named: list[_Sent]) -> tuple[_Answer | None, list[str]]:
+        """What the agent says of the reply and has been done for it, or the error that stops."""
+        nonlocal folder_id
         try:
             answer = _ask(runner, engine, reply, named) if named else None
         except AgentError as error:
-            return [f"{reply.sender}: {error}"]
+            return None, [f"{reply.sender}: {error}"]
         if folder and answer is not None and answer.kind == "acknowledgment" and _sure(answer):
             folder_id = folder_id or mailbox.folder_id(folder)
             if folder_id is None:
-                return [f"{reply.sender}: Outlook has no folder « {folder} »"]
+                return None, [f"{reply.sender}: Outlook has no folder « {folder} »"]
             try:
                 mailbox.move(reply.message_id, folder_id)
             except httpx2.HTTPError as error:  # its message holds the URL
@@ -136,7 +144,23 @@ def read_replies(
                     if isinstance(error, httpx2.HTTPStatusError)
                     else type(error).__name__
                 )
-                return [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
+                return None, [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
+        return answer, []
+
+    for reply, named in _unread_by_agent(engine, mailbox, user_id, sent, now):
+        answer, errors = read_one(reply, named)
+        if errors:
+            return errors
+        for application_id in _record_unread(engine, user_id, reply, answer):
+            write_refusal_in_background(engine, data_dir, application_id)
+    for reply in mailbox.replies(since):
+        if reply.message_id in read:
+            continue
+        words = f"{reply.sender} {reply.subject} {reply.text}"
+        named = [s for s in sent if names_company(words, s.company)]
+        answer, errors = read_one(reply, named)
+        if errors:
+            return errors
         for application_id in _record(engine, user_id, reply, answer):
             write_refusal_in_background(engine, data_dir, application_id)
         read.add(reply.message_id)
@@ -169,6 +193,50 @@ def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
             .order_by(Application.id)
         )
         return [_Sent(*row) for row in rows]
+
+
+def _unread_by_agent(
+    engine: Engine, mailbox: Mailbox, user_id: int, sent: list[_Sent], now: datetime
+) -> list[tuple[Reply, list[_Sent]]]:  # fmt: skip
+    """The replies read while no sent application named their company, which one marked sent
+    since does: received at most EARLY_REPLY before it. Each comes with the applications it names.
+    Those checked at now and not named are not candidates again until another one is sent."""
+    marked = [s for s in sent if s.state == ApplicationState.SENT and s.sent_at is not None]
+    with Session(engine) as session:
+        rows = session.execute(select(MailRead.message_id, MailRead.received_at, MailRead.read_at)
+            .where(MailRead.user_id == user_id, MailRead.kind == REPLY,
+                   MailRead.agent_read.is_(False)).order_by(MailRead.received_at))  # fmt: skip
+    candidates = {
+        message_id: received_at
+        for message_id, received_at, read_at in rows
+        if any(
+            s.sent_at and s.sent_at > read_at and received_at >= s.sent_at - EARLY_REPLY
+            for s in marked
+        )
+    }
+    if not candidates:
+        return []
+    unread: list[tuple[Reply, list[_Sent]]] = []
+    for reply in mailbox.replies(min(candidates.values())):
+        if reply.message_id not in candidates:
+            continue
+        words = f"{reply.sender} {reply.subject} {reply.text}"
+        named = [
+            s for s in marked
+            if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
+            and names_company(words, s.company)
+        ]  # fmt: skip
+        if named:
+            unread.append((reply, named))
+    with Session(engine) as session, session.begin():
+        hold_write_lock(session)
+        session.execute(
+            update(MailRead)
+            .where(MailRead.user_id == user_id, MailRead.agent_read.is_(False),
+                   MailRead.message_id.in_(candidates.keys() - {r.message_id for r, _ in unread}))
+            .values(read_at=now)
+        )  # fmt: skip
+    return unread
 
 
 def _ask(runner: AgentRunner, engine: Engine, reply: Reply, named: list[_Sent]) -> _Answer:
@@ -223,30 +291,51 @@ def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) 
         )) is not None:  # fmt: skip
             return []
         session.add(MailRead(user_id=user_id, message_id=reply.message_id, kind=REPLY,
-                             sender=reply.sender, received_at=reply.received_at))  # fmt: skip
-        if answer is None or answer.kind == "other":
+                             sender=reply.sender, received_at=reply.received_at,
+                             agent_read=answer is not None))  # fmt: skip
+        return _apply(session, user_id, reply, answer)
+
+
+def _record_unread(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
+    """Record the reply read by the agent and what its answer says, unless another run did first;
+    the applications moved to refused."""
+    with Session(engine) as session, session.begin():
+        hold_write_lock(session)
+        row = session.scalar(select(MailRead).where(
+            MailRead.user_id == user_id, MailRead.message_id == reply.message_id,
+            MailRead.agent_read.is_(False)
+        ))  # fmt: skip
+        if row is None:
             return []
-        sure = _sure(answer)
-        if answer.kind == "acknowledgment":
-            application = session.get(Application, answer.applications[0]) if sure else None
-            # A fact whatever its state now; an earlier acknowledgment keeps its date.
-            if (
-                application is not None
-                and application.user_id == user_id
-                and application.acknowledged_at is None
-            ):
-                application.acknowledged_at = reply.received_at
-            return []
-        refused: list[int] = []
-        for application_id in answer.applications:
-            application = session.get(Application, application_id)
-            if application is None or application.user_id != user_id:
-                continue
-            if application.state != ApplicationState.SENT:  # not sent, or moved meanwhile
-                continue
-            application.refusal_quote = answer.quote
-            application.refusal_received_at = reply.received_at
-            if sure:
-                move(session, application, ApplicationState.REFUSED, Actor.WATCH)
-                refused.append(application.id)
-        return refused
+        row.agent_read = True
+        return _apply(session, user_id, reply, answer)
+
+
+def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
+    """What the answer says of the reply, in the session's transaction."""
+    if answer is None or answer.kind == "other":
+        return []
+    sure = _sure(answer)
+    if answer.kind == "acknowledgment":
+        application = session.get(Application, answer.applications[0]) if sure else None
+        # A fact whatever its state now; an earlier acknowledgment keeps its date.
+        if (
+            application is not None
+            and application.user_id == user_id
+            and application.acknowledged_at is None
+        ):
+            application.acknowledged_at = reply.received_at
+        return []
+    refused: list[int] = []
+    for application_id in answer.applications:
+        application = session.get(Application, application_id)
+        if application is None or application.user_id != user_id:
+            continue
+        if application.state != ApplicationState.SENT:  # not sent, or moved meanwhile
+            continue
+        application.refusal_quote = answer.quote
+        application.refusal_received_at = reply.received_at
+        if sure:
+            move(session, application, ApplicationState.REFUSED, Actor.WATCH)
+            refused.append(application.id)
+    return refused
