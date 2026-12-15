@@ -12,7 +12,8 @@ fails, reported by the extension or with no text, is asked for again only once t
 has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
 the offer is described from its alert's fields, then triaged.
 
-LinkedIn and JobTeaser: an accepted offer's application has no form URL, its error says it waits
+LinkedIn, JobTeaser and Welcome to the Jungle's job pages: an accepted offer's application has no
+form URL, its error says it waits
 for its page (texts.capture). It is listed for the extension (GET /apply-links), which fetches
 the offer page with the browser's session, clicking nothing, and sends back its HTML, or a
 failure. Code takes the form's URL from the page's Postuler link, or records an error asking
@@ -117,6 +118,8 @@ from applai.texts.capture import (
     jobteaser_apply_url,
     landed,
     linkedin_apply_url,
+    on_wttj_job,
+    wttj_apply_url,
 )
 from applai.watch import ats_search, details, glassdoor, notion, wttj
 from applai.watch.details import (
@@ -672,8 +675,8 @@ def _waiting_apply_page(session: Session, application_id: int) -> Application:
 
 @router.get("/apply-links")
 def apply_pages(request: Request) -> list[ApplyPageToRead]:
-    """The LinkedIn and JobTeaser offer pages whose Postuler link the extension is to fetch, once
-    each: an answer, even a failure, ends the wait."""
+    """The LinkedIn, JobTeaser and Welcome to the Jungle offer pages whose Postuler link the
+    extension is to fetch, once each: an answer, even a failure, ends the wait."""
     with Session(request.app.state.engine) as session:
         waiting = session.execute(
             select(Application, Offer)
@@ -694,7 +697,7 @@ def apply_pages(request: Request) -> list[ApplyPageToRead]:
                 application_id=a.id, url=jobs_search_url(o.title, o.company) if search else o.url
             )
             for a, o, search in listed
-            if search or on_linkedin(o.url) or on_jobteaser(o.url)
+            if search or on_linkedin(o.url) or on_jobteaser(o.url) or on_wttj_job(o.url)
         ]
 
 
@@ -746,7 +749,13 @@ def apply_page_sent(
         session.commit()
     if is_closed:
         return  # the offer is closed on its site: no link is looked for, none is used
-    find = jobteaser_apply_url if on_jobteaser(offer_url) else linkedin_apply_url
+    find = (
+        jobteaser_apply_url
+        if on_jobteaser(offer_url)
+        else wttj_apply_url
+        if on_wttj_job(offer_url)
+        else linkedin_apply_url
+    )
     try:  # found and followed outside any session: a slow redirect holds no database lock
         found, error = landed(find(offer_url, body.html), watch and watch.http), None
     except FormNotFound as not_found:

@@ -9,9 +9,10 @@ A LesJeudis offer's form is the external_apply_url of LesJeudis's API
 (details.lesjeudis_api_url): its page is drawn by script. A Workday form opens at its job's
 /apply/applyManually URL, so « Postuler » is never clicked. Only pages read over HTTP are read
 (applai.watch.details): an offer from Google gets an error asking the candidate to paste the URL, as
-does a page with no link. A LinkedIn or JobTeaser offer waits instead for
-the extension to fetch its page with the browser's session, once (applai.form.browser):
-linkedin_apply_url() and jobteaser_apply_url() take the form's URL from its Postuler link. When
+does a page with no link. A LinkedIn, JobTeaser or Welcome to the Jungle (job page) offer waits
+instead for the extension to fetch its page with the browser's session, once (applai.form.browser):
+linkedin_apply_url(), jobteaser_apply_url() and wttj_apply_url() take the form's URL from its
+Postuler link; a Welcome to the Jungle job with no apply_url has its form on the site. When
 a page's own rule finds none, _in_page() looks in the page: a Postuler link wrapping the URL, an
 apply or extern key of its data (a JobTeaser button with no link: its externUrl), a link to an ATS.
 A Postuler link to the page itself is no form. A page with none (page_no_form, jobteaser_no_link)
@@ -62,7 +63,9 @@ LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
 JOBTEASER_WAITING, JOBTEASER_NO_LINK = "jobteaser_waiting", "jobteaser_no_link"
 # A board's offer whose Google Jobs search the extension is to read first (applai.form.browser).
 GOOGLE_WAITING = "google_waiting"
-WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING, GOOGLE_WAITING)
+# A Welcome to the Jungle job page the extension is to fetch: its Postuler may leave the site.
+WTTJ_WAITING = "wttj_waiting"
+WAITING = (LINKEDIN_WAITING, JOBTEASER_WAITING, GOOGLE_WAITING, WTTJ_WAITING)
 _APPLY = re.compile(r"\b(postuler|candidater|apply)\b", re.IGNORECASE)
 WORKDAY_HOSTS = ("myworkdayjobs.com", "myworkdaysite.com")
 _APPLY_TAIL = re.compile(r"/apply(/.*)?$")  # Workday's apply pages under a job's URL
@@ -192,7 +195,10 @@ def searched(offer: Offer) -> bool:
 
 def form_url(offer: Offer, http: httpx2.Client, search: bool = True) -> str:
     """The URL of the offer's form; raises FormNotFound. A board's offer waits first for its
-    Google Jobs search (searched), unless search is False."""
+    Google Jobs search (searched), unless search is False. A Welcome to the Jungle job page waits
+    for the extension to fetch it (wttj_apply_url)."""
+    if on_wttj_job(offer.url):
+        raise FormNotFound(WTTJ_WAITING)  # the extension fetches its page (applai.form.browser)
     if on_ats(offer.url):
         return _manually(offer.url)
     if search and searched(offer):
@@ -283,6 +289,43 @@ def jobteaser_apply_url(page: str, html: str) -> str:
     raise FormNotFound(JOBTEASER_NO_LINK)
 
 
+_WTTJ_APPLY_URL = re.compile(r'\\?"apply_url\\?"\s*:\s*\\?"(.*?)\\?"')  # null: no such match
+_WTTJ_BUTTON = "job_header-button-apply"
+
+
+class _ApplyButtons(HTMLParser):
+    """The hrefs of a Welcome to the Jungle job page's header apply button."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if tag == "a" and values.get("data-testid") == _WTTJ_BUTTON and values.get("href"):
+            self.hrefs.append((values["href"] or "").strip())
+
+
+def wttj_apply_url(page: str, html: str) -> str:
+    """The form's URL in a Welcome to the Jungle job page's HTML (fetched at page).
+
+    It is the href of the header's apply button, else the apply_url of the job in the page's data,
+    when it leaves Welcome to the Jungle: the employer's ATS, where applAI clicks nothing more. A
+    job whose apply_url is null has its form on the site, at its apply page (_wttj_apply).
+    """
+    buttons = _ApplyButtons()
+    buttons.feed(html)
+    buttons.close()
+    urls = [urljoin(page, href) for href in buttons.hrefs]
+    for script in _SCRIPT.findall(html):
+        for value in _WTTJ_APPLY_URL.findall(script):
+            try:
+                urls.append(json.loads(f'"{value}"'))
+            except ValueError:
+                continue
+    return _manually(next((url for url in urls if _leaves(page, url)), _wttj_apply(page)))
+
+
 _SCRIPT = re.compile(r"<script[^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE)
 # A key starting with apply or extern and its string value, in a script's JSON, escaped or not.
 _DATA_URL = re.compile(r'\\?"(?:apply|extern)\w*\\?"\s*:\s*\\?"(.*?)\\?"', re.IGNORECASE)
@@ -354,10 +397,16 @@ def landed(url: str, http: httpx2.Client | None) -> str:
 def _wttj_apply(url: str) -> str:
     """A Welcome to the Jungle job page's apply page (the page's URL followed by /apply), where
     its form is; any other URL, the apply page itself among them, as given."""
-    parts = urlsplit(url)
-    if (parts.hostname or "") not in WTTJ_HOSTS or not _WTTJ_JOB.fullmatch(parts.path):
+    if not on_wttj_job(url):
         return url
+    parts = urlsplit(url)
     return urlunsplit(parts._replace(path=f"{parts.path.rstrip('/')}/apply"))
+
+
+def on_wttj_job(url: str) -> bool:
+    """Whether url is a Welcome to the Jungle job's page, not its apply page."""
+    parts = urlsplit(url)
+    return (parts.hostname or "") in WTTJ_HOSTS and bool(_WTTJ_JOB.fullmatch(parts.path))
 
 
 def _manually(url: str) -> str:
