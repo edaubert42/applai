@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.form.review_form import GENDER, NOT_TAILORED, REQUIRED_EMPTY
+from applai.form.review_form import CV_MISSING, GENDER, LETTER_MISSING, NOT_TAILORED, REQUIRED_EMPTY
 from applai.models import Application, Label, SendCorrection, StateChange
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
@@ -113,7 +113,9 @@ def _record(
 # Why the form gate refuses, by code: the screen shows message.<code> in the candidate's language.
 _FORM_REFUSALS = {
     "validation_review_pending": "its review has not arrived",
-    "validation_required_empty": "its review found a required field empty: fill the form again",
+    "validation_required_empty": (
+        "its review found a required field, the CV or the cover letter empty: fill the form again"
+    ),
     "validation_fill_again": (
         "its review found an untailored CV or a gender marker: fill the form again"
     ),
@@ -126,11 +128,11 @@ _FORM_REFUSALS = {
 def _form_refused(app: Application, note: str | None) -> str | None:
     """Why the form gate refuses, as a code of _FORM_REFUSALS: its review is not in, or found a
     blocking problem. A note saying why lets a model's blocking problem through, never a code
-    problem (empty required field, untailored CV, gender marker): fill again."""
+    problem (empty required field, CV or letter, untailored CV, gender marker): fill again."""
     if app.review_problems is None:
         return "validation_review_pending"  # a form filled again waits for the new one
     blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
-    if REQUIRED_EMPTY in blocking:
+    if blocking & {REQUIRED_EMPTY, LETTER_MISSING, CV_MISSING}:
         return "validation_required_empty"
     if blocking & {NOT_TAILORED, GENDER}:
         return "validation_fill_again"
