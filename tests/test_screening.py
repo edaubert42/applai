@@ -224,7 +224,14 @@ def test_screen_triaged_follows_the_same_rule(engine: Engine, words_profile: Pro
     with Session(engine) as session:
         rules = [
             screening.screen_triaged(
-                session, session.get_one(Offer, offer_id), words_profile, None, None, None, None
+                session,
+                session.get_one(Offer, offer_id),
+                words_profile,
+                None,
+                None,
+                None,
+                None,
+                None,
             )
             for offer_id in (kept, other)
         ]

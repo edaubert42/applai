@@ -6,9 +6,9 @@ location rules come from the profile: the targets' locations fit, the stretch lo
 marked down. triage_offer() runs it on a stored offer, keeps the card in triages with the agent
 run that wrote it, fills the offer's work mode and contract from the card where its source gave
 none and its years required where the card reads some (READ_FIELDS), then screens the offer
-again on these final fields and the CDD length, seniority, hands_on and sells the card gives
-(applai.offers.screening): it moves to screened_out when a rule sets it aside, else to triaged. An
-unknown value never sets an offer aside.
+again on these final fields and the CDD length, seniority, hands_on, sells and trains the card
+gives (applai.offers.screening): it moves to screened_out when a rule sets it aside, else to
+triaged. An unknown value never sets an offer aside.
 
 Only validated facts whose diffusion is not never reach the agent (ADR 0008). The card is
 checked against CARD_SCHEMA by run_agent; a card outside it is never stored.
@@ -36,9 +36,10 @@ TRIAGE_MODEL = "claude-haiku-5-5"
 TRIAGE_EFFORT: Effort = "high"
 NO_DESCRIPTION = "no_description"  # the outcome recorded for an offer with no text
 # The card this module writes (triages.card_version): its points carry a topic, a tag the
-# offer does not give is null (2), and it reads whether the person hired sells (3, #858).
-# Cards written before are older; applai retriage --new-card replaces them.
-CARD_VERSION = 3
+# offer does not give is null (2), it reads whether the person hired sells (3, #858) and
+# whether they train (4, #866). Cards written before are older; applai retriage --new-card
+# replaces them.
+CARD_VERSION = 4
 
 TAGS = ("location", "work_mode", "contract", "experience", "salary")
 # What a point of pros or cons is about, in the order the screen sorts them.
@@ -98,6 +99,7 @@ CARD_SCHEMA: dict[str, Any] = {
         "seniority": {"enum": [*SENIORITIES, None]},
         "hands_on": {"enum": [True, False, None]},
         "sells": {"enum": [True, False, None]},
+        "trains": {"enum": [True, False, None]},
     },
     "required": [
         *("score", "tags", "about", "mission", "pros", "cons", "fixed_term_months"),
@@ -105,6 +107,7 @@ CARD_SCHEMA: dict[str, Any] = {
         "seniority",
         "hands_on",
         "sells",
+        "trains",
     ],
     "additionalProperties": False,
 }
@@ -211,6 +214,13 @@ writes none.
   discovery workshops or pre-sales support to the sales team: pre-sales that builds a custom
   MVP for each client, even on one vendor's platform, is false. sells is null when the
   description does not say.
+- trains: true when the person hired is a trainer: running training days for groups is a
+  mission of its own, even next to building: « animer des sessions de formation », a catalogue
+  of courses, sessions of one day or more, slides and presentations in front of a room, a
+  trainer going from client to client. false when the person hired builds, even going from
+  client to client to build (a travelling engineer, builder or developer), and may coach users
+  one to one or in small groups, or run occasional workshops next to building. trains is null
+  when the description does not say.
 - contract: "cdi", "cdd", "stage", "alternance" or "freelance". An offer is "cdi" unless its
   title or text writes a fixed-term contract, an internship, an apprenticeship or freelance
   work: in France those are always written. « Temps plein » alone, or nothing about the
@@ -333,7 +343,14 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
         )
         session.add(triage)
         rule = screen_triaged(
-            session, offer, profile, months, card["seniority"], card["hands_on"], card["sells"]
+            session,
+            offer,
+            profile,
+            months,
+            card["seniority"],
+            card["hands_on"],
+            card["sells"],
+            card["trains"],
         )
         if rule is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
@@ -424,7 +441,14 @@ def retriage_offer(
             offer.reread_requested_at = offer.reread_error = offer.reread_failed_at = None
         if offer.state == OfferState.TRIAGED:  # a rule on the new text sets it aside
             screen_triaged(
-                session, offer, profile, months, card["seniority"], card["hands_on"], card["sells"]
+                session,
+                offer,
+                profile,
+                months,
+                card["seniority"],
+                card["hands_on"],
+                card["sells"],
+                card["trains"],
             )
     return triage
 

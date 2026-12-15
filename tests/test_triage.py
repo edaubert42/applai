@@ -68,9 +68,10 @@ CARD: dict[str, Any] = {
     "seniority": None,
     "hands_on": None,
     "sells": None,
+    "trains": None,
 }
 TOPICS = ["job", "place", "terms", "profile", "start"]
-NOT_STORED = ("fixed_term_months", "seniority", "hands_on", "sells", *READ_FIELDS)  # not stored
+NOT_STORED = ("fixed_term_months", "seniority", "hands_on", "sells", "trains", *READ_FIELDS)
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -149,7 +150,7 @@ def test_a_described_offer_gets_its_stored_card_and_moves_to_triaged(
         )
     [spec] = backend.specs
     assert (spec.model, spec.effort) == (TRIAGE_MODEL, "high") == ("claude-haiku-5-5", "high")
-    assert (run.effort, stored.card_version) == ("high", 3)  # on the new card
+    assert (run.effort, stored.card_version) == ("high", 4)  # on the new card
     sent = json.loads(spec.input)
     assert sent["offer"] == {"title": TITLE, "company": COMPANY, "description": DESCRIPTION}
     assert sent["targets"] == profile.targets.model_dump(mode="json", exclude_none=True)
@@ -253,7 +254,7 @@ def test_a_point_without_one_of_the_five_topics_is_refused_and_a_retry_triages_o
     assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     [stored] = _triages(engine)
-    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 3, 2)
+    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 4, 2)
 
 
 def test_every_point_carries_its_topic_and_the_api_serves_it(
@@ -984,6 +985,107 @@ def test_a_failed_triage_sets_no_selling_job_aside_and_a_retry_screens_it(
     assert [run.outcome for run in _runs(engine)] == [raised.value.kind]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     assert (_read(engine, offer_id).screened_rule, len(_triages(engine))) == ("selling", 1)
+    assert _changes(engine, offer_id) == [("described", "screened_out", "watch")]
+
+
+def test_the_card_and_the_prompt_define_whether_the_person_hired_trains(profile: Profile):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert CARD_SCHEMA["properties"]["trains"] == {"enum": [True, False, None]}
+    assert "trains" in CARD_SCHEMA["required"]
+    assert "- trains: true when the person hired is a trainer" in prompt
+    assert "running training days for groups is a mission of its own, even next to building" in (
+        prompt
+    )
+    assert "« animer des sessions de formation », a catalogue of courses" in prompt
+    assert "sessions of one day or more, slides and presentations in front of a room" in prompt
+    assert "a trainer going from client to client" in prompt
+    assert "false when the person hired builds, even going from client to client" in prompt
+    assert "a travelling engineer, builder or developer" in prompt
+    assert "may coach users one to one or in small groups" in prompt
+    assert "or run occasional workshops next to building" in prompt
+    assert "trains is null when the description does not say" in prompt
+
+
+@pytest.mark.parametrize(
+    ("trains", "state", "rule", "actor"),
+    [
+        (True, "screened_out", "training", "watch"),
+        (False, "triaged", None, "triage"),
+        (None, "triaged", None, "triage"),
+    ],
+)
+def test_a_trainer_job_is_screened_out_for_a_no_training_profile(
+    engine: Engine,
+    tmp_path: Path,
+    trains: bool | None,
+    state: str,
+    rule: str | None,
+    actor: str,
+):
+    offer_id = _triage(engine, _opted_in(tmp_path, "no_training"), CARD | {"trains": trains})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == (state, rule)
+    assert _changes(engine, offer_id) == [("described", state, actor)]
+    assert len(_triages(engine)) == 1  # kept, so the candidate who rescues it reads its card
+
+
+def test_a_trainer_job_passes_for_a_profile_without_no_training(engine: Engine, profile: Profile):
+    assert profile.triage.no_training is False
+    offer_id = _triage(engine, profile, CARD | {"trains": True})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == ("triaged", None)
+
+
+def test_an_offer_set_aside_by_training_shows_with_its_rule_and_can_be_rescued(
+    engine: Engine, tmp_path: Path
+):
+    offer_id = _triage(engine, _opted_in(tmp_path, "no_training"), CARD | {"trains": True})
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        [card] = client.get("/api/review", params={"view": "screened_out"}).json()
+        assert (card["id"], card["rule"], card["score"]) == (offer_id, "training", CARD["score"])
+        decision = {"decision": "interested"}
+        assert client.post(f"/api/offers/{offer_id}/decision", json=decision).status_code == 201
+
+    assert ("screened_out", "accepted", "candidate") in _changes(engine, offer_id)
+    assert _state(engine, offer_id) == "accepted"
+    labels = {
+        language: json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))[
+            "screened.rule.training"
+        ]
+        for language in ("fr", "en")
+    }
+    assert labels == {"fr": "poste de formateur", "en": "trainer job"}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(AgentError("triage", FailureKind.API_ERROR), id="failed run"),
+        pytest.param(
+            _result({name: value for name, value in CARD.items() if name != "trains"}),
+            id="card without trains",
+        ),
+    ],
+)
+def test_a_failed_triage_sets_no_trainer_job_aside_and_a_retry_screens_it(
+    engine: Engine, tmp_path: Path, failure: AgentResult | AgentError
+):
+    profile = _opted_in(tmp_path, "no_training")
+    offer_id = _offer(engine)
+    backend = FakeBackend([failure, _result(CARD | {"trains": True})])
+
+    with pytest.raises(AgentError) as raised:
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _triages(engine)) == ("described", [])
+    assert [run.outcome for run in _runs(engine)] == [raised.value.kind]  # seen by the owner
+    triage_offer(AgentRunner(backend), engine, offer_id, profile)
+    assert (_read(engine, offer_id).screened_rule, len(_triages(engine))) == ("training", 1)
     assert _changes(engine, offer_id) == [("described", "screened_out", "watch")]
 
 

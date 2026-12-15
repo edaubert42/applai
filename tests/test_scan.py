@@ -51,7 +51,7 @@ CARD = {
     "pros": [{"text": "Data engineering", "topic": "job"}],
     "cons": [],
     "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": "cdi",
-    "seniority": None, "hands_on": None, "sells": None,
+    "seniority": None, "hands_on": None, "sells": None, "trains": None,
 }  # fmt: skip
 
 
