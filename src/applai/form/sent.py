@@ -5,16 +5,18 @@ applications/<id>/sent/ in the data directory, under fixed names, for the applic
 offer at URL; the Final validation screen shows them. Their own folder keeps them apart from
 the files applAI's stages write. Every file is checked before any is copied, so a refused one
 keeps nothing; keeping the same files again replaces them. The answers are a SentAnswers JSON.
+Only files applai check passed (applai.form.sent_check, record_checked), byte for byte, are kept.
 """
 
-import shutil
+import hashlib
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.database import hold_write_lock
 from applai.form.filling import Slot
 from applai.models import Application, Offer
 
@@ -73,6 +75,55 @@ def sent_answers(data_dir: Path, application_id: int) -> SentAnswers | None:
     return SentAnswers.model_validate_json(path.read_bytes()) if path.is_file() else None
 
 
+def application_of(session: Session, user_id: int, offer_url: str) -> Application:
+    """The candidate's application of the offer at offer_url; SentError when there is none."""
+    application = session.scalar(
+        select(Application)
+        .join(Offer, Offer.id == Application.offer_id)
+        .where(Application.user_id == user_id, Offer.url == offer_url)
+    )
+    if application is None:
+        raise SentError(f"There is no application for {offer_url}.")
+    return application
+
+
+def read_files(files: dict[Slot, Path], answers: Path | None) -> dict[str, tuple[Path, bytes]]:
+    """Each file by its kept name, with its bytes read once; SentError when one is refused."""
+    names = {source: FILES[slot] for slot, source in files.items()}
+    if answers is not None:
+        names[answers] = ANSWERS
+    if len(names) != len(files) + (answers is not None):
+        raise SentError("The same file is given twice: each of the files is its own.")
+    for source in names:
+        if not source.is_file():
+            raise SentError(f"{source} does not exist.")
+    read: dict[str, tuple[Path, bytes]] = {}
+    for source, name in names.items():
+        content = source.read_bytes()
+        if name == ANSWERS:
+            try:
+                SentAnswers.model_validate_json(content)
+            except ValidationError as error:
+                raise SentError(f"{source} is not a SentAnswers JSON: {error}") from error
+        elif not content.startswith(b"%PDF"):
+            raise SentError(f"{source} is not a PDF.")
+        read[name] = source, content
+    return read
+
+
+def file_hash(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def record_checked(engine: Engine, application_id: int, contents: list[bytes]) -> None:
+    """Add each content's SHA-256 to those checked, read under the write lock: none is lost."""
+    with Session(engine) as session, session.begin():
+        hold_write_lock(session)
+        application = session.get_one(Application, application_id)
+        checked = {*(application.checked_files or []), *map(file_hash, contents)}
+        application.checked_files = sorted(checked)
+
+
 def keep(
     session: Session,
     user_id: int,
@@ -82,29 +133,14 @@ def keep(
     answers: Path | None = None,
 ) -> Path:
     """Copy what was sent for the application of the offer at offer_url; returns the folder."""
-    application_id = session.scalar(
-        select(Application.id)
-        .join(Offer, Offer.id == Application.offer_id)
-        .where(Application.user_id == user_id, Offer.url == offer_url)
-    )
-    if application_id is None:
-        raise SentError(f"There is no application for {offer_url}.")
-    copies = {source: FILES[slot] for slot, source in files.items()}
-    if answers is not None:
-        copies[answers] = ANSWERS
-    for source in copies:
-        if not source.is_file():
-            raise SentError(f"{source} does not exist.")
-    for source, name in copies.items():
-        if name == ANSWERS:
-            try:
-                SentAnswers.model_validate_json(source.read_bytes())
-            except ValidationError as error:
-                raise SentError(f"{source} is not a SentAnswers JSON: {error}") from error
-        elif not source.read_bytes().startswith(b"%PDF"):
-            raise SentError(f"{source} is not a PDF.")
-    folder = sent_dir(data_dir, application_id)
+    application = application_of(session, user_id, offer_url)
+    read = read_files(files, answers)
+    checked = set(application.checked_files or [])
+    for source, content in read.values():
+        if file_hash(content) not in checked:
+            raise SentError(f"{source} was not checked: run applai check with it first.")
+    folder = sent_dir(data_dir, application.id)
     folder.mkdir(parents=True, exist_ok=True)
-    for source, name in copies.items():
-        shutil.copyfile(source, folder / name)
+    for name, (_, content) in read.items():
+        (folder / name).write_bytes(content)
     return folder

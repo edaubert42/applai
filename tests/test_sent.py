@@ -9,15 +9,18 @@ from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
+from test_sent_check import review_ok
+from text_pdf import text_pdf
 
+from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.cli import main
 from applai.database import open_database
 from applai.models import Application, Offer
 
 OFFER_URL = "https://jobs.example.org/pivoine/data-engineer"
-CV_BYTES = b"%PDF-1.4 fictional CV of Jeanne Dupont"
-LETTER_BYTES = b"%PDF-1.4 fictional cover letter of Jeanne Dupont"
+CV_BYTES = text_pdf("Jeanne Dupont", "Data engineer", "Lyon")
+LETTER_BYTES = text_pdf("Jeanne Dupont", "Objet : Candidature au poste de Data engineer")
 ANSWERS = {
     "letter": None,
     "questions": [{"label": "Pourquoi nous ?", "answer": "J'ai prevu la charge de 120 entrepots."}],
@@ -69,7 +72,8 @@ def sources(tmp_path: Path) -> dict[str, Path]:
     """The files apply-jobs sent, in its own folder."""
     folder = tmp_path / "offers" / "pivoine-data-engineer"
     folder.mkdir(parents=True)
-    files = {"cv": folder / "CV_Jeanne_Dupont.pdf", "letter": folder / "Lettre.pdf"}
+    files = {"cv": folder / "CV_Jeanne_Dupont.pdf",
+             "letter": folder / "Lettre_de_motivation_Jeanne_Dupont.pdf"}  # fmt: skip
     files["cv"].write_bytes(CV_BYTES)
     files["letter"].write_bytes(LETTER_BYTES)
     files["answers"] = folder / "reponses.json"
@@ -93,10 +97,12 @@ def _sent_application(engine: Engine, url: str = OFFER_URL, user_id: int = 1) ->
 
 
 def _keep(sources: dict[str, Path], url: str = OFFER_URL, *only: str) -> None:
-    argv = ["sent", "--offer-url", url]
+    """applai check, with no problem found, then applai sent, as the candidate runs them."""
+    argv = ["--offer-url", url]
     for name in only or ("cv", "letter", "answers"):
         argv += [f"--{name}", str(sources[name])]
-    main(argv)
+    main(["check", *argv], runner=AgentRunner(FakeBackend([review_ok()])))
+    main(["sent", *argv])
 
 
 def test_the_sent_cv_letter_and_answers_are_kept_and_shown_on_the_application(
@@ -169,7 +175,7 @@ def test_a_missing_source_file_keeps_nothing(
     _sent_application(engine)
     sources["letter"].unlink()
 
-    with pytest.raises(SystemExit, match=r"Lettre\.pdf"):
+    with pytest.raises(SystemExit, match=r"Lettre_de_motivation_Jeanne_Dupont\.pdf"):
         _keep(sources)
 
     assert not (data_dir / "applications").exists()

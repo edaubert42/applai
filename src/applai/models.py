@@ -284,6 +284,8 @@ class Application(Base):
     # When the company acknowledged receipt, read in a mail (applai.watch.replies): the first
     # acknowledgment's date. A fact about the application, never a stage.
     acknowledged_at: Mapped[datetime | None]
+    # The SHA-256 of each file applai check passed, the only ones applai sent keeps (form.sent).
+    checked_files: Mapped[list[str] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 

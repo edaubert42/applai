@@ -49,7 +49,7 @@ from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import open_database
 from applai.demo import demo_fill, demo_history
 from applai.form.filling import CV_PDF, LETTER_PDF, FillingError, Slot, write_cv
-from applai.form.sent import SentError, keep
+from applai.form.sent import SentError, keep, read_files, record_checked
 from applai.form.validation import (
     DropRequest,
     FormCheckedRequest,
@@ -214,8 +214,11 @@ def _send_first(database: Engine, data_dir: Path, checked: list[int]) -> list[st
     folder = data_dir / "applications" / str(application_id)
     try:
         write_cv(database, data_dir, application_id, load_profile(data_dir), offer_text)
+        files: dict[Slot, Path] = {"cv": folder / CV_PDF, "cover_letter": folder / LETTER_PDF}
+        read = read_files(files, data_dir / SENT_ANSWERS)
+        # applAI's own files, which Review passed: applai sent keeps them as checked.
+        record_checked(database, application_id, [content for _, content in read.values()])
         with Session(database) as session:
-            files: dict[Slot, Path] = {"cv": folder / CV_PDF, "cover_letter": folder / LETTER_PDF}
             keep(session, LOCAL_USER_ID, data_dir, offer_url, files, data_dir / SENT_ANSWERS)
     except (CvError, FillingError, SentError) as error:  # they quote no offer
         return [f"application {application_id}: {error}"]
