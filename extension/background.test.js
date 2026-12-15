@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 import { APPLAI, copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readAtsSearch, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms, syncLocks, tabLeft, unlockPage } from "./background.js";
-import { readForm, readHtml } from "./forms.js";
+import { matchesDrawn, readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "./overlay.js";
 import { isConfirmed, submitForm } from "./send.js";
@@ -252,8 +252,10 @@ const MATCHES_URL = `${APPLAI}/api/browser/wttj-matches`;
 async function readMatchesWith(newOffers, { url = `${MATCHES}?page=1`, status, next = (n) => `${MATCHES}?page=${n + 1}` } = {}) {
   const calls = [];
   const chrome = chromeWith(calls, { status });
-  chrome.scripting.executeScript = async ({ target, func }) =>
-    func === readHtml ? calls.push(["run", target]) && [{ result: "<html>matches</html>" }] : [];
+  chrome.scripting.executeScript = async ({ target, func }) => {
+    if (func === matchesDrawn) return [{ result: true }];
+    return func === readHtml ? calls.push(["run", target]) && [{ result: "<html>matches</html>" }] : [];
+  };
   const fetch = async (address, init) => {
     calls.push([address, init]);
     if (!init?.method) return Response.json({ url });
@@ -292,6 +294,52 @@ test("a matches page that does not load is reported, and none is read after it, 
   ]);
   assert.deepEqual(await readMatchesWith(() => 10, { url: null }), [[MATCHES_URL, ASKED]]);
   assert.deepEqual(await readMatchesWith(() => 10, { url: "https://www.google.com/search?q=x" }), [[MATCHES_URL, ASKED]]);
+});
+
+// The page shows a card, or the signed-out landing, from its drawnAt-th check on (never: null); each wait is kept.
+async function readMatchesDrawnAt(drawnAt) {
+  const calls = [], waits = [];
+  let checks = 0;
+  const chrome = chromeWith(calls);
+  chrome.scripting.executeScript = async ({ func }) => {
+    if (func === matchesDrawn) return [{ result: drawnAt !== null && ++checks >= drawnAt }];
+    return func === readHtml ? [{ result: checks >= drawnAt && drawnAt !== null ? "<html>cards</html>" : "<html>blank</html>" }] : [];
+  };
+  const fetch = async (address, init) => {
+    calls.push([address, init]);
+    return init?.method ? Response.json({ new_offers: 0, next_page: null }) : Response.json({ url: `${MATCHES}?page=1` });
+  };
+  await readMatches(fetch, chrome, async (ms) => waits.push(ms));
+  const posted = calls.find(([address, init]) => address === MATCHES_URL && init?.method);
+  return { body: JSON.parse(posted[1].body), waits };
+}
+
+test("a matches page is read once a card is drawn, checking every second", async () => {
+  const { body, waits } = await readMatchesDrawnAt(3);
+  assert.equal(body.html, "<html>cards</html>");
+  assert.equal(waits.filter((ms) => ms === 1000).length, 2);
+});
+
+test("a matches page that never shows a card is posted after 15 s of checks, as it is", async () => {
+  const { body, waits } = await readMatchesDrawnAt(null);
+  assert.equal(body.html, "<html>blank</html>");
+  assert.equal(waits.filter((ms) => ms === 1000).length, 15);
+});
+
+test("a matches page showing the signed-out landing is posted at the first check", async () => {
+  const { body, waits } = await readMatchesDrawnAt(1);
+  assert.equal(body.html, "<html>cards</html>");
+  assert.equal(waits.filter((ms) => ms === 1000).length, 0);
+});
+
+test("matchesDrawn sees a card or the signed-out landing, nothing else", () => {
+  const page = (cards, text) => ({
+    querySelector: (selector) => (selector === '[data-testid^="job-card-"]' && cards ? {} : null),
+    body: { innerText: text },
+  });
+  assert.equal(matchesDrawn(page(true, "Vos offres")), true);
+  assert.equal(matchesDrawn(page(false, "Parlez-nous de vous")), true);
+  assert.equal(matchesDrawn(page(false, "Chargement")), false);
 });
 
 const GLASSDOOR = `${APPLAI}/api/browser/glassdoor`;
