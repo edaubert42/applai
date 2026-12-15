@@ -325,7 +325,12 @@ jobs:
           PR: ${{ inputs.conflict }}
         run: |
           case "$PR" in ''|*[!0-9]*) echo "Invalid PR number"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
-          pr_json=$(gh pr view "$PR" --repo "$REPO" --json state,isCrossRepository,headRefName,mergeable,labels)
+          # GitHub computes mergeable on request: UNKNOWN for a few seconds after a push to main.
+          for _ in 1 2 3 4 5 6; do
+            pr_json=$(gh pr view "$PR" --repo "$REPO" --json state,isCrossRepository,headRefName,mergeable,labels)
+            [ "$(printf '%s' "$pr_json" | jq -r .mergeable)" = UNKNOWN ] || break
+            sleep 10
+          done
           branch=$(printf '%s' "$pr_json" | jq -r .headRefName)
           ok=$(printf '%s' "$pr_json" | jq -r '.state == "OPEN" and .isCrossRepository == false and .mergeable == "CONFLICTING"')
           hard=$(printf '%s' "$pr_json" | jq -r '[.labels[].name] | index("hard") != null')
@@ -364,6 +369,7 @@ jobs:
             --effort ${{ steps.target.outputs.hard == 'true' && 'high' || 'medium' }}
             --max-turns 50
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
+            --disallowedTools "Bash(git push --force:*),Bash(git push -f:*),Bash(git push --force-with-lease:*),Bash(git rebase:*),Bash(git reset --hard:*)"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. PR #${{ inputs.conflict }}, branch
             `${{ steps.target.outputs.branch }}`, which you have checked out, is in conflict with main:

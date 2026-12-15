@@ -415,7 +415,9 @@ def test_the_fixer_merges_main_on_a_sweep_s_conflict_dispatch_only_on_agent_bran
     agent = next(s for s in job["steps"] if "claude-code-action" in s.get("uses", ""))
     assert "github-actions[bot]" in agent["with"]["allowed_bots"]
     assert "git merge origin/main" in agent["with"]["prompt"]
-    assert "--force" not in agent["with"]["claude_args"]
+    denied = agent["with"]["claude_args"].split("--disallowedTools", 1)[1]
+    assert all(f"Bash(git {c}:*)" in denied for c in ("push --force", "push -f", "rebase"))
+    assert "UNKNOWN" in target and "sleep" in target  # waits for GitHub to compute mergeable
 
 
 def test_fixer_and_reviewer_workflows_accept_sweep_restarts():
