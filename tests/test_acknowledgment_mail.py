@@ -72,6 +72,34 @@ def test_an_acknowledgment_of_a_validated_application_is_recorded_and_it_stays_v
     assert application.acknowledged_at == STORED
 
 
+@pytest.mark.parametrize("company", ["Brindille France", "Brindille en France"])
+def test_a_mail_naming_the_company_without_its_country_reaches_the_agent_and_is_recorded(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, company: str
+):
+    app_id = _sent(engine, company, "Data Engineer")
+    microsoft.mails.append(_mail(ACKNOWLEDGMENT))
+    backend = FakeBackend([_ack([app_id])])
+
+    assert _read(engine, tmp_path, microsoft, backend) == []
+
+    assert len(backend.specs) == 1
+    assert _app(engine, app_id).acknowledged_at == STORED
+
+
+def test_a_mail_naming_another_company_of_the_same_country_does_not_reach_the_agent(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
+):
+    app_id = _sent(engine, "Brindille France", "Data Engineer")
+    microsoft.mails.append(_mail("Bonjour Jeanne, Pivoine France a bien reçu votre candidature."))
+    backend = FakeBackend([])
+
+    assert _read(engine, tmp_path, microsoft, backend) == []
+
+    assert backend.specs == []
+    assert _app(engine, app_id).acknowledged_at is None
+    assert _mails_read(engine) == [("reply-1", "reply")]
+
+
 @pytest.mark.parametrize("doubt", ["not sure", "two applications"])
 def test_a_doubtful_acknowledgment_or_one_naming_several_applications_records_nothing(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, doubt: str
