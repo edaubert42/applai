@@ -555,12 +555,13 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
     page = glassdoor.read_search(body.html) if body.html is not None else None
     readable = page is not None and page.readable
     with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        found = glassdoor.record(session, LOCAL_USER_ID, body.company,
-                                 page if readable else None, utc(state.clock()))  # fmt: skip
+        card_logo = glassdoor.record(session, LOCAL_USER_ID, body.company,
+                                     page if readable else None, utc(state.clock()))  # fmt: skip
         if not readable:
             _last_scan_errors(session, [glassdoor.UNREADABLE])
     kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
-    logo = GlassdoorLogo(company=body.company, url=found) if found and not kept else None
+    wanted = card_logo if card_logo and not kept else None
+    logo = GlassdoorLogo(company=body.company, url=wanted) if wanted else None
     return GlassdoorRead(**_glassdoor_next(request).model_dump(), logo=logo)
 
 
