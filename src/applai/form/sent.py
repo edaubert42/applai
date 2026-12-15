@@ -114,8 +114,7 @@ def file_hash(content: bytes) -> str:
 
 
 def record_checked(engine: Engine, application_id: int, contents: list[bytes]) -> None:
-    """Record the SHA-256 of each content as checked, with those already recorded: read under
-    the write lock, so an overlapping check's are never replaced."""
+    """Add each content's SHA-256 to those checked, read under the write lock: none is lost."""
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         application = session.get_one(Application, application_id)
