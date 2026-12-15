@@ -29,7 +29,7 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.text import fold
-from applai.texts.cv import CvError, offer_language, source_dump
+from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
 from applai.texts.cv_tailoring import GENDER_MARKER, chosen_source
 from applai.texts.drafting import COVER_LETTER, CV_LABEL, AnswerStatus, drafted_fields
 from applai.texts.letter import letter_subject
@@ -52,9 +52,12 @@ Nothing sent may contradict the offer. Use `blocking` for each field, answer, CV
 that contradicts the offer: its company, job title, contract (internship, apprenticeship,
 permanent), the contract's length and start date, the place, the language. In particular:
 - the CV title line is the offer's own job title, cut short, in its own words: not generic,
-  not translated, no contract, gender marker or company;
+  not translated, no gender marker or company. For an internship it ends with " · Stage 6
+  mois" (" · 6-month internship" in English), for an apprenticeship with " · Alternance 12
+  mois" (" · 12-month apprenticeship"), for a permanent job with nothing: a missing, extra or
+  wrong suffix is blocking;
 - the letter names the offer's company and its subject holds the offer's title, in the
-  masculine form without H/F or (e);
+  masculine form without H/F or (e); the contract and length it states match the offer's;
 - the attached files are named CV_<First>_<Last>.pdf and
   Lettre_de_motivation_<First>_<Last>.pdf, or Cover_letter_<First>_<Last>.pdf when the
   letter is in English, with the identity's names.
@@ -230,10 +233,11 @@ def attachments(
     sent: dict[str, Any] = {}
     if CV in files:
         line = cv_headline
-        if line is None and profile.cv_sources:
-            _, source, chosen = chosen_source(data_dir, profile, title, description, contract,
-                                              language)  # fmt: skip
-            line = source_dump(data_dir, source)["headlines"][chosen]
+        if profile.cv_sources:
+            lang, source, chosen = chosen_source(data_dir, profile, title, description, contract,
+                                                 language)  # fmt: skip
+            line = (cv_headline + HEADLINE_SUFFIXES.get((chosen, lang), "") if cv_headline
+                    else source_dump(data_dir, source)["headlines"][chosen])  # fmt: skip
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
         lang = offer_language(title, description, ("fr", "en"), language)

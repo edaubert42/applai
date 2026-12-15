@@ -331,6 +331,15 @@ def apply_changes(data: dict[str, Any], changes: Sequence[Change]) -> dict[str, 
     return data
 
 
+# What follows a title on the CV's title line, by contract and language; none for a permanent job.
+HEADLINE_SUFFIXES: dict[tuple[str, str], str] = {
+    ("internship", "fr"): " · Stage 6 mois",
+    ("internship", "en"): " · 6-month internship",
+    ("apprenticeship", "fr"): " · Alternance 12 mois",
+    ("apprenticeship", "en"): " · 12-month apprenticeship",
+}
+
+
 def render_cv(
     data_dir: Path | str, lang: Lang, contract: str, photo: bool = False,
     source_file: Path | str | None = None, headline: str | None = None,
@@ -339,7 +348,8 @@ def render_cv(
     """The PDF of the CV in lang for contract, with a photo or not, and its checks.
 
     The source is cv/cv_{lang}.yaml, or source_file (a path inside data_dir) when given. A
-    tailored CV is a copy of it with the changes and the headline in place of the contract's.
+    tailored CV is a copy of it with the changes and the headline, followed by the contract's
+    suffix (HEADLINE_SUFFIXES), in place of the contract's.
     """
     directory = Path(data_dir) / CV_DIR
     path = Path(data_dir) / source_file if source_file else directory / f"cv_{lang}.yaml"
@@ -355,6 +365,7 @@ def render_cv(
             data["summaries"] = {**data["summaries"], contract: intro.new}
         source = CvSource.model_validate(data)
     if headline:
+        headline += HEADLINE_SUFFIXES.get((contract, lang), "")
         source = source.model_copy(update={"headlines": {**source.headlines, contract: headline}})
     photo_uri = None
     if photo:
