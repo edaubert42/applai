@@ -106,6 +106,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     tab_open: null,
     contract_type: null,
     logo: null,
+    glassdoor: null,
     fast_apply_at: null,
     fast_apply_stopped: null,
     copilot_at: null,

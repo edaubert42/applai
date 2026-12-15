@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from applai.applications import Rating
 from applai.models import Label, Offer, OfferState, Triage
 from applai.offers.earlier import earlier_offers
 from applai.offers.quota import Quota
@@ -36,7 +37,6 @@ from applai.offers.reread import rereadable
 from applai.orchestrator import Actor, move
 from applai.texts.cv import offer_contract_type
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
-from applai.watch.glassdoor import Rating
 from applai.watch.notion import SENT_STATUS, company_names
 
 OFFER_LEVEL = "offer"

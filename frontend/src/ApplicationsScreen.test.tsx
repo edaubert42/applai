@@ -257,7 +257,7 @@ describe("the Applications dashboard", () => {
   it("joins the dots by a line filled up to the current step", async () => {
     await openScreen();
     const lines = (title: string) =>
-      Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>("[data-line]"))
+      Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>('[data-line="done"], [data-line="next"]'))
         .map((line) => line.dataset.line);
 
     expect(lines("Chef de quai")).toEqual(["done", "next", "next", "next"]); // drafted: step 2
@@ -667,6 +667,33 @@ describe("the Applications dashboard", () => {
     const row12 = within(screen.getByRole("heading", { name: "Offre sans URL" }).closest("li") as HTMLElement);
     expect(row12.getByRole("alert").textContent).toBe(fr["applications.cause.no_form"]);
     expect(row12.queryByRole("link", { name: fr["applications.form"] })).toBeNull();
+  });
+});
+
+describe("a row whose company has a Glassdoor rating", () => {
+  const glassdoor = { rating: 4.3, url: "https://www.glassdoor.fr/Pr%C3%A9sentation/Travailler-chez-Brindille-Logistique-EI_IE100.11,25.htm" };
+
+  it("shows the company above the title with the rating next to it, and no rating in a row without one", async () => {
+    await openScreen(
+      applicationsRoutes({
+        ...groups,
+        in_progress: [
+          aRow({ id: 3, offer_id: 3, title: "Assistant douane", company: "Quai Nord", state: "filled" }),
+        ],
+        waiting: [aRow({ glassdoor })],
+        sent: [],
+      }),
+    );
+
+    const rated = screen.getByRole("heading", { name: "Chef de quai" }).closest("li")!;
+    const text = rated.textContent ?? "";
+    expect(text.indexOf("Brindille Logistique")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Brindille Logistique")).toBeLessThan(text.indexOf("Glassdoor 4,3"));
+    expect(text.indexOf("Glassdoor 4,3")).toBeLessThan(text.indexOf("Chef de quai"));
+    expect(rated.querySelectorAll("p")).toHaveLength(0); // the company line under the title is gone
+    const bare = screen.getByRole("heading", { name: "Assistant douane" }).closest("li")!;
+    expect(within(bare).getByText("Quai Nord")).toBeTruthy();
+    expect(bare.textContent).not.toContain("Glassdoor");
   });
 });
 

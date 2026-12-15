@@ -8,7 +8,7 @@ import FastApplyMark from "./FastApplyMark";
 import FinalValidationScreen from "./FinalValidationScreen";
 import Mark from "./Mark";
 import { reloadExtension } from "./ReloadExtension";
-import { Logo } from "./ReviewCard";
+import { Logo, RowCompany } from "./ReviewCard";
 import RefusalButton from "./RefusalButton";
 import RefusalNote from "./RefusalNote";
 import SentPanel from "./SentPanel";
@@ -487,8 +487,8 @@ function ApplicationRow({
     >
       <Logo card={row} className="size-10 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 basis-60">
-        <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
-        <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.company}</p>
+        <RowCompany company={row.company} glassdoor={row.glassdoor} />
+        <h3 className="mt-0.5 font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
       </div>
       {yourTurn && !showsNext && <span className={`${pill} font-semibold text-link`}>{t("applications.your_turn")}</span>}
       {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}

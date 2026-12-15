@@ -4,6 +4,7 @@ import FastApplyMark from "./FastApplyMark";
 import Paragraphs from "./Paragraphs";
 import PdfDialog from "./PdfDialog";
 import RefusalButton from "./RefusalButton";
+import { CompanyLine } from "./ReviewCard";
 import { FieldList, PdfCard, Questions, SentFields, type Slot } from "./SentParts";
 import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
@@ -96,10 +97,9 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
     <aside aria-labelledby="sent-panel-title" className="sticky top-4 w-full max-w-130 min-w-0 shrink-0 space-y-4 rounded-block border border-border bg-surface p-5 lg:w-130">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
+          <CompanyLine company={row.company} glassdoor={row.glassdoor} />
           <h2 id="sent-panel-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{row.title}</h2>
-          <p className="text-sm text-muted [overflow-wrap:anywhere]">
-            {[row.company, formatTime(row.changed_at)].join(" · ")}
-          </p>
+          <p className="text-sm text-muted [overflow-wrap:anywhere]">{formatTime(row.changed_at)}</p>
           {review?.fast_apply_at && (
             <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-link">
               <FastApplyMark />

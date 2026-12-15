@@ -21,7 +21,7 @@ from applai.agents import (
 )
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, DraftAnswer, Offer, OfferOrigin, StateChange
+from applai.models import Application, CompanyRating, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 from applai.watch.scan import Watch
 
@@ -186,6 +186,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "tab_open": None,
         "contract_type": None,
         "logo": None,
+        "glassdoor": None,
         "fast_apply_at": None,
         "fast_apply_stopped": None,
         "copilot_at": None,
@@ -256,6 +257,33 @@ def test_a_row_without_a_logo_shows_the_one_kept_for_its_company(
 
     logos = [row["logo"] for group in GROUPS for row in board[group]]
     assert logos == ["brindille-logistique.png"] * 2
+
+
+def test_a_row_carries_its_companys_glassdoor_rating_and_page_as_the_review_cards_do(
+    engine: Engine, client: TestClient
+):
+    page = "https://www.glassdoor.fr/Présentation/Travailler-chez-Brindille-Logistique-EI_IE100.11,25.htm"
+    _application(engine, "chef-de-quai", "sent")
+    with Session(engine) as session, session.begin():
+        session.add(
+            CompanyRating(
+                user_id=1,
+                company="Brindille Logistique",
+                names=["brindille logistique"],
+                rating=4.3,
+                url=page,
+                read_at=datetime(2026, 11, 1),
+                due_at=datetime(2026, 12, 1),
+            )
+        )
+    other = _application(engine, "analyste", "drafted")
+    with Session(engine) as session, session.begin():
+        session.get_one(Offer, other).company = "Pivoine Analytics"
+
+    board = _board(client)
+
+    assert [row["glassdoor"] for row in board["sent"]] == [{"rating": 4.3, "url": page}]
+    assert [row["glassdoor"] for row in board["waiting"]] == [None]
 
 
 def test_a_row_carries_its_offers_contract_type_as_the_review_cards_do(
@@ -354,6 +382,7 @@ def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_s
             "tab_open": None,
             "contract_type": None,
             "logo": None,
+            "glassdoor": None,
             "fast_apply_at": None,
             "fast_apply_stopped": None,
             "copilot_at": None,

@@ -156,7 +156,7 @@ function ScorePill({ score }: { score: number }) {
 
 const STAR = "M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z";
 
-function Star({ className }: { className: string }) {
+export function Star({ className }: { className: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <path fill="currentColor" d={STAR} />
@@ -165,7 +165,7 @@ function Star({ className }: { className: string }) {
 }
 
 /** Five stars, each filled to its share of the rating: 4.3 fills four and 30 % of the fifth. */
-function Stars({ rating }: { rating: number }) {
+export function Stars({ rating }: { rating: number }) {
   return (
     <span className="inline-flex gap-px">
       {[0, 1, 2, 3, 4].map((index) => (
@@ -186,9 +186,49 @@ function Stars({ rating }: { rating: number }) {
 
 const ratingText = (rating: number, language: string) => rating.toLocaleString(language, { minimumFractionDigits: 1 });
 
+/** The company as an uppercase eyebrow, then its Glassdoor rating as five stars and the link to its page, when it has one. */
+export function CompanyLine({ company, glassdoor }: { company: string; glassdoor: Card["glassdoor"] }) {
+  const { t, language } = useSettings();
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-[13px] font-bold tracking-widest text-link uppercase [overflow-wrap:anywhere]">{company}</span>
+      {glassdoor && (
+        <a
+          href={glassdoor.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t("card.glassdoor", { rating: ratingText(glassdoor.rating, language) })}
+          className={`inline-flex items-center gap-2 border-l border-outline pl-3 ${focus}`}
+        >
+          <Stars rating={glassdoor.rating} />
+          <span className="text-sm font-semibold">{ratingText(glassdoor.rating, language)}</span>
+          <span className="text-xs text-muted underline">{t("card.glassdoorName")}</span>
+        </a>
+      )}
+    </p>
+  );
+}
+
+/** A row's first line: the company as a small uppercase eyebrow, then the small star and its rating, when it has one. */
+export function RowCompany({ company, glassdoor }: { company: string; glassdoor: Card["glassdoor"] }) {
+  const { t, language } = useSettings();
+  return (
+    <span data-line className="flex flex-wrap items-center gap-x-2.5">
+      <span className="text-[11px] font-bold tracking-wider text-link uppercase [overflow-wrap:anywhere]">{company}</span>
+      {glassdoor && (
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-unknown">
+          <Star className="size-3" />
+          <span aria-hidden="true">{ratingText(glassdoor.rating, language)}</span>
+          <span className="sr-only">{t("card.glassdoor", { rating: ratingText(glassdoor.rating, language) })}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The framed header of a card: the logo, the company and its Glassdoor rating above the title, the score, the tags. */
 export function Header({ card, compact = false }: { card: Card; compact?: boolean }) {
-  const { t, language } = useSettings();
+  const { t } = useSettings();
   const sourceName = useSourceName();
   const quotaText = useQuotaText();
   return (
@@ -196,24 +236,7 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
       <div className="flex items-center gap-4">
         <Logo card={card} className={`${compact ? "size-10" : "size-14"} shrink-0 rounded-2xl`} />
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-[13px] font-bold tracking-widest text-link uppercase [overflow-wrap:anywhere]">
-              {card.company}
-            </span>
-            {card.glassdoor && (
-              <a
-                href={card.glassdoor.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={t("card.glassdoor", { rating: ratingText(card.glassdoor.rating, language) })}
-                className={`inline-flex items-center gap-2 border-l border-outline pl-3 ${focus}`}
-              >
-                <Stars rating={card.glassdoor.rating} />
-                <span className="text-sm font-semibold">{ratingText(card.glassdoor.rating, language)}</span>
-                <span className="text-xs text-muted underline">{t("card.glassdoorName")}</span>
-              </a>
-            )}
-          </p>
+          <CompanyLine company={card.company} glassdoor={card.glassdoor} />
           <h2
             id={`offer-${card.id}-title`}
             className={`${compact ? "text-lg" : "text-2xl"} font-semibold [overflow-wrap:anywhere]`}
@@ -281,7 +304,7 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
  * and the contract type; the score.
  */
 export function OfferRow({ card, selected, onSelect }: { card: Card; selected: boolean; onSelect: () => void }) {
-  const { t, lookup, language, formatAgo } = useSettings();
+  const { lookup, formatAgo } = useSettings();
   const contract = card.contract_type && lookup(`contract.${card.contract_type}`);
   return (
     <button
@@ -295,18 +318,7 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
     >
       <Logo card={card} className="size-10 shrink-0 rounded-xl" />
       <span className="min-w-0 flex-1">
-        <span data-line className="flex flex-wrap items-center gap-x-2.5">
-          <span className="text-[11px] font-bold tracking-wider text-link uppercase [overflow-wrap:anywhere]">
-            {card.company}
-          </span>
-          {card.glassdoor && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-unknown">
-              <Star className="size-3" />
-              <span aria-hidden="true">{ratingText(card.glassdoor.rating, language)}</span>
-              <span className="sr-only">{t("card.glassdoor", { rating: ratingText(card.glassdoor.rating, language) })}</span>
-            </span>
-          )}
-        </span>
+        <RowCompany company={card.company} glassdoor={card.glassdoor} />
         <span data-line className="mt-0.5 block font-semibold [overflow-wrap:anywhere]">
           {card.title}
         </span>
