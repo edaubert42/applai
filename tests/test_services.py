@@ -25,7 +25,7 @@ from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateC
 from applai.offers.closed import failed_in_browser, read_in_browser
 from applai.offers.triage import TRIAGE_MODEL
 from applai.texts.correct import NOT_JUDGED
-from applai.texts.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, UNTAILORED
+from applai.texts.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, REFUSED, UNTAILORED
 from applai.texts.drafting import INVALID_CITATION
 from applai.texts.drafting_judge import ANSWER_ISSUES
 from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
@@ -229,6 +229,34 @@ def test_a_form_reader_that_found_no_form_or_a_sign_in_is_no_failure(data_dir: P
     """The agent read the page; what the page holds is the application's, not the agent's."""
     reader = _runs(data_dir, ("form_reader", 96, "ok"), ("form_reader", 90, outcome))["form_reader"]
     assert (reader["state"], reader["hint"], reader["last_error"]) == ("green", None, None)
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        [("cv_tailoring", 5, "ok"), ("cv_tailoring", 2, f"{REFUSED}: intro: too long")],
+        [("cv_tailoring", 2, f"{REFUSED}: intro: too long")],
+    ],
+)
+def test_a_cv_tailoring_run_code_refused_a_part_of_keeps_the_agent_green(
+    data_dir: Path, runs: list[tuple[str, float, str]]
+):
+    """Claude answered and code kept the rest: the run worked, the login is not at fault."""
+    row = _runs(data_dir, *runs)["cv_tailoring"]
+    assert (row["state"], row["hint"], row["last_error"]) == ("green", None, None)
+
+
+def test_a_cv_tailoring_run_that_failed_after_a_refused_one_is_red(data_dir: Path):
+    runs = (
+        ("cv_tailoring", 5, f"{REFUSED}: intro: too long"),
+        ("cv_tailoring", 2, "schema_mismatch"),
+    )
+    row = _runs(data_dir, *runs)["cv_tailoring"]
+    assert (row["state"], row["hint"], row["last_error"]) == (
+        "red",
+        "claude_login",
+        "schema_mismatch",
+    )
 
 
 @pytest.mark.parametrize(

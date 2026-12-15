@@ -231,6 +231,7 @@ def _seed_application(
         last_at = step()
     session.execute(
         update(Application).where(Application.id == app.id)
-        .values(created_at=base, updated_at=last_at)
+        .values(created_at=base, updated_at=last_at,
+                acknowledged_at=last_at if spec.outcome == "sent" else None)
     )  # fmt: skip
     return last_at

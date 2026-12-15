@@ -164,10 +164,13 @@ class Row(BaseModel):
     # on a sent row, a probable refusal the candidate confirms.
     refusal_quote: str | None = None
     refusal_received_at: datetime | None = None
+    # When the company acknowledged receipt, read in a mail (applai.watch.replies), in UTC.
+    acknowledged_at: datetime | None = None
 
     @field_serializer(
-        "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at"
-    )
+        "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
+        "acknowledged_at",
+    )  # fmt: skip
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -366,6 +369,7 @@ def board(
                 send_authorized=application.send_authorized_at is not None,
                 refusal_quote=application.refusal_quote,
                 refusal_received_at=application.refusal_received_at,
+                acknowledged_at=application.acknowledged_at,
             ),
         )
         for application, offer, changed_at in applications

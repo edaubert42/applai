@@ -124,7 +124,8 @@ def test_a_sure_refusal_moves_its_sent_application_to_refused_by_the_watch_and_s
     assert (spec.model, spec.effort) == ("claude-haiku-5-5", "low")
     given = json.loads(spec.input)
     sent_on = f"{SENT_AT:%Y-%m-%d}"
-    named = {"id": app_id, "company": "Brindille", "title": "Data Engineer", "sent_on": sent_on}
+    named = {"id": app_id, "company": "Brindille", "title": "Data Engineer", "state": "sent",
+             "sent_on": sent_on}  # fmt: skip
     assert given["applications"] == [named]
     assert QUOTE in given["mail"]["text"]
     assert _mails_read(engine) == [("reply-1", "reply")]
@@ -175,8 +176,11 @@ def test_a_refusal_for_an_application_that_is_not_sent_moves_nothing(
 
     assert _read(engine, tmp_path, microsoft, backend) == []
 
-    assert backend.specs == []  # the filter knows sent applications only
-    assert _app(engine, app_id).state == state and _changes(engine, app_id) == []
+    # The filter knows validated and sent applications only (#833); a refusal moves a sent one.
+    assert len(backend.specs) == (state == "validated")
+    application = _app(engine, app_id)
+    assert application.state == state and _changes(engine, app_id) == []
+    assert application.refusal_quote is None
     assert _mails_read(engine) == [("reply-1", "reply")]
 
 

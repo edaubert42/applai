@@ -346,6 +346,25 @@ def test_a_result_takes_its_company_from_the_urls_slug_not_from_the_headings_las
     assert _errors(running) == []
 
 
+def test_a_result_s_slug_loses_a_known_prefix_or_suffix_unless_it_is_only_that_word(
+    running: TestClient, data_dir: Path
+):
+    slugs = {"northwindjobs": "Northwind", "northwindcareers": "Northwind",
+             "northwindtechnology": "Northwind", "northwindlinkedin": "Northwind",
+             "northwindioinc": "Northwind", "northwindhq": "Northwind",
+             "teamnorthwind": "Northwind", "jobs": "Jobs"}  # fmt: skip
+    url = "https://job-boards.greenhouse.io/{}/jobs/4012345007"
+    titles = [*ROLES, "Data architect"]  # one each: the same title at one company is one offer
+    page = _results(*zip((url.format(slug) for slug in slugs), titles, strict=True))
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted(
+        (url.format(slug), title, company)
+        for (slug, company), title in zip(slugs.items(), titles, strict=True)
+    )
+
+
 @pytest.mark.parametrize("html", [CAPTCHA, CONSENT, NO_LIST, None])
 def test_a_blocked_page_is_recorded_stops_the_scan_and_its_search_is_read_at_the_next(
     app: FastAPI,

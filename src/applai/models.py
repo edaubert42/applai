@@ -115,7 +115,7 @@ class Offer(Base):
 
 class MailRead(Base):
     """A mail the watch has read, so it is never read again: a job alert, or any other mail, a
-    reply, checked for a refusal of a sent application (applai.watch.replies).
+    reply, checked for a refusal or an acknowledgment of an application (applai.watch.replies).
 
     error says why an alert's offers could not be read; none means they were.
     """
@@ -279,6 +279,9 @@ class Application(Base):
     # sent application, a probable one the candidate confirms. The candidate's undo clears both.
     refusal_quote: Mapped[str | None]
     refusal_received_at: Mapped[datetime | None]
+    # When the company acknowledged receipt, read in a mail (applai.watch.replies): the first
+    # acknowledgment's date. A fact about the application, never a stage.
+    acknowledged_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 
