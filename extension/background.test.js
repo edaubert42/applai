@@ -1011,6 +1011,79 @@ test("once reloaded, the extension asks applAI for its pages at once, so it show
   } finally { worker.done(); }
 });
 
+// The extension at the manifest's version, asking applAI for its pages; applAI answers with this
+// shipped version. reloads counts chrome.runtime.reload(); stored is chrome.storage.local.
+function shippedBy(shipped, { stored = {}, readable = true } = {}) {
+  const reloads = [];
+  const browser = {
+    runtime: { getManifest: () => manifest, reload: () => reloads.push("reload") },
+    storage: {
+      local: {
+        get: async (key) => { if (!readable) throw new Error("storage unavailable"); return key in stored ? { [key]: stored[key] } : {}; },
+        set: async (items) => { if (!readable) throw new Error("storage unavailable"); Object.assign(stored, items); },
+      },
+    },
+  };
+  const fetch = async () => Response.json([], { headers: { "X-ApplAI-Shipped-Extension": shipped } });
+  return { reloads, stored, ask: () => readPages(fetch, browser) };
+}
+
+const bump = (version) => version.split(".").map((part, i, parts) => (i === parts.length - 1 ? Number(part) + 1 : part)).join(".");
+
+test("an answer with a shipped version newer than the manifest's reloads the extension once, and later answers for it do not", async () => {
+  const newer = shippedBy(bump(manifest.version));
+
+  await newer.ask();
+  await newer.ask();
+  await newer.ask();
+
+  assert.deepEqual(newer.reloads, ["reload"]);
+  assert.equal(newer.stored["reloaded-for"], bump(manifest.version)); // the copy failed: no loop
+});
+
+test("calls answered together reload the extension once", async () => {
+  const newer = shippedBy(bump(manifest.version));
+
+  await Promise.all([newer.ask(), newer.ask(), newer.ask()]);
+
+  assert.deepEqual(newer.reloads, ["reload"]);
+});
+
+test("a version shipped after the one it reloaded for reloads it again", async () => {
+  const newer = shippedBy(bump(bump(manifest.version)), { stored: { "reloaded-for": bump(manifest.version) } });
+
+  await newer.ask();
+
+  assert.deepEqual(newer.reloads, ["reload"]);
+  assert.equal(newer.stored["reloaded-for"], bump(bump(manifest.version)));
+});
+
+test("the same or an older shipped version, or none valid, reloads nothing", async () => {
+  for (const shipped of [manifest.version, "0.0.1", `${manifest.version}.0`, "", "newer", "9.0.0-beta"]) {
+    const answered = shippedBy(shipped);
+    await answered.ask();
+    assert.deepEqual([answered.reloads, answered.stored], [[], {}], shipped);
+  }
+});
+
+test("versions are compared as numbers, not as text", async () => {
+  const answered = shippedBy("0.10.0");
+  const old = { ...manifest, version: "0.9.0" };
+  const browser = { runtime: { getManifest: () => old, reload: () => answered.reloads.push("reload") }, storage: { local: { get: async () => ({}), set: async () => {} } } };
+
+  await readPages(async () => Response.json([], { headers: { "X-ApplAI-Shipped-Extension": "0.10.0" } }), browser);
+
+  assert.deepEqual(answered.reloads, ["reload"]);
+});
+
+test("when it cannot keep the version it reloaded for, it does not reload: no loop", async () => {
+  const answered = shippedBy(bump(manifest.version), { readable: false });
+
+  await answered.ask();
+
+  assert.deepEqual(answered.reloads, []);
+});
+
 // The content script on applAI's page, run as Chrome runs it: a classic script on window.
 async function pageWith() {
   const page = new EventTarget();

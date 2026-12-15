@@ -5,7 +5,7 @@ JobTeaser and Welcome to the Jungle refuse applAI's requests, but serve their of
 ## Set it up in Chrome on Windows, with applAI in WSL
 
 1. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
-2. **Load unpacked**, then pick the `extension` folder of the WSL checkout, for example `\\wsl.localhost\Ubuntu\home\<you>\applai\extension`. If Chrome refuses that path, copy the folder to Windows (`cp -r extension /mnt/c/Users/<you>/applai-extension`) and load the copy. After a change in `extension/`, copy it again if need be and press applAI's reload button.
+2. **Load unpacked**, then pick the `extension` folder of the WSL checkout, for example `\\wsl.localhost\Ubuntu\home\<you>\applai\extension`. If Chrome refuses that path, make a folder in Windows (`mkdir /mnt/c/Users/<you>/applai-extension`) and load it: set `APPLAI_EXTENSION_DIR` to that folder (`/mnt/c/Users/<you>/applai-extension`) before `applai serve`, which copies every file of `extension/` into it each time it starts (a file at a time, the manifest last). Each answer of applAI to the extension carries the shipped version (`X-ApplAI-Extension`'s counterpart, `X-ApplAI-Shipped-Extension`): an older extension reloads itself from that folder, once per shipped version, so a copy that failed never makes it loop. A folder that cannot be written does not stop applAI: the extension's row in the services says why in `last_error`, and starting again once it is fixed copies it. Files that `extension/` no longer has stay in the folder.
 3. Copy the 32-letter **ID** Chrome shows under applAI, and set it in `settings.yaml` of the data directory:
 
    ```yaml
