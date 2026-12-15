@@ -103,7 +103,8 @@ describe("a card", () => {
     expect(lineOf("Le poste est en Python")).toMatch(/^\+/);
     expect(lineOf("Le salaire n’est pas indiqué")).toMatch(/^−/);
     expect(lineOf("L’équipe compte trois personnes")).toMatch(/^\?/);
-    expect(card.getByText(fill(words["card.seen"], { source }))).toBeTruthy();
+    const seen = card.getByText(fill(words["card.seen"], { source }));
+    expect(seen.parentElement!.querySelector('[data-logo="alert_wttj"]')).toBeTruthy();
     const original = card.getByRole("link", { name: words["card.original"] });
     expect(original.getAttribute("href")).toBe("https://jobs.example.org/acme/ingenieur-logiciel");
     expect(card.getByRole("img", { hidden: true }).getAttribute("src")).toBe(
@@ -482,7 +483,7 @@ describe("the list of offers", () => {
     expect(row.getByText("Acme Robotics")).toBeTruthy();
   });
 
-  it("shows the site logo next to the offer's age on the title line and the contract type next to the company", async () => {
+  it("shows the company above the title, and the site logo, the offer's age and the contract type under it", async () => {
     vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-25T11:00:00Z").getTime());
     await openScreen(
       reviewRoutes({
@@ -502,18 +503,18 @@ describe("the list of offers", () => {
     );
 
     const first = rowOf(/Ingénieur logiciel/);
-    const titleLine = within(first).getByText("Ingénieur logiciel").parentElement!;
-    const companyLine = within(first).getByText("Acme Robotics").parentElement!;
-    expect(titleLine.querySelector('[data-logo="alert_wttj"]')).toBeTruthy();
-    expect(within(titleLine).getByText("il y a 3 j")).toBeTruthy();
-    expect(titleLine.textContent).not.toContain("·");
-    expect(within(companyLine).getByText("CDI")).toBeTruthy();
+    const lines = (row: HTMLElement) => Array.from(row.querySelectorAll<HTMLElement>("[data-line]"));
+    const [companyLine, titleLine, metaLine] = lines(first) as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(companyLine).getByText("Acme Robotics")).toBeTruthy();
+    expect(within(titleLine).getByText("Ingénieur logiciel")).toBeTruthy();
+    expect(metaLine.querySelector('[data-logo="alert_wttj"]')).toBeTruthy();
+    expect(within(metaLine).getByText("il y a 3 j")).toBeTruthy();
+    expect(within(metaLine).getByText("CDI")).toBeTruthy();
+    expect(metaLine.textContent).not.toContain("·");
 
-    const second = rowOf(/Développeuse web/);
-    const secondTitleLine = within(second).getByText("Développeuse web").parentElement!;
-    expect(secondTitleLine.querySelector("[data-logo]")).toBeNull();
-    expect(within(secondTitleLine).getByText("il y a 2 h")).toBeTruthy();
-    expect(secondTitleLine.textContent).not.toContain("·");
+    const secondMeta = lines(rowOf(/Développeuse web/))[2]!;
+    expect(secondMeta.querySelector("[data-logo]")).toBeNull();
+    expect(within(secondMeta).getByText("il y a 2 h")).toBeTruthy();
   });
 
   it.each([
@@ -1280,6 +1281,23 @@ describe("an offer whose company has a Glassdoor rating", () => {
     await openScreen();
 
     expect(screen.queryByText(/Glassdoor/)).toBeNull();
+  });
+
+  it("shows the rating next to the company in its row, and no rating in a row without one", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ glassdoor: { ...glassdoor, rating: 4.3 } }), bob] }), false);
+
+    const companyLine = rowOf(/Ingénieur logiciel/).querySelector<HTMLElement>("[data-line]")!;
+    expect(within(companyLine).getByText("Acme Robotics")).toBeTruthy();
+    expect(companyLine.textContent).toContain("Glassdoor 4,3");
+    expect(rowOf(/Développeuse web/).textContent).not.toContain("Glassdoor");
+  });
+
+  it("fills the card's stars to the rating", async () => {
+    await openScreen(reviewRoutes({ to_review: [aCard({ glassdoor: { ...glassdoor, rating: 4.3 } })] }));
+
+    const link = screen.getByRole("link", { name: "Glassdoor 4,3" });
+    const fills = Array.from(link.querySelectorAll<HTMLElement>("[data-star-fill]")).map((star) => star.style.width);
+    expect(fills).toEqual(["100%", "100%", "100%", "100%", "30%"]);
   });
 });
 

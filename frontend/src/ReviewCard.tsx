@@ -154,7 +154,39 @@ function ScorePill({ score }: { score: number }) {
   );
 }
 
-/** The framed header of a card: the logo, the title, the company, the score, the tags. */
+const STAR = "M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z";
+
+function Star({ className }: { className: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
+      <path fill="currentColor" d={STAR} />
+    </svg>
+  );
+}
+
+/** Five stars, each filled to its share of the rating: 4.3 fills four and 30 % of the fifth. */
+function Stars({ rating }: { rating: number }) {
+  return (
+    <span className="inline-flex gap-px">
+      {[0, 1, 2, 3, 4].map((index) => (
+        <span key={index} className="relative size-4">
+          <Star className="absolute inset-0 size-4 text-outline" />
+          <span
+            data-star-fill
+            className="absolute inset-0 overflow-hidden"
+            style={{ width: `${Math.round(Math.min(1, Math.max(0, rating - index)) * 100)}%` }}
+          >
+            <Star className="size-4 text-unknown" />
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const ratingText = (rating: number, language: string) => rating.toLocaleString(language, { minimumFractionDigits: 1 });
+
+/** The framed header of a card: the logo, the company and its Glassdoor rating above the title, the score, the tags. */
 export function Header({ card, compact = false }: { card: Card; compact?: boolean }) {
   const { t, language } = useSettings();
   const sourceName = useSourceName();
@@ -164,27 +196,30 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
       <div className="flex items-center gap-4">
         <Logo card={card} className={`${compact ? "size-10" : "size-14"} shrink-0 rounded-2xl`} />
         <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-[13px] font-bold tracking-widest text-link uppercase [overflow-wrap:anywhere]">
+              {card.company}
+            </span>
+            {card.glassdoor && (
+              <a
+                href={card.glassdoor.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t("card.glassdoor", { rating: ratingText(card.glassdoor.rating, language) })}
+                className={`inline-flex items-center gap-2 border-l border-outline pl-3 ${focus}`}
+              >
+                <Stars rating={card.glassdoor.rating} />
+                <span className="text-sm font-semibold">{ratingText(card.glassdoor.rating, language)}</span>
+                <span className="text-xs text-muted underline">{t("card.glassdoorName")}</span>
+              </a>
+            )}
+          </p>
           <h2
             id={`offer-${card.id}-title`}
             className={`${compact ? "text-lg" : "text-2xl"} font-semibold [overflow-wrap:anywhere]`}
           >
             {card.title}
           </h2>
-          <p className="text-link [overflow-wrap:anywhere]">
-            {card.company}
-            {card.glassdoor && (
-              <a
-                href={card.glassdoor.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`ml-3 text-muted underline ${focus}`}
-              >
-                {t("card.glassdoor", {
-                  rating: card.glassdoor.rating.toLocaleString(language, { minimumFractionDigits: 1 }),
-                })}
-              </a>
-            )}
-          </p>
         </div>
         {card.score !== null && <ScorePill score={card.score} />}
       </div>
@@ -223,6 +258,11 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
       )}
       {!compact && (
         <p className="mt-4 text-sm text-muted">
+          {card.source && (
+            <span className="mr-1.5 inline-flex align-[-5px]">
+              <ServiceLogo id={card.source} category="sites" name={sourceName(card.source)} size="sm" />
+            </span>
+          )}
           {card.source && <span>{t("card.seen", { source: sourceName(card.source) })}</span>}
           {card.source && " · "}
           <a href={card.url} target="_blank" rel="noreferrer" className="text-link underline hover:opacity-80">
@@ -236,9 +276,12 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
   );
 }
 
-/** An offer as a compact row: the logo, the title with its source logo and age, the company with its contract type, and the score. */
+/**
+ * An offer as a compact row: the logo; the company and its Glassdoor rating, the title, then the source logo, the age
+ * and the contract type; the score.
+ */
 export function OfferRow({ card, selected, onSelect }: { card: Card; selected: boolean; onSelect: () => void }) {
-  const { lookup, formatAgo } = useSettings();
+  const { t, lookup, language, formatAgo } = useSettings();
   const contract = card.contract_type && lookup(`contract.${card.contract_type}`);
   return (
     <button
@@ -252,17 +295,28 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
     >
       <Logo card={card} className="size-10 shrink-0 rounded-xl" />
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="font-semibold [overflow-wrap:anywhere]">{card.title}</span>
+        <span data-line className="flex flex-wrap items-center gap-x-2.5">
+          <span className="text-[11px] font-bold tracking-wider text-link uppercase [overflow-wrap:anywhere]">
+            {card.company}
+          </span>
+          {card.glassdoor && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-unknown">
+              <Star className="size-3" />
+              <span aria-hidden="true">{ratingText(card.glassdoor.rating, language)}</span>
+              <span className="sr-only">{t("card.glassdoor", { rating: ratingText(card.glassdoor.rating, language) })}</span>
+            </span>
+          )}
+        </span>
+        <span data-line className="mt-0.5 block font-semibold [overflow-wrap:anywhere]">
+          {card.title}
+        </span>
+        <span data-line className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted">
             {card.source && (
               <ServiceLogo id={card.source} category="sites" name={serviceName(card.source, lookup)} size="sm" />
             )}
             <span>{formatAgo(card.seen_at)}</span>
           </span>
-        </span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-sm text-link [overflow-wrap:anywhere]">{card.company}</span>
           {contract && (
             <span className="rounded-pill border border-border bg-background px-2.5 py-0.5 text-xs font-medium">
               {contract}
