@@ -2,6 +2,7 @@
 # After the first review it reads only the PR's own commits since its last review, `Fix CI:`
 # repairs and merges of main included, and nothing on a head it already reviewed
 # (tools/review_scope.py): every new head gets a verdict, which auto-merge needs (ADR 0015).
+# A run that posts no verdict fails (tools/review_verdict.py): it is no review, the sweep reruns it.
 name: Agent reviewer
 
 on:
@@ -30,6 +31,9 @@ jobs:
       actions: read
       id-token: write
     steps:
+      - name: When this run started
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -38,18 +42,14 @@ jobs:
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          previous=$(gh run list --repo "$REPO" --workflow agent-reviewer.yml --branch "$BRANCH" \
-            --event pull_request --status success --limit 20 --json databaseId,headSha \
-            | jq -r --argjson id "$RUN_ID" '[.[] | select(.databaseId != $id)][0].headSha // ""')
-          mode=$(python3 tools/review_scope.py "$previous" "$HEAD_SHA")
-          echo "Review: $mode since ${previous:-the start}."
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          scope=$(python3 tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA")
+          echo "$scope"
+          echo "$scope" >> "$GITHUB_OUTPUT"
       - name: Fetch target and After screenshots
         id: target
         if: steps.scope.outputs.mode != 'skip'
@@ -71,6 +71,7 @@ jobs:
       - if: steps.scope.outputs.mode != 'skip'
         run: uv run playwright install --only-shell chromium # cv.py renders PDFs with it
       - if: steps.scope.outputs.mode != 'skip'
+        id: review
         uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -105,3 +106,12 @@ jobs:
             A bug blocks, even a rare one: anything a test could show behaving wrongly (a crash, a lost write,
             a wrong state). `non-blocking` is only for naming, style, or a missing test of code that works.
             Say nothing about what is fine. Report only findings you can point to in the code.
+      - name: Fail when the reviewer posted no verdict
+        if: ${{ !cancelled() && steps.scope.outputs.mode != 'skip' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          STARTED: ${{ steps.start.outputs.at }}
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+        run: python3 tools/review_verdict.py "$PR" "$STARTED" "$EXECUTION_FILE"

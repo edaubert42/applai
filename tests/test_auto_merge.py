@@ -1,5 +1,6 @@
 """auto_merge.py: a PR whose latest verdict is ready on its head merges itself (ADR 0010, 0015).
 
+It runs each time a check of the PR completes (#835): the last one to finish merges it.
 GitHub is faked through `gh` (the network); the workflows are read at the paths GitHub runs.
 """
 
@@ -35,6 +36,8 @@ OWNER_READY = READY | {"user": {"login": "owner-of-the-fork"}}
 # Reviewer runs, newest first: one on the old head, one on HEAD.
 ON_OLD = _run(OLD, "2026-11-02T09:00:00Z", "2026-11-02T09:06:00Z")
 ON_HEAD = _run(HEAD, "2026-11-02T10:00:00Z", "2026-11-02T10:06:00Z")
+BRANCH = "feature/offer-url"
+LISTED = {"number": 12, "isCrossRepository": False}
 PROTECTED = (".github/a.yml", "tools/a.py", "docs/adr/a.md", "CLAUDE.md", "src/CLAUDE.md")
 
 
@@ -42,13 +45,15 @@ class FakeGh:
     """Stands in for GitHub: serves PR 12, records what it writes and with which token."""
 
     def __init__(self, **changes: Any) -> None:
-        self.pr: dict[str, Any] = {"state": "OPEN", "headRefName": "feature/offer-url"}
+        self.pr: dict[str, Any] = {"state": "OPEN", "headRefName": BRANCH}
         self.pr |= {"headRefOid": HEAD, "isCrossRepository": False} | changes.pop("pr", {})
         self.comments = changes.pop("comments", [CHANGES, READY])
         self.runs = changes.pop("runs", [ON_HEAD, ON_OLD])
         self.files = changes.pop("files", [{"filename": "src/applai/offers.py"}])
-        self.checks: int | None = changes.pop("checks", 0)  # None: still running at the deadline
+        self.checks: int = changes.pop("checks", 0)  # gh pr checks: 8 pending, 1 red
         self.fail: dict[str, str] = changes.pop("fail", {})
+        self.listed: list[dict[str, Any]] = changes.pop("listed", [LISTED])  # by its branch
+        self.race = changes.pop("race", False)  # another run merges it just before this one
         assert not changes, changes
         self.calls: list[list[str]] = []
         self.merge_tokens: list[str] = []
@@ -70,12 +75,18 @@ class FakeGh:
             case ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch", branch, *_]:
                 assert branch == self.pr["headRefName"]
                 return _ok(args, json.dumps(self.runs))
-            case ["gh", "pr", "checks", "12", "--watch", *_]:
-                if self.checks is None:
-                    raise subprocess.TimeoutExpired(args, options["timeout"])
+            case ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", _]:
+                assert branch == BRANCH
+                return _ok(args, json.dumps(self.listed))
+            case ["gh", "pr", "checks", "12"]:
                 return _ok(args, code=self.checks)
             case ["gh", "pr", "merge", "12", "--squash", "--admin", "--match-head-commit", sha]:
                 self.merge_tokens.append(options["env"]["GH_TOKEN"])
+                if self.race:
+                    self.pr["state"] = "MERGED"
+                    return subprocess.CompletedProcess(
+                        args, 1, "", "Pull request was already merged"
+                    )
                 if sha != self.pr["headRefOid"]:
                     return subprocess.CompletedProcess(args, 1, "", "head moved")
                 self.pr["state"] = "MERGED"
@@ -95,11 +106,22 @@ def summary(tmp_path: Path) -> Path:
     return tmp_path / "summary.md"
 
 
-def _merge(gh: FakeGh, summary: Path, auto: str | None = "on", token: str = TOKEN) -> int:
+# The two triggers: a check of the PR completed (its branch), or the owner names the PR.
+TRIGGERS = (["--branch", BRANCH], ["12"])
+
+
+def _merge(
+    gh: FakeGh,
+    summary: Path,
+    auto: str | None = "on",
+    token: str = TOKEN,
+    by: list[str] = TRIGGERS[0],
+) -> int:
     env = {"GITHUB_STEP_SUMMARY": str(summary), "MERGE_TOKEN": token, "GH_TOKEN": "job-token"}
-    return main(["12"], run=gh, env=env | ({"AUTO_MERGE": auto} if auto else {}))
+    return main(by, run=gh, env=env | ({"AUTO_MERGE": auto} if auto else {}))
 
 
+@pytest.mark.parametrize("by", TRIGGERS)
 @pytest.mark.parametrize(
     "case",
     [
@@ -110,10 +132,10 @@ def _merge(gh: FakeGh, summary: Path, auto: str | None = "on", token: str = TOKE
     ],
 )
 def test_the_latest_ready_verdict_on_the_head_with_green_checks_merges_with_the_merge_token(
-    summary: Path, case: dict[str, Any]
+    summary: Path, case: dict[str, Any], by: list[str]
 ):
     gh = FakeGh(**case)
-    assert _merge(gh, summary) == 0
+    assert _merge(gh, summary, by=by) == 0
     [checks] = gh.written("pr", "checks")
     [merge] = gh.written("pr", "merge")
     assert merge == ["gh", "pr", "merge", "12", "--squash", "--admin", "--match-head-commit", HEAD]
@@ -132,16 +154,18 @@ REFUSALS: dict[str, dict[str, Any]] = {
 }
 
 
+@pytest.mark.parametrize("by", TRIGGERS)
 @pytest.mark.parametrize("reason", REFUSALS)
 def test_each_rule_refuses_before_the_checks_with_its_reason_in_the_summary_only(
-    summary: Path, reason: str
+    summary: Path, reason: str, by: list[str]
 ):
-    assert _merge(gh := FakeGh(**REFUSALS[reason]), summary) == 0
+    assert _merge(gh := FakeGh(**REFUSALS[reason]), summary, by=by) == 0
     assert gh.written("pr", "checks") == gh.written("pr", "merge") == []
     assert gh.written("pr", "comment") == []
     assert reason in summary.read_text()
 
 
+@pytest.mark.parametrize("by", TRIGGERS)
 @pytest.mark.parametrize(
     ("auto", "token", "reason"),
     [
@@ -151,17 +175,17 @@ def test_each_rule_refuses_before_the_checks_with_its_reason_in_the_summary_only
     ],
 )
 def test_without_auto_merge_on_or_the_merge_token_nothing_merges(
-    summary: Path, auto: str | None, token: str, reason: str
+    summary: Path, auto: str | None, token: str, reason: str, by: list[str]
 ):
     gh = FakeGh()
-    assert _merge(gh, summary, auto=auto, token=token) == 0
+    assert _merge(gh, summary, auto=auto, token=token, by=by) == 0
     assert gh.calls == []
     assert reason in summary.read_text()
 
 
 BLOCKS: dict[str, dict[str, Any]] = {
     "a check is red, pending or cancelled": {"checks": 1},
-    "the checks did not finish within 30 minutes": {"checks": None},
+    "a check is red, pending or cancelled ": {"checks": 8},  # pending
     "the latest verdict is not ready to merge": {
         "comments": [READY, CHANGES | {"created_at": "2026-11-02T10:06:00Z"}]
     },
@@ -173,22 +197,66 @@ BLOCKS: dict[str, dict[str, Any]] = {
         ]
     },
     "no reviewer verdict": {"comments": [OWNER_READY]},
-    # A push landed between the read and the merge: --match-head-commit refuses it.
-    "the merge failed: head moved": {"fail": {"pr merge": "head moved"}},
 }
 
 
 @pytest.mark.parametrize("reason", BLOCKS)
-def test_each_blocking_case_leaves_the_pr_open_with_one_comment_saying_why(
+def test_a_blocked_merge_says_why_in_the_summary_only_and_posts_no_comment(
     summary: Path, reason: str
 ):
     gh = FakeGh(**BLOCKS[reason])
+    assert _merge(gh, summary) == 0
+    assert gh.pr["state"] == "OPEN"
+    assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    assert reason.strip() in summary.read_text()
+
+
+def test_a_check_green_after_the_ready_verdict_merges_on_its_own_completion(summary: Path):
+    """#817: GitHub left `size` pending when the verdict came; its rerun turned green."""
+    gh = FakeGh(checks=8)
+    assert _merge(gh, summary) == 0
+    assert gh.written("pr", "merge") == []
+    gh.checks = 0  # the check completes: its workflow_run starts the merge again
+    assert _merge(gh, summary) == 0
+    assert gh.pr["state"] == "MERGED"
+    assert gh.written("pr", "comment") == []
+
+
+def test_a_failing_merge_says_why_once_on_the_pr_and_the_next_run_tries_again(summary: Path):
+    gh = FakeGh(fail={"pr merge": "head moved"})
     assert _merge(gh, summary) == 1
     assert gh.pr["state"] == "OPEN"
     [comment] = gh.written("pr", "comment")
-    assert reason in comment[-1]
+    assert "head moved" in comment[-1] and "head moved" in summary.read_text()
+    assert "stays open for the owner" not in comment[-1]
     assert not re.search(r"(?<!`)@\w", comment[-1])  # mentions nobody, starts no fixer
-    assert reason in summary.read_text()
+    gh.fail = {}
+    assert _merge(gh, summary) == 0
+    assert gh.written("pr", "merge")[-1][-2:] == ["--match-head-commit", HEAD]
+    assert gh.pr["state"] == "MERGED"
+    assert len(gh.written("pr", "comment")) == 1
+
+
+def test_a_run_whose_merge_another_run_made_first_says_nothing(summary: Path):
+    gh = FakeGh(race=True)  # the other run merged it between this run's read and its merge
+    assert _merge(gh, summary) == 0
+    assert gh.written("pr", "comment") == []
+    assert "not open" in summary.read_text()
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [[], [{"number": 12, "isCrossRepository": True}]],  # a push to main; a fork's same-named branch
+)
+def test_a_completed_check_with_no_open_pr_of_this_repository_on_its_branch_does_nothing(
+    summary: Path, listed: list[dict[str, Any]]
+):
+    gh = FakeGh(listed=listed)
+    assert _merge(gh, summary) == 0
+    assert (
+        gh.written("pr", "view") == gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    )
+    assert f"no open PR of this repository on {BRANCH}" in summary.read_text()
 
 
 def test_a_failing_gh_read_merges_nothing_and_says_why_in_the_summary(summary: Path):
@@ -198,29 +266,39 @@ def test_a_failing_gh_read_merges_nothing_and_says_why_in_the_summary(summary: P
     assert "HTTP 502" in summary.read_text()
 
 
-def test_a_run_started_again_after_the_merge_merges_nothing_twice(summary: Path):
+def test_of_two_runs_on_one_pr_queued_by_its_concurrency_group_one_merges_once(summary: Path):
     gh = FakeGh()
     assert _merge(gh, summary) == 0
-    assert _merge(gh, summary) == 0
+    assert _merge(gh, summary, by=TRIGGERS[1]) == 0  # the owner's, after the merge
     assert len(gh.written("pr", "merge")) == 1
+    assert gh.written("pr", "comment") == []
     assert "not open" in summary.read_text()
 
 
-def test_a_ready_verdict_runs_the_merge_tool_without_a_model_with_the_token_of_a_main_only_env():
+def test_each_completed_check_or_the_owner_runs_the_merge_tool_with_main_s_code_only():
     workflow = yaml.safe_load((WORKFLOWS / "agent-merge.yml").read_text())
-    assert workflow[True] == {"issue_comment": {"types": ["created"]}}  # `on:` is read as True
+    on = workflow[True]  # `on:` is read as True
+    assert set(on) == {"workflow_run", "workflow_dispatch"}
+    checks = ["CI", "Frontend", "Screenshots", "PR description", "Agent reviewer"]
+    assert on["workflow_run"] == {"workflows": checks, "types": ["completed"]}
+    names = {yaml.safe_load(p.read_text())["name"] for p in WORKFLOWS.glob("*.yml")}
+    assert set(checks) <= names
+    assert on["workflow_dispatch"]["inputs"]["pr"]["required"] is True
     assert workflow["permissions"] == {}
     job = workflow["jobs"]["merge"]
-    assert "github.event.issue.pull_request" in job["if"]
-    assert "github.event.comment.user.login == 'claude[bot]'" in job["if"]
-    assert "startsWith(github.event.comment.body, 'Verdict: ready to merge')" in job["if"]
+    assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
+    assert "github.event.workflow_run.event == 'pull_request'" in job["if"]
     assert job["concurrency"]["cancel-in-progress"] is False
+    assert "workflow_run.head_branch" in job["concurrency"]["group"]
     assert job["environment"] == "merge"
     assert "write" not in {job["permissions"].get(scope) for scope in ("contents", "actions")}
     assert not any("claude-code-action" in step.get("uses", "") for step in job["steps"])
     [checkout] = [step for step in job["steps"] if "actions/checkout" in step.get("uses", "")]
     assert checkout["with"]["persist-credentials"] is False
+    assert "ref" not in checkout["with"]  # main's code, never the PR's
     [merge] = [step for step in job["steps"] if "tools/auto_merge.py" in step.get("run", "")]
+    assert '--branch "$BRANCH"' in merge["run"]
+    assert merge["env"]["BRANCH"] == "${{ github.event.workflow_run.head_branch }}"
     assert merge["env"]["AUTO_MERGE"] == "${{ vars.AUTO_MERGE }}"
     assert merge["env"]["MERGE_TOKEN"] == "${{ secrets.MERGE_TOKEN }}"
     assert merge["env"]["GH_TOKEN"] == "${{ github.token }}"

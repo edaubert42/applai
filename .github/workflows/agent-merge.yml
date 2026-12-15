@@ -1,26 +1,36 @@
 # Auto-merge (ADR 0010, 0015): code, not a model, merges a PR whose latest reviewer verdict is
-# ready to merge on its head, once every check is green (tools/auto_merge.py). The owner opens it
-# with AUTO_MERGE=on. MERGE_TOKEN lives in the `merge` environment, which only main's code reaches.
+# ready to merge on its head, once every check is green (tools/auto_merge.py). Each check of a PR
+# that completes starts it once, so the last one to finish merges the PR (#835); the owner can
+# start it on a PR too. The owner opens it with AUTO_MERGE=on. MERGE_TOKEN lives in the `merge`
+# environment, which only main's code reaches.
 name: Agent merge
 
 on:
-  issue_comment: # zizmor: ignore[dangerous-triggers] the reviewer's comments only; main's code, no PR code runs
-    types: [created]
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's code only; no PR code is checked out or run
+    workflows: [CI, Frontend, Screenshots, PR description, Agent reviewer]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The PR to merge when every rule holds
+        required: true
+        type: number
 
 permissions: {}
 
 jobs:
   merge:
-    # Only a ready verdict on a PR; the tool checks a reviewer run on the head posted it.
+    # A red or cancelled check never merges: a later run of that check starts this again.
     if: >-
-      github.event.issue.pull_request
-      && github.event.comment.user.login == 'claude[bot]'
-      && startsWith(github.event.comment.body, 'Verdict: ready to merge')
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     environment: merge
+    # One run at a time per PR: the pending one is the latest check's, which sees every check.
     concurrency:
-      group: agent-merge-${{ github.event.issue.number }}
+      group: agent-merge-${{ github.event.workflow_run.head_branch || inputs.pr }}
       cancel-in-progress: false
     permissions:
       actions: read # gh run list: the reviewer's runs
@@ -28,7 +38,7 @@ jobs:
       statuses: read
       contents: read
       issues: read
-      pull-requests: write # one comment when the merge is blocked
+      pull-requests: write # one comment when the merge fails
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,5 +49,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           AUTO_MERGE: ${{ vars.AUTO_MERGE }}
           MERGE_TOKEN: ${{ secrets.MERGE_TOKEN }}
-          PR: ${{ github.event.issue.number }}
-        run: python3 tools/auto_merge.py "$PR"
+          PR: ${{ inputs.pr }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ -n "$PR" ]; then
+            python3 tools/auto_merge.py "$PR"
+          else
+            python3 tools/auto_merge.py --branch "$BRANCH"
+          fi
