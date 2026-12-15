@@ -17,6 +17,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0 PATH=/app/.ven
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
+# The demo's fills render the CV and letter PDFs in Chromium (texts/cv.py print_pdf); a path
+# outside root's home so the demo user can launch it. Playwright's node driver needs libatomic.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN uv sync --locked --no-dev
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
