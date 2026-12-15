@@ -232,7 +232,7 @@ def repaired_company(url: str, company: str) -> str:
     named = _slug_name(slug)
     if not slug or _compact(company) == _compact(named):
         return company
-    as_slug = _compact(company) == _compact(slug.replace("-", " ").replace("_", " "))
+    as_slug = company.lower() == slug.lower()
     return company if _names(company, named) and not as_slug else named
 
 

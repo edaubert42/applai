@@ -46,6 +46,7 @@ OFFERS = [
     (RECRUITEE, "Paris", "search_ats", "Northwind"),
     (GREENHOUSE, "Northwind54", "search_ats", "Northwind"),
     (LEVER, "Northwind Labs", "search_ats", "Northwind Labs"),  # names its slug already
+    (_greenhouse("brindillestudio"), "Brindille Studio", "search_ats", "Brindille Studio"),
     (TALEEZ, "Paris", "search_ats", "Paris"),  # no slug
     (OLD_WORKDAY, "Northwind", None, "Northwind"),  # the old workflow's, a short slug
     (_greenhouse("pivoine"), "Brindille", "alert_linkedin", "Brindille"),  # another source
