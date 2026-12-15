@@ -75,6 +75,7 @@ class Env:
                 "contract": "cdi",
                 "seniority": None,
                 "hands_on": None,
+                "sells": None,
             }
             | self.read
         )  # none left: it fails

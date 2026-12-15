@@ -3,14 +3,14 @@
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
 `title_word:<word>`, `contract`, `years`, `location`, `already_applied`, `fixed_term`,
-`seniority` or `hands_on`, kept on the offer. A passing offer stays new (the next stage is another
-issue's); it may carry a note for Triage to mark it down.
+`seniority`, `hands_on` or `selling`, kept on the offer. A passing offer stays new (the next stage
+is another issue's); it may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length, the
-seniority sought and whether the person hired builds, so screen_triaged() runs the rules again
-after Triage, with a CDD shorter than the targets' minimum, a senior or confirmed profile sought
-and, for a hands-on-only profile, a job that only manages as three more: the offer then
-moves described → screened_out, by Watch. A rule added
+seniority sought and whether the person hired builds or sells, so screen_triaged() runs the rules
+again after Triage, with a CDD shorter than the targets' minimum, a senior or confirmed profile
+sought, for a hands-on-only profile a job that only manages, and for a no-selling profile a
+selling job as four more: the offer then moves described → screened_out, by Watch. A rule added
 to profile.yaml reaches the offers already waiting: rescreen_waiting() at startup and at each
 scan, when the file changed; already_applied, which a send can make true, at every scan.
 
@@ -56,6 +56,8 @@ SENIORITY = "seniority"
 SCREENED_SENIORITIES = ("senior", "confirmed")
 # An offer Triage reads as only managing, for a profile with triage.hands_on_only.
 HANDS_ON = "hands_on"
+# An offer Triage reads as a selling job, for a profile with triage.no_selling.
+SELLING = "selling"
 # The wording a source gives a contract, folded, and what it means; anything else is unknown.
 CONTRACTS = {
     "cdi": "permanent",
@@ -129,9 +131,10 @@ def screen_triaged(
     fixed_term_months: int | None,
     seniority: str | None,
     hands_on: bool | None,
+    sells: bool | None,
 ) -> str | None:
-    """Screen a described offer again after Triage, with the CDD length, the seniority and
-    whether the person hired builds, as Triage read them.
+    """Screen a described offer again after Triage, with the CDD length, the seniority,
+    whether the person hired builds and whether they sell, as Triage read them.
 
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
@@ -150,6 +153,8 @@ def screen_triaged(
         rule = SENIORITY
     if rule is None and profile.triage.hands_on_only and hands_on is False:
         rule = HANDS_ON
+    if rule is None and profile.triage.no_selling and sells is True:
+        rule = SELLING
     if rule:
         set_aside(session, offer, rule)
     return rule
