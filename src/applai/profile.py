@@ -150,6 +150,8 @@ class TriageRules(_Section):
     trusted_boards: tuple[str, ...] = ()  # boards applAI may read a Google offer from
     # An offer whose missions Triage reads as only managing (hands_on false) is set aside.
     hands_on_only: bool = False
+    # An offer Triage reads as a selling job (sells true) is set aside.
+    no_selling: bool = False
     # An excluded word, to the phrases that, also in the title, keep it from setting an offer
     # aside for that word; matched as exclude_title_words are.
     title_word_exceptions: Annotated[

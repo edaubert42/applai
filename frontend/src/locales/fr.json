@@ -178,6 +178,7 @@
   "screened.rule.fixed_term": "CDD trop court",
   "screened.rule.seniority": "profil senior ou confirmé demandé",
   "screened.rule.hands_on": "poste sans réalisation concrète",
+  "screened.rule.selling": "poste centré sur la vente",
   "screened.rule.board": "annonce publiée uniquement sur des sites non fiables",
   "screened.rescue": "Repêcher",
   "applications.error": "Les candidatures n’ont pas pu être chargées.",

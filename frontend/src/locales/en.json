@@ -178,6 +178,7 @@
   "screened.rule.fixed_term": "fixed-term contract too short",
   "screened.rule.seniority": "senior or confirmed profile sought",
   "screened.rule.hands_on": "job without hands-on building",
+  "screened.rule.selling": "job centred on selling",
   "screened.rule.board": "posted only on untrusted sites",
   "screened.rescue": "Rescue",
   "applications.error": "The applications could not be loaded.",

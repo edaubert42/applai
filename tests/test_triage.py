@@ -37,6 +37,7 @@ from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.cv import offer_contract_type
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
+LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
 TITLE = "Data engineer"
 COMPANY = "Pivoine Analytics"
 DESCRIPTION = (
@@ -66,9 +67,10 @@ CARD: dict[str, Any] = {
     "contract": "cdi",
     "seniority": None,
     "hands_on": None,
+    "sells": None,
 }
 TOPICS = ["job", "place", "terms", "profile", "start"]
-NOT_STORED = ("fixed_term_months", "seniority", "hands_on", *READ_FIELDS)  # not in the table
+NOT_STORED = ("fixed_term_months", "seniority", "hands_on", "sells", *READ_FIELDS)  # not stored
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -147,7 +149,7 @@ def test_a_described_offer_gets_its_stored_card_and_moves_to_triaged(
         )
     [spec] = backend.specs
     assert (spec.model, spec.effort) == (TRIAGE_MODEL, "high") == ("claude-haiku-5-5", "high")
-    assert (run.effort, stored.card_version) == ("high", 2)  # on the new card
+    assert (run.effort, stored.card_version) == ("high", 3)  # on the new card
     sent = json.loads(spec.input)
     assert sent["offer"] == {"title": TITLE, "company": COMPANY, "description": DESCRIPTION}
     assert sent["targets"] == profile.targets.model_dump(mode="json", exclude_none=True)
@@ -251,7 +253,7 @@ def test_a_point_without_one_of_the_five_topics_is_refused_and_a_retry_triages_o
     assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     [stored] = _triages(engine)
-    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 2, 2)
+    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 3, 2)
 
 
 def test_every_point_carries_its_topic_and_the_api_serves_it(
@@ -799,15 +801,15 @@ def test_the_card_and_the_prompt_define_whether_the_person_hired_builds(profile:
     assert "null when the description does not say" in prompt
 
 
-def _hands_on_only(tmp_path: Path) -> Profile:
-    """The demo profile, with triage.hands_on_only: true in its profile.yaml."""
+def _opted_in(tmp_path: Path, option: str) -> Profile:
+    """The demo profile, with triage.<option>: true in its profile.yaml."""
     data_dir = tmp_path / "data"
     shutil.copytree(DEMO_DIR, data_dir)
     path = data_dir / "profile.yaml"
     text = path.read_text(encoding="utf-8")
     years = "  max_years_required: 3\n"
     assert years in text
-    path.write_text(text.replace(years, f"{years}  hands_on_only: true\n"), encoding="utf-8")
+    path.write_text(text.replace(years, f"{years}  {option}: true\n"), encoding="utf-8")
     return load_profile(data_dir)
 
 
@@ -827,7 +829,7 @@ def test_an_offer_that_only_manages_is_screened_out_for_a_hands_on_only_profile(
     rule: str | None,
     actor: str,
 ):
-    offer_id = _triage(engine, _hands_on_only(tmp_path), CARD | {"hands_on": hands_on})
+    offer_id = _triage(engine, _opted_in(tmp_path, "hands_on_only"), CARD | {"hands_on": hands_on})
 
     offer = _read(engine, offer_id)
     assert (offer.state, offer.screened_rule) == (state, rule)
@@ -848,7 +850,7 @@ def test_an_offer_that_only_manages_passes_for_a_profile_without_hands_on_only(
 def test_an_offer_set_aside_by_hands_on_shows_with_its_rule_and_can_be_rescued(
     engine: Engine, tmp_path: Path
 ):
-    offer_id = _triage(engine, _hands_on_only(tmp_path), CARD | {"hands_on": False})
+    offer_id = _triage(engine, _opted_in(tmp_path, "hands_on_only"), CARD | {"hands_on": False})
     app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -874,7 +876,7 @@ def test_an_offer_set_aside_by_hands_on_shows_with_its_rule_and_can_be_rescued(
 def test_a_failed_triage_sets_nothing_aside_and_a_retry_screens_the_offer(
     engine: Engine, tmp_path: Path, failure: AgentResult | AgentError
 ):
-    profile = _hands_on_only(tmp_path)
+    profile = _opted_in(tmp_path, "hands_on_only")
     offer_id = _offer(engine)
     backend = FakeBackend([failure, _result(CARD | {"hands_on": False})])
 
@@ -885,6 +887,103 @@ def test_a_failed_triage_sets_nothing_aside_and_a_retry_screens_the_offer(
     assert [run.outcome for run in _runs(engine)] == [raised.value.kind]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     assert (_read(engine, offer_id).screened_rule, len(_triages(engine))) == ("hands_on", 1)
+    assert _changes(engine, offer_id) == [("described", "screened_out", "watch")]
+
+
+def test_the_card_and_the_prompt_define_whether_the_person_hired_sells(profile: Profile):
+    prompt = " ".join(triage_spec(TITLE, COMPANY, DESCRIPTION, profile).system_prompt.split())
+
+    assert CARD_SCHEMA["properties"]["sells"] == {"enum": [True, False, None]}
+    assert "sells" in CARD_SCHEMA["required"]
+    assert "- sells: true when the person hired prospects" in prompt
+    assert "cold calls, cold e-mails, outbound campaigns they run" in prompt
+    assert "a quota or revenue target of their own, even with no prospecting" in prompt
+    assert "presenting or demoing one fixed product to win deals" in prompt
+    assert "false when the person hired builds or adapts solutions for each client" in prompt
+    assert "even with demos, discovery workshops or pre-sales support to the sales team" in prompt
+    assert "a custom MVP for each client, even on one vendor's platform, is false" in prompt
+    assert "sells is null when the description does not say" in prompt
+
+
+@pytest.mark.parametrize(
+    ("sells", "state", "rule", "actor"),
+    [
+        (True, "screened_out", "selling", "watch"),
+        (False, "triaged", None, "triage"),
+        (None, "triaged", None, "triage"),
+    ],
+)
+def test_a_selling_job_is_screened_out_for_a_no_selling_profile(
+    engine: Engine,
+    tmp_path: Path,
+    sells: bool | None,
+    state: str,
+    rule: str | None,
+    actor: str,
+):
+    offer_id = _triage(engine, _opted_in(tmp_path, "no_selling"), CARD | {"sells": sells})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == (state, rule)
+    assert _changes(engine, offer_id) == [("described", state, actor)]
+    assert len(_triages(engine)) == 1  # kept, so the candidate who rescues it reads its card
+
+
+def test_a_selling_job_passes_for_a_profile_without_no_selling(engine: Engine, profile: Profile):
+    assert profile.triage.no_selling is False
+    offer_id = _triage(engine, profile, CARD | {"sells": True})
+
+    offer = _read(engine, offer_id)
+    assert (offer.state, offer.screened_rule) == ("triaged", None)
+
+
+def test_an_offer_set_aside_by_selling_shows_with_its_rule_and_can_be_rescued(
+    engine: Engine, tmp_path: Path
+):
+    offer_id = _triage(engine, _opted_in(tmp_path, "no_selling"), CARD | {"sells": True})
+    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        [card] = client.get("/api/review", params={"view": "screened_out"}).json()
+        assert (card["id"], card["rule"], card["score"]) == (offer_id, "selling", CARD["score"])
+        decision = {"decision": "interested"}
+        assert client.post(f"/api/offers/{offer_id}/decision", json=decision).status_code == 201
+
+    assert ("screened_out", "accepted", "candidate") in _changes(engine, offer_id)
+    assert _state(engine, offer_id) == "accepted"
+    labels = {
+        language: json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))[
+            "screened.rule.selling"
+        ]
+        for language in ("fr", "en")
+    }
+    assert labels == {"fr": "poste centré sur la vente", "en": "job centred on selling"}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(AgentError("triage", FailureKind.API_ERROR), id="failed run"),
+        pytest.param(
+            _result({name: value for name, value in CARD.items() if name != "sells"}),
+            id="card without sells",
+        ),
+    ],
+)
+def test_a_failed_triage_sets_no_selling_job_aside_and_a_retry_screens_it(
+    engine: Engine, tmp_path: Path, failure: AgentResult | AgentError
+):
+    profile = _opted_in(tmp_path, "no_selling")
+    offer_id = _offer(engine)
+    backend = FakeBackend([failure, _result(CARD | {"sells": True})])
+
+    with pytest.raises(AgentError) as raised:
+        triage_offer(AgentRunner(backend), engine, offer_id, profile)
+
+    assert (_state(engine, offer_id), _triages(engine)) == ("described", [])
+    assert [run.outcome for run in _runs(engine)] == [raised.value.kind]  # seen by the owner
+    triage_offer(AgentRunner(backend), engine, offer_id, profile)
+    assert (_read(engine, offer_id).screened_rule, len(_triages(engine))) == ("selling", 1)
     assert _changes(engine, offer_id) == [("described", "screened_out", "watch")]
 
 

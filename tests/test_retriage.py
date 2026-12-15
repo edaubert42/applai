@@ -8,7 +8,7 @@ import httpx2
 import pytest
 import yaml
 from demo_profile import write_profile_without_cv_sources
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from applai.agents import (
@@ -35,7 +35,7 @@ CARD: dict[str, Any] = {
     "score": 81, "tags": TAGS, "about": "Pivoine, des pipelines.", "mission": ["SQL", "Python"],
     "pros": [{"text": "Data", "topic": "job"}], "cons": [], "fixed_term_months": None,
     "work_mode": None, "years_required": None, "contract": "cdi", "seniority": None,
-    "hands_on": None,
+    "hands_on": None, "sells": None,
 }  # fmt: skip
 # A card triaged before #779: « Non précisé » tags, pros as strings, no topic.
 OLD_CARD: dict[str, Any] = {
@@ -74,9 +74,15 @@ class Setup:
         contract: str = "cdi",
         seniority: str | None = None,
         hands_on: bool | None = None,
+        sells: bool | None = None,
     ) -> None:
         usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300, cost_usd=0.004)
-        card = CARD | {"contract": contract, "seniority": seniority, "hands_on": hands_on}
+        card = CARD | {
+            "contract": contract,
+            "seniority": seniority,
+            "hands_on": hands_on,
+            "sells": sells,
+        }
         self.backend._results.extend(  # pyright: ignore[reportPrivateUsage]
             AgentResult(output=card | {"score": score}, usage=usage) for score in scores
         )
@@ -378,11 +384,30 @@ def test_an_offer_on_the_old_card_gets_the_new_card_from_its_stored_text(
     setup.retriage(NEW_CARD)
 
     offer, triage = setup.stored(offer_id)
-    assert (offer.state, triage.score, triage.card_version) == (state, 77, 2)
+    assert (offer.state, triage.score, triage.card_version) == (state, 77, 3)
     assert (triage.tags, triage.pros) == (TAGS, CARD["pros"])
     assert (offer.description, offer.page_failures) == (OLD_TEXT, 2)  # no text was read
     assert setup.fetched == []
     assert OLD_TEXT in setup.backend.specs[0].input
+
+
+def test_an_offer_on_the_card_before_sells_gets_it_and_a_selling_job_is_set_aside(setup: Setup):
+    path = setup.root / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile["triage"]["no_selling"] = True
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True), encoding="utf-8")
+    offer_id = setup.offer(_url("1"))
+    engine = open_database(setup.root)
+    with Session(engine) as s, s.begin():  # triaged between #779 and #858
+        s.execute(update(Triage).where(Triage.offer_id == offer_id).values(card_version=2))
+    engine.dispose()
+    setup.answer(77, sells=True)
+
+    setup.retriage(NEW_CARD)
+
+    offer, triage = setup.stored(offer_id)
+    assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "selling", 77)
+    assert triage.card_version == 3
 
 
 @pytest.mark.parametrize(

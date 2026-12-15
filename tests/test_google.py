@@ -32,6 +32,7 @@ CARD = {
     "score": 80, "about": "Givre.", "pros": [{"text": "Data", "topic": "job"}], "cons": [],
     "mission": ["SQL", "Python"], "fixed_term_months": None, "work_mode": None,
     "years_required": None, "contract": "cdi", "seniority": None, "hands_on": None,
+    "sells": None,
     "tags": {k: {"text": "?", "verdict": "?"}
              for k in ("location", "work_mode", "contract", "experience", "salary")},
 }  # fmt: skip

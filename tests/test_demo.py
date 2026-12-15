@@ -47,7 +47,7 @@ def _card(sent: dict[str, Any]) -> dict[str, Any]:
             "about": "Une entreprise lyonnaise.", "mission": ["Construire", "Maintenir"],
             "pros": [], "cons": [], "fixed_term_months": None, "work_mode": None,
             "years_required": None, "contract": "cdi", "seniority": None,
-            "hands_on": None}  # fmt: skip
+            "hands_on": None, "sells": None}  # fmt: skip
 
 
 def _draft(sent: dict[str, Any]) -> dict[str, Any]:
