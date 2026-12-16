@@ -268,14 +268,22 @@ def _fill(
             if reported is None and screenshot is not None and locked and unread is not None:
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
-                application.filled_fields = [  # the draft stays the send's baseline (_drafted)
-                    _drafted(f, overridden) for f in result.output["fields"]
-                    if f["field"] < len(fields)]  # fmt: skip
-                application.unread_fields = _letter_page_read(application, unread)
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
                         for c in application.fill_choices or []  # pending: not sent
                         if c["rests_on"] == CANDIDATE}  # fmt: skip
                 chosen = [(i, result.output["choices"][str(i)]) for i in choices if i not in mine]
+                picked = dict[int, list[str]]()  # the options each choice field was given
+                actions: list[dict[str, Any]] = sent
+                for action in actions:
+                    if action["kind"] == "choose":
+                        picked[action["field"]] = action["value"]
+                for i, pick in chosen:
+                    if pick["options"]:
+                        picked[i] = pick["options"]
+                application.filled_fields = [  # the draft stays the send's baseline (_drafted)
+                    _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
+                    if f["field"] < len(fields)]  # fmt: skip
+                application.unread_fields = _letter_page_read(application, unread)
                 application.fill_choices = sorted([*mine.values(), *(  # each with its text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
                      "text": texts.get(pick["rests_on"])} for i, pick in chosen)],
@@ -417,6 +425,21 @@ def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> 
     return (
         {**filled, "value": drafted} if drafted is not None and filled["value"] == saved else filled
     )
+
+
+def _shown(
+    filled: dict[str, Any], picked: dict[int, list[str]], fields: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """A select or radio filled as the page shows it: its option only when it is the pick made
+    for it (picked, by field), compared folded; else no value, and unfilled says the option is
+    missing (unless the agent gave its own reason). Any other field as it is."""
+    options = picked.get(filled["field"])
+    if not options or fields[filled["field"]]["type"] not in ("select", "radio"):
+        return filled
+    value = filled["value"]
+    if isinstance(value, str) and fold(value) in {fold(option) for option in options}:
+        return filled
+    return {**filled, "value": None, "unfilled": filled["unfilled"] or "option_missing"}
 
 
 def _unread(

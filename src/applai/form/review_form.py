@@ -53,6 +53,7 @@ REVIEW_EFFORT: Effort = "medium"
 # The problems code finds, each blocking; the page words them ("message.<code>").
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
 LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optional, left empty
+UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 SYSTEM_PROMPT = """\
@@ -317,7 +318,8 @@ def code_problems(
 ) -> list[ReviewProblem]:  # fmt: skip
     """Deterministic code checks, each blocking: an empty required field, a required choice
     left blank among choices (missing_required); the letter's field, at letter_at, or the CV's
-    left empty (missing_slots); with tailoring
+    left empty (missing_slots); any other field the
+    form_filler left unfilled, a missing photo apart; with tailoring
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each field of unread, on a page the form_reader did not reach, is one too, with its page:
@@ -325,6 +327,10 @@ def code_problems(
     labels = {slot: f.label for f in fields for slot in f.slots}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
     found = missing_required(fields, choices) + missing_slots(fields, letter_at)
+    flagged = {p.field for p in found}
+    found += [ReviewProblem(severity="blocking", field=f.label, message=UNFILLED)
+              for f in fields if f.unfilled not in (None, NO_PHOTO)  # no photo: nothing blocks
+              and f.label not in flagged]  # fmt: skip
     found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
                             message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
     if cv and tailoring and not cv["tailored"]:

@@ -74,6 +74,22 @@ def test_a_country_code_select_is_recognised_by_its_label(data_dir: Path, label:
     }
 
 
+@pytest.mark.parametrize("kind", ["text", "phone"])
+@pytest.mark.parametrize("label", ["Phone Extension", "Extension", "Poste", "Ext."])
+def test_an_extension_field_beside_the_phone_stays_empty(data_dir: Path, kind: str, label: str):
+    fields = [
+        _field("Country Phone Code", "select", ["France (+33)"]),
+        _field("Phone Device Type", "select", ["Mobile Phone", "Landline"]),
+        _field("Phone Number", "text"),
+        _field(label, kind),
+    ]
+
+    assert _plan(load_profile(data_dir), *fields) == {
+        0: ("choose", ["France (+33)"]),
+        2: ("fill", NATIONAL),
+    }
+
+
 def test_a_phone_field_alone_still_gets_the_whole_number(data_dir: Path):
     profile = load_profile(data_dir)
 

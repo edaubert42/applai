@@ -101,6 +101,7 @@ _PHONE = re.compile(
 # space: "+33 6 00 00 00 00" is the code "+33" and the number "6 00 00 00 00".
 _DIAL_SELECT = re.compile(r"\b(indicatif|country (phone )?code|dial(l)?ing code|phone code)\b")
 _DIAL_PHONE = re.compile(r"^(\+[0-9]+)\s+(\S.*)$")
+_EXTENSION = re.compile(r"\b(extension|poste|ext)\b")  # a phone's extension: no number of its own
 _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
     (_FIRST_NAME, lambda i: i.first_name),
     (re.compile(r"\b(nom de famille|last name|family name|surname)\b"), lambda i: i.last_name),
@@ -168,6 +169,8 @@ def _asks_full_name(raw_label: str) -> bool:
 
 def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> str | None:
     label = fold(field["label"])
+    if _EXTENSION.search(label):
+        return None
     if field["type"] in ("email", "phone"):
         return identity.email if field["type"] == "email" else identity.phone
     if _asks_full_name(field["label"]):
@@ -249,6 +252,7 @@ def by_code(
 def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
     """The selects asking the phone's country code, on a page that has a phone field."""
     phones = [f for f in fields if f["type"] in ("text", "phone")
+              and not _EXTENSION.search(fold(f["label"]))
               and (f["type"] == "phone" or _PHONE.search(fold(f["label"])))]  # fmt: skip
     phone_pages = {f.get("page") for f in phones}
     return [i for i, field in enumerate(fields)
