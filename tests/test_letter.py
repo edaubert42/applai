@@ -52,12 +52,13 @@ def _letter(lang: str, *paragraphs: str) -> str:
     return "\n\n".join([greeting, *paragraphs, f"{sign_off}\nJeanne Dupont"])
 
 
-def _checked(engine: Engine, description: str | None, letter: str) -> int:
+def _checked(engine: Engine, description: str | None, letter: str, url: str | None = None) -> int:
     """A Pivoine Analytics application, its letter checked as `letter`: its id."""
     application_id = _application(engine, [*IDENTITY, QUESTION, LETTER_FILE])
     with Session(engine) as session, session.begin():
         offer = session.get_one(Offer, _get(engine, application_id).offer_id)
         offer.description = description
+        offer.url = url or offer.url
         answer = session.query(DraftAnswer).filter_by(kind="cover_letter").one()
         answer.edited_text = letter
     return application_id
@@ -196,9 +197,11 @@ def test_the_letter_embeds_the_font_shipped_with_applai_and_no_other(
     assert embedded_fonts(letter.read_bytes()) == {"GoogleSans-Regular"}
 
 
-def _text(data_dir: Path, engine: Engine, description: str | None, lang: str) -> str:
-    """The letter PDF's text, whitespace-joined, for an offer with this description."""
-    application_id = _checked(engine, description, _letter(lang, FIRST))
+def _text(
+    data_dir: Path, engine: Engine, description: str | None, lang: str, url: str | None = None
+) -> str:
+    """The letter PDF's text, whitespace-joined, for an offer with this description and URL."""
+    application_id = _checked(engine, description, _letter(lang, FIRST), url)
     _plan(data_dir, engine, application_id)
     return " ".join(_pdf(data_dir, application_id).pages[0].extract_text().split())
 
@@ -247,5 +250,36 @@ def test_a_description_saying_reference_without_one_adds_none(
     data_dir: Path, engine: Engine, description: str
 ):
     text = _text(data_dir, engine, description, "fr")
+
+    assert "Objet : Data engineer Madame, Monsieur," in text and "réf." not in text
+
+
+WORKDAY = "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Data-Engineer-Intern_REQ-20012345"
+
+
+def test_a_workday_offers_subject_names_the_reference_in_its_url(data_dir: Path, engine: Engine):
+    text = _text(data_dir, engine, "Nous cherchons un profil data.", "fr", WORKDAY)
+
+    assert "Objet : Data engineer (réf. REQ-20012345)" in text
+
+
+def test_the_reference_in_the_description_wins_over_the_workday_url(data_dir: Path, engine: Engine):
+    text = _text(data_dir, engine, "Référence : BW-77", "fr", WORKDAY)
+
+    assert "Objet : Data engineer (réf. BW-77)" in text and "20012345" not in text
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://jobs.lever.co/pivoine/0b0f1a52-6c1e-4c4d-8f0e-3f6f5f0a1b2c",
+     "https://boards.greenhouse.io/pivoine/jobs/4012345",
+     "https://jobs.example.org/job/Paris/Data-Engineer_REQ-20012345",
+     "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Data-Engineer-Intern"],
+    ids=["lever", "greenhouse", "not-workday-host", "workday-no-underscore"],
+)  # fmt: skip
+def test_an_offer_whose_url_gives_no_workday_reference_has_none_in_its_subject(
+    data_dir: Path, engine: Engine, url: str
+):
+    text = _text(data_dir, engine, "Nous cherchons un profil data.", "fr", url)
 
     assert "Objet : Data engineer Madame, Monsieur," in text and "réf." not in text

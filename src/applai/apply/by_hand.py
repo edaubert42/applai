@@ -364,4 +364,5 @@ def letter_pdf(
         lang,
         day,
         offer.address,
+        offer.url,
     )

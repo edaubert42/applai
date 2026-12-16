@@ -75,10 +75,12 @@ def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
     return TestClient(app, base_url="http://127.0.0.1")
 
 
-def _application(engine: Engine, by_hand: bool = True, state: str = "created") -> int:
+def _application(
+    engine: Engine, by_hand: bool = True, state: str = "created", url: str | None = None
+) -> int:
     """A fictional Pivoine Analytics application, by hand or not, its offer in French: its id."""
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
+        offer = Offer(user_id=1, url=url or f"https://jobs.example.org/pivoine/{uuid4()}",
                       title="Data engineer H/F", company="Pivoine Analytics",
                       description="Pivoine Analytics aide les bibliothèques à prêter mieux.",
                       state="accepted")  # fmt: skip
@@ -138,6 +140,23 @@ def test_a_letter_is_stored_citing_validated_facts_with_the_judges_warnings_and_
     assert "Subject: Data engineer" in text and "20 November 2026" in text
     application = _get(engine, application_id)
     assert (application.state, application.copilot_language) == ("created", "en")
+
+
+def test_a_by_hand_workday_offers_letter_subject_names_the_reference_in_its_url(
+    tmp_path: Path, engine: Engine
+):
+    url = (
+        "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Data-Intern_REQ-20012345"
+    )
+    application_id = _application(engine, url=url)
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+
+    with _client(tmp_path, backend) as client:
+        _generate(client, application_id, **ASK_LETTER)
+        pdf = client.get(f"/api/applications/{application_id}/files/cover_letter")
+
+    text = " ".join(PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text().split())
+    assert "Objet : Data engineer (réf. REQ-20012345)" in text
 
 
 def test_a_french_letter_is_served_as_lettre_de_motivation(tmp_path: Path, engine: Engine):
