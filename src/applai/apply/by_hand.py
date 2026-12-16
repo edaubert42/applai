@@ -51,6 +51,7 @@ from applai.texts.cv_tailoring import (
 from applai.texts.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.letter import render_letter
+from applai.watch.ats import is_ats_host
 from applai.watch.details import (
     EXTENSION_SITES,
     LOGOS_DIR,
@@ -62,7 +63,6 @@ from applai.watch.details import (
     read_by_extension,
     site_logos,
 )
-from applai.watch.google import is_ats_host
 
 BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."

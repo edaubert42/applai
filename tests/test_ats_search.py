@@ -24,8 +24,8 @@ from applai.database import open_database
 from applai.models import AtsSearch, Offer
 from applai.offers.triage import TRIAGE_MODEL
 from applai.profile import load_profile
+from applai.watch.ats import is_ats_host
 from applai.watch.ats_search import HOSTS, queries
-from applai.watch.google import is_ats_host
 from applai.watch.scan import Watch
 
 HELD = "https://jobs.example.org/houle-data/held"  # a page the scan waits on, while it runs

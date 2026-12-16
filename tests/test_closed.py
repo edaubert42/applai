@@ -41,11 +41,16 @@ def _says(sentence: str) -> str:
 class Network:
     def __init__(self) -> None:
         self.pages: dict[str, tuple[int, str]] = {}
+        self.redirects: dict[str, str] = {}
         self.fetched: list[str] = []
-        self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
+        self.client = httpx2.Client(
+            transport=httpx2.MockTransport(self._handle), follow_redirects=True
+        )
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.fetched.append(str(request.url))
+        if (target := self.redirects.get(str(request.url))) is not None:
+            return httpx2.Response(302, headers={"Location": target})
         status, html = self.pages.get(str(request.url), (404, "absent"))
         return httpx2.Response(status, text=html, headers={"Content-Type": "text/html"})
 
@@ -429,3 +434,80 @@ def test_a_new_lesjeudis_offer_the_api_says_is_closed_never_reaches_triage(
     assert _state(engine, offer_id) == ("screened_out", "closed")
     with Session(engine) as session:
         assert "Pivoine" in (session.get_one(Offer, offer_id).description or "")  # the page's
+
+
+GREENHOUSE = "https://job-boards.greenhouse.io/northwind/jobs/123"
+TEAMTAILOR = "https://northwind.teamtailor.com/jobs/7139919-senior-product-engineer"
+OFFERS_LIST = "<main>Jobs at Northwind. Current Openings: Data engineer, Designer.</main>"
+COMPANY_LISTS = [
+    (GREENHOUSE, "https://job-boards.greenhouse.io/northwind?error=true"),
+    (GREENHOUSE, "https://northwind.example.org/careers"),
+]
+
+
+def _ats_offer(engine: Engine, url: str, state: str) -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=url, title="Data engineer", state=state,
+                      company="Northwind", source="search_ats")  # fmt: skip
+        session.add(offer)
+        session.flush()
+        return offer.id
+
+
+@pytest.mark.parametrize(("url", "list_url"), COMPANY_LISTS)
+def test_a_new_ats_offer_redirected_to_its_companys_list_never_reaches_triage(
+    engine: Engine, tmp_path: Path, network: Network, url: str, list_url: str
+):
+    network.redirects[url] = list_url
+    network.pages[list_url] = (200, OFFERS_LIST)
+    offer_id = _ats_offer(engine, url, "new")
+
+    _scan(engine, tmp_path, network)  # no model answer is scripted: a Triage run would fail
+
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+
+
+@pytest.mark.parametrize(("url", "list_url"), COMPANY_LISTS)
+def test_a_triaged_ats_offer_now_redirected_to_its_companys_list_is_closed(
+    engine: Engine, tmp_path: Path, network: Network, url: str, list_url: str
+):
+    network.redirects[url] = list_url
+    network.pages[list_url] = (200, OFFERS_LIST)
+    offer_id = _ats_offer(engine, url, "triaged")
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == ("screened_out", "closed")
+    with Session(engine) as session:
+        assert session.get_one(Offer, offer_id).closed_at is not None
+
+
+def test_an_ats_offer_redirected_to_another_offer_of_the_same_ats_stays_open(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    renamed = "https://northwind.teamtailor.com/jobs/7139919-product-engineer"
+    network.redirects[TEAMTAILOR] = renamed
+    network.pages[renamed] = (200, OPEN)
+    offer_id = _ats_offer(engine, TEAMTAILOR, "triaged")
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == ("triaged", None)
+
+
+def test_an_offer_off_the_ats_redirected_to_a_list_stays_open(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    network.redirects[f"{SITE}/moved"] = "https://northwind.example.org/careers"
+    network.pages["https://northwind.example.org/careers"] = (200, OPEN)
+    offer_id = _offer(engine, "moved")
+
+    _scan(engine, tmp_path, network)
+
+    assert _state(engine, offer_id) == ("triaged", None)
+
+
+def test_workables_page_saying_the_offer_is_no_longer_available_is_closed():
+    page = "<main>Data engineer. Cette offre d'emploi n'est plus disponible.</main>"
+
+    assert read_page(page).closed is True

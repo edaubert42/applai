@@ -15,39 +15,11 @@ from applai.orchestrator import Actor, move
 from applai.profile import Profile
 from applai.text import fold
 from applai.watch import details
+from applai.watch.ats import ats_offer, is_ats_host
 from applai.watch.linkedin import LinkedInError, read_linkedin_offer
 
 BOARD_RULE, UNTRUSTED_ONLY = "board", "posted only on untrusted sites"
 GOOGLE_SITES = ("google.com", "google.fr")
-# Career-page host suffixes of the 25 supported ATS platforms (Taleo through Jobaffinity).
-ATS_DOMAINS = frozenset({
-    "taleo.net", "myworkdayjobs.com", "myworkdaysite.com", "successfactors.com", "sapsf.com",
-    "successfactors.eu", "sapsf.eu", "icims.com", "oraclecloud.com", "csod.com", "greenhouse.io",
-    "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "teamtailor.com",
-    "recruitee.com", "personio.com", "personio.de", "bamboohr.com", "jobvite.com", "breezy.hr",
-    "welcomekit.co", "talent-soft.com", "digitalrecruiters.com", "digitalrecruiters.net",
-    "flatchr.io", "taleez.com", "beetween.com", "beetween.fr", "softy.pro", "jobaffinity.fr",
-    "jobaffinity.com",
-})  # fmt: skip
-# An offer's address on its ATS, its /apply or /application suffix dropped: the company's slug
-# when it names one. A company's list of offers matches none.
-_OFFERS = tuple(re.compile(pattern) for pattern in (
-    r"jobs\.ashbyhq\.com/(?P<slug>[^/]+)/[0-9a-f-]{36}",
-    r"jobs\.(?:eu\.)?lever\.co/(?P<slug>[^/]+)/[0-9a-f-]{36}",
-    r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/\d+",
-    r"apply\.workable\.com/(?P<slug>[^/]+)/j/\w+",
-    r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/\d+(?:-[^/]*)?",
-    r"(?P<slug>[^./]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/job/.+",
-    r"(?P<slug>[^./]+)\.welcomekit\.co/(?:[a-z]{2}/)?jobs/[^/]+",
-    r"(?P<slug>[^./]+)\.teamtailor\.com/(?:[a-z]{2}(?:-[A-Z]{2})?/)?jobs/\d+[^/]*",
-    r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/[^/]+",
-    r"(?P<slug>[^./]+)\.jobs\.personio\.(?:com|de)/job/\d+",
-    r"taleez\.com/apply/[^/]+",
-    r"(?:careers\.)?flatchr\.io/(?:[a-z]{2}/)?company/(?P<slug>[^/]+)/vacancy/[^/]+",
-    r"(?P<slug>[^./]+)\.flatchr\.io/(?:[a-z]{2}/)?vacancy/[^/]+",
-    r"(?P<slug>[^./]+)\.digitalrecruiters\.com/(?:[a-z]{2}/)?annonce/[^/]+",
-))  # fmt: skip
-_SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
 _ALIASES = {"francetravail": ("francetravail", "poleemploi"), "wttj": ("welcometothejungle",)}
 _SLDS = frozenset({"co", "com", "org", "net", "gov", "gouv", "ac", "edu"})
 # No "template": Google keeps each offer's details and apply links in one.
@@ -125,24 +97,6 @@ def on_google(url: str) -> bool:
     """Whether an offer's URL is a Google search page."""
     h = (urlsplit(url).hostname or "").rstrip(".")
     return any(h == s or h.endswith(f".{s}") for s in GOOGLE_SITES)
-
-
-def is_ats_host(host: str) -> bool:
-    """Whether host belongs to one of the known ATS career-page domains."""
-    h = host.rstrip(".").lower()
-    return any(h == d or h.endswith(f".{d}") for d in ATS_DOMAINS)
-
-
-def ats_offer(url: str) -> tuple[str, re.Match[str]] | None:
-    """An offer's address on an ATS, its /apply or /application suffix dropped, and its match
-    of _OFFERS (whose slug names the company, when the ATS has one); None for any other URL."""
-    link = urlsplit(url)
-    host = (link.hostname or "").rstrip(".").lower()
-    if link.scheme not in {"http", "https"} or not is_ats_host(host):
-        return None
-    path = _SUFFIX.sub("", link.path)
-    found = next((m for p in _OFFERS if (m := p.fullmatch(f"{host}{path}"))), None)
-    return (f"https://{host}{path}", found) if found else None
 
 
 def _names_company(url: str, company: str) -> bool:

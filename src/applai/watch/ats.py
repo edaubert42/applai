@@ -1,0 +1,52 @@
+"""The addresses of offers on the ATS platforms applAI knows (watch.google and watch.details)."""
+
+import re
+from urllib.parse import urlsplit
+
+# Career-page host suffixes of the 25 supported ATS platforms (Taleo through Jobaffinity).
+ATS_DOMAINS = frozenset({
+    "taleo.net", "myworkdayjobs.com", "myworkdaysite.com", "successfactors.com", "sapsf.com",
+    "successfactors.eu", "sapsf.eu", "icims.com", "oraclecloud.com", "csod.com", "greenhouse.io",
+    "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "teamtailor.com",
+    "recruitee.com", "personio.com", "personio.de", "bamboohr.com", "jobvite.com", "breezy.hr",
+    "welcomekit.co", "talent-soft.com", "digitalrecruiters.com", "digitalrecruiters.net",
+    "flatchr.io", "taleez.com", "beetween.com", "beetween.fr", "softy.pro", "jobaffinity.fr",
+    "jobaffinity.com",
+})  # fmt: skip
+# An offer's address on its ATS, its /apply or /application suffix dropped: the company's slug
+# when it names one. A company's list of offers matches none.
+_OFFERS = tuple(re.compile(pattern) for pattern in (
+    r"jobs\.ashbyhq\.com/(?P<slug>[^/]+)/[0-9a-f-]{36}",
+    r"jobs\.(?:eu\.)?lever\.co/(?P<slug>[^/]+)/[0-9a-f-]{36}",
+    r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/\d+",
+    r"apply\.workable\.com/(?P<slug>[^/]+)/j/\w+",
+    r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/\d+(?:-[^/]*)?",
+    r"(?P<slug>[^./]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/job/.+",
+    r"(?P<slug>[^./]+)\.welcomekit\.co/(?:[a-z]{2}/)?jobs/[^/]+",
+    r"(?P<slug>[^./]+)\.teamtailor\.com/(?:[a-z]{2}(?:-[A-Z]{2})?/)?jobs/\d+[^/]*",
+    r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/[^/]+",
+    r"(?P<slug>[^./]+)\.jobs\.personio\.(?:com|de)/job/\d+",
+    r"taleez\.com/apply/[^/]+",
+    r"(?:careers\.)?flatchr\.io/(?:[a-z]{2}/)?company/(?P<slug>[^/]+)/vacancy/[^/]+",
+    r"(?P<slug>[^./]+)\.flatchr\.io/(?:[a-z]{2}/)?vacancy/[^/]+",
+    r"(?P<slug>[^./]+)\.digitalrecruiters\.com/(?:[a-z]{2}/)?annonce/[^/]+",
+))  # fmt: skip
+_SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
+
+
+def is_ats_host(host: str) -> bool:
+    """Whether host belongs to one of the known ATS career-page domains."""
+    h = host.rstrip(".").lower()
+    return any(h == d or h.endswith(f".{d}") for d in ATS_DOMAINS)
+
+
+def ats_offer(url: str) -> tuple[str, re.Match[str]] | None:
+    """An offer's address on an ATS, its /apply or /application suffix dropped, and its match
+    of _OFFERS (whose slug names the company, when the ATS has one); None for any other URL."""
+    link = urlsplit(url)
+    host = (link.hostname or "").rstrip(".").lower()
+    if link.scheme not in {"http", "https"} or not is_ats_host(host):
+        return None
+    path = _SUFFIX.sub("", link.path)
+    found = next((m for p in _OFFERS if (m := p.fullmatch(f"{host}{path}"))), None)
+    return (f"https://{host}{path}", found) if found else None
