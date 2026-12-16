@@ -89,10 +89,11 @@ def _client_of(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
 def _application(
     engine: Engine, state: str = "filled", filled: list[dict[str, Any]] | None = None,
     title: str = "Data engineer", fields: list[dict[str, Any]] = FIELDS,
-    description: str = "Pipelines Python.", contract: str | None = None, **more: Any,
+    description: str = "Pipelines Python.", contract: str | None = None,
+    url: str | None = None, **more: Any,
 ) -> int:  # fmt: skip
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
+        offer = Offer(user_id=1, url=url or f"https://jobs.example.org/pivoine/{uuid4()}",
                       title=title, company="Pivoine Analytics",
                       description=description, contract=contract, state="accepted")  # fmt: skip
         session.add(offer)
@@ -311,7 +312,7 @@ def _with_cv_sources(data_dir: Path) -> None:
 def _sent(
     engine: Engine, headline: str | None = None, letter: str = LETTER, answer: str = ANSWER,
     site: str = "", title: str = OFFER_TITLE, description: str = "Pipelines Python.",
-    contract: str | None = None,
+    contract: str | None = None, url: str | None = None,
 ) -> int:  # fmt: skip
     """A filled application of OFFER_TITLE whose plan attached the CV and the letter."""
     filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": CV_FILE},
@@ -319,7 +320,7 @@ def _sent(
               {"field": 4, "file": LETTER_FILE}]  # fmt: skip
     app_id = _application(engine, filled=filled, title=title, fields=[*FIELDS, LETTER_FIELD],
                           fill_plan=ATTACHED, cv_headline=headline, description=description,
-                          contract=contract)  # fmt: skip
+                          contract=contract, url=url)  # fmt: skip
     with Session(engine) as session, session.begin():
         question = session.scalars(select(DraftAnswer).filter_by(application_id=app_id)).one()
         question.edited_text = answer
@@ -388,6 +389,17 @@ def test_the_agents_input_holds_the_cv_title_line_and_the_letter_attached(
                          "subject": "Objet : Stage - Portfolio Analytics & AI Intern",
                          "text": LETTER, "file": LETTER_FILE},
     }  # fmt: skip
+
+
+def test_the_subject_review_expects_names_a_workday_offers_reference_in_its_url(
+    engine: Engine, data_dir: Path
+):
+    url = "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Intern_REQ-20012345"
+    app_id = _sent(engine, url=url)
+
+    letter = _reviewed(engine, data_dir, app_id)[1]["attachments"]["cover_letter"]
+
+    assert letter["subject"].endswith(" (réf. REQ-20012345)")
 
 
 def test_a_workday_internship_marked_full_time_gets_the_internship_title_line_and_intro(

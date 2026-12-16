@@ -12,6 +12,7 @@ digits of 9 000 on their word's line.
 
 import re
 from datetime import date
+from urllib.parse import urlsplit
 
 from jinja2 import Environment, PackageLoader
 
@@ -38,26 +39,38 @@ _REFERENCE = re.compile(
 )
 
 
-def offer_reference(description: str | None) -> str | None:
-    """The reference the offer's description gives after « réf. », « référence »... (the first)."""
+def offer_reference(description: str | None, url: str | None = None) -> str | None:
+    """The reference the offer's description gives after « réf. », « référence »... (the first),
+    else a Workday offer's URL gives: the end of its last path segment, after its last « _ »,
+    when that holds a digit (« …/Data-Engineer-Intern_REQ-20012345 » names REQ-20012345)."""
     found = _REFERENCE.search(description or "")
-    return found.group(1).strip("-") if found else None
+    if found:
+        return found.group(1).strip("-")
+    link = urlsplit(url or "")
+    if not (link.hostname or "").endswith(".myworkdayjobs.com"):  # hostname is lower-cased
+        return None
+    last = link.path.rstrip("/").rpartition("/")[2]
+    reference = last.rpartition("_")[2] if "_" in last else ""
+    return reference if any(char.isdigit() for char in reference) else None
 
 
-def letter_subject(title: str, lang: Lang, description: str | None = None) -> str:
+def letter_subject(
+    title: str, lang: Lang, description: str | None = None, url: str | None = None
+) -> str:
     """The subject line: the offer's title in the masculine form, without H/F or (e), then
-    « (réf. …) » when the offer's description gives a reference."""
+    « (réf. …) » when the offer's description or, for a Workday offer, its url gives a reference."""
     subject = f"{_SUBJECT[lang]} {without_gender_marker(title)}"
-    reference = offer_reference(description)
+    reference = offer_reference(description, url)
     return f"{subject} ({_REF[lang]} {reference})" if reference else subject
 
 
 def render_letter(
     profile: Profile, company: str, title: str, description: str | None, text: str, lang: Lang,
-    day: date, address: str | None = None,
+    day: date, address: str | None = None, url: str | None = None,
 ) -> RenderedCv:  # fmt: skip
     """The PDF of the letter text (paragraphs split by a blank line) written on day, for the
-    offer titled title, whose description may give a reference, at address when it has one."""
+    offer titled title, whose description or url may give a reference, at address when it has
+    one."""
     identity = profile.identity
     name = f"{identity.first_name} {identity.last_name}"
     first = "1er" if lang == "fr" and day.day == 1 else str(day.day)
@@ -82,7 +95,7 @@ def render_letter(
         place_date=f"{identity.city}, {'le ' if lang == 'fr' else ''}{date_text}",
         company=company,
         address=address,
-        subject=letter_subject(title, lang, description),
+        subject=letter_subject(title, lang, description, url),
         paragraphs=paragraphs,
         signature=signature,
     )

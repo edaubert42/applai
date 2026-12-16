@@ -304,14 +304,14 @@ def _required_empty(field: ReviewedField) -> bool:
 
 def attachments(
     data_dir: Path, profile: Profile, fields: list[ReviewedField],
-    offer: tuple[str, str, str | None, str | None], cv_headline: str | None, letter: str | None,
-    language: str | None = None,
+    offer: tuple[str, str, str | None, str | None, str], cv_headline: str | None,
+    letter: str | None, language: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """What Filling attached, as sent. The CV's title line is the tailored one, else its
     source's for the offer's contract (applai.texts.cv_tailoring.chosen_source); a fixed CV, with no
     cv_sources, has none. The letter's subject and text are those it renders (applai.texts.letter).
     language is the one the candidate chose in the extension, if any."""
-    company, title, description, contract = offer
+    company, title, description, contract, url = offer
     files = {slot: _named(f, slot) for f in fields for slot in f.slots}
     sent: dict[str, Any] = {}
     if CV in files:
@@ -324,7 +324,7 @@ def attachments(
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
         lang = offer_language(title, description, ("fr", "en"), language)
-        subject = letter_subject(title, lang, description)
+        subject = letter_subject(title, lang, description, url)
         sent[COVER_LETTER] = {"company": company, "subject": subject, "text": letter,
                               "file": files[COVER_LETTER]}  # fmt: skip
     return sent
@@ -412,7 +412,7 @@ def review_form(
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
-        sent_offer = (offer.company, offer.title, offer.description, offer.contract)
+        sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
         language = app.copilot_language
 
