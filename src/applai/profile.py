@@ -215,6 +215,9 @@ class Profile(_Section):
     # Instead of cv: Filling renders the CV of the offer's language and contract from these.
     cv_sources: CvSources | None = None
     cv_photo_rule: str | None = None  # when the CV has a photo, in the candidate's words
+    # The companies the candidate worked for, by name: a form asking whether they worked at the
+    # offer's company before is answered from them (applai.form.form_filler); none: left blank.
+    employers: tuple[str, ...] = ()
     base_letters: BaseLetters = BaseLetters()  # set by load_profile, never in profile.yaml
 
     @model_validator(mode="after")

@@ -48,11 +48,23 @@ def names_company(text: str, company: str) -> bool:
     """Whether text names the company, folded: its words without one trailing legal form, then one
     trailing country (« Brightlake » for « Brightlake SAS », « Brightlake en France »); a name that
     is only a legal form or a country is matched whole, an empty one never."""
+    words = _company_words(company)
+    return bool(words) and has_words(text, " ".join(words))
+
+
+def same_company(name: str, company: str) -> bool:
+    """Whether two names name one company, folded, each without one trailing legal form, then
+    one trailing country (« Brightlake SAS » and « BRIGHTLAKE »); an empty name, none."""
+    words = _company_words(name)
+    return bool(words) and words == _company_words(company)
+
+
+def _company_words(company: str) -> list[str]:
+    """A company's folded words, without one trailing legal form, then one trailing country."""
     words = fold(company).split()
     if len(words) > 1 and words[-1] in _LEGAL_FORMS:
         words = words[:-1]
-    words = _without_country(words)
-    return bool(words) and has_words(text, " ".join(words))
+    return _without_country(words)
 
 
 def slugify(title: str) -> str:
