@@ -18,7 +18,7 @@ LONG = (
     "Comprendre le métier, trouver où l'IA aide, l'intégrer et l'améliorer : c'est ce que je "
     "préfère. C'est ce qui m'attire dans ce stage chez Pivoine Analytics : partir des processus "
     "de l'équipe pour automatiser ce qui peut l'être, puis aider les équipes à s'en servir au "
-    "quotidien, et mesurer ce que chaque outil change dans leur journée de travail."
+    "quotidien : sur 9 000 alertes par jour, environ 70 % étaient écartées automatiquement."
 )
 CLOSING = "Je vous prie d'agréer, Madame, Monsieur, mes salutations distinguées."
 
@@ -53,7 +53,7 @@ def test_a_letters_paragraph_is_justified(data_dir: Path, engine: Engine):  # no
     assert all(abs(last - right_edge) <= 6 for last in wrapped), (right_edge, wrapped)
 
 
-def test_a_french_letter_keeps_a_colon_on_the_line_of_the_word_before_it(
+def test_a_french_letter_keeps_a_colon_a_percent_and_a_number_on_their_words_line(
     data_dir: Path,  # noqa: F811
     engine: Engine,  # noqa: F811
 ):
@@ -65,6 +65,8 @@ def test_a_french_letter_keeps_a_colon_on_the_line_of_the_word_before_it(
     assert (
         "améliorer\N{NO-BREAK SPACE}: c'est" in text
         and "Analytics\N{NO-BREAK SPACE}: partir" in text
+        and "9\N{NO-BREAK SPACE}000 alertes" in text
+        and "70\N{NO-BREAK SPACE}%" in text
     )
 
 
@@ -93,3 +95,19 @@ def test_the_header_gives_the_linkedin_and_github_of_the_profiles_base_answers(
     text = _pdf(data_dir, application_id).pages[0].extract_text()
     assert "linkedin.com/in/jeanne-dupont | github.com/jeanne-dupont" in text
     assert text.index("github.com/jeanne-dupont") < text.index("Madame, Monsieur,")
+
+
+def test_the_header_gives_city_and_country_then_phone_and_email(
+    data_dir: Path,  # noqa: F811
+    engine: Engine,  # noqa: F811
+):
+    profile = yaml.safe_load((data_dir / "profile.yaml").read_text(encoding="utf-8"))
+    profile["identity"]["country"] = "France"
+    (data_dir / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
+    application_id = _checked(engine, None, _letter("Je serais heureuse d'en parler."))
+
+    _plan(data_dir, engine, application_id)
+
+    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    phone, email = profile["identity"]["phone"], profile["identity"]["email"]
+    assert f"Jeanne Dupont\nLyon, France\n{phone} | {email}" in text, text[:120]

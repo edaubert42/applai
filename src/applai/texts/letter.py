@@ -1,12 +1,13 @@
 """The cover letter as a one-page A4 PDF, laid out as a letter with the CV's font and colour.
 
-templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it: the candidate's name and
-contact details, with their LinkedIn and GitHub when the profile's base answers give them,
-place and date in the offer's language, the company as recipient, with the offer's street
-address under its name when the page gave one, the subject with the offer's title without its
-gender marker and its reference if it gives one, then the checked letter (greeting,
-paragraphs, sign-off, name), justified. The name ending the sign-off stands a line below it,
-and a French letter keeps « : ; ! ? » and guillemets on their word's line.
+templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it. The header follows the
+CV's: the candidate's name, city and country, phone and e-mail, then their LinkedIn and GitHub
+when the profile's base answers give them. Then place and date in the offer's language, the
+company as recipient, with the offer's street address under its name when the page gave one,
+the subject with the offer's title without its gender marker and its reference if it gives
+one, then the checked letter (greeting, paragraphs, sign-off, name), justified. The name ending
+the sign-off stands a line below it, and a French letter keeps « : ; ! ? % », guillemets and the
+digits of 9 000 on their word's line.
 """
 
 import re
@@ -26,7 +27,8 @@ _MONTHS = {
            "October", "November", "December"),
 }  # fmt: skip
 _LINKS = ("linkedin", "github")  # base answers shown under the contact details
-_FRENCH_SPACE = re.compile(r" ([:;!?»])|(«) ")  # a space French typography makes unbreakable
+# a space French typography makes unbreakable: before « : ; ! ? » % », after « and in 9 000
+_FRENCH_SPACE = re.compile(r" (?=[:;!?»%])|(?<=«) |(?<=\d) (?=\d{3}\b)")
 _SUBJECT = {"fr": "Objet :", "en": "Subject:"}
 _REF = {"fr": "réf.", "en": "ref."}
 # « réf. », « ref », « référence », « reference », then the reference: letters, digits and dashes
@@ -65,7 +67,7 @@ def render_letter(
     if paragraphs and (lines := paragraphs[-1].splitlines())[-1].strip() == name and len(lines) > 1:
         paragraphs[-1], signature = "\n".join(lines[:-1]), name
     if lang == "fr":
-        paragraphs = [_FRENCH_SPACE.sub(_unbreakable, block) for block in paragraphs]
+        paragraphs = [_FRENCH_SPACE.sub("\u00a0", block) for block in paragraphs]
     links = [answer.en.removeprefix("https://").removeprefix("www.")
              for key in _LINKS if (answer := profile.base_answers.get(key))]  # fmt: skip
     environment = Environment(loader=PackageLoader("applai"), autoescape=True)
@@ -75,7 +77,7 @@ def render_letter(
         name=name,
         email=identity.email,
         phone=identity.phone,
-        city=identity.city,
+        place=", ".join(filter(None, (identity.city, identity.country))),
         links=links,
         place_date=f"{identity.city}, {'le ' if lang == 'fr' else ''}{date_text}",
         company=company,
@@ -85,9 +87,3 @@ def render_letter(
         signature=signature,
     )
     return print_pdf(html, _MARGINS_MM)
-
-
-def _unbreakable(found: re.Match[str]) -> str:
-    """The French space of found, made a no-break one so its mark never starts or ends a line."""
-    mark, guillemet = found.groups()
-    return f"\u00a0{mark}" if mark else f"{guillemet}\u00a0"
