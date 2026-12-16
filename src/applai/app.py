@@ -1088,12 +1088,8 @@ def answer_choice(
     try:
         with session.begin():
             choice_answers.answer(session, LOCAL_USER_ID, application_id, field, body.options)
-    except choice_answers.NotFound:
-        raise HTTPException(404, "no such application") from None
-    except choice_answers.NotAsked:
-        raise HTTPException(409, f"Field {field} is not asked.") from None
-    except choice_answers.OffOptions:
-        raise HTTPException(422, f"The answer is not one of field {field}'s options.") from None
+    except choice_answers.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
 
 
 @api.post("/applications/{application_id}/review", status_code=202)

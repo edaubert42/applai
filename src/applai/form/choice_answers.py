@@ -26,17 +26,13 @@ class AnswerRequest(BaseModel):
     options: list[str] = Field(max_length=MAX_FIELDS)
 
 
-class NotFound(Exception):
-    """No application with this id for this user."""
+class Refused(Exception):
+    """An answer refused, with its HTTP status: 404 no such application, 409 a field not asked,
+    422 an answer off the field's own options (one unless a checkbox)."""
 
-
-class NotAsked(Exception):
-    """The field is not asked: no required choice left blank, or the form may not be filled
-    again."""
-
-
-class OffOptions(Exception):
-    """The answer is not some of the field's own options, one unless a checkbox."""
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
@@ -57,20 +53,20 @@ def answer(
 ) -> None:
     """Write the candidate's answer to an asked field in this application's fill_choices and as
     a base answer, under the write lock: a fill stored meanwhile is merged, not lost. Raises
-    NotFound, NotAsked, or OffOptions, and writes nothing then."""
+    Refused, and writes nothing then."""
     hold_write_lock(session)
     app = session.get(Application, application_id)
     if app is None or app.user_id != user_id:
-        raise NotFound(application_id)
+        raise Refused(404, "no such application")
     choices = app.fill_choices or []
     at = next((i for i, c in enumerate(choices) if c["field"] == field), None)
     if at is None or asked(app, choices[at]) is None:
-        raise NotAsked(field)
+        raise Refused(409, f"Field {field} is not asked.")
     asked_on: dict[str, Any] = app.fields_to_fill[field]
     most = len(asked_on["options"]) if asked_on["type"] == "checkbox" else 1
     unique = len(set(options)) == len(options)
     if not 0 < len(options) <= most or not unique or not set(options) <= set(asked_on["options"]):
-        raise OffOptions(field)
+        raise Refused(422, f"The answer is not one of field {field}'s options.")
     label = asked_on["label"]
     entry = {"field": field, "label": label, "options": options, "rests_on": CANDIDATE,
              "text": None}  # fmt: skip

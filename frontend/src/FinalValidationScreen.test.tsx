@@ -378,10 +378,8 @@ describe("FinalValidationScreen", () => {
 
   it("says so when an answer is refused, and keeps the question", async () => {
     const asked = { field: 3, label: "Comment nous avez-vous connus ?", options: null, rests_on: null, text: null, asked: ["Salon", "Site carrière"] };
-    await openValidation({
-      "POST /api/applications/1/choices/3": new Response(JSON.stringify({ detail: "off options" }), { status: 422 }),
-    }, "fr", aFormReview({ choices: [asked] }));
-
+    const refused = new Response(JSON.stringify({ detail: "off options" }), { status: 422 });
+    await openValidation({ "POST /api/applications/1/choices/3": refused }, "fr", aFormReview({ choices: [asked] }));
     const question = screen.getByRole("group", { name: asked.label });
     fireEvent.click(within(question).getByRole("radio", { name: "Salon" }));
     fireEvent.click(within(question).getByRole("button", { name: fr["validation.choices.answer"] }));

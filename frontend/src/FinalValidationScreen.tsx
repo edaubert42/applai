@@ -40,14 +40,11 @@ function ChoiceQuestion({ id, choice, multiple, onSaved }: {
   const [failed, setFailed] = useState(false);
   const toggle = (option: string) => setChosen((old) =>
     !multiple ? [option] : old.includes(option) ? old.filter((o) => o !== option) : [...old, option]);
-  function save() {
+  const save = () => {
     setBusy(true);
     setFailed(false);
-    api.answerChoice(id, choice.field, chosen).then(
-      () => { setBusy(false); onSaved(); },
-      () => { setBusy(false); setFailed(true); },
-    );
-  }
+    api.answerChoice(id, choice.field, chosen).then(onSaved, () => setFailed(true)).finally(() => setBusy(false));
+  };
   return (
     <fieldset className="space-y-2 rounded-block border border-unknown-border bg-unknown-bg p-4 text-sm">
       <legend className="font-semibold [overflow-wrap:anywhere]">{choice.label}</legend>
