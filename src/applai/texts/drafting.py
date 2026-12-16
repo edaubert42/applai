@@ -118,6 +118,7 @@ POSTAL_CODE = re.compile(r"\b(code postal|postal code|zip code|zip|postcode)\b")
 COUNTRY = re.compile(r"^((votre|your) )?(pays|country)( de residence| of residence)?$")
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
+_PHOTO = re.compile(r"^((votre|your) )?(photo|picture)\b")  # a file field for the candidate's photo
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
@@ -298,7 +299,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
             asked.append(index)
         elif kind == "textarea" or (kind == "text" and not _is_identity(label)):
             questions.append(index)
-        elif kind == "file":
+        elif kind == "file" and not is_photo(field):
             files.append(index)
     if asked:  # a letter asked as a file too goes to the file, which Filling attaches as a PDF
         return questions, next((i for i in asked if fields[i]["type"] == "file"), asked[0])
@@ -316,10 +317,16 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
 def shared_file(fields: list[dict[str, Any]]) -> int | None:
     """The form's only file field when it takes several files (multiple) and does not ask for
     a letter alone: it holds the CV, then the cover letter (applai.form.filling)."""
-    files = [i for i, field in enumerate(fields) if field["type"] == "file"]
+    files = [i for i, field in enumerate(fields) if field["type"] == "file" and not is_photo(field)]
     if len(files) != 1 or not fields[files[0]].get("multiple"):
         return None
     return None if _LETTER.search(fold(fields[files[0]]["label"])) else files[0]
+
+
+def is_photo(field: dict[str, Any]) -> bool:
+    """Whether a field is a file field asking for the candidate's photo (« Photo », « Picture »):
+    Filling attaches cv/photo.jpg there, and it is neither the CV's nor the letter's."""
+    return field["type"] == "file" and bool(_PHOTO.search(fold(field["label"])))
 
 
 def asks_both(field: dict[str, Any]) -> bool:

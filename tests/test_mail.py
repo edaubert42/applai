@@ -387,6 +387,32 @@ def test_an_offer_known_from_another_site_is_not_created_again(
     assert len(offers) == 5
 
 
+def test_a_workday_offer_known_under_another_of_its_urls_is_not_created_again(
+    tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
+):
+    stored = "https://exemple.wd3.myworkdayjobs.com/de-DE/Exemple_Careers/job/Data-Engineer_REQ-100"
+    # The card of a LesJeudis alert is the link naming lesjeudis.com/offers/, here in the query.
+    found = (
+        "https://exemple.wd3.myworkdayjobs.com/en-US/exemple_careers/job/Paris/"
+        "Data-Engineer_REQ-100/apply?ref=lesjeudis.com/offers/x00x000x"
+    )
+    with Session(engine) as session:
+        session.add(Offer(user_id=1, url=stored, title="Stagiaire Data", company="Exemple",
+                          state="triaged"))  # fmt: skip
+        session.commit()
+    mail = _alert("lesjeudis")
+    listed = quote("https://lesjeudis.com/offers/x00x000x-00xx-0000-xxxx-00000x394707", safe="")
+    assert listed in mail.html
+    mail.html = mail.html.replace(listed, quote(found, safe=""))
+    microsoft.mails.append(mail)
+
+    read_alerts(engine, _signed_in(tmp_path, microsoft))
+
+    urls = [o.url for o in _offers(engine)]
+    assert found not in urls and stored in urls
+    assert len(urls) == 5  # the stored one and the four other offers of the alert
+
+
 def test_reading_starts_after_the_last_mail_read_and_catches_up(
     tmp_path: Path, microsoft: FakeMicrosoft, engine: Engine
 ):

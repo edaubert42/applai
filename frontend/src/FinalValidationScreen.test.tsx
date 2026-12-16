@@ -118,6 +118,17 @@ describe("FinalValidationScreen", () => {
     expect(screen.queryByRole("button", { name: words["validation.field.see_cover_letter"] })).toBeNull();
   });
 
+  it("says why a file field is empty when the review gives a reason", async () => {
+    const why = "Pas de photo : cv/photo.jpg est absent.";
+    const review = aFormReview({
+      fields: [aReviewedField({ field: 0, label: "Photo", type: "file", value: null, file: [], unfilled: why })],
+    });
+    const { words } = await openValidation({}, "fr", review);
+
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.queryByText(words["validation.field.missing_file"])).toBeNull();
+  });
+
   describe("PDF dialog", () => {
     const review = aFormReview({
       fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] })],

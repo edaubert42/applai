@@ -32,6 +32,24 @@ _OFFERS = tuple(re.compile(pattern) for pattern in (
     r"(?P<slug>[^./]+)\.digitalrecruiters\.com/(?:[a-z]{2}/)?annonce/[^/]+",
 ))  # fmt: skip
 _SUFFIX = re.compile(r"(?:/apply|/application)?/*$")
+_REQUISITION = re.compile(r"_([A-Za-z]+-?\d+)$")  # _REQ-100, _R0012345, _JR-12
+
+
+def workday_offer(url: str) -> str | None:
+    """What names a Workday offer whatever its locale, site case, place or /apply suffix: its
+    host and the requisition id its last job path segment ends with; None for any other URL."""
+    link = urlsplit(url)
+    host = (link.hostname or "").rstrip(".").lower()
+    if link.scheme not in {"http", "https"} or not host.endswith(".myworkdayjobs.com"):
+        return None
+    segments = [s for s in link.path.split("/") if s]
+    if "job" not in segments:
+        return None
+    after = segments[segments.index("job") + 1 :]
+    while after and after[-1].lower().startswith("apply"):  # /apply, /applyManually
+        after.pop()
+    found = _REQUISITION.search(after[-1]) if after else None
+    return f"workday {host} {found.group(1).upper()}" if found else None
 
 
 def is_ats_host(host: str) -> bool:

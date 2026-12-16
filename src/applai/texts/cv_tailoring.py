@@ -172,7 +172,8 @@ def chosen_source(
     if source is None:
         raise CvError(f"The CV source in {lang} is not a file inside the data directory.")
     headlines = source_headlines(data_dir, source)
-    return lang, source, offer_contract(title, contract, headlines, profile.targets.contracts)
+    contracts = profile.targets.contracts
+    return lang, source, offer_contract(title, contract, headlines, contracts, description)
 
 
 # An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (form.review_form).

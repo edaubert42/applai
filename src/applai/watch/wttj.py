@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer
 from applai.watch.alerts import VOID_TAGS
+from applai.watch.ats import workday_offer
 from applai.watch.mail import known_offers, same_offer
 
 SITE = "https://www.welcometothejungle.com"
@@ -138,10 +139,11 @@ def add_matches(
     known = known_offers(session, user_id)
     added: list[Offer] = []
     for match in matches:
-        identity = same_offer(match.company, match.title)
-        if match.url in known or identity in known:
+        keys = {match.url, same_offer(match.company, match.title), workday_offer(match.url)}
+        keys -= {None}
+        if keys & known:
             continue
-        known |= {match.url, identity} - {None}
+        known |= keys
         added.append(Offer(user_id=user_id, url=match.url, title=match.title,
                            company=match.company, location=match.location,
                            contract=match.contract, source=source, received_at=now))  # fmt: skip

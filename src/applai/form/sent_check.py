@@ -40,7 +40,7 @@ def check(
         application = kept.application_of(session, user_id, offer_url)
         offer = session.get_one(Offer, application.offer_id)
         lang = letter_language(offer, application)
-        contract = offer_contract_type(offer.title, offer.contract)
+        contract = offer_contract_type(offer.title, offer.contract, offer.description)
         application_id, offer_id, company = application.id, offer.id, offer.company
         payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,

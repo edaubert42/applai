@@ -22,8 +22,10 @@ cv_sources in the profile, the CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
-Lettre_de_motivation_<first>_<last>.pdf, or Cover_letter_... in English. A failure is kept
-as the application's fill_error, for a retry by hand.
+Lettre_de_motivation_<first>_<last>.pdf, or Cover_letter_... in English. A file field asking
+for the candidate's photo gets cv/photo.jpg, served as Photo_<first>_<last>.jpg; with no such
+file the field gets no action. A failure is kept as the application's fill_error, for a retry
+by hand.
 On a form read page by page, a page code fills alone (by_code_only) is planned by code as it
 is posted, before the answers gate (applai.form.browser).
 No action sends anything (ADR 0003): the extension fills, attaches, and reports
@@ -52,6 +54,8 @@ from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
 from applai.text import fold, has_words
 from applai.texts.cv import (
+    CV_DIR,
+    PHOTO_FILE,
     CvError,
     Lang,
     offer_contract_type,
@@ -69,6 +73,7 @@ from applai.texts.drafting import (
     AnswerStatus,
     asks_both,
     drafted_fields,
+    is_photo,
     shared_file,
 )
 from applai.texts.letter import render_letter
@@ -78,8 +83,9 @@ from applai.watch.scan import Clock, local_now
 AGENT = "filling"
 FILLING_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
 FILLING_EFFORT: Effort = "medium"
-CV = "cv"  # the file slots: CV and COVER_LETTER (file_path, the form_filler's uploads)
-type Slot = Literal["cv", "cover_letter"]
+CV = "cv"  # the file slots: CV, COVER_LETTER and PHOTO (file_path, the form_filler's uploads)
+PHOTO = "photo"
+type Slot = Literal["cv", "cover_letter", "photo"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
 LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
@@ -183,14 +189,15 @@ def _link(label: str, profile: Profile) -> str | None:
 
 def by_code(
     fields: list[dict[str, Any]], answers: dict[int, tuple[str, str]], profile: Profile, cv: bool,
-    source: str | None = None, cleared: frozenset[int] = frozenset(),
+    source: str | None = None, cleared: frozenset[int] = frozenset(), photo: bool = False,
 ) -> list[FillAction]:  # fmt: skip
     """The actions code plans; choice fields are the form_filler's. A text field asking
     where the candidate found the offer, which Drafting leaves, gets the offer's source. A
     cleared field (its answer left blank by Drafting or the candidate) stays blank: nothing is
-    planned, but the CV a lone field taking several files holds before its letter."""
-    files = [i for i, field in enumerate(fields)
-             if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
+    planned, but the CV a lone field taking several files holds before its letter. A photo
+    field gets the photo when the candidate has one (photo), else nothing."""
+    files = [i for i, field in enumerate(fields) if field["type"] == "file"
+             and not is_photo(field) and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
     if not cvs and (shared := shared_file(fields)) is not None:
         cvs = [shared]
@@ -210,6 +217,10 @@ def by_code(
     for index, field in enumerate(fields):
         kind = field["type"]
         both = asks_both(field) and (index in answers or index in cleared)
+        if is_photo(field):
+            if photo:
+                plan(index, "attach", PHOTO)
+            continue
         if kind == "file" and cv and ((cvs and index == cvs[0]) or both):
             plan(index, "attach", CV)  # first: a field holding the letter too has it next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
@@ -404,7 +415,7 @@ def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
     """What the form_filler agent knows of the offer: its contract type, only when the candidate
     targets it; the site it was found on, by its name (a Google alert's board, else Google)."""
     known: dict[str, str] = {}
-    contract = offer_contract_type(offer.title, offer.contract)
+    contract = offer_contract_type(offer.title, offer.contract, offer.description)
     if contract in targets.contracts:
         known["contract_type"] = contract
     board = offer.board if offer.source == "alert_google" else None
@@ -593,7 +604,9 @@ def plan_fill(
     try:
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
-        actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared)
+        has_photo = (data_dir / CV_DIR / PHOTO_FILE).is_file()
+        actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared,
+                          has_photo)  # fmt: skip
         found, entries = (_sections(fields) if profile.cv_sources else []), {}
         if found:
             source = chosen_source(data_dir, profile, *offer_text, language)[1]
@@ -715,14 +728,19 @@ def letter_language(offer: Offer, application: Application) -> Lang:
 def file_path(
     data_dir: Path, application_id: int, slot: Slot, letter_lang: Lang
 ) -> tuple[Path, str] | None:
-    """The file of a slot with its name: the CV, or the application's cover letter PDF.
+    """The file of a slot with its name: the CV, the application's cover letter PDF, or the photo.
 
-    The CV is the one rendered for the application, or the profile's fixed one. Both are
-    named after the candidate: CV_<first>_<last>.pdf, and the letter's by its language
-    (letter_lang): Lettre_de_motivation_<first>_<last>.pdf or Cover_letter_<first>_<last>.pdf.
+    The CV is the one rendered for the application, or the profile's fixed one. All are
+    named after the candidate: CV_<first>_<last>.pdf, the letter's by its language
+    (letter_lang): Lettre_de_motivation_<first>_<last>.pdf or Cover_letter_<first>_<last>.pdf,
+    and Photo_<first>_<last>.jpg for cv/photo.jpg.
     """
     directory = data_dir / "applications" / str(application_id)
     profile = load_profile(data_dir)
+    if slot == PHOTO:
+        path = data_dir / CV_DIR / PHOTO_FILE
+        name = cv_name(profile.identity, "Photo").removesuffix(".pdf") + ".jpg"
+        return (path, name) if path.is_file() else None
     if slot == CV:
         path = directory / CV_PDF if profile.cv_sources else cv_file(data_dir, profile)
         return (path, cv_name(profile.identity)) if path and path.is_file() else None
