@@ -82,9 +82,10 @@ def _sent(backend: Chrome) -> dict[str, Any]:
     return json.loads(spec.input)
 
 
-@pytest.mark.parametrize(("field", "company", "answer"), [
-    (FR, "Exemple Auto", "Non"), (EN, "Exemple Auto", "No"),
-    (FR, "Exemple Banque", "Non")])  # a name that only starts like the offer's company: no
+@pytest.mark.parametrize(
+    ("field", "company", "answer"),
+    [(FR, "Exemple Auto", "Non"), (EN, "Exemple Auto", "No"), (FR, "Exemple Banque", "Non")],
+)  # Exemple Banque Privée only starts like Exemple Banque: another company
 def test_a_company_not_among_the_employers_is_answered_no_citing_them(
     tmp_path: Path, engine: Engine, field: dict[str, Any], company: str, answer: str
 ):
@@ -123,10 +124,15 @@ def test_a_company_among_the_employers_folded_and_without_its_legal_form_is_answ
     assert review["problems"] == []
 
 
+@pytest.mark.parametrize(("employers", "company"), [
+    ([], "Exemple Auto"),  # the profile lists none
+    (EMPLOYERS, "")])  # an offer added by its URL, its company unread  # fmt: skip
 def test_without_employers_the_choice_stays_blank_and_review_blocks(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, employers: list[str], company: str
 ):
-    application_id = _asking(engine, "Exemple Auto", FR)
+    if employers:
+        _employers(tmp_path, employers)
+    application_id = _asking(engine, company, FR)
     cited = {"options": ["Non"], "rests_on": "employers"}  # on a list the profile does not have
 
     backend = Chrome(_page("Non", cited), _page("Oui", BLANK), REVIEWED,

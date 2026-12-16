@@ -63,7 +63,7 @@ from applai.form.review_form import SCREENSHOT, review_in_background
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
-from applai.text import same_company
+from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
@@ -322,7 +322,7 @@ def _choosing(
         "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
     }  # fmt: skip
-    if profile.employers:  # none: nothing settles whether the candidate worked there
+    if profile.employers and fold(offer.company):  # else nothing settles it: no « Non » unread
         sent["employers"] = {"names": list(profile.employers), "company": offer.company,
                              "worked_here": any(same_company(name, offer.company)
                                                 for name in profile.employers)}  # fmt: skip
