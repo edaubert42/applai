@@ -1,10 +1,11 @@
 """The candidate's Outlook.com mailbox, where the watch reads job alerts.
 
-Access is Microsoft Graph with Mail.ReadWrite, for one write: applAI moves acknowledgments, the
-mails confirming an application, to the folder of job updates the candidate names (#880), and
-nothing else. It never sends, deletes or flags mail. applai mail login signs in once with the
-device-code flow. MSAL's token cache, which holds a refresh token, goes to ms_token.json in the
-data directory, readable by the candidate only; nothing applAI prints or raises holds a token.
+Access is Microsoft Graph with Mail.ReadWrite, for one write:
+applAI moves acknowledgments and sure refusals, the mails confirming an application or declining
+it, to the folder of job updates the candidate names (#880, #967), and nothing else. It never
+sends, deletes or flags mail. applai mail login signs in once with the device-code flow. MSAL's
+token cache, which holds a refresh token, goes to ms_token.json in the data directory, readable by
+the candidate only; nothing applAI prints or raises holds a token.
 
 read_alerts() reads the alerts received since the last one read, and records each alert
 read, with the error that kept its offers from being read if any. A network failure stops
