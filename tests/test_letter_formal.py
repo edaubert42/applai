@@ -3,6 +3,7 @@ street address when the page gave one."""
 
 import io
 import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -30,13 +31,14 @@ from applai.database import open_database
 from applai.form.filling import plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import load_profile
-from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
-from applai.texts.drafting import draft_application
+from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide, set_formal
+from applai.texts.drafting import DraftingError, draft_application, redraft_short_letter
 from applai.watch.scan import Watch
 
 FORMAL = {"fr": "Je vous prie d'agréer, Madame, Monsieur, mes salutations distinguées.",
           "en": "Yours faithfully,"}  # fmt: skip
 USUAL = {"fr": "Cordialement,", "en": "Kind regards,"}
+DEMO_DIR = Path("demo/candidate")
 ADDRESS = "10 rue de l'Exemple, 75000 Paris"
 LETTER_FIELD = _field("Lettre de motivation", "file")  # a copy: Filling attaches it as a PDF
 JUDGED = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
@@ -74,17 +76,14 @@ def _form_captured(engine: Engine, lang: str, **offer: Any) -> int:
 
 def _draft(engine: Engine, application_id: int, results: list[AgentResult]) -> FakeBackend:
     backend = FakeBackend(results)
-    draft_application(
-        AgentRunner(backend), engine, application_id, load_profile(Path("demo/candidate"))
-    )
+    profile = load_profile(DEMO_DIR)
+    draft_application(AgentRunner(backend), engine, application_id, profile)
     return backend
 
 
 def _letter(engine: Engine, application_id: int) -> DraftAnswer:
     with Session(engine) as session:
-        return session.scalars(
-            select(DraftAnswer).where(DraftAnswer.application_id == application_id)
-        ).one()
+        return session.scalars(select(DraftAnswer)).one()
 
 
 def _pdf_text(data_dir: Path, engine: Engine, application_id: int) -> str:
@@ -175,15 +174,9 @@ def test_a_question_has_no_formal_choice(data_dir: Path, engine: Engine):
     fields = [*IDENTITY, _field("Pourquoi nous ?", "textarea")]
     application_id = _application(engine, fields, state="drafted")
     with Session(engine) as session, session.begin():
-        row = DraftAnswer(
-            user_id=1,
-            application_id=application_id,
-            kind="question",
-            field_index=6,
-            label="Pourquoi nous ?",
-            sentences=[],
-            text="Oui.",
-        )
+        row = DraftAnswer(user_id=1, application_id=application_id, kind="question",
+                          field_index=6, label="Pourquoi nous ?", sentences=[],
+                          text="Oui.")  # fmt: skip
         session.add(row)
         session.flush()
         answer_id = row.id
@@ -203,7 +196,7 @@ def test_a_draft_without_the_formal_answer_stores_no_letter_and_a_retry_drafts_o
     application_id = _form_captured(engine, "fr")
     backend = FakeBackend([_drafted(None), _drafted(True), JUDGED])
     runner = AgentRunner(backend)
-    profile = load_profile(Path("demo/candidate"))
+    profile = load_profile(DEMO_DIR)
 
     with pytest.raises(AgentError):
         draft_application(runner, engine, application_id, profile)
@@ -241,3 +234,35 @@ def test_an_offer_with_no_stored_address_keeps_the_recipient_block_as_it_was(
     text = _pdf_text(data_dir, engine, application_id)
 
     assert re.search(r"Pivoine Analytics\s+Objet :", text)
+
+
+def test_a_switch_made_while_the_short_version_is_drafted_is_kept_and_nothing_is_replaced(
+    engine: Engine,
+):
+    application_id = _form_captured(engine, "fr")
+    _draft(engine, application_id, [_drafted(False), JUDGED])
+    answer = _letter(engine, application_id)
+    shorter = padded([[{"text": "Votre équipe m'intéresse.", "facts": ["F1"]}]] * 3, 175)
+    short = AgentResult(output={"answers": {}, "cover_letter": shorter, "formal": False},
+                        usage=Usage(model="claude-opus-5-5"))  # fmt: skip
+    hold = threading.Event()
+    backend = FakeBackend([short, JUDGED], hold=hold)
+    outcome: list[BaseException] = []
+
+    def redraft() -> None:
+        try:
+            redraft_short_letter(AgentRunner(backend), engine, answer.id, load_profile(DEMO_DIR))
+        except DraftingError as error:
+            outcome.append(error)
+
+    thread = threading.Thread(target=redraft)
+    thread.start()
+    assert backend.started.wait(10)
+    with Session(engine) as session, session.begin():
+        set_formal(session, 1, application_id, answer.id, True)
+    hold.set()
+    thread.join(10)
+
+    kept = _letter(engine, application_id)
+    assert len(outcome) == 1 and kept.formal and FORMAL["fr"] in kept.text
+    assert kept.text.split("\n\n")[1:-1] == answer.text.split("\n\n")[1:-1]  # not the short one
