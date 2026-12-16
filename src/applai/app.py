@@ -39,7 +39,7 @@ from applai.control.services import ServicesStatus, services_status
 from applai.costs import Costs, costs
 from applai.database import hold_write_lock, open_database
 from applai.demo import demo_fill
-from applai.form import browser, choice_answers, review_form, validation
+from applai.form import browser, choice_answers, review_form, street_answers, validation
 from applai.form.filling import (
     CV,
     LETTER_PREFIX,
@@ -1114,6 +1114,20 @@ def answer_choice(
         with session.begin():
             choice_answers.answer(session, LOCAL_USER_ID, application_id, field, body.options)
     except choice_answers.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+
+
+@api.post("/applications/{application_id}/street", status_code=204)
+def answer_street(
+    application_id: int, body: street_answers.AnswerRequest, session: _Session
+) -> None:
+    """The candidate's answer to a required street field no source fills: it fills the field on
+    « Remplir à nouveau » and is kept as a base answer (applai.form.street_answers). 409 when
+    no street is asked, 422 for a blank or too long one: nothing is written."""
+    try:
+        with session.begin():
+            street_answers.answer(session, LOCAL_USER_ID, application_id, body.value)
+    except street_answers.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
 
 

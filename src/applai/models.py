@@ -388,6 +388,18 @@ class ChoiceAnswer(Base):
     options: Mapped[list[str]] = mapped_column(JSON)
 
 
+class StreetAnswer(Base):
+    """The street the candidate answered in Review to a required street field no source in the
+    profile fills (applai.form.street_answers): a base answer for any street field."""
+
+    __tablename__ = "street_answers"
+    __table_args__ = (UniqueConstraint("user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    value: Mapped[str]
+
+
 class StateChange(Base):
     """One move of an offer, or of its application, from one state to another."""
 
