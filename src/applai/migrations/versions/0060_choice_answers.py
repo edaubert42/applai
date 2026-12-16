@@ -1,5 +1,4 @@
-"""Review: the candidate's answers to required choices the form_filler left blank, kept as base
-answers.
+"""Review: choice answers kept as base answers.
 
 Revision ID: 0060
 Revises: 0059
