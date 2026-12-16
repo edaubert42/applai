@@ -1423,6 +1423,24 @@ test("a copilot tab an agent works in keeps its hosts, and leaving them is repor
   assert.deepEqual(locks.posted, [left, left]);
 });
 
+test("a locked tab's answer gives lock.js its application's allowed hosts, which no move off them reports", async () => {
+  const allowed = ["carrieres.example.org"], away = "https://other.example.org/";
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: true, allowed_hosts: allowed }], [{ id: 7, url: away, status: "complete" }]);
+  await locks.sync();
+  await tabLeft(7, away, locks.fetch, locks.browser, locks.known);
+  assert.deepEqual([locks.stored["send-locks"], locks.posted], [{ 7: { ...LOCKED(3), allowedHosts: allowed } }, []]);
+  const worker = await startWorker();
+  try {
+    globalThis.chrome.storage.local.get = async () => ({ "send-locks": { 7: { ...LOCKED(3), allowedHosts: allowed }, 8: LOCKED(4) } });
+    const answers = [];
+    for (const id of [7, 8]) {
+      worker.listeners.message({ type: "applai-lock" }, { id: "applai-extension", tab: { id } }, (a) => answers.push(a));
+    }
+    await worker.settle();
+    assert.deepEqual(answers, [{ locked: true, hosts: allowed }, { locked: true }]);
+  } finally { worker.done(); }
+});
+
 test("a tab already off its hosts when they arrive is reported, and again at the next sync when the report failed", async () => {
   const hosts = ["jobs.lever.co"], known = { tabs: null };
   const tabs = [{ id: 7, url: "https://other.example.org/", status: "complete" }, { id: 8, url: LEVER, status: "complete" }];

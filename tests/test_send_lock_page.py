@@ -147,6 +147,49 @@ def test_linkedin_easy_apply_s_first_postuler_opens_its_dialog_and_nothing_else_
     assert done["posted"] == []
 
 
+BANK = "https://carrieres.example.org"  # Exemple Banque's careers site
+OFFER = "/offres/4012-charge-de-clientele"
+FORM_PAGE = "/mon-compte/ma-candidature-4012"
+OFFER_PAGE = f"""<!doctype html><title>Exemple Banque</title>
+<a id="open" href="{FORM_PAGE}">Postuler à cette offre</a>
+<a id="away" href="https://ats.example.org/exemple-banque/4012">Postuler à cette offre</a>
+<a id="hash" href="#" onclick="fetch('/apply/send', {{method: 'POST'}})">Postuler</a>
+<a id="styled" role="button" href="{FORM_PAGE}">Postuler</a>
+<div role="button" id="js-send" onclick="fetch('/apply/send', {{method: 'POST'}})">Postuler</div>
+<form action="/apply/send" method="post"><a id="in-form" href="{FORM_PAGE}">Postuler</a></form>
+<form id="sign-in" action="/connexion" method="post"><input name="identifiant" value="jeanne">
+<button>Se connecter</button></form>"""
+ALLOWED = "{locked: true, hosts: ['carrieres.example.org']}"
+
+
+def _bank(steps: str, answer: str = ALLOWED, origin: str = BANK) -> dict[str, Any]:
+    html = {OFFER: OFFER_PAGE, FORM_PAGE: PAGE_1}
+    return _in_chromium(answer, steps, origin=origin, start=OFFER, html=html)
+
+
+def test_a_postuler_link_to_another_page_of_the_application_s_hosts_opens_it():
+    done = _bank(f"enter #open; wait {FORM_PAGE}")
+    assert (done["loaded"], done["url"], done["posted"]) == ([OFFER, FORM_PAGE], FORM_PAGE, [])
+    clicked = _bank(f"click #open; wait {FORM_PAGE}")
+    assert (clicked["url"], clicked["posted"]) == (FORM_PAGE, [])
+
+
+def test_the_same_postuler_link_on_a_host_not_allowed_for_the_application_is_cancelled():
+    for origin, answer in [("https://jobs.example.org", ALLOWED), (BANK, "{locked: true}")]:
+        done = _bank("click #open; enter #open", answer, origin)
+        assert (done["loaded"], done["url"], done["posted"]) == ([OFFER], OFFER, [])
+    off_site = _bank("click #away; enter #away")
+    assert (off_site["loaded"], off_site["url"]) == ([OFFER], OFFER)
+
+
+def test_a_postuler_control_that_is_no_plain_link_and_every_submit_stay_cancelled():
+    done = _bank(
+        "click #hash; click #styled; click #js-send; click #in-form; enter #in-form;"
+        " click #sign-in button; enter input[name=identifiant]"
+    )
+    assert (done["loaded"], done["url"], done["posted"]) == ([OFFER], OFFER, [])
+
+
 def test_reads_mode_lets_send_through_reads_edited_fields_and_captures_next_page():
     done = _in_chromium(
         "{locked: true, reads: true}",

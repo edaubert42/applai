@@ -5,13 +5,15 @@
 // It is on at once, while the tab's lock is unknown, and goes off only when the service worker
 // answers that the tab is not locked (background.js); a page that never gets an answer stays
 // locked. Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
-// off when final validation lifts the lock. One exception: on LinkedIn, a control in no form
-// whose only send words are « Postuler » or « Apply » opens Easy Apply's dialog, and passes.
+// off when final validation lifts the lock. Two exceptions, both open the form and never send: on
+// LinkedIn, a control in no form whose only send words are « Postuler » or « Apply » opens Easy
+// Apply's dialog; a plain link (a[href], no role) in no form, to another page, on the hosts the
+// worker's answer gives (the application's allowed hosts), from a page on them, navigates.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
 (() => {
-  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false });
+  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false, hosts: [] });
   const loadForms = () => {
     if (lock.readForm || lock.loading) return;
     lock.loading = true;
@@ -23,10 +25,12 @@
   const ask = () => {
     const asked = ++lock.asks;
     if (lock.state === "free") lock.state = "unknown";
+    lock.hosts = []; // until answered: no link passes
     try {
       chrome.runtime.sendMessage({ type: "applai-lock" }).then((answer) => {
         if (lock.asks !== asked) return;
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
+        lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         if (lock.state === "reads") loadForms();
       }, () => { if (lock.asks === asked) lock.state = "locked"; });
     } catch { if (lock.asks === asked) lock.state = "locked"; }
@@ -52,6 +56,16 @@
     const words = labels(control).flatMap((label) => label.match(SEND) ?? []);
     if (!words.length) return false;
     return !(onLinkedIn() && !control.closest("form") && words.every((word) => OPENS.includes(word)));
+  };
+  // A plain link in no form, to another page on the answer's hosts, from a page on them: it opens the form.
+  const opensForm = (control) => {
+    if (!control?.matches("a[href]:not([role])") || control.closest("form") || typeof control.href !== "string") return false;
+    try {
+      const to = new URL(control.href), here = new URL(location.href);
+      const page = (url) => url.origin + url.pathname + url.search;
+      return /^https?:$/.test(to.protocol) && [to.hostname, here.hostname].every((host) => lock.hosts.includes(host))
+        && page(to) !== page(here);
+    } catch { return false; }
   };
   const controlNexts = (control) =>
     Boolean(control) && !controlSends(control) && labels(control).some((label) => NEXT.test(label));
@@ -91,7 +105,8 @@
     if (lock.state === "free") return;
     if (lock.state !== "reads") {
       if (event.type.startsWith("key") && event.key !== "Enter") return;
-      if (event.type === "submit" || controlSends(controlOf(event))) {
+      const control = event.type === "submit" ? null : controlOf(event);
+      if (event.type === "submit" || (controlSends(control) && !opensForm(control))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
