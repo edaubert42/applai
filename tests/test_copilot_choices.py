@@ -44,7 +44,11 @@ FIELDS = [*IDENTITY, WHY, LETTER]  # the question is field 6, the letter field 7
 SENTENCE = {"text": "I built delivery time forecasting for 120 warehouses.", "facts": ["F3"]}
 LETTER_SENTENCE = {"text": "Brightlake's library loans interest me.", "facts": ["F3"]}
 DRAFTED = AgentResult(
-    output={"answers": {"6": [SENTENCE]}, "cover_letter": padded([[LETTER_SENTENCE]] * 3)},
+    output={
+        "answers": {"6": [SENTENCE]},
+        "formal": False,
+        "cover_letter": padded([[LETTER_SENTENCE]] * 3),
+    },
     usage=Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600),
 )
 JUDGE_DOWN = AgentError("drafting_judge", FailureKind.TIMEOUT)  # never blocks

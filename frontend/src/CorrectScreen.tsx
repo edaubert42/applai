@@ -192,6 +192,21 @@ function AnswerCard({
     );
   }
 
+  function switchFormal(formal: boolean) {
+    setBusy(true);
+    setFailed(false);
+    api.setLetterFormal(applicationId, answer.id, formal).then(
+      (switched) => {
+        setBusy(false);
+        onChange(switched);
+      },
+      () => {
+        setBusy(false);
+        setFailed(true);
+      },
+    );
+  }
+
   const note = reason.trim();
   const field = "min-h-11 w-full rounded-block border border-outline bg-raised px-4 py-2";
   const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
@@ -279,6 +294,18 @@ function AnswerCard({
             <button type="button" disabled={busy || rewriting} onClick={shorten} className={button}>
               {shortening ? t("correct.rewriting") : t("correct.short")}
             </button>
+          )}
+          {answer.kind === "cover_letter" && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={answer.formal}
+                disabled={busy || rewriting}
+                onChange={(event) => switchFormal(event.target.checked)}
+                className="size-4 accent-primary"
+              />
+              {t("correct.formal")}
+            </label>
           )}
         </div>
       )}

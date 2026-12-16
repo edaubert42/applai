@@ -209,7 +209,7 @@ def test_a_drafted_letter_is_planned_for_its_textarea_with_its_blank_lines(
     talk = paragraphs[2][0]["text"]  # followed by its filler words
     judged = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
                          usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
-    drafted = AgentResult(output={"answers": {}, "cover_letter": paragraphs},
+    drafted = AgentResult(output={"answers": {}, "formal": False, "cover_letter": paragraphs},
                           usage=Usage(model="claude-opus-5-5"))  # fmt: skip
     draft_application(AgentRunner(FakeBackend([drafted, judged])), engine, application_id, profile)
     with Session(engine) as session, session.begin():
@@ -234,7 +234,7 @@ def test_a_letter_asked_as_a_textarea_and_as_a_file_is_attached_and_the_textarea
     paragraphs = padded([[{"text": LETTER, "facts": ["F1"]}]] * 3)
     judged = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
                          usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
-    drafted = AgentResult(output={"answers": {}, "cover_letter": paragraphs},
+    drafted = AgentResult(output={"answers": {}, "formal": False, "cover_letter": paragraphs},
                           usage=Usage(model="claude-opus-5-5"))  # fmt: skip
     draft_application(AgentRunner(FakeBackend([drafted, judged])), engine, application_id, profile)
     with Session(engine) as session, session.begin():

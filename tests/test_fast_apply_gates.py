@@ -208,7 +208,9 @@ def test_a_letter_naming_the_company_without_its_legal_form_passes_the_answers_g
             [{"text": ANSWER, "facts": ["F3"]}],
             [{"text": "Parlons-en.", "facts": ["F1"]}]])  # fmt: skip
     verdicts = _result({"verdicts": [{"supported": True, "reason": None}] * 3})
-    runner = AgentRunner(FakeBackend([_result({"answers": {}, "cover_letter": body}), verdicts]))
+    runner = AgentRunner(
+        FakeBackend([_result({"answers": {}, "formal": False, "cover_letter": body}), verdicts])
+    )
 
     draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
 

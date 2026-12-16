@@ -126,6 +126,23 @@ def test_a_posting_gives_the_offer_its_text_details_and_logo(
     assert (change.from_state, change.to_state, change.actor) == ("new", "described", "watch")
 
 
+def test_a_posting_with_a_street_address_gives_the_offer_its_address(
+    engine: Engine, tmp_path: Path, site: Site
+):
+    address = {"streetAddress": "10 rue de l'Exemple", "postalCode": "75000",
+               "addressLocality": "Paris"}  # fmt: skip
+    posting = {**POSTING, "jobLocation": {"address": address}}
+    page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+    with_street = _offer(engine, site.page("/jobs/6", page))
+    without = _offer(engine, site.page("/jobs/7", POSTING_PAGE))
+
+    _describe(engine, tmp_path)
+
+    assert _get(engine, with_street).address == "10 rue de l'Exemple, 75000 Paris"
+    assert _get(engine, with_street).location == "Paris 75000"
+    assert _get(engine, without).address is None  # no street: no address
+
+
 def test_a_page_without_a_posting_gives_its_main_text(engine: Engine, tmp_path: Path, site: Site):
     html = (
         "<html><head><title>Offre</title><style>p {color: red}</style></head><body>"

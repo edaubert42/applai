@@ -334,7 +334,7 @@ def generate(
             answer = session.scalar(query) or DraftAnswer(
                 user_id=user_id, application_id=application_id, field_index=index)  # fmt: skip
             for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
-                         "base_answer", "judge_issues"):  # fmt: skip
+                         "base_answer", "judge_issues", "formal"):  # fmt: skip
                 setattr(answer, name, getattr(row, name))
             answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
             session.add(answer)
@@ -356,5 +356,12 @@ def letter_pdf(
     lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
     text = letter.edited_text or letter.text
     return render_letter(
-        profile.identity, offer.company, offer.title, offer.description, text, lang, day
+        profile.identity,
+        offer.company,
+        offer.title,
+        offer.description,
+        text,
+        lang,
+        day,
+        offer.address,
     )

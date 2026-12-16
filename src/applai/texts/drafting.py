@@ -18,7 +18,10 @@ question for about 150 words, refused over 200, or over a lower limit in words i
 states, as one over its field's max_chars is. The cover letter's
 body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words give or take
 10 %, or is refused the same way; it follows the candidate's base letter in its language, when
-the profile has one. Code adds its greeting and sign-off, and a message's, which cite no fact,
+the profile has one. Opus also says whether the company is very formal (a draft without that
+answer is refused as malformed): the letter then gets the formal closing, which the candidate may
+switch in Review (applai.texts.correct.set_formal) without drafting it again; a redraft keeps it.
+Code adds its greeting and sign-off, and a message's, which cite no fact,
 in the offer's language, or the one the candidate chose in the extension (copilot): that one
 Drafting receives as an input, and writes in. Then the judge checks
 each sentence against its facts (applai.texts.drafting_judge); its warnings are kept, never
@@ -82,6 +85,9 @@ EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
+# What closes a letter whose company is very formal (a bank, an administration, a large group).
+_FORMAL_CLOSINGS = {"fr": "Je vous prie d'agréer, Madame, Monsieur, mes salutations distinguées.",
+                    "en": "Yours faithfully,"}  # fmt: skip
 # The greeting and the closing line code adds to a message (is_message), likewise.
 _MESSAGE_ENDS = {"fr": ("Bonjour,", "Cordialement,"), "en": ("Hello,", "Kind regards,")}
 
@@ -208,6 +214,9 @@ about the candidate you may rely on.
   2. Moi: one or two concrete projects and what was measured, not a list of tools.
   3. Nous: what the candidate brings to the role, their interest restated, their
      availability when a fact states it, and an invitation to talk.
+- formal, with cover_letter: true when the company is very formal (a bank, an
+  administration, a large group), judging from the offer; its letter then gets the formal
+  closing. false otherwise.
 - base_letter, when given: the candidate's own cover letter, in the letter's language. Keep
   its paragraphs where they fit the three parts above and adapt mostly the opening and the
   end to this offer; where it does not fit them, the three parts win. It is not a fact:
@@ -506,6 +515,7 @@ def drafting_spec(
     if letter is not None:
         sent["cover_letter"] = {"field": letter, "label": fields[letter]["label"]}
         output["cover_letter"] = _PARAGRAPHS
+        output["formal"] = {"type": "boolean"}
         lang = offer_language(offer.get("title") or "", offer.get("description"), ("fr", "en"),
                               language)  # as answer_text picks the letter's  # fmt: skip
         base_letters = profile.base_letters
@@ -668,7 +678,8 @@ def draft_items(
               and len(found[1]) <= (fields[i].get("max_chars") or len(found[1]))}  # fmt: skip
     rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
                            label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
-                           base_answer=name, missing=None, edited_text=None, judge_issues=[])
+                           base_answer=name, missing=None, edited_text=None, judge_issues=[],
+                           formal=False)
             for i, (name, text) in copied.items()}  # fmt: skip
     asked = [i for i in questions if i not in copied]
     if asked or letter is not None:
@@ -713,12 +724,14 @@ def _draft_by_agent(
     rows: list[DraftAnswer] = []
     for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
         row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
-                          field_index=i, label=fields[i]["label"])  # fmt: skip
+                          field_index=i, label=fields[i]["label"], formal=False)  # fmt: skip
         if i in missing:
             rows.append(_missing(row, missing[i], fields))
             continue
         row.kind, row.sentences = texts[i]
-        row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language)
+        row.formal = row.kind == COVER_LETTER and bool(result.output["formal"])
+        row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language,
+                               row.formal)  # fmt: skip
         _check_length(database, run_id, row.kind, fields[i], row.text)
         rows.append(row)
     return rows
@@ -861,6 +874,11 @@ def rendered(sentences: list[dict[str, Any]]) -> str:
     return "\n\n".join(" ".join(paragraph) for paragraph in paragraphs.values())
 
 
+def letter_closing(language: str, formal: bool) -> str:
+    """The line that closes a letter in language: the formal closing, else the usual one."""
+    return _FORMAL_CLOSINGS[language] if formal else _LETTER_ENDS[language][1]
+
+
 def answer_text(
     kind: str,
     field: dict[str, Any],
@@ -868,14 +886,17 @@ def answer_text(
     offer: dict[str, str | None],
     profile: Profile,
     chosen: str | None = None,
+    formal: bool = False,
 ) -> str:
     """An answer's text; a letter's or a message's body between its greeting and its sign-off,
-    in the language chosen, else the offer's, signed with the candidate's name. Neither states a
-    fact: neither cites one (ADR 0008)."""
+    in the language chosen, else the offer's, signed with the candidate's name; a formal
+    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008)."""
     if kind != COVER_LETTER and not is_message(field):
         return rendered(sentences)
     language = offer_language(offer["title"] or "", offer["description"], ("fr", "en"), chosen)
     greeting, sign_off = (_LETTER_ENDS if kind == COVER_LETTER else _MESSAGE_ENDS)[language]
+    if kind == COVER_LETTER:
+        sign_off = letter_closing(language, formal)
     name = f"{profile.identity.first_name} {profile.identity.last_name}"
     return f"{greeting}\n\n{rendered(sentences)}\n\n{sign_off}\n{name}"
 
@@ -919,7 +940,7 @@ def redraft_answer(
         is_letter, offer_id, application_id = answer.kind == COVER_LETTER, offer.id, application.id
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
-        language = application.copilot_language
+        language, formal = application.copilot_language, answer.formal  # the letter keeps its own
         by_hand = application.by_hand_at is not None  # the pipeline's drafts all in one run
         written = prompt_written(session, application_id, index) if by_hand else None
     questions, letter = ([], index) if is_letter else ([index], None)
@@ -937,7 +958,7 @@ def redraft_answer(
     if is_letter:
         _check_structure(database, run_id, sentences, LETTER_WORDS)
     kind = COVER_LETTER if is_letter else QUESTION
-    text = answer_text(kind, fields[index], sentences, sent, profile, language)
+    text = answer_text(kind, fields[index], sentences, sent, profile, language, formal)
     _check_length(database, run_id, kind, fields[index], text)  # a missing answer's is empty
     # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
@@ -951,7 +972,7 @@ def redraft_answer(
             if require_rejected
             else (answer.text, answer.edited_text, answer.status) != before
         )
-        if changed or not drafts_open(application):
+        if changed or answer.formal != formal or not drafts_open(application):
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None
@@ -987,7 +1008,7 @@ def redraft_short_letter(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         fields, index = application.form_fields or [], answer.field_index
         short = {"field": index, "text": answer.text}
-        offer_id, application_id = offer.id, application.id
+        offer_id, application_id, formal = offer.id, application.id, answer.formal
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language = application.copilot_language
@@ -1006,7 +1027,8 @@ def redraft_short_letter(
     with Session(database, expire_on_commit=False) as session, session.begin():
         answer = session.get_one(DraftAnswer, answer_id)
         application = session.get_one(Application, answer.application_id)
-        if application.state != ApplicationState.DRAFTED or answer.kind != COVER_LETTER:
+        if (application.state != ApplicationState.DRAFTED or answer.kind != COVER_LETTER
+                or answer.formal != formal):  # fmt: skip
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         session.add(
             Label(user_id=application.user_id, offer_id=application.offer_id,
@@ -1015,7 +1037,8 @@ def redraft_short_letter(
                   rejected_text=answer.text)  # the long letter, replaced below
         )  # fmt: skip
         answer.agent_run_id, answer.sentences = run_id, sentences
-        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile, language)
+        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile, language,
+                                  formal)  # fmt: skip
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
     return answer

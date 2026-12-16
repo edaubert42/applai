@@ -847,6 +847,27 @@ def short_cover_letter(
     return correct.answer_view(updated, profile)
 
 
+@api.post("/applications/{application_id}/draft/{answer_id}/formal")
+def set_letter_formal(
+    application_id: int,
+    answer_id: int,
+    body: correct.FormalRequest,
+    session: _Session,
+    profile: _Profile,
+) -> correct.Answer:
+    """Say a letter's company is very formal, or not: its closing changes, it is not drafted
+    again. 404 for no such answer, 409 for a text that is not a letter or whose gate is past."""
+    try:
+        with session.begin():
+            answer = correct.set_formal(session, LOCAL_USER_ID, application_id, answer_id,
+                                        body.formal)  # fmt: skip
+            return correct.answer_view(answer, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such answer") from None
+    except correct.GateRefused as error:
+        raise HTTPException(409, str(error)) from None
+
+
 @api.post("/applications/{application_id}/rewrite")
 def rewrite_answers(
     application_id: int,

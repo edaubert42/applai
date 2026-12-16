@@ -254,7 +254,7 @@ BODY = (
     f"{SENTENCE} {PIPELINE}.\n\n"
     "Je serais heureuse d'en parler avec vous."
 )
-LETTER = _result({"answers": {}, "cover_letter": PARAGRAPHS})
+LETTER = _result({"answers": {}, "formal": False, "cover_letter": PARAGRAPHS})
 LETTER_JUDGED = _result({"verdicts": [{"supported": True, "reason": None}] * 4})
 SUPPORTED_3 = _result({"verdicts": [{"supported": True, "reason": None}] * 3})
 ENGLISH = "You will model our delivery data and build forecasts for the teams of the warehouses."
@@ -278,8 +278,8 @@ def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_give_or_take_10_percen
 ):
     application_id = _application(engine, [LETTER_FIELD])
     runner = AgentRunner(FakeBackend([
-        _result({"answers": {}, "cover_letter": body}),
-        _result({"answers": {}, "cover_letter": _words(256)}), SUPPORTED_3,
+        _result({"answers": {}, "formal": False, "cover_letter": body}),
+        _result({"answers": {}, "formal": False, "cover_letter": _words(256)}), SUPPORTED_3,
     ]))  # fmt: skip
 
     with pytest.raises(DraftingError, match=problem):
@@ -308,7 +308,9 @@ def _base_letter_input(directory: Path, engine: Engine, letter: str | None) -> d
     if letter is not None:
         (directory / "letter").mkdir()
         (directory / "letter" / "cover_letter_fr.md").write_text(letter, encoding="utf-8")
-    backend = FakeBackend([_result({"answers": {}, "cover_letter": _words(220)}), SUPPORTED_3])
+    backend = FakeBackend(
+        [_result({"answers": {}, "formal": False, "cover_letter": _words(220)}), SUPPORTED_3]
+    )
     draft_application(AgentRunner(backend), engine, _application(engine, [LETTER_FIELD]),
                       load_profile(directory))  # fmt: skip
     return json.loads(backend.specs[0].input)
@@ -329,7 +331,9 @@ def test_the_base_letter_of_the_letters_language_is_sent_as_base_letter_and_none
     (english / "letter" / "cover_letter_en.md").write_text(BASE_LETTER, encoding="utf-8")
     write_profile_without_cv_sources(english)
     assert load_profile(english).base_letters.en == BASE_LETTER.strip()
-    backend = FakeBackend([_result({"answers": {}, "cover_letter": _words(220)}), SUPPORTED_3])
+    backend = FakeBackend(
+        [_result({"answers": {}, "formal": False, "cover_letter": _words(220)}), SUPPORTED_3]
+    )
     draft_application(AgentRunner(backend), engine, _application(engine, [LETTER_FIELD]),
                       load_profile(english))  # fmt: skip
     assert "base_letter" not in json.loads(backend.specs[0].input)
@@ -347,7 +351,7 @@ def test_a_sentence_taken_from_the_base_letter_with_no_valid_fact_is_refused(
     body[0].insert(0, {"text": "Le suivi des prêts me passionne depuis longtemps.",
                        "facts": facts})  # fmt: skip
     application_id = _application(engine, [LETTER_FIELD])
-    backend = FakeBackend([_result({"answers": {}, "cover_letter": body})])
+    backend = FakeBackend([_result({"answers": {}, "formal": False, "cover_letter": body})])
 
     with pytest.raises(DraftingError, match="Drafting refused: a sentence cites"):
         draft_application(AgentRunner(backend), engine, application_id, load_profile(tmp_path))
@@ -387,8 +391,8 @@ def test_a_letter_is_stored_in_paragraphs_between_a_greeting_and_a_sign_off_in_t
 
 def test_a_letter_of_250_words_the_most_allowed_is_stored(engine: Engine, profile: Profile):
     application_id = _application(engine, [LETTER_FIELD])
-    runner = AgentRunner(FakeBackend([_result({"answers": {}, "cover_letter": _words(250)}),
-                                      SUPPORTED_3]))  # fmt: skip
+    drafted = _result({"answers": {}, "formal": False, "cover_letter": _words(250)})
+    runner = AgentRunner(FakeBackend([drafted, SUPPORTED_3]))
 
     draft_application(runner, engine, application_id, profile)
 
@@ -405,8 +409,8 @@ def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_275_w
     with Session(engine) as session, session.begin():
         session.get_one(DraftAnswer, letter.id).status = "rejected"
     runner = AgentRunner(FakeBackend([
-        _result({"answers": {}, "cover_letter": _words(276)}),
-        _result({"answers": {}, "cover_letter": PARAGRAPHS[::-1]}), LETTER_JUDGED,
+        _result({"answers": {}, "formal": False, "cover_letter": _words(276)}),
+        _result({"answers": {}, "formal": False, "cover_letter": PARAGRAPHS[::-1]}), LETTER_JUDGED,
     ]))  # fmt: skip
 
     with pytest.raises(DraftingError, match="276 words"):
@@ -499,7 +503,11 @@ def _lumen(
 def test_a_message_field_with_no_letter_asked_elsewhere_gets_the_cover_letter(
     engine: Engine, profile: Profile
 ):
-    output: dict[str, Any] = {"answers": {}, "cover_letter": [LUMEN, *PARAGRAPHS[1:]]}
+    output: dict[str, Any] = {
+        "answers": {},
+        "formal": False,
+        "cover_letter": [LUMEN, *PARAGRAPHS[1:]],
+    }
     backend = _lumen(engine, profile, [*IDENTITY, TO_RECRUITER], output)
 
     sent = json.loads(backend.specs[0].input)
@@ -516,7 +524,7 @@ def test_a_message_field_with_no_letter_asked_elsewhere_gets_the_cover_letter(
 
 def test_a_message_beside_a_letter_file_stays_a_short_note(engine: Engine, profile: Profile):
     fields = [*IDENTITY, TO_RECRUITER, _field("Lettre de motivation", "file")]
-    output = {"answers": {"4": LUMEN}, "cover_letter": [LUMEN, *PARAGRAPHS[1:]]}
+    output = {"answers": {"4": LUMEN}, "formal": False, "cover_letter": [LUMEN, *PARAGRAPHS[1:]]}
     backend = _lumen(engine, profile, fields, output)
 
     sent = json.loads(backend.specs[0].input)
@@ -595,7 +603,9 @@ def test_a_letter_or_a_message_that_never_names_the_company_gets_company_not_nam
     _company(engine, application_id, "Brightlake")
     letter = field is LETTER_FIELD
     output: dict[str, Any] = (
-        {"answers": {}, "cover_letter": body} if letter else {"answers": {"4": body[0]}}
+        {"answers": {}, "formal": False, "cover_letter": body}
+        if letter
+        else {"answers": {"4": body[0]}}
     )
     verdicts = [{"supported": True, "reason": None}] * sum(len(p) for p in body)
     backend = FakeBackend([_result(output), _result({"verdicts": verdicts})])
@@ -631,7 +641,9 @@ def test_a_company_whose_whole_name_is_a_legal_form_or_empty_is_never_named_by_a
     application_id = _application(engine, [*IDENTITY, LETTER_FIELD])
     _company(engine, application_id, company)
     body = [NAMED, *PARAGRAPHS[1:]]  # names BRÎGHTLAKE only
-    backend = FakeBackend([_result({"answers": {}, "cover_letter": body}), LETTER_JUDGED])
+    backend = FakeBackend(
+        [_result({"answers": {}, "formal": False, "cover_letter": body}), LETTER_JUDGED]
+    )
 
     draft_application(AgentRunner(backend), engine, application_id, profile)
 

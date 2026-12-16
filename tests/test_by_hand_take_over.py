@@ -134,7 +134,7 @@ def _letter() -> list[AgentResult]:
     texts = ("Je suis data engineer depuis six ans.", "Pivoine Analytics m'intéresse.", "Merci.")
     paragraphs = padded([[{"text": text, "facts": ["F1"]}] for text in texts])
     verdicts = [{"supported": True, "reason": None}] * 3
-    return [AgentResult(output={"answers": {}, "cover_letter": paragraphs},
+    return [AgentResult(output={"answers": {}, "formal": False, "cover_letter": paragraphs},
                         usage=Usage(model="claude-opus-5-5", duration_ms=9000)),
             AgentResult(output={"verdicts": verdicts},
                         usage=Usage(model="claude-sonnet-5-5", duration_ms=1000))]  # fmt: skip

@@ -27,15 +27,18 @@ from applai.agents import AgentError, AgentRunner
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
+from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem
 from applai.texts.drafting import (
     AGENT as DRAFTING,
 )
 from applai.texts.drafting import (
+    COVER_LETTER,
     AnswerStatus,
     DraftingError,
     drafts_open,
     gate_page,
+    letter_closing,
     optional,
     redraft_answer,
     sentence_text,
@@ -106,6 +109,7 @@ class Answer(BaseModel):
     optional: bool  # its field is not required: a missing answer can stay blank (shown by draft)
     warnings: list[str]  # the judge's: shown to the candidate, they never block the gate
     base_answer: str | None  # the base answer code copied it from, citing no fact
+    formal: bool  # a letter's: its company is very formal, so it closes formally
 
 
 class CvChangeView(BaseModel):
@@ -241,7 +245,7 @@ def answer_view(answer: DraftAnswer, profile: Profile, field_optional: bool = Fa
                   edited_text=answer.edited_text, status=AnswerStatus(answer.status),
                   missing=answer.missing, optional=field_optional,
                   warnings=judge_warnings(answer.judge_issues),
-                  base_answer=answer.base_answer)  # fmt: skip
+                  base_answer=answer.base_answer, formal=answer.formal)  # fmt: skip
 
 
 def _cv_changes(session: Session, application_id: int) -> list[CvChange]:
@@ -358,6 +362,50 @@ def decide(
     )  # fmt: skip
     session.flush()
     return answer
+
+
+class FormalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    formal: bool
+
+
+def set_formal(
+    session: Session, user_id: int, application_id: int, answer_id: int, formal: bool
+) -> DraftAnswer:
+    """Set whether a letter's company is very formal, and swap its closing line for the one that
+    goes with it, in the text drafted and in the candidate's edit, without drafting it again.
+    Raises NotFound, and GateRefused when the answer is not a letter or its texts are closed."""
+    application = _application(session, user_id, application_id)
+    answer = session.get(DraftAnswer, answer_id)
+    if answer is None or answer.application_id != application.id:
+        raise NotFound(answer_id)
+    if not drafts_open(application):
+        raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
+    if answer.kind != COVER_LETTER:
+        raise GateRefused(f"Answer {answer_id} is not a cover letter.")
+    refuse_earlier(session, application, answer)
+    if answer.formal != formal:
+        offer = session.get_one(Offer, application.offer_id)
+        language = offer_language(offer.title, offer.description, ("fr", "en"),
+                                  application.copilot_language)  # fmt: skip
+        old, new = letter_closing(language, answer.formal), letter_closing(language, formal)
+        answer.text = _swap_line(answer.text, old, new)
+        if answer.edited_text is not None:
+            answer.edited_text = _swap_line(answer.edited_text, old, new)
+        answer.formal = formal
+        session.flush()
+    return answer
+
+
+def _swap_line(text: str, old: str, new: str) -> str:
+    """text with its last line equal to old replaced by new; as it was when it has none."""
+    lines = text.split("\n")
+    for index in range(len(lines) - 1, -1, -1):
+        if lines[index].strip() == old:
+            lines[index] = new
+            break
+    return "\n".join(lines)
 
 
 def check_answers(

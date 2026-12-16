@@ -89,6 +89,7 @@ def _drafted(questions: list[int], letter: bool) -> list[AgentResult]:
                                           for i in questions}}  # fmt: skip
     sentences = len(questions)
     if letter:
+        output["formal"] = False
         output["cover_letter"] = padded([[{"text": LETTER_TEXT, "facts": ["F1"]}]] * 3)
         sentences += 3
     judged = {"verdicts": [{"supported": True, "reason": None}] * sentences}

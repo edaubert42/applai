@@ -220,6 +220,7 @@ export function anAnswer(overrides: Partial<Answer> = {}): Answer {
     optional: false,
     warnings: [],
     base_answer: null,
+    formal: false,
     ...overrides,
   };
 }

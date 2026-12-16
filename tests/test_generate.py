@@ -46,7 +46,9 @@ JUDGED = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tok
 
 def _letter(*texts: str, fact: str = "F1") -> AgentResult:
     paragraphs = padded([[{"text": text, "facts": [fact]}] for text in texts])
-    return AgentResult(output={"answers": {}, "cover_letter": paragraphs}, usage=DRAFTED)
+    return AgentResult(
+        output={"answers": {}, "formal": False, "cover_letter": paragraphs}, usage=DRAFTED
+    )
 
 
 def _answer(field: int, text: str, fact: str = "F3") -> AgentResult:
@@ -368,11 +370,11 @@ def test_drafting_spec_as_the_bench_and_the_pipeline_call_it_is_todays_byte_for_
                              language="en")  # fmt: skip
 
     assert [_digest(bench.system_prompt), _digest(bench.input)] == [
-        "8a4bfcfbd37b259585608fa22735a91084d625e6a1475ff44a28704e8e5f813a",  # 150 words (#865)
+        "9b90086792aeb56d6f22372a16ce43ca8228935630205f2b01b1c696cf975e11",  # formal (#945)
         "4e15ee030ccc0bf89d2286f76a23fe8af17dfbf55295cc9d1982cb3bc63f9e96",
     ]
     assert [_digest(pipeline.system_prompt), _digest(pipeline.input)] == [
-        "445750723587556f7993d91af0d87626e633c3b0aa42b58ec09698ff1ef6eda3",
+        "a2420adbf69749a34de4b71903b2650f0a7695a6b2062d985f019333f961b973",
         "b12e5f90a3c0a3bbbbf1b3f3819175bcf32f35f156e0d0a04cc599001d0a9af6",
     ]
 

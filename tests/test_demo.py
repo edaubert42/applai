@@ -54,6 +54,7 @@ def _draft(sent: dict[str, Any]) -> dict[str, Any]:
     sentence = _sentence(sent["offer"]["company"])  # so each application's judge input differs
     output: dict[str, Any] = {"answers": {str(q["field"]): [sentence] for q in sent["questions"]}}
     if "cover_letter" in sent:
+        output["formal"] = False
         output["cover_letter"] = padded([[sentence], [sentence], [sentence]])
     return output
 

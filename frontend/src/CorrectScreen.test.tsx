@@ -388,6 +388,31 @@ describe("deciding on an answer", () => {
     expect(await letter.findByText("Version courte.")).toBeTruthy();
     expect(letter.getByText(words["correct.status.pending"])).toBeTruthy();
   });
+
+  it("lets the candidate switch a letter to its formal closing, on the letter's card only", async () => {
+    const formal: Answer = {
+      ...second,
+      formal: true,
+      text: "Madame, Monsieur,\n\nVotre équipe.\n\nJe vous prie d'agréer, Madame, Monsieur, mes salutations distinguées.",
+    };
+    const { calls, words } = await openCorrect(
+      { "POST /api/applications/1/draft/2/formal": formal },
+      "fr",
+      aDraft([anAnswer(), second]),
+    );
+
+    expect(answerNamed("Pourquoi ce poste ?").queryByRole("checkbox", { name: words["correct.formal"] })).toBeNull();
+    const letter = answerNamed("Lettre de motivation");
+    const box = letter.getByRole("checkbox", { name: words["correct.formal"] }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+
+    expect(await letter.findByText(/salutations distinguées/)).toBeTruthy();
+    expect((letter.getByRole("checkbox", { name: words["correct.formal"] }) as HTMLInputElement).checked).toBe(true);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/applications/1/draft/2/formal", body: { formal: true } },
+    ]);
+  });
 });
 
 describe("the answers gate", () => {

@@ -80,6 +80,7 @@ class Offer(Base):
     company: Mapped[str]
     location: Mapped[str | None]  # this and contract as the source gives them
     contract: Mapped[str | None]
+    address: Mapped[str | None]  # the page's street, postal code and city, for a letter's recipient
     work_mode: Mapped[str | None]  # remote, hybrid or onsite; none when unknown
     years_required: Mapped[int | None]
     screened_rule: Mapped[str | None]  # the rule that set it aside (applai.offers.screening)
@@ -351,6 +352,8 @@ class DraftAnswer(Base):
     status: Mapped[str] = mapped_column(server_default="pending")  # accepted, edited, rejected
     missing: Mapped[str | None]  # what the facts do not say, for a missing answer
     base_answer: Mapped[str | None]  # the base answer's name, for an answer copied from it
+    # A letter's company is very formal: it closes formally (the candidate may switch it).
+    formal: Mapped[bool] = mapped_column(server_default="0")
     # The judge's unsupported sentences, [{sentence, reason}]; None if it did not judge.
     judge_issues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)

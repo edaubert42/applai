@@ -247,6 +247,7 @@ export interface Answer {
   optional: boolean; // its field is not required: a missing answer can stay blank
   warnings: string[]; // the judge's, shown without blocking
   base_answer: string | null; // the profile's base answer code copied it from, citing no fact
+  formal: boolean; // a letter's: its company is very formal, so it closes formally
 }
 
 /** One change CV tailoring kept on the CV: a reorder, a reword, a drop or the intro (old_text: the contract's). */
@@ -556,6 +557,9 @@ export const api = {
   draft: (id: number) => request<Draft>("GET", `/api/applications/${id}/draft`),
   decideAnswer: (id: number, answer: number, decision: AnswerDecision) =>
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}`, decision),
+  /** Say a letter's company is very formal or not: its closing changes, it is not drafted again. */
+  setLetterFormal: (id: number, answer: number, formal: boolean) =>
+    request<Answer>("POST", `/api/applications/${id}/draft/${answer}/formal`, { formal }),
   shortCoverLetter: (id: number, answer: number) =>
     request<Answer>("POST", `/api/applications/${id}/draft/${answer}/short`),
   /** Generate (again) the item of a by-hand application: the whole draft, with its new text. */
