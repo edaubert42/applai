@@ -35,7 +35,15 @@ def check(
 ) -> list[ReviewProblem]:  # fmt: skip
     """Review the files for the application of the offer at offer_url: the problems, the code's
     first. SentError for a file applai sent would refuse, or when the Review agent fails."""
-    read = kept.read_files(files, answers)
+    return check_read(runner, engine, user_id, profile, offer_url, kept.read_files(files, answers))
+
+
+def check_read(
+    runner: AgentRunner, engine: Engine, user_id: int, profile: Profile, offer_url: str,
+    read: dict[str, tuple[Path, bytes]],
+) -> list[ReviewProblem]:  # fmt: skip
+    """check() on files read as kept.read_files reads them: by their kept name, the file each
+    is named as and its bytes. The by-hand screen's check gives the bytes it renders."""
     with Session(engine) as session:
         application = kept.application_of(session, user_id, offer_url)
         offer = session.get_one(Offer, application.offer_id)
@@ -50,13 +58,14 @@ def check(
                         "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]},
         }  # fmt: skip
     attached: dict[str, Any] = {}
-    for slot in files:
+    for slot in (slot for slot, name in kept.FILES.items() if name in read):
         source, content = read[kept.FILES[slot]]
         attached[slot] = {"file": source.name} | (
             {"title_line": title_line(source, content, profile.identity)} if slot == "cv"
             else {"text": "\n".join(_pages(source, content))}
         )  # fmt: skip
-    sent = kept.SentAnswers.model_validate_json(read[kept.ANSWERS][1]) if answers else None
+    answers = read.get(kept.ANSWERS)
+    sent = kept.SentAnswers.model_validate_json(answers[1]) if answers else None
     payload["attachments"] = attached
     payload["sent_answers"] = sent.model_dump(exclude={"notes"}) if sent else None  # not sent
     found = sent_problems(attached, sent, profile.identity, company, contract, lang)
