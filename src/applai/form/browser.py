@@ -133,6 +133,7 @@ from applai.watch.details import (
     on_jobteaser,
     on_linkedin,
     read_by_extension,
+    to_read,
 )
 from applai.watch.google import describe_google_offer, jobs_search_url, on_google
 from applai.watch.notion import applied_statuses
@@ -215,7 +216,6 @@ def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
     return (
         offer.user_id == LOCAL_USER_ID
         and offer.state == OfferState.NEW
-        and offer.origin != OfferOrigin.OLD_WORKFLOW
         and read_by_extension(offer.url)
         and (failed is None or (last_scan is not None and last_scan > failed))
     )
@@ -239,9 +239,11 @@ def pages(request: Request) -> list[PageToRead]:
     with Session(request.app.state.engine) as session:
         last_scan = _last_scan(session)
         reread.expire(session, utc(request.app.state.clock()))
-        new = session.scalars(select(Offer).where(Offer.state == OfferState.NEW).order_by(Offer.id))
-        listed = [o for o in new if _waiting(o, last_scan)]
         statuses = applied_statuses(request.app.state.data_dir)
+        new = session.scalars(
+            select(Offer).where(Offer.state == OfferState.NEW, to_read(statuses)).order_by(Offer.id)
+        )
+        listed = [o for o in new if _waiting(o, last_scan)]
         waiting = [o for o in listed if not screen_offer(session, o, profile, statuses)]
         session.commit()  # the offers screening set aside, the asks that ended
         asked = reread.asked(session)
@@ -395,12 +397,13 @@ def _triage_again(
 
 def _failed(session: Session, offer: Offer, error: str, now: datetime) -> bool:
     """Record a failed page, asked for again after the next scan; after the last one allowed,
-    describe the offer from its alert's fields. Whether it was described."""
+    describe the offer from its alert's fields, except the old workflow's, which has none and is
+    asked for again. Whether it was described."""
     offer.detail_error = error
     offer.page_failures += 1
     offer.page_failed_at = utc(now)
     offer.detail_failed_at = offer.page_failed_at
-    if offer.page_failures < MAX_PAGE_FAILURES:
+    if offer.page_failures < MAX_PAGE_FAILURES or offer.origin == OfferOrigin.OLD_WORKFLOW:
         return False
     details.describe_from_alert(session, offer)
     return True

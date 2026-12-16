@@ -23,15 +23,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import httpx2
-from sqlalchemy import ColumnElement, Engine, select
+from sqlalchemy import ColumnElement, Engine, and_, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
+from applai.database import database_path
 from applai.models import LOCAL_USER_ID, AgentRun, Offer, OfferOrigin, OfferState, Triage
 from applai.offers.closed import set_closed
 from applai.offers.triage import CARD_VERSION, retriage_offer
 from applai.profile import Profile
 from applai.watch.details import on_linkedin, read_by_extension, read_details
+from applai.watch.notion import applied_statuses
 
 
 @dataclass
@@ -113,7 +115,8 @@ def _on_new_card(engine: Engine, offer_id: int) -> bool:
 
 
 def _retriageable(engine: Engine, *where: ColumnElement[bool]) -> list[tuple[int, str]]:
-    """The id and URL of the triaged or later offers not from the old workflow, by id."""
+    """The id and URL of the triaged or later offers by id, except the old workflow's sent ones."""
+    sent = applied_statuses(database_path().parent)
     with Session(engine) as session:
         return [
             (offer.id, offer.url)
@@ -122,7 +125,7 @@ def _retriageable(engine: Engine, *where: ColumnElement[bool]) -> list[tuple[int
                 .where(
                     Offer.user_id == LOCAL_USER_ID,
                     Offer.state.in_([OfferState.TRIAGED, OfferState.LATER]),
-                    Offer.origin != OfferOrigin.OLD_WORKFLOW,
+                    ~and_(Offer.origin == OfferOrigin.OLD_WORKFLOW, Offer.notion_status.in_(sent)),
                     *where,
                 )
                 .order_by(Offer.id)

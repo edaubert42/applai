@@ -209,6 +209,50 @@ def test_a_full_quota_answers_409_as_the_decision_does_and_creates_nothing(
     assert [_count(engine, model) for model in (Offer, Application, Label)] == before
 
 
+def test_a_to_do_old_workflow_offer_without_a_description_is_read_from_the_page_then_accepted(
+    tmp_path: Path, engine: Engine
+):
+    offer_id = _offer(engine, URL, "new", origin="old_workflow", notion_status="A postuler ASAP")
+
+    with _client(tmp_path, Chrome(FAILED)) as client:
+        started = _copilot(client)
+
+    assert started.status_code == 202
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        moves = session.execute(
+            select(StateChange.from_state, StateChange.to_state, StateChange.actor)
+            .where(StateChange.application_id.is_(None))
+            .order_by(StateChange.id)
+        ).all()
+    assert (offer.origin, offer.state) == ("old_workflow", "accepted")
+    assert "bibliothèques" in (offer.description or "")
+    assert [tuple(m) for m in moves] == [("new", "described", "watch"),
+                                         ("described", "accepted", "candidate")]  # fmt: skip
+    assert _application(engine, offer_id).copilot_at == NOON.replace(tzinfo=None)
+    assert _count(engine, Offer) == 1
+
+
+def test_a_page_with_no_text_refuses_the_click_on_an_old_workflow_offer_and_accepts_nothing(
+    tmp_path: Path, engine: Engine
+):
+    offer_id = _offer(engine, URL, "new", origin="old_workflow", notion_status="A postuler ASAP")
+    empty = "<html><body></body></html>"
+
+    with _client(tmp_path, Chrome(FAILED)) as client:
+        refused = _copilot(client, html=empty)
+        again = _copilot(client, html=empty)
+        assert (_count(engine, Application), _count(engine, Label)) == (0, 0)
+        retried = _copilot(client)  # a retry on a readable page still works
+
+    assert (refused.status_code, again.status_code) == (422, 422)
+    assert "n'a pas pu lire" in refused.json()["detail"]
+    assert retried.status_code == 202
+    assert (_count(engine, Application), _count(engine, Label)) == (1, 1)
+    with Session(engine) as session:
+        assert session.get_one(Offer, offer_id).state == "accepted"
+
+
 def test_a_declined_offer_is_accepted_again_by_a_new_label(tmp_path: Path, engine: Engine):
     offer_id = _offer(engine, URL, "declined")
 

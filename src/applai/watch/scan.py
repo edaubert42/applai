@@ -49,6 +49,7 @@ from applai.watch.details import (
     offer_removed,
     on_linkedin,
     read_by_extension,
+    to_read,
 )
 from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin_offers, reads_today
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
@@ -160,7 +161,7 @@ def run_scan(
         except Exception as error:
             found.errors.append(f"Offer {offer_id} was not triaged: {_plain(error)}.")
 
-    for offer_id in _offers(engine, OfferState.NEW, user_id):
+    for offer_id in _offers(engine, OfferState.NEW, user_id, data_dir):
         if stopped():
             return found
         if read_new_offer(engine, data_dir, watch, profile, offer_id, found.errors, report):
@@ -168,10 +169,14 @@ def run_scan(
     if stopped():
         return found
     sleep = _cancellable_sleep(watch.sleep, cancel)
-    _read_linkedin(engine, user_id, clock, sleep, progress, report, stopped, found.errors, triage)
+    _read_linkedin(
+        engine, data_dir, user_id, clock, sleep, progress, report, stopped, found.errors, triage
+    )
     if stopped():
         return found
-    for offer_id in _offers(engine, OfferState.DESCRIBED, user_id):  # read before, or elsewhere
+    for offer_id in _offers(
+        engine, OfferState.DESCRIBED, user_id, data_dir
+    ):  # read before, or elsewhere
         if stopped():
             return found
         if offer_id not in tried:
@@ -272,6 +277,7 @@ def _read_mail(
 
 def _read_linkedin(
     engine: Engine,
+    data_dir: Path,
     user_id: int,
     clock: Clock,
     sleep: Callable[[float], None],
@@ -282,6 +288,7 @@ def _read_linkedin(
     described: Callable[[int], None],
 ) -> None:
     """Read the screened LinkedIn offers, as far as the reader's pacing allows."""
+    from applai.watch.notion import applied_statuses  # here: notion -> drafting -> scan is a cycle
 
     def on_progress(done: int, total: int) -> None:
         report("alert_linkedin")
@@ -291,7 +298,14 @@ def _read_linkedin(
     try:
         with Session(engine) as session:
             describing = describe_linkedin_offers(
-                session, lambda: _utc(clock()), sleep, user_id, on_progress, stop, described
+                session,
+                lambda: _utc(clock()),
+                sleep,
+                user_id,
+                on_progress,
+                stop,
+                described,
+                applied_statuses(data_dir),
             )
     except Exception as error:
         errors.append(f"linkedin_reads_stopped:{_plain(error)}")  # the read ones stay
@@ -299,10 +313,12 @@ def _read_linkedin(
     errors.extend(describing.errors)  # codes, worded by the page
 
 
-def _offers(engine: Engine, state: OfferState, user_id: int) -> list[int]:
+def _offers(engine: Engine, state: OfferState, user_id: int, data_dir: Path) -> list[int]:
+    from applai.watch.notion import applied_statuses  # here: notion -> drafting -> scan is a cycle
+
     with Session(engine) as session:
         return list(session.scalars(select(Offer.id).where(
-            Offer.user_id == user_id, Offer.state == state, Offer.origin != OfferOrigin.OLD_WORKFLOW
+            Offer.user_id == user_id, Offer.state == state, to_read(applied_statuses(data_dir))
         ).order_by(Offer.id)))  # fmt: skip
 
 

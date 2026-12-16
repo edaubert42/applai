@@ -33,7 +33,7 @@ from importlib.resources import files
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
@@ -198,7 +198,7 @@ def rescreen_waiting(engine: Engine, data_dir: Path | str) -> int:
             select(Offer).where(
                 Offer.user_id == LOCAL_USER_ID,
                 Offer.state.in_([OfferState.TRIAGED, OfferState.LATER]),
-                Offer.origin != OfferOrigin.OLD_WORKFLOW,
+                ~and_(Offer.origin == OfferOrigin.OLD_WORKFLOW, Offer.notion_status.in_(statuses)),
             )
         ).all()
         for offer in waiting:
