@@ -91,8 +91,8 @@ def test_a_french_offers_letter_is_one_a4_page_laid_out_as_a_letter(data_dir: Pa
     assert len(pdf.pages) == 1
     assert [round(float(side) / 72 * 25.4) for side in pdf.pages[0].mediabox[2:]] == [210, 297]
     _in_order(
-        pdf.pages[0].extract_text(), "Jeanne Dupont", "jeanne.dupont@example.org",
-        "Lyon", "20 novembre 2026", "Pivoine Analytics", "Objet : Data engineer",
+        pdf.pages[0].extract_text(), "Jeanne Dupont", "Lyon", "jeanne.dupont@example.org",
+        "20 novembre 2026", "Pivoine Analytics", "Objet : Data engineer",
         "Madame, Monsieur,", FIRST, SECOND, "Cordialement,", "Jeanne Dupont",
     )  # fmt: skip
 
