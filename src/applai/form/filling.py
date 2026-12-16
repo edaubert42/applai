@@ -556,9 +556,7 @@ def _render_letter(
     is kept."""
     company, title, description, chosen, address = offer
     lang = offer_language(title, description, ("fr", "en"), chosen)
-    rendered = render_letter(
-        profile.identity, company, title, description, text, lang, day, address
-    )
+    rendered = render_letter(profile, company, title, description, text, lang, day, address)
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip

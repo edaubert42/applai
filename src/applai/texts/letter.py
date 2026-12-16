@@ -1,10 +1,12 @@
 """The cover letter as a one-page A4 PDF, laid out as a letter with the CV's font and colour.
 
 templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it: the candidate's name and
-contact details, place and date in the offer's language, the company as recipient, with the
-offer's street address under its name when the page gave one, the subject
-with the offer's title without its gender marker and its reference if it gives one, then the
-checked letter as it is (greeting, paragraphs, sign-off, name).
+contact details, with their LinkedIn and GitHub when the profile's base answers give them,
+place and date in the offer's language, the company as recipient, with the offer's street
+address under its name when the page gave one, the subject with the offer's title without its
+gender marker and its reference if it gives one, then the checked letter (greeting,
+paragraphs, sign-off, name), justified. The name ending the sign-off stands a line below it,
+and a French letter keeps « : ; ! ? » and guillemets on their word's line.
 """
 
 import re
@@ -12,7 +14,7 @@ from datetime import date
 
 from jinja2 import Environment, PackageLoader
 
-from applai.profile import Identity
+from applai.profile import Profile
 from applai.texts.cv import Lang, RenderedCv, print_pdf
 from applai.texts.cv_tailoring import without_gender_marker
 
@@ -23,6 +25,8 @@ _MONTHS = {
     "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December"),
 }  # fmt: skip
+_LINKS = ("linkedin", "github")  # base answers shown under the contact details
+_FRENCH_SPACE = re.compile(r" ([:;!?»])|(«) ")  # a space French typography makes unbreakable
 _SUBJECT = {"fr": "Objet :", "en": "Subject:"}
 _REF = {"fr": "réf.", "en": "ref."}
 # « réf. », « ref », « référence », « reference », then the reference: letters, digits and dashes
@@ -47,26 +51,43 @@ def letter_subject(title: str, lang: Lang, description: str | None = None) -> st
 
 
 def render_letter(
-    identity: Identity, company: str, title: str, description: str | None, text: str, lang: Lang,
+    profile: Profile, company: str, title: str, description: str | None, text: str, lang: Lang,
     day: date, address: str | None = None,
 ) -> RenderedCv:  # fmt: skip
     """The PDF of the letter text (paragraphs split by a blank line) written on day, for the
     offer titled title, whose description may give a reference, at address when it has one."""
+    identity = profile.identity
+    name = f"{identity.first_name} {identity.last_name}"
     first = "1er" if lang == "fr" and day.day == 1 else str(day.day)
     date_text = f"{first} {_MONTHS[lang][day.month - 1]} {day.year}"
-    paragraphs = [block for block in text.strip().split("\n\n") if block.strip()]
+    paragraphs = [block.strip() for block in text.strip().split("\n\n") if block.strip()]
+    signature = None
+    if paragraphs and (lines := paragraphs[-1].splitlines())[-1].strip() == name and len(lines) > 1:
+        paragraphs[-1], signature = "\n".join(lines[:-1]), name
+    if lang == "fr":
+        paragraphs = [_FRENCH_SPACE.sub(_unbreakable, block) for block in paragraphs]
+    links = [answer.en.removeprefix("https://").removeprefix("www.")
+             for key in _LINKS if (answer := profile.base_answers.get(key))]  # fmt: skip
     environment = Environment(loader=PackageLoader("applai"), autoescape=True)
     html = environment.get_template("letter.html.j2").render(
         lang=lang,
         margins=" ".join(f"{margin}mm" for margin in _MARGINS_MM),
-        name=f"{identity.first_name} {identity.last_name}",
+        name=name,
         email=identity.email,
         phone=identity.phone,
         city=identity.city,
+        links=links,
         place_date=f"{identity.city}, {'le ' if lang == 'fr' else ''}{date_text}",
         company=company,
         address=address,
         subject=letter_subject(title, lang, description),
         paragraphs=paragraphs,
+        signature=signature,
     )
     return print_pdf(html, _MARGINS_MM)
+
+
+def _unbreakable(found: re.Match[str]) -> str:
+    """The French space of found, made a no-break one so its mark never starts or ends a line."""
+    mark, guillemet = found.groups()
+    return f"\u00a0{mark}" if mark else f"{guillemet}\u00a0"

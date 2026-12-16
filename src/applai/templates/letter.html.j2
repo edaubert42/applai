@@ -16,7 +16,8 @@
   .recipient { margin: 8mm 0 0; font-weight: 500; }
   .address { font-weight: 400; }
   .subject { margin: 8mm 0 6mm; font-weight: 500; }
-  .body p { margin: 0 0 4mm; white-space: pre-line; }
+  .body p { margin: 0 0 4mm; white-space: pre-line; text-align: justify; }
+  .body .signature { margin-top: 8mm; text-align: left; }
 </style>
 </head>
 <body>
@@ -24,12 +25,13 @@
   <h1>{{ name }}</h1>
   <p>{{ email }} | {{ phone }}</p>
   <p>{{ city }}</p>
+  {% if links %}<p>{{ links | join(' | ') }}</p>{% endif %}
 </header>
 <p class="place-date">{{ place_date }}</p>
 <p class="recipient">{{ company }}{% if address %}<br><span class="address">{{ address }}</span>{% endif %}</p>
 <p class="subject">{{ subject }}</p>
 <div class="body">
 {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>
-{% endfor %}</div>
+{% endfor %}{% if signature %}<p class="signature">{{ signature }}</p>{% endif %}</div>
 </body>
 </html>
