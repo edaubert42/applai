@@ -4,7 +4,8 @@ The source is refused as a whole when a required key is missing: the error names
 never its value, which may be the real candidate's data (ADR 0001). The HTML comes from
 templates/cv.html.j2 and Chromium (Playwright) prints it, in the font of templates/fonts (no font
 of the machine is used). The checks that go with the PDF are
-the page count, em or en dashes, and the free space under the last line. No agent: code picks
+the page count, em or en dashes, the free space under the last line, and the lines the title line
+takes (one, or it fails like a second page). No agent: code picks
 the language and the contract of an offer (offer_language, offer_contract), this module renders.
 """
 
@@ -150,12 +151,15 @@ class CvChecks:
     pages: int
     dashes: int  # em and en dashes (U+2014, U+2013) in the text
     free_mm: float  # under the last line; 0 when the CV has several pages
+    title_lines: int = 1  # the title line's (title and contract suffix); 0 with no title line
 
     @property
     def problems(self) -> list[str]:
         found: list[str] = []
         if self.pages != 1:
             found.append(f"{self.pages} pages, expected 1")
+        if self.title_lines > 1:
+            found.append(f"the title line takes {self.title_lines} lines, expected 1")
         if self.dashes:
             found.append(f"{self.dashes} em or en dash found (U+2014, U+2013)")
         return found
@@ -553,13 +557,22 @@ def _font_faces() -> str:
     return "\n".join(rules)
 
 
+# The lines the CV's title line takes (templates/cv.html.j2), 0 in a page without one (a letter).
+_TITLE_LINES = """(() => {
+    const line = document.querySelector("header .headline");
+    if (!line) return 0;
+    const lineHeight = parseFloat(getComputedStyle(line).lineHeight);
+    return Math.round(line.getBoundingClientRect().height / lineHeight);
+})()"""
+
+
 @lru_cache(maxsize=32)
 def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) -> RenderedCv:
     """The A4 PDF of html, whose @page has these margins (top, right, bottom, left), with checks."""
     width_mm = _PAGE_MM[0] - margins_mm[1] - margins_mm[3]
     height_mm = _PAGE_MM[1] - margins_mm[0] - margins_mm[2]
 
-    def _render(browser: Browser) -> tuple[str, float, bytes]:
+    def _render(browser: Browser) -> tuple[str, float, int, bytes]:
         page = browser.new_page()
         try:
             page.set_content(html)
@@ -576,15 +589,16 @@ def print_pdf(html: str, margins_mm: tuple[int, int, int, int] = _MARGINS_MM) ->
                 "Math.max(...Array.from(document.body.children)"
                 ".map(element => element.getBoundingClientRect().bottom))"
             )
+            title_lines: int = page.evaluate(_TITLE_LINES)
             pdf = page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
-            return text, bottom_px, pdf
+            return text, bottom_px, title_lines, pdf
         finally:
             page.close()
 
-    text, bottom_px, pdf = run_in_chromium(_render)
+    text, bottom_px, title_lines, pdf = run_in_chromium(_render)
     pages = len(re.findall(rb"/Type\s*/Page\b", pdf))
     # The layout is measured whole, not page by page: where it breaks over several pages is
     # not known, and a CV of several pages fails anyway.
     free_mm = max(0.0, height_mm - bottom_px / _PX_PER_MM) if pages == 1 else 0.0
     dashes = sum(text.count(dash) for dash in _DASHES)
-    return RenderedCv(pdf, CvChecks(pages, dashes, round(free_mm, 1)))
+    return RenderedCv(pdf, CvChecks(pages, dashes, round(free_mm, 1), title_lines))

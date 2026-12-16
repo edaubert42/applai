@@ -17,6 +17,7 @@ import json
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
@@ -28,7 +29,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Writ
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.cv import offer_language
-from applai.texts.cv_tailoring import headline_problem
+from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
     AGENT as DRAFTING,
 )
@@ -712,13 +713,17 @@ def decide_cv_change(
 
 
 def edit_cv_headline(
-    session: Session, user_id: int, application_id: int, request: HeadlineRequest
-) -> Application:
+    session: Session, user_id: int, application_id: int, request: HeadlineRequest,
+    data_dir: Path, profile: Profile,
+) -> Application:  # fmt: skip
     """Replace the CV's title line with the candidate's, a correction. The rules the agent's
-    headline obeys hold: GateRefused says which one it breaks."""
+    headline obeys hold, one line on the CV among them: GateRefused says which one it breaks."""
     application = _tailored_draft(session, user_id, application_id)
     text = request.text.strip()
-    if problem := headline_problem(text, session.get_one(Offer, application.offer_id).company):
+    offer = session.get_one(Offer, application.offer_id)
+    if problem := headline_problem(text, offer.company) or title_line_problem(
+        data_dir, profile, offer, application, text
+    ):
         raise GateRefused(f"The headline {problem}.")
     before = application.cv_headline or ""
     application.cv_headline = text

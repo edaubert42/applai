@@ -232,14 +232,21 @@ def test_an_invented_name_is_refused_wherever_it_stands(engine: Engine, data_dir
     assert "capitalized" in outcome and "Ortie" not in outcome
 
 
-@pytest.mark.parametrize(
-    "headline", ["Analytics engineer of pipelines", "Analytics engineer H/F", "Ingénieur(e) data"]
-)
-def test_a_headline_over_30_characters_or_holding_both_forms_is_refused(
+TITLE_45 = "Data Solutions & Automation Engineer Platform"
+TITLE_46 = "Data Solutions & Automation Engineer Platforms"
+
+
+def test_a_headline_of_45_characters_is_accepted_and_46_refused():
+    assert (len(TITLE_45), len(TITLE_46)) == (45, 46)
+
+    assert headline_problem(TITLE_45, "Brightlake") is None
+    assert headline_problem(TITLE_46, "Brightlake") == "over 45 characters"
+
+
+@pytest.mark.parametrize("headline", [TITLE_46, "Analytics engineer H/F", "Ingénieur(e) data"])
+def test_a_headline_over_45_characters_or_holding_both_forms_is_refused(
     engine: Engine, data_dir: Path, headline: str
 ):
-    assert len("Analytics engineer of pipelines") == 31
-
     application_id = _drafted(engine, data_dir, _tailored(headline=headline))
     pdf, _ = _filled(data_dir, application_id)
 
@@ -285,6 +292,44 @@ def test_the_offers_english_title_cut_short_is_kept_on_a_french_cv(engine: Engin
     assert headline in _text(pdf) and _headline("fr", "permanent") not in _text(pdf)
 
 
+def test_the_offers_title_whole_on_one_line_with_the_internship_suffix_is_kept(
+    engine: Engine, data_dir: Path
+):
+    headline = "Data Solutions & Automation Engineer"
+
+    application_id = _drafted(engine, data_dir, _tailored(headline=headline, photo="with"),
+                              title=f"Stage - {headline}", contract="Stage")  # fmt: skip
+    pdf, review = _filled(data_dir, application_id)
+
+    assert _application(engine, application_id).cv_headline == headline
+    assert _run(engine).outcome == "ok"
+    assert f"{headline} · Stage 6 mois" in _text(pdf) and review["cv_warning"] is None
+
+
+WIDE = "WORKFLOW AUTOMATION AND DATA QUALITY MANAGER"  # 44 capitals: two lines beside the photo
+
+
+def test_a_headline_whose_title_line_takes_two_lines_is_refused_and_tailoring_again_is_safe(
+    engine: Engine, data_dir: Path
+):
+    tailored = _tailored(headline=WIDE, photo="with", intro=INTRO, intro_facts=("F3",))
+
+    application_id = _drafted(engine, data_dir, tailored, title=f"Stage - {WIDE}", contract="Stage")
+
+    assert _application(engine, application_id).cv_headline is None
+    assert "headline: the title line would take two lines" in _run(engine).outcome
+    assert [c.op for c in _changes(engine)] == ["intro"]  # the rest of the run is kept
+    runner = AgentRunner(FakeBackend([tailored]))
+    again = tailor_cv(runner, engine, data_dir, application_id, load_profile(data_dir))
+    with Session(engine) as session, session.begin():
+        store(session, session.get_one(Application, application_id), again)
+    assert _application(engine, application_id).cv_headline is None
+    assert [c.op for c in _changes(engine)] == ["intro"]
+    pdf, review = _filled(data_dir, application_id)
+    assert _headline("fr", "internship") in _text(pdf) and WIDE not in _text(pdf)
+    assert review["cv_warning"] is None
+
+
 @pytest.mark.parametrize("headline", ["IA Engineer", "IA Engineer - Agents", "Senior IA Developer"])
 def test_a_headline_mixing_ia_with_an_english_word_is_refused(headline: str):
     assert headline_problem(headline, "Brightlake") == "holds IA next to an English word"
@@ -321,8 +366,10 @@ def test_the_prompt_writes_ia_next_to_an_english_word_as_ai():
 
 def test_the_prompt_states_the_headline_rules_and_their_examples():
     for rule in ("1. Keep the offer title's own words", "2. Drop what is not the job",
-                 "3. When it is still over 30 characters", "4. Masculine form"):  # fmt: skip
+                 "3. When it is still over 45 characters", "4. Masculine form"):  # fmt: skip
         assert rule in SYSTEM_PROMPT
+    assert "one title only, at most 45 characters" in " ".join(SYSTEM_PROMPT.split())
+    assert "30 characters" not in SYSTEM_PROMPT
     for word in ("Stage", "Intern", "Internship", "Stagiaire", "CDI", "CDD", "Alternance",
                  "Alternant", "Apprenti", "Apprenticeship", "Freelance"):  # fmt: skip
         assert re.search(rf"\b{word}\b", SYSTEM_PROMPT), word
@@ -331,6 +378,7 @@ def test_the_prompt_states_the_headline_rules_and_their_examples():
         ("Data Engineer - Kafka (H/F) - CDI", "Data Engineer"),
         ("Alternance - Chargé de projet IA F/H", "Chargé de projet IA"),
         ("Ingénieur(e) IA - Plateforme Workflow - Lyon", "Ingénieur IA Workflow"),
+        ("Stage - Data Solutions & Automation Engineer", "Data Solutions & Automation Engineer"),
     ]:  # fmt: skip
         assert f'"{offer}" → "{short}"' in SYSTEM_PROMPT
     assert "translat" in SYSTEM_PROMPT and "masculine" in SYSTEM_PROMPT
@@ -470,8 +518,10 @@ def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
     application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
 
     assert _changes(engine) == []
+    assert _application(engine, application_id).cv_headline is None
     outcome = _run(engine).outcome
     assert outcome.startswith("refused: ") and "page count could not be checked" in outcome
+    assert "headline: its lines could not be counted" in outcome
 
     monkeypatch.undo()
     runner = AgentRunner(FakeBackend([_tailored(intro=INTRO, intro_facts=("F3",))] * 2))
@@ -480,6 +530,7 @@ def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
         with Session(engine) as session, session.begin():
             store(session, session.get_one(Application, application_id), tailored)
     assert [c.op for c in _changes(engine)] == ["intro"]
+    assert _application(engine, application_id).cv_headline == "Analytics engineer"
 
 
 def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine, data_dir: Path):

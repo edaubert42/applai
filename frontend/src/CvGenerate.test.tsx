@@ -95,7 +95,7 @@ describe("the CV block of the Générer tab", () => {
   });
 
   it("says in French why a refused title is refused, downloads nothing, and renders again on the next click", async () => {
-    const refused = () => Response.json({ detail: "The title over 30 characters." }, { status: 422 });
+    const refused = () => Response.json({ detail: "The title over 45 characters." }, { status: 422 });
     const { words, title, urls } = await openBlock([refused, pdf]);
     fireEvent.change(title, { target: { value: "AI Engineer" } });
 

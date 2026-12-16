@@ -103,7 +103,7 @@ def test_an_english_apprenticeship_cv_has_its_english_suffix(data_dir: Path):
     [
         ("", "empty"),
         ("   ", "empty"),
-        ("Ingénieur IA et développeur de pipelines", "over 30 characters"),
+        ("Ingénieur IA et développeur de pipelines de flux", "over 45 characters"),
         ("Stagiaire IA", "contract word"),
         ("Ingénieur IA H/F", "two forms"),
     ],
@@ -162,6 +162,19 @@ def test_a_missing_photo_is_an_error_and_a_second_click_renders(data_dir: Path):
 
     assert failed.status_code == 500
     assert failed.headers["content-type"].startswith("application/json")
+    assert retried.status_code == 200
+
+
+def test_a_title_whose_line_wraps_is_a_422_not_a_file_and_a_shorter_one_renders(data_dir: Path):
+    long = "MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMM"  # 45 wide characters, plus the suffix
+
+    with _client(data_dir) as client:
+        refused = _get(client, title=long)
+        retried = _get(client, title="Ingénieur IA")
+
+    assert len(long) <= 45
+    assert refused.status_code == 422
+    assert "lines" in refused.json()["detail"]
     assert retried.status_code == 200
 
 

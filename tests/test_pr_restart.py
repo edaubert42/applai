@@ -75,6 +75,7 @@ class FakeGitHub:
         self.comments: dict[int, list[Any]] = comments or {}
         self.runs: dict[int, list[Any]] = runs or {}  # by PR number, read by branch
         self.committed = {pr["headRefOid"]: _ago(kw.get("pushed", HOUR_1_01)) for pr in prs}
+        self.commits: dict[int, list[tuple[str, timedelta]]] = {}  # (subject, ago), else the head
         self.fail, self.now = "", NOW
         self.posted: list[tuple[int, str]] = []
         self.started: list[tuple[str, int]] = []
@@ -99,6 +100,18 @@ class FakeGitHub:
                 return "".join(f"{json.dumps(r)}\n" for r in runs)
             case ["gh", "api", "--jq", ".commit.committer.date", path]:
                 return self.committed[path.rsplit("/", 1)[1]] + "\n"
+            case ["gh", "api", "--paginate", "--jq", ".[]", path] if "/commits?" in path:
+                number = int(path.split("/")[4])
+                [head] = [p["headRefOid"] for p in self.prs if p["number"] == number]
+                listed = [(s, _ago(ago)) for s, ago in self.commits.get(number, [])]
+                listed = listed or [("Watch: read every offer", self.committed[head])]
+                return "".join(
+                    json.dumps(
+                        {"parents": [{}], "commit": {"message": s, "committer": {"date": d}}}
+                    )
+                    + "\n"
+                    for s, d in listed
+                )
             case ["git", "fetch", "--no-tags", "--quiet", "origin", _]:
                 return ""
             case ["gh", "run", "rerun", run_id]:
@@ -291,6 +304,32 @@ def test_ci_repairs_and_merges_of_main_since_the_verdict_are_a_push_to_review(
     github = FakeGitHub([_pr(7, head=head)], {7: [_verdict(timedelta(hours=4))]}, {7: runs})
     assert _sweep(github) == 0
     assert github.started == [("reviewer", 502)]
+
+
+@pytest.mark.parametrize(("branch", "started"), [("", [("fixer-review", 7)]), ("work", [])])
+def test_ci_repairs_since_a_failed_review_start_its_fixer_again_never_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, branch: str, started: list[tuple[str, int]]
+):
+    """#941: the review fixer stopped, the CI fixer pushed. No verdict is due on that head."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "ada@example.org")
+    _git(tmp_path, "config", "user.name", "Ada Martin")
+    _commit(tmp_path, "start", "README.md")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "main")
+    _git(tmp_path, "checkout", "-qb", "work")
+    monkeypatch.chdir(tmp_path)  # the sweep's checkout, once fetched
+    reviewed = _commit(tmp_path, "Watch: read every offer")
+    head = _commit(tmp_path, "Fix CI: sort the imports")
+    runs = [_run(501, "Agent reviewer", reviewed, ago=timedelta(hours=5))]
+    runs.append(_run(502, "Agent reviewer", head, conclusion="success"))
+    comments = {7: [_changes(timedelta(hours=4))]}
+    github = FakeGitHub([_pr(7, head=head, branch=branch)], comments, {7: runs})
+    github.commits[7] = [
+        ("Watch: read every offer", timedelta(hours=5)),
+        ("Fix CI: sort the imports", HOUR_1_01),
+    ]
+    assert _sweep(github) == 0
+    assert github.started == started
 
 
 @pytest.mark.parametrize("fail", ["pr list", "/comments?", "actions/runs", "commits/", "rerun"])
