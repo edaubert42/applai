@@ -128,7 +128,10 @@ def test_a_cv_applai_renders_is_not_blocked_in_the_other_language_or_with_no_con
     engine: Engine, files: dict[str, Path], contract: str | None, title_line: str
 ):
     with Session(engine) as session, session.begin():
-        session.scalars(select(Offer)).one().contract = contract
+        offer = session.scalars(select(Offer)).one()
+        offer.contract = contract
+        if contract is None:
+            offer.description = "Un poste dans notre équipe à Lyon."  # names no contract
     files["cv"].write_bytes(text_pdf("Jeanne Dupont", title_line, "Lyon"))
 
     _run("check", files, FakeBackend([review_ok()]))

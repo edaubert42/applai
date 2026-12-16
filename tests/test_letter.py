@@ -194,3 +194,58 @@ def test_the_letter_embeds_the_font_shipped_with_applai_and_no_other(
 
     letter = data_dir / "applications" / str(application_id) / "cover_letter.pdf"
     assert embedded_fonts(letter.read_bytes()) == {"GoogleSans-Regular"}
+
+
+def _text(data_dir: Path, engine: Engine, description: str | None, lang: str) -> str:
+    """The letter PDF's text, whitespace-joined, for an offer with this description."""
+    application_id = _checked(engine, description, _letter(lang, FIRST))
+    _plan(data_dir, engine, application_id)
+    return " ".join(_pdf(data_dir, application_id).pages[0].extract_text().split())
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["RÉF.:2026-000123", "Référence 2026-000123", "réf. 2026-000123", "ref. 2026-000123",
+     "REFERENCE: 2026-000123", "Ref 2026-000123 et plus", "réf. 2026-000123. Réf. 2027-9"],
+    ids=["glued", "referenceaccent", "ref-accent", "ref", "upper", "case", "first-wins"],
+)  # fmt: skip
+def test_a_french_letters_subject_names_the_offers_reference(
+    data_dir: Path, engine: Engine, written: str
+):
+    text = _text(data_dir, engine, f"Nous cherchons un profil. {written}", "fr")
+
+    assert "Objet : Data engineer (réf. 2026-000123)" in text
+
+
+def test_an_english_letters_subject_names_the_offers_reference(data_dir: Path, engine: Engine):
+    text = _text(data_dir, engine, f"{ENGLISH} Ref: 2026-000123", "en")
+
+    assert "Subject: Data engineer (ref. 2026-000123)" in text
+
+
+@pytest.mark.parametrize(
+    "description",
+    [None, "Nous cherchons un profil data, sans autre précision."],
+    ids=["no-description", "no-reference"],
+)  # fmt: skip
+def test_a_letters_subject_without_a_reference_is_the_title_alone(
+    data_dir: Path, engine: Engine, description: str | None
+):
+    text = _text(data_dir, engine, description, "fr")
+
+    assert "Objet : Data engineer Madame, Monsieur," in text and "réf." not in text
+
+
+@pytest.mark.parametrize(
+    "description",
+    ["Nous cherchons un profil. References available on request.",
+     "Nous cherchons un profil. Des références sont demandées.",
+     "Nous cherchons un profil. Reference: available."],
+    ids=["references-available", "references-demandees", "reference-no-number"],
+)  # fmt: skip
+def test_a_description_saying_reference_without_one_adds_none(
+    data_dir: Path, engine: Engine, description: str
+):
+    text = _text(data_dir, engine, description, "fr")
+
+    assert "Objet : Data engineer Madame, Monsieur," in text and "réf." not in text
