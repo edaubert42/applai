@@ -34,6 +34,7 @@ from applai.models import LOCAL_USER_ID, MailRead, Offer
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import fold
 from applai.watch.alerts import REDIRECTED, SOURCES, AlertError, read_alert
+from applai.watch.ats import workday_offer
 from applai.watch.details import LOGOS_DIR, download_logo
 
 CLIENT_ID_VARIABLE = "APPLAI_MS_CLIENT_ID"
@@ -250,9 +251,9 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
                 # The path names the offer in an alert's own links; where a redirect leads, the
                 # site is not known, and its query may be what names the offer.
                 url = _without_tracking(link, whole_query=source not in REDIRECTED)
-                identity = same_offer(offer.company, offer.title)
-                if url not in known and identity not in known:
-                    known |= {url, identity} - {None}
+                keys = {url, same_offer(offer.company, offer.title), workday_offer(url)} - {None}
+                if not keys & known:
+                    known |= keys
                     logo = mailbox.download_logo(offer.company, offer.logo) if offer.logo else None
                     session.add(Offer(
                         user_id=user_id, url=url, title=offer.title, company=offer.company,
@@ -272,8 +273,10 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
 
 
 def known_offers(session: Session, user_id: int) -> set[str]:
-    """The URLs and the same_offer identities of the candidate's offers, whatever their site."""
-    known = set(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
+    """The URLs, the Workday offers (watch.ats) and the same_offer identities of the candidate's
+    offers, whatever their site."""
+    urls = list(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
+    known = set(urls) | {key for url in urls if (key := workday_offer(url))}
     rows = session.execute(select(Offer.company, Offer.title).where(Offer.user_id == user_id))
     identities = (same_offer(company, title) for company, title in rows)
     return known | {identity for identity in identities if identity}
