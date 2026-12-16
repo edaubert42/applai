@@ -187,7 +187,7 @@ def _fill(
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
         letter_lang = letter_language(offer, application)
-    choices = choice_fields(fields)
+    choices = choice_fields(fields, plan)
     result, called = None, False
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
