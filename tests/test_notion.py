@@ -411,6 +411,27 @@ def test_same_offer_is_one_jobteaser_offer_whatever_the_subdomain_and_not_anothe
     assert not same_offer(JOBTEASER_APPLAI, other)
 
 
+WORKDAY = "https://exemple.wd3.myworkdayjobs.com"
+
+
+def test_same_offer_is_one_workday_offer_whatever_the_locale_site_place_or_apply_suffix():
+    one = f"{WORKDAY}/de-DE/Exemple_Careers/job/STG---DATA-ENGINEER_REQ-100"
+    other = f"{WORKDAY}/en-US/exemple_careers/job/Paris/STG---DATA-ENGINEER_REQ-100/apply"
+    numbered = f"{WORKDAY}/fr-FR/Careers/job/Lyon/Data-Analyst_R0012345/applyManually"
+
+    assert same_offer(one, other) and same_offer(other, one)
+    assert same_offer(numbered, f"{WORKDAY}/en-US/Careers/job/Data-Analyst_R0012345")
+
+
+def test_same_offer_is_not_one_workday_offer_on_another_host_or_with_another_requisition():
+    one = f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-100"
+
+    assert not same_offer(one, f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-101")
+    assert not same_offer(one, f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-1000")
+    assert not same_offer(one, one.replace("exemple.wd3", "autre.wd3"))
+    assert not same_offer(one, one.replace("wd3", "wd5"))
+
+
 def test_running_the_sync_twice_changes_nothing_the_second_time(engine: Engine, notion: FakeNotion):
     _sync(engine, notion)
     before = _offers(engine)
