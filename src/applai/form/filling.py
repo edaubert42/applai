@@ -3,8 +3,9 @@
 Once the candidate closes the answers gate, plan_fill() maps the form's fields to actions,
 in the background (applai.app). Code maps what it knows: identity fields from the profile,
 each checked answer (accepted, or as the candidate edited it) to its field, the CV and the
-cover letter to file fields, both to a lone field taking several files, the CV first; a letter asked as a file is rendered as a one-page PDF laid out
-as a letter (applai.texts.letter), and a letter that does not fit on one page fails Filling.
+cover letter to file fields, both to a lone field taking several files, the CV first; a letter
+asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
+letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
 action: the form_filler agent picks them in the page (applai.form.form_filler). Every text
 field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but

@@ -101,6 +101,20 @@ test("with values, it reads what each control shows, a file by its name, and sti
   for (const act of acts) expect(act).not.toHaveBeenCalled();
 });
 
+test("a file input taking several files is read as multiple, and with values gives every file's name", async () => {
+  document.body.innerHTML = `<form><label for="cv">CV</label><input id="cv" type="file" name="cv">
+    <label for="docs">Déposer des fichiers</label><input id="docs" type="file" name="docs" multiple></form>`;
+  const both = [new File([""], "CV_Camille_Martin.pdf"), new File([""], "Lettre_de_motivation_Camille_Martin.pdf")];
+  Object.defineProperty(document.querySelector("#docs"), "files", { value: both });
+
+  expect((await readForm(document)).map(({ label, multiple }) => ({ label, multiple }))).toEqual([
+    { label: "CV", multiple: undefined },
+    { label: "Déposer des fichiers", multiple: true },
+  ]);
+  expect((await readForm(document, false, true)).map(({ file }) => file)).toEqual(
+    [null, "CV_Camille_Martin.pdf, Lettre_de_motivation_Camille_Martin.pdf"]);
+});
+
 // The frame the extension draws on a tab it uses (extension/overlay.js).
 test("a page with the overlay gives the same fields as without it", async () => {
   document.body.innerHTML = FORM;

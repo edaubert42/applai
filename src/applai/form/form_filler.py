@@ -82,6 +82,8 @@ FAILED = "fill_agent_failed"
 SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
+# The names of the files a field holds: a field taking several holds the CV and the letter.
+_FILES = {"type": ["array", "null"], "items": {"type": "string", "maxLength": MAX_LABEL}}
 
 SYSTEM_PROMPT = """\
 You fill one job application form in the candidate's Chrome, with Claude in Chrome's tools, and
@@ -104,11 +106,14 @@ pick on a choice field is its action: "choose" the options you pick.
    form_url shows an offer with « Postuler » and no field, click it once and fill what opens. With
    tab_id, look at your tab first, click « Postuler » if needed, and navigate only otherwise.
 3. On each page, carry out its fields' actions: type each text exactly as given, pick exactly
-   the options given, upload a file with Claude in Chrome's file upload tool and the path given.
-   Enter each field once: never type again in a field you filled. Leave a field without an
-   action as it is. Then click « Suivant », « Continuer », « Next » or « Review » to reach the
-   next page, until the page shows a send button. On a page after the last page of fields (page
-   1 when fields give no page), list each field you meet in unread_fields and fill none of them,
+   the options given, upload a file with Claude in Chrome's file upload tool and the path given;
+   several "attach" actions on one field: upload their files in one call, every path in it.
+   Enter each field once: never type again in a field you filled, and a file the field already
+   holds is attached: never upload it again (a site may keep the files of an earlier fill).
+   Leave a field without an action as it is. Then click « Suivant », « Continuer », « Next » or
+   « Review » to reach the next page, until the page shows a send button. On a page after the
+   last page of fields (page 1 when fields give no page), list each field you meet in
+   unread_fields and fill none of them,
    except a file field asking for the CV (CV, résumé, curriculum), where you upload cv when it
    is not null. When a page cannot be turned without filling it, stop there.
    Never click a send button (« Envoyer », « Soumettre », « Submit », « Envoyer la
@@ -121,9 +126,9 @@ pick on a choice field is its action: "choose" the options you pick.
    fails, return your result as it is. After an error, close nothing.
 
 fields: for each field of fields, its number and what the page shows once you are done: value,
-the text or the option shown (the options ticked, as a list, for a checkbox); file, the name of
-the file attached; unfilled, a short reason when you could not fill it as asked
-("option_missing", "not_found", "refused"). Give null for what does not apply.
+the text or the option shown (the options ticked, as a list, for a checkbox); file, the names
+of the files the field holds, as a list; unfilled, a short reason when you could not fill it as
+asked ("option_missing", "not_found", "refused"). Give null for what does not apply.
 
 unread_fields: each field you met on a page after the last page of fields, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -283,7 +288,7 @@ def _spec(
     filled = _object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
-        "file": _LABEL, "unfilled": _LABEL})  # fmt: skip
+        "file": _FILES, "unfilled": _LABEL})  # fmt: skip
     properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
                   "unread_fields": READ_SCHEMA["properties"]["fields"],  # as the reader's
                   "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",

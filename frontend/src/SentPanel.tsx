@@ -24,7 +24,7 @@ function contents(review: FormReview) {
   const drafted = (kind: ReviewedField["drafted"]) => review.fields.filter((field) => field.drafted === kind);
   const files: Slot[] = outside
     ? review.sent_files
-    : review.fields.flatMap((field) => (field.slot && field.file ? [field.slot] : []));
+    : review.fields.flatMap((field) => (field.file.length > 0 ? field.slots : []));
   // An attached letter is shown as its PDF; one pasted in the form, as its text.
   const letter = files.includes("cover_letter")
     ? null
@@ -33,8 +33,8 @@ function contents(review: FormReview) {
     ? (review.answers?.questions ?? [])
     : drafted("question").map((field) => ({ label: field.label, answer: sent(field) }));
   const others = review.fields
-    .filter((field) => !field.drafted && !field.slot)
-    .map((field) => ({ label: field.label, value: sent(field) || (field.file ?? ""), unfilled: field.unfilled }));
+    .filter((field) => !field.drafted && field.slots.length === 0)
+    .map((field) => ({ label: field.label, value: sent(field) || field.file.join(", "), unfilled: field.unfilled }));
   const hasFields = outside ? (review.answers?.fields.length ?? 0) + (review.answers?.notes.length ?? 0) > 0 : others.length > 0;
   const tabs: Tab[] = [
     ...(questions.length > 0 ? ["answers" as const] : []),

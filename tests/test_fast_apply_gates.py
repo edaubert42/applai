@@ -38,7 +38,8 @@ from applai.watch.scan import Watch
 
 FIELDS = [*IDENTITY, QUESTION]  # the question is field 6
 FILLED = [*({"field": i, "value": "Jeanne"} for i in range(5)),
-          {"field": 5, "file": "CV_Jeanne_Dupont.pdf"}, {"field": 6, "value": ANSWER}]  # fmt: skip
+          {"field": 5, "file": ["CV_Jeanne_Dupont.pdf"]},
+          {"field": 6, "value": ANSWER}]  # fmt: skip
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
 SHOWN_DEFAULT = {"field": 7, "value": "Oui"}  # Télétravail, after the question
 LEFT_BLANK = {"field": 7, "label": REMOTE["label"], "options": None, "rests_on": None, "text": None}

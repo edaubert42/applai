@@ -8,8 +8,8 @@
 // alone in its fieldset or group is named by it, not by its button; never a button whose own label
 // holds a send word, and any submit the click starts is cancelled, as the lock does (ADR 0003, 0011).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
-// With values, each field also gives what it shows: its value,
-// a file input its file name; read before a send (background.js), with open false: no click.
+// A file input taking several files is multiple. With values, each field also gives what it shows: its
+// value, a file input its files' names; read before a send (background.js), with open false: no click.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
 // fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
 export async function readForm(root, open = true, values = false) {
@@ -188,7 +188,7 @@ export async function readForm(root, open = true, values = false) {
   const shownValue = (control, widget, type, label) => {
     const text = (value) => ({ value: value === null ? null : String(value ?? "").slice(0, MAX_TEXT) });
     if (widget) return text(widget.input ? widget.input.value : words(widget.node));
-    if (type === "file") return { file: control.files?.[0]?.name?.slice(0, MAX_LABEL) ?? null };
+    if (type === "file") return { file: [...(control.files ?? [])].map((f) => f.name).join(", ").slice(0, MAX_LABEL) || null };
     if (type === "select") {
       const option = control.selectedOptions?.[0] ?? control.options?.[control.selectedIndex];
       return text(option?.value ? words(option) : null);
@@ -215,7 +215,8 @@ export async function readForm(root, open = true, values = false) {
       const options = widget ? (open ? await optionsRead(widget) : [])
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
-        section: sectionOf(control), ...(values ? shownValue(control, widget, type, clean(label, control)) : {}) });
+        section: sectionOf(control), ...(type === "file" && control.multiple ? { multiple: true } : {}),
+        ...(values ? shownValue(control, widget, type, clean(label, control)) : {}) });
       continue;
     }
     if (!groups.has(keyOf(control))) {

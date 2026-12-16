@@ -44,7 +44,7 @@ ADDRESS = "http://127.0.0.1:9"  # nothing answers: the hook's post of its tab fa
 CV_NAME, TAB = "CV_Jeanne_Dupont.pdf", 102
 PNG, LAST = b"\x89PNG\r\n\x1a\nfirst", b"\xff\xd8\xfflast"  # Claude in Chrome's may be JPEG
 FILLED = [{"field": 0, "value": "Jeanne Dupont", "file": None, "unfilled": None},
-          {"field": 1, "value": None, "file": CV_NAME, "unfilled": None}]  # fmt: skip
+          {"field": 1, "value": None, "file": [CV_NAME], "unfilled": None}]  # fmt: skip
 REPOSITORY = Path(__file__).parents[1]
 LOCALES = REPOSITORY / "frontend" / "src" / "locales"
 
@@ -358,7 +358,7 @@ def test_a_refused_upload_is_kept_on_its_field_the_review_flags_it_and_it_is_fil
 
     assert (stayed.state, stayed.filled_fields) == ("reviewed", refused)
     [cv] = [field for field in review["fields"] if field["label"] == "CV"]
-    assert (cv["unfilled"], cv["file"]) == ("refused", None)
+    assert (cv["unfilled"], cv["file"]) == ("refused", [])
     assert review["problems"] == [
         {"severity": "blocking", "field": "CV", "message": "required_empty"}]  # fmt: skip
     assert again == 204

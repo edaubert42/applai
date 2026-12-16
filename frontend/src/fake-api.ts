@@ -308,7 +308,7 @@ export function aBench(overrides: Partial<BenchResults> = {}): BenchResults {
 export function aReviewedField(overrides: Partial<ReviewedField> = {}): ReviewedField {
   return {
     field: 0, label: "E-mail", type: "email", required: true,
-    value: "camille@example.org", file: null, unfilled: null, slot: null, drafted: null, ...overrides,
+    value: "camille@example.org", file: [], unfilled: null, slots: [], drafted: null, ...overrides,
   };
 }
 
@@ -322,7 +322,7 @@ export function aFormReview(overrides: Partial<FormReview> = {}): FormReview {
     fields: [
       aReviewedField(),
       aReviewedField({ field: 1, label: "Téléphone", type: "tel", value: "06 00 00 00 00" }),
-      aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" }),
+      aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] }),
     ],
     choices: null, problems: [], review_error: null, has_screenshot: true,
     send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, filled_in_chrome: false, offer_closed: false,

@@ -23,7 +23,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
-from applai.form.filling import CV, Slot
+from applai.form.filling import CV, LETTER_PREFIX, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
@@ -104,9 +104,9 @@ class ReviewedField(BaseModel):
     type: str
     required: bool
     value: str | list[str] | None = None
-    file: str | None = None
+    file: list[str] = []  # the names of the files it holds
     unfilled: str | None = None
-    slot: Literal["cv", "cover_letter"] | None = None
+    slots: list[Slot] = []  # the files Filling attaches to it, in order: the CV, then the letter
     # What Drafting answered here (applai.texts.drafting.drafted_fields); set by read_review only.
     drafted: Literal["question", "letter"] | None = None
 
@@ -169,28 +169,52 @@ def merged_fields(
     filled_fields: list[dict[str, Any]] | None,
     fill_plan: list[dict[str, Any]] | None = None,
 ) -> list[ReviewedField]:
-    """Combine captured field definitions with the actual values reported by Filling."""
+    """Combine captured field definitions with the actual values reported by Filling: a file
+    one name, as a fill before #905 stored it, or several."""
     by_i = {entry["field"]: entry for entry in (filled_fields or [])}
-    slots: dict[int, Any] = {
-        a["field"]: a["value"]
-        for a in (fill_plan or [])
-        if a.get("kind") == "attach" and a.get("value") in ("cv", "cover_letter")
-    }
+    slots: dict[int, list[Slot]] = {}
+    for a in fill_plan or []:
+        if a.get("kind") == "attach" and a.get("value") in (CV, COVER_LETTER):
+            slots.setdefault(a["field"], []).append(a["value"])
     return [
         ReviewedField(
             field=i, label=s["label"], type=s["type"], required=bool(s.get("required", False)),
-            value=by_i.get(i, {}).get("value"), file=by_i.get(i, {}).get("file"),
-            unfilled=by_i.get(i, {}).get("unfilled"), slot=slots.get(i),
+            value=by_i.get(i, {}).get("value"), file=_names(by_i.get(i, {}).get("file")),
+            unfilled=by_i.get(i, {}).get("unfilled"), slots=slots.get(i, []),
         )
         for i, s in enumerate(form_fields or [])
     ]  # fmt: skip
 
 
+def _names(file: str | list[str] | None) -> list[str]:
+    """A filled field's file names: one, as a fill before #905 stored it, or several."""
+    return [file] if isinstance(file, str) else list(file or [])
+
+
 def _empty(field: ReviewedField) -> bool:
-    """Whether the fill left the field empty: unfilled, a file field with no file, else no value."""
-    if field.unfilled is not None:
+    """Whether the fill left the field empty: unfilled, a file field with no file, else no value.
+    A field Filling attaches several files to is not while it holds one: each is checked by
+    its name (holds)."""
+    if field.unfilled is not None and not (len(field.slots) > 1 and field.file):
         return True
     return not field.file if field.type == "file" else field.value in (None, "", [])
+
+
+# The start of each slot's file name, as Filling serves it (filling.cv_name).
+_NAMED = {CV: ("CV_",), COVER_LETTER: tuple(f"{prefix}_" for prefix in LETTER_PREFIX.values())}
+
+
+def _named(field: ReviewedField, slot: Slot) -> str | None:
+    """The name of the slot's file in the field: its first, or, when Filling attaches several
+    files there, the one named for the slot; None when there is none."""
+    several = len(field.slots) > 1
+    names = [n for n in field.file if not several or n.startswith(_NAMED[slot])]
+    return names[0] if names else None
+
+
+def holds(field: ReviewedField, slot: Slot) -> bool:
+    """Whether the field holds the slot's file, or, for a text field, its letter."""
+    return _named(field, slot) is not None if len(field.slots) > 1 else not _empty(field)
 
 
 def missing_required(
@@ -210,17 +234,26 @@ def missing_required(
 def missing_slots(fields: list[ReviewedField], letter: int | None) -> list[ReviewProblem]:
     """Deterministic code check, blocking even when optional: the field Drafting gives the
     cover letter (drafted_fields' letter) left empty, and the CV's fields when none holds a
-    file: those labeled a CV, else the first file field, as Filling picks it. Other file
-    fields left empty block nothing; a required field is missing_required's."""
-    files = [f for f in fields if f.type == "file" and f.field != letter]
+    file: those labeled a CV, else the first file field, as Filling picks it, the letter's
+    when Filling attaches the CV there too. Other file fields left empty block nothing; a
+    required field left empty is missing_required's."""
+    files = [f for f in fields if f.type == "file" and (f.field != letter or CV in f.slots)]
     cvs = [f for f in files if CV_LABEL.search(fold(f.label))] or files[:1]
     found: list[ReviewProblem] = []
-    if cvs and all(_empty(f) for f in cvs) and not any(f.required for f in cvs):
+    if cvs and not any(holds(f, CV) for f in cvs) and not any(_required_empty(f) for f in cvs):
         found.append(ReviewProblem(severity="blocking", field=cvs[0].label, message=CV_MISSING))
-    if letter is not None and _empty(fields[letter]) and not fields[letter].required:
+    if (
+        letter is not None
+        and not holds(fields[letter], COVER_LETTER)
+        and not _required_empty(fields[letter])
+    ):
         found.append(ReviewProblem(severity="blocking", field=fields[letter].label,
                                    message=LETTER_MISSING))  # fmt: skip
     return found
+
+
+def _required_empty(field: ReviewedField) -> bool:
+    return field.required and _empty(field)
 
 
 def attachments(
@@ -233,7 +266,7 @@ def attachments(
     cv_sources, has none. The letter's subject and text are those it renders (applai.texts.letter).
     language is the one the candidate chose in the extension, if any."""
     company, title, description, contract = offer
-    files = {f.slot: f.file for f in fields if f.slot}
+    files = {slot: _named(f, slot) for f in fields for slot in f.slots}
     sent: dict[str, Any] = {}
     if CV in files:
         line = cv_headline
@@ -262,7 +295,7 @@ def code_problems(
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each field of unread, on a page the form_reader did not reach, is one too, with its page:
     blocking when required, else a warning. Each names its field, never the value."""
-    labels = {f.slot: f.label for f in fields if f.slot}
+    labels = {slot: f.label for f in fields for slot in f.slots}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
     found = missing_required(fields, choices) + missing_slots(fields, letter_at)
     found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],

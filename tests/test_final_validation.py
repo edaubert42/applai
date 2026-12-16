@@ -105,8 +105,8 @@ def test_review_exposes_offer_url_form_url_and_attach_slots(engine: Engine, clie
     plain = client.get(f"/api/applications/{without_form}/review").json()
 
     assert (body["url"], body["form_url"]) == (offer_url, FORM)
-    assert [f["slot"] for f in body["fields"]] == [None, "cv", None, "cover_letter", None]
-    assert plain["form_url"] is None and [f["slot"] for f in plain["fields"]] == [None] * 5
+    assert [f["slots"] for f in body["fields"]] == [[], ["cv"], [], ["cover_letter"], []]
+    assert plain["form_url"] is None and [f["slots"] for f in plain["fields"]] == [[]] * 5
 
 
 def test_file_preview_serves_planned_pdfs_and_returns_404_when_unplanned_or_missing(
