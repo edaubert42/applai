@@ -336,7 +336,8 @@ describe("FinalValidationScreen", () => {
         { field: 6, label: "Télétravail", options: null, rests_on: null, text: null },
         { field: 7, label: "Région", options: ["Rhône"], rests_on: "city", text: "Lyon" },
         { field: 8, label: "Disponibilité", options: ["Immédiate"], rests_on: "base_answers", text: "{\"availability\": {}}" },
-      ],
+        { field: 9, label: "Statut", options: ["Salarié"], rests_on: "candidate", text: null }, // answered, then sent
+      ].map((choice) => ({ ...choice, asked: null })),
     });
     const { words } = await openValidation({}, language, review);
 
@@ -348,9 +349,45 @@ describe("FinalValidationScreen", () => {
       `LanguesFrançais, Anglais${words["validation.choices.fact"].replace("{id}", "F7").replace("{text}", "Parle anglais couramment.")}`,
       `RégionRhône${words["validation.choices.city"].replace("{city}", "Lyon")}`,
       `DisponibilitéImmédiate${words["validation.choices.base_answers"]}`, // its text, JSON, is not shown
+      `StatutSalarié${words["validation.choices.candidate"]}`,
     ]);
     const blank = within(made).getByRole("list", { name: words["validation.choices.blank"] });
     expect(within(blank).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Télétravail"]);
+  });
+
+  it.each(["fr", "en"] as const)("asks a required choice left blank with its own options and saves the answer, in %s", async (language) => {
+    const asked = { field: 3, label: "Un outil d’IA assiste le recruteur", options: null, rests_on: null, text: null, asked: ["J’accepte", "Je refuse"] };
+    let review = aFormReview({ choices: [asked] });
+    const { calls, words } = await openValidation({
+      "GET /api/applications/1/review": () => review,
+      "POST /api/applications/1/choices/3": () => {
+        review = aFormReview({ choices: [{ ...asked, options: ["Je refuse"], rests_on: "candidate" }] });
+        return new Response(null, { status: 204 });
+      },
+    }, language, review);
+
+    const question = screen.getByRole("group", { name: asked.label });
+    expect(within(question).getAllByRole("radio").map((radio) => radio.parentElement?.textContent)).toEqual(asked.asked);
+    fireEvent.click(within(question).getByRole("radio", { name: "Je refuse" }));
+    fireEvent.click(within(question).getByRole("button", { name: words["validation.choices.answer"] }));
+
+    await screen.findByText(words["validation.choices.answered"]);
+    expect(calls).toContainEqual({ method: "POST", path: "/api/applications/1/choices/3", body: { options: ["Je refuse"] } });
+    expect((within(question).getByRole("radio", { name: "Je refuse" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("says so when an answer is refused, and keeps the question", async () => {
+    const asked = { field: 3, label: "Comment nous avez-vous connus ?", options: null, rests_on: null, text: null, asked: ["Salon", "Site carrière"] };
+    await openValidation({
+      "POST /api/applications/1/choices/3": new Response(JSON.stringify({ detail: "off options" }), { status: 422 }),
+    }, "fr", aFormReview({ choices: [asked] }));
+
+    const question = screen.getByRole("group", { name: asked.label });
+    fireEvent.click(within(question).getByRole("radio", { name: "Salon" }));
+    fireEvent.click(within(question).getByRole("button", { name: fr["validation.choices.answer"] }));
+
+    expect((await within(question).findByRole("alert")).textContent).toBe(fr["validation.choices.answer_failed"]);
+    expect(screen.queryByText(fr["validation.choices.answered"])).toBeNull();
   });
 
   it("shows no list of choices for an application filled before the form_filler picked them", async () => {
