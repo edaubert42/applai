@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.choice_answers import asked
-from applai.form.filling import CV, LETTER_PREFIX, Slot
+from applai.form.filling import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
@@ -41,6 +41,7 @@ from applai.texts.drafting import (
     AnswerStatus,
     draft_in_background,
     drafted_fields,
+    is_photo,
     last_page,
     page_range,
 )
@@ -52,6 +53,7 @@ REVIEW_EFFORT: Effort = "medium"
 # The problems code finds, each blocking; the page words them ("message.<code>").
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
 LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optional, left empty
+NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 SYSTEM_PROMPT = """\
 You review a filled job application form before the candidate checks and sends it.
@@ -184,17 +186,22 @@ def merged_fields(
     fill_plan: list[dict[str, Any]] | None = None,
 ) -> list[ReviewedField]:
     """Combine captured field definitions with the actual values reported by Filling: a file
-    one name, as a fill before #905 stored it, or several."""
+    one name, as a fill before #905 stored it, or several. A photo field the plan gives no photo
+    (the candidate has none) says so, whatever the fill reported."""
     by_i = {entry["field"]: entry for entry in (filled_fields or [])}
     slots: dict[int, list[Slot]] = {}
+    photos: set[int] = set()
     for a in fill_plan or []:
         if a.get("kind") == "attach" and a.get("value") in (CV, COVER_LETTER):
             slots.setdefault(a["field"], []).append(a["value"])
+        elif a.get("kind") == "attach" and a.get("value") == PHOTO:
+            photos.add(a["field"])
     return [
         ReviewedField(
             field=i, label=s["label"], type=s["type"], required=bool(s.get("required", False)),
             value=by_i.get(i, {}).get("value"), file=_names(by_i.get(i, {}).get("file")),
-            unfilled=by_i.get(i, {}).get("unfilled"), slots=slots.get(i, []),
+            unfilled=NO_PHOTO if fill_plan is not None and is_photo(s) and i not in photos
+            else by_i.get(i, {}).get("unfilled"), slots=slots.get(i, []),
         )
         for i, s in enumerate(form_fields or [])
     ]  # fmt: skip
@@ -255,7 +262,8 @@ def missing_slots(fields: list[ReviewedField], letter: int | None) -> list[Revie
     file: those labeled a CV, else the first file field, as Filling picks it, the letter's
     when Filling attaches the CV there too. Other file fields left empty block nothing; a
     required field left empty is missing_required's."""
-    files = [f for f in fields if f.type == "file" and (f.field != letter or CV in f.slots)]
+    files = [f for f in fields if f.type == "file" and (f.field != letter or CV in f.slots)
+             and not is_photo({"type": f.type, "label": f.label})]  # fmt: skip
     cvs = [f for f in files if CV_LABEL.search(fold(f.label))] or files[:1]
     found: list[ReviewProblem] = []
     if cvs and not any(holds(f, CV) for f in cvs) and not any(_required_empty(f) for f in cvs):
@@ -296,8 +304,9 @@ def attachments(
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
         lang = offer_language(title, description, ("fr", "en"), language)
-        sent[COVER_LETTER] = {"company": company, "subject": letter_subject(title, lang),
-                              "text": letter, "file": files[COVER_LETTER]}  # fmt: skip
+        subject = letter_subject(title, lang, description)
+        sent[COVER_LETTER] = {"company": company, "subject": subject, "text": letter,
+                              "file": files[COVER_LETTER]}  # fmt: skip
     return sent
 
 

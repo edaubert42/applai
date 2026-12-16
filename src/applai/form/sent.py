@@ -60,9 +60,10 @@ def sent_dir(data_dir: Path, application_id: int) -> Path:
 
 
 def sent_file(data_dir: Path, application_id: int, slot: Slot) -> Path | None:
-    """The kept PDF of a slot, or None."""
-    path = sent_dir(data_dir, application_id) / FILES[slot]
-    return path if path.is_file() else None
+    """The kept PDF of a slot, or None (the photo is never kept: it is not sent outside)."""
+    name = FILES.get(slot)
+    path = sent_dir(data_dir, application_id) / name if name else None
+    return path if path and path.is_file() else None
 
 
 def sent_slots(data_dir: Path, application_id: int) -> list[Slot]:

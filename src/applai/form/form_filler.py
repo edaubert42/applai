@@ -90,6 +90,10 @@ ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_time
           NO_SCREENSHOT: "fill_agent_no_screenshot", UNREADABLE: "fill_agent_unreadable",
           "schema_mismatch": "fill_agent_unreadable"}  # fmt: skip
 FAILED = "fill_agent_failed"
+# What a pick may rest on besides a fact's id: each needs a label in the validation screen
+# (FinalValidationScreen's restsOn), in each locale.
+NON_FACT_SOURCES = ("offer.contract_type", "offer.source", "city", "targets", "base_answers",
+                    "employers")  # fmt: skip
 BOTH = "cv_and_letter"  # the file a field taking one file gets for the CV and the letter
 SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
