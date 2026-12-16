@@ -341,13 +341,15 @@ def last_page(fields: Fields | None) -> int | None:
 
 def gate_page(session: Session, application: Application) -> range | None:
     """The indices of the fields a later answers gate is for: its form's last page, while a
-    page posted after an answers gate is drafted and checked (applai.form.browser). None for the
+    page posted after an answers gate, or met by the form_filler past those read
+    (applai.form.review_form), is drafted and checked. None for the
     first gate, which reads the whole form, and for answers the candidate reopened since the last
     such page (applai.app.reopen_answers): every answer is theirs to correct again."""
     page = last_page(application.form_fields)
     if application.state not in (ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED):
         return None
-    later_page = (StateChange.from_state == ApplicationState.ANSWERS_CHECKED) & (
+    later = (ApplicationState.ANSWERS_CHECKED, ApplicationState.REVIEWED)
+    later_page = StateChange.from_state.in_(later) & (
         StateChange.to_state == ApplicationState.FORM_CAPTURED)  # fmt: skip
     reopened = StateChange.from_state.in_(ANSWERS_REOPEN_STATES) & (
         StateChange.to_state == ApplicationState.DRAFTED)  # fmt: skip

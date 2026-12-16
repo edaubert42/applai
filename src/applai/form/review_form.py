@@ -9,7 +9,9 @@ whose title line was not tailored, and the offer's gender marker in any text sen
 gate refuses them (applai.form.validation). A required field the form_filler met on a page the
 form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
 in the tab, and the form gate takes a note saying so. No tools, never sends (ADR 0003). A form
-filled again is reviewed again, from reviewed (applai.form.browser).
+filled again is reviewed again, from reviewed (applai.form.browser). A reviewed form whose
+letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
+to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
 """
 
 import json
@@ -33,7 +35,13 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.text import fold
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
 from applai.texts.cv_tailoring import GENDER_MARKER, chosen_source
-from applai.texts.drafting import COVER_LETTER, CV_LABEL, AnswerStatus, drafted_fields
+from applai.texts.drafting import (
+    COVER_LETTER,
+    CV_LABEL,
+    AnswerStatus,
+    draft_in_background,
+    drafted_fields,
+)
 from applai.texts.letter import letter_subject
 from applai.watch.scan import Clock
 
@@ -405,11 +413,29 @@ def review_form(
             raise ReviewError(f"Application {application_id} moved while being reviewed.")
         app.review_problems = [p.model_dump() for p in problems]
         app.review_agent_run_id, app.review_error = res.run_id, None
+        letter_page = False
         if app.copilot_at is None:
             if app.state == ApplicationState.FILLED:
                 move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
-            pass_form_gate(session, app, profile, clock().astimezone(UTC).replace(tzinfo=None))
+            if letter_page := _no_letter(session, app, letter_at):
+                move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
+                app.fill_plan = app.fill_again_at = None  # planned again at the page's gate
+            else:
+                now = clock().astimezone(UTC).replace(tzinfo=None)
+                pass_form_gate(session, app, profile, now)
+    if letter_page:
+        draft_in_background(database, data_dir, runner, application_id)
     return problems
+
+
+def _no_letter(session: Session, app: Application, letter_at: int | None) -> bool:
+    """Whether the form has a slot for the letter and no letter is drafted: its page is one the
+    form_filler met past those read (applai.form.form_filler)."""
+    if letter_at is None:
+        return False
+    letter = select(DraftAnswer.id).where(DraftAnswer.application_id == app.id,
+                                          DraftAnswer.kind == COVER_LETTER)  # fmt: skip
+    return session.scalar(letter.limit(1)) is None
 
 
 def _fill(app: Application) -> tuple[Any, ...]:

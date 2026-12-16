@@ -48,6 +48,8 @@ APPLICATION_MOVES = {(origin, to): actor for origin, to, actor in APPLICATION_CH
 }  # sent from any stage: a send the candidate made outside applAI (#288)
 # A later page of a form that asks open questions goes through its own answers gate (#291).
 APPLICATION_MOVES[("answers_checked", "form_captured")] = "form_capture"
+# So does a page the form_filler met past those read, holding the letter's slot (#919).
+APPLICATION_MOVES[("reviewed", "form_captured")] = "form_capture"
 # A form filled again is checked again: its gates are passed again (#352).
 APPLICATION_MOVES[("form_checked", "reviewed")] = "filling"
 APPLICATION_MOVES[("validated", "reviewed")] = "filling"

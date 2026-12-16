@@ -90,6 +90,8 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.ANSWERS_CHECKED, _A.FILLED): Actor.FILLING,
     # A later page of a form read page by page asks open questions: its own answers gate.
     (_A.ANSWERS_CHECKED, _A.FORM_CAPTURED): Actor.FORM_CAPTURE,
+    # So does a page the form_filler met past those read, holding the letter's slot (Review).
+    (_A.REVIEWED, _A.FORM_CAPTURED): Actor.FORM_CAPTURE,
     (_A.FILLED, _A.REVIEWED): Actor.REVIEW,
     (_A.REVIEWED, _A.FORM_CHECKED): Actor.CANDIDATE,
     (_A.FORM_CHECKED, _A.VALIDATED): Actor.CANDIDATE,
