@@ -887,11 +887,11 @@ def test_an_offer_of_northwind_shows_the_old_workflows_row_of_northwind_on_revie
     }
 
 
-def test_the_offers_the_sync_creates_are_never_triaged_nor_listed_on_review(
+def test_the_offers_the_sync_creates_for_applied_rows_are_never_triaged_nor_listed_on_review(
     data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, notion_setup: FakeNotion
 ):
     offer_id = _seed_northwind(data_dir, network)
-    notion_setup.rows.append(notion_row(f"{SITE}/other", "Ingénieur", "Autre", "Refusée"))
+    notion_setup.rows.append(notion_row(f"{SITE}/other", "Ingénieur", "Autre", "Refus"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scanner(client).wait()
@@ -905,6 +905,72 @@ def test_the_offers_the_sync_creates_are_never_triaged_nor_listed_on_review(
     assert {offer.state for offer in synced} == {"new"}
     assert len(backend.specs) == 1  # the seeded offer's triage only
     assert cards == {"to_review": [offer_id], "later": [], "screened_out": []}
+
+
+TODO_PAGE = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
+
+
+def _todo(slug: str, status: str | None = "A postuler ASAP") -> Offer:
+    """A row of the old workflow's Notion database, as the sync keeps it."""
+    return Offer(user_id=1, url=f"{SITE}/{slug}", title="Ingénieur IA (H/F)",
+                 company="Exemple Industries", origin="old_workflow",
+                 notion_status=status)  # fmt: skip
+
+
+def test_a_to_do_old_workflow_offer_is_described_and_triaged_by_one_scan_and_listed_for_review(
+    data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend
+):
+    network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
+    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia"))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        cards = client.get("/api/review", params={"view": "to_review"}).json()
+
+    [offer] = _old_workflow(data_dir)
+    assert (offer.id, offer.state, offer.origin) == (offer_id, "triaged", "old_workflow")
+    assert "bibliothèques" in (offer.description or "")
+    assert [card["id"] for card in cards] == [offer_id]
+    assert len(backend.specs) == 1
+
+
+@pytest.mark.parametrize("status", ["Candidature envoyée", "Refus", None])
+def test_an_old_workflow_offer_that_is_sent_refused_or_without_status_is_neither_read_nor_triaged(
+    data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, status: str | None
+):
+    network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
+    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia", status))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+
+    assert _states(data_dir) == {offer_id: "new"}
+    assert backend.specs == []
+    assert [o.description for o in _old_workflow(data_dir)] == [None]
+
+
+def test_a_page_that_fails_leaves_the_to_do_offer_new_and_the_next_scan_reads_it_again(
+    data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, clock: Clock
+):
+    network.pages[f"{SITE}/ingenieur-ia"] = (503, "down")
+    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia"))
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scanner(client).wait()
+        [failed] = _old_workflow(data_dir)
+        first_errors = client.get("/api/scan").json()["last_scan"]["errors"]
+
+        network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
+        clock.now += timedelta(hours=1)
+        assert client.post("/api/scan").status_code == 202
+        _scanner(client).wait()
+
+    assert (failed.state, failed.detail_error) == ("new", "the page answered HTTP 503")
+    assert failed.description is None
+    assert any(f"Offer {offer_id}" in error for error in first_errors)
+    [read] = _old_workflow(data_dir)
+    assert (read.id, read.state, read.detail_error) == (offer_id, "triaged", None)
+    assert len(backend.specs) == 1
 
 
 def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries_again(

@@ -251,7 +251,9 @@ def test_a_row_without_a_logo_shows_the_one_kept_for_its_company(
     (tmp_path / "logos").mkdir()
     (tmp_path / "logos" / "brindille-logistique.png").write_bytes(b"\x89PNG")
     _application(engine, "chef-de-quai", "sent")
-    _old_workflow_offer(engine, "stage-agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8, 0))
+    _old_workflow_offer(
+        engine, "stage-agent-de-transit", "Candidature envoyée", datetime(2026, 11, 9, 8, 0)
+    )
 
     board = _board(client)
 
@@ -294,7 +296,9 @@ def test_a_row_carries_its_offers_contract_type_as_the_review_cards_do(
     _application(engine, "stage-assistant-douane", "sent")  # no contract: its title says it
     _application(engine, "alternance-planificateur", "dropped", contract="Alternance")
     _application(engine, "gestionnaire-de-flotte", "validated")
-    _old_workflow_offer(engine, "stage-agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8, 0))
+    _old_workflow_offer(
+        engine, "stage-agent-de-transit", "Candidature envoyée", datetime(2026, 11, 9, 8, 0)
+    )
 
     board = _board(client)
     types = {row["title"]: row["contract_type"] for group in GROUPS for row in board[group]}
@@ -345,10 +349,10 @@ def test_applications_changed_together_are_ordered_by_id_newest_first(
     assert _titles(_board(client), "waiting") == ["Assistant douane", "Chef de quai"]
 
 
-def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_status(
+def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_origin(
     engine: Engine, client: TestClient
 ):
-    offer_id = _old_workflow_offer(engine, "agent-de-transit", "Envoyée", datetime(2026, 11, 9, 8))
+    offer_id = _old_workflow_offer(engine, "agent-de-transit", None, datetime(2026, 11, 9, 8))
     _application(engine, "chef-de-quai", "filled", datetime(2026, 11, 4, 9, 0))
 
     board = _board(client)
@@ -361,7 +365,7 @@ def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_s
             "url": "https://jobs.example.org/brindille-logistique/agent-de-transit",
             "title": "Agent de transit",
             "company": "Brindille Logistique",
-            "state": "Envoyée",
+            "state": None,
             "origin": "old_workflow",
             "changed_at": "2026-11-09T08:00:00Z",
             "form_url": None,
@@ -399,14 +403,16 @@ def test_an_old_workflow_offer_not_sent_is_archived_with_its_origin_and_notion_s
     assert board["sent"] == []
 
 
-def test_an_old_workflow_offer_sent_in_notion_is_sent(engine: Engine, client: TestClient):
+def test_an_old_workflow_offer_sent_in_notion_is_sent_and_a_to_do_one_is_not_listed(
+    engine: Engine, client: TestClient
+):
     _old_workflow_offer(engine, "agent-de-transit", "Candidature envoyée", datetime(2026, 11, 9, 8))
     _old_workflow_offer(engine, "chef-de-quai", "A postuler ASAP", datetime(2026, 11, 8, 8))
 
     board = _board(client)
 
     assert _titles(board, "sent") == ["Agent de transit"]
-    assert _titles(board, "archived") == ["Chef de quai"]
+    assert board["archived"] == []  # « A postuler ASAP » is read and triaged: on review
     assert board["in_progress"] == []
 
 
@@ -710,7 +716,9 @@ def test_a_form_found_later_is_a_wait_not_a_cause(engine: Engine, client: TestCl
 
 
 def test_an_old_workflow_row_has_no_cause(engine: Engine, client: TestClient):
-    _old_workflow_offer(engine, "ancienne-offre", "À postuler", datetime(2026, 11, 10, 9, 0))
+    _old_workflow_offer(
+        engine, "ancienne-offre", "Candidature envoyée", datetime(2026, 11, 10, 9, 0)
+    )
 
     assert _cause(client) is None
 

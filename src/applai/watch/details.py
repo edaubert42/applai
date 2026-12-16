@@ -28,7 +28,7 @@ import json
 import math
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -39,7 +39,7 @@ from typing import Any, cast
 from urllib.parse import urljoin, urlsplit
 
 import httpx2
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
@@ -121,6 +121,15 @@ def watch_client(timeout: float = TIMEOUT) -> httpx2.Client:
     return httpx2.Client(headers={"User-Agent": USER_AGENT}, timeout=timeout, follow_redirects=True)
 
 
+def to_read(applied_statuses: Collection[str]) -> ColumnElement[bool]:
+    """The offers the watch reads: applAI's, and the old workflow's whose Notion status is a
+    to-do one, any status but those that say the candidate applied (notion.applied_statuses).
+    An old workflow offer without a status is not read."""
+    return or_(
+        Offer.origin != OfferOrigin.OLD_WORKFLOW, Offer.notion_status.not_in(applied_statuses)
+    )
+
+
 def describe_offers(
     session: Session,
     data_dir: Path | str,
@@ -128,13 +137,15 @@ def describe_offers(
     user_id: int = LOCAL_USER_ID,
 ) -> Describing:
     """Describe every new offer applAI found, except LinkedIn's; commits after each one."""
+    from applai.watch.notion import applied_statuses  # here: notion -> details
+
     describing = Describing()
     offers = session.scalars(
         select(Offer)
         .where(
             Offer.user_id == user_id,
             Offer.state == OfferState.NEW,
-            Offer.origin != OfferOrigin.OLD_WORKFLOW,  # the old workflow's are read only
+            to_read(applied_statuses(data_dir)),
         )
         .order_by(Offer.id)
     ).all()

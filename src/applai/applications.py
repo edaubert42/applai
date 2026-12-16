@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, field_serializer
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import defaults
@@ -190,7 +190,7 @@ class Board(BaseModel):
     sent: list[Row]
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
-    archived: list[Row]  # old workflow offers Notion does not mark sent
+    archived: list[Row]  # old workflow offers without a Notion status
 
 
 def _form_key(url: str) -> tuple[str, str, int | None, str, str]:
@@ -290,8 +290,9 @@ def board(
     running: the agent running now on each application, by id (AgentRunner.running).
     blocked: the applications marked blocked, by id (applai.control.supervisor.blocked).
     waiting_on: the cap each waiting fill stands behind, by id (applai.form.browser.fill_waits).
-    sent_statuses: the Notion statuses that put an old workflow offer in sent, archived otherwise
-      (notion.applied_statuses).
+    sent_statuses: the Notion statuses that put an old workflow offer in sent
+      (notion.applied_statuses); one without a status is archived, one with any other is a to-do,
+      not listed.
     """
     last_change = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
@@ -387,6 +388,8 @@ def board(
         select(Offer).where(
             Offer.user_id == user_id,
             Offer.origin == OfferOrigin.OLD_WORKFLOW,
+            # a to-do status is read and triaged: it shows on review (watch.details.to_read)
+            or_(Offer.notion_status.is_(None), Offer.notion_status.in_(sent_statuses)),
             Offer.id.not_in(select(Application.offer_id)),
         )
     )
