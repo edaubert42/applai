@@ -3,7 +3,7 @@
 Once the candidate closes the answers gate, plan_fill() maps the form's fields to actions,
 in the background (applai.app). Code maps what it knows: identity fields from the profile,
 each checked answer (accepted, or as the candidate edited it) to its field, the CV and the
-cover letter to file fields; a letter asked as a file is rendered as a one-page PDF laid out
+cover letter to file fields, both to a lone field taking several files, the CV first; a letter asked as a file is rendered as a one-page PDF laid out
 as a letter (applai.texts.letter), and a letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
 action: the form_filler agent picks them in the page (applai.form.form_filler). Every text
@@ -55,7 +55,13 @@ from applai.texts.cv import (
     source_dump,
 )
 from applai.texts.cv_tailoring import chosen_source, tailored_pdf
-from applai.texts.drafting import COVER_LETTER, SOURCE_QUESTION, AnswerStatus, drafted_fields
+from applai.texts.drafting import (
+    COVER_LETTER,
+    SOURCE_QUESTION,
+    AnswerStatus,
+    drafted_fields,
+    shared_file,
+)
 from applai.texts.letter import render_letter
 from applai.watch.alerts import SITE_NAMES
 from applai.watch.scan import Clock, local_now
@@ -163,10 +169,12 @@ def by_code(
     """The actions code plans; choice fields are the form_filler's. A text field asking
     where the candidate found the offer, which Drafting leaves, gets the offer's source. A
     cleared field (its answer left blank by Drafting or the candidate) stays blank: nothing is
-    planned."""
+    planned, but the CV a lone field taking several files holds before its letter."""
     files = [i for i, field in enumerate(fields)
              if field["type"] == "file" and i not in answers and i not in cleared]  # fmt: skip
     cvs = [i for i in files if _CV.search(fold(fields[i]["label"]))] or files[:1]
+    if not cvs and (shared := shared_file(fields)) is not None:
+        cvs = [shared]
     asks_first = any(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
@@ -179,6 +187,8 @@ def by_code(
 
     for index, field in enumerate(fields):
         kind = field["type"]
+        if kind == "file" and cv and cvs and index == cvs[0]:
+            plan(index, "attach", CV)  # first: a field taking several files holds the letter next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
         if index in answers:
@@ -187,8 +197,6 @@ def by_code(
                 plan(index, "attach", COVER_LETTER)
             elif kind in ("text", "textarea"):
                 plan(index, "fill", text)
-        elif kind == "file" and cv and cvs and index == cvs[0]:
-            plan(index, "attach", CV)
         elif kind in ("text", "textarea") and SOURCE_QUESTION.search(fold(field["label"])):
             if source:
                 plan(index, "fill", source)

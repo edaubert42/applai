@@ -133,6 +133,8 @@ For each field, in the page's order:
   answer;
 - required: true when the page marks it required ("*", "obligatoire", "required"), else false;
 - options: the choices of a select, radio or checkbox, as written; else [];
+- multiple, for a file field only: true when it takes several files (its file input has the
+  multiple attribute, or the page says files can be added), else false;
 - page: the number of the page it is on, the first being 1.
 Skip buttons, the site's navigation, search, sign-in and cookie banner. Invent no field.
 

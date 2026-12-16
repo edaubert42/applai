@@ -92,6 +92,8 @@ class FormField(BaseModel):
     # The name of its add-another section, none outside one: the extension's alone, not the
     # form_capture agent's (FIELDS_SCHEMA). The form_filler adds blocks by it.
     section: str | None = Field(None, min_length=1, max_length=MAX_LABEL)
+    # A file field whose input takes several files (multiple); none: one, as a form read before.
+    multiple: bool | None = None
 
 
 # What a captcha's response control is named; the extension never reads them (extension/forms.js)
@@ -121,6 +123,7 @@ FIELDS_SCHEMA: dict[str, Any] = {
                         "items": {"type": "string"},
                         "maxItems": MAX_OPTIONS,
                     },
+                    "multiple": {"type": "boolean"},  # optional: a file field's
                 },
                 "required": ["label", "type", "required", "options"],
                 "additionalProperties": False,
