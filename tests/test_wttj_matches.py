@@ -19,7 +19,7 @@ from applai.database import open_database
 from applai.models import Offer, Scan
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
-from applai.watch.wttj import read_matches
+from applai.watch.wttj import Match, add_matches, read_matches
 
 WTTJ = "https://www.welcometothejungle.com"
 MATCHES = f"{WTTJ}/fr/jobs-matches"
@@ -162,6 +162,25 @@ def test_a_card_already_known_from_linkedin_creates_no_offer(data_dir: Path, app
     assert answer["new_offers"] == 9
     companies = [offer.company for offer in _offers(data_dir)]
     assert companies.count("Ferrolis") + companies.count("FERROLIS") == 1
+
+
+def test_a_card_on_workday_known_under_another_of_its_urls_creates_no_offer(data_dir: Path):
+    host = "https://exemple.wd3.myworkdayjobs.com"
+    stored = f"{host}/de-DE/Exemple_Careers/job/Data-Engineer_REQ-100"
+    known = Offer(user_id=1, url=stored, title="Stagiaire Data", company="Exemple",
+                  state="triaged")  # fmt: skip
+    seen = Match(f"{host}/en-US/exemple_careers/job/Paris/Data-Engineer_REQ-100/apply",
+                 "Data Engineer", "Exemple")  # fmt: skip
+    new = Match(f"{host}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-101", "Data", "Exemple")
+    _seed(data_dir, known)
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        added = add_matches(session, [seen, new], NOON)
+        session.commit()
+    engine.dispose()
+
+    assert len(added) == 1
+    assert [offer.url for offer in _offers(data_dir)] == [stored, new.url]
 
 
 @pytest.mark.parametrize(

@@ -51,6 +51,7 @@ from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateC
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.texts.cv_tailoring import without_gender_marker
+from applai.watch.ats import workday_offer
 from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
 from applai.watch.mail import same_offer as same_company_and_title
 
@@ -417,13 +418,17 @@ def _jobteaser_offer(url: str) -> str | None:
 
 def same_offer(a: str, b: str) -> bool:
     """Whether two URLs are one offer: the same LinkedIn job id, the same JobTeaser offer uuid
-    on any subdomain, else the same origin, path and query (applai.applications.same_form_url)."""
+    on any subdomain, the same Workday host and requisition id (watch.ats), else the same origin,
+    path and query (applai.applications.same_form_url)."""
     li_a, li_b = _linkedin_job_id(a), _linkedin_job_id(b)
     if li_a is not None or li_b is not None:
         return li_a is not None and li_a == li_b
     jt_a, jt_b = _jobteaser_offer(a), _jobteaser_offer(b)
     if jt_a is not None and jt_b is not None:
         return jt_a == jt_b
+    wd_a, wd_b = workday_offer(a), workday_offer(b)
+    if wd_a is not None and wd_b is not None:
+        return wd_a == wd_b
     return same_form_url(a, b)
 
 
