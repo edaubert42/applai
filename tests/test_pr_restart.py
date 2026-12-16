@@ -293,7 +293,7 @@ def test_ci_repairs_and_merges_of_main_since_the_verdict_are_a_push_to_review(
     assert github.started == [("reviewer", 502)]
 
 
-def test_ci_repairs_while_a_failed_review_waits_for_its_fix_get_no_reviewer_restart(
+def test_ci_repairs_while_a_failed_review_waits_for_its_fix_restart_the_fixer_not_the_reviewer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """#941: the reviewer skips such a head (tools/review_scope.py), so the sweep does too."""
@@ -315,13 +315,15 @@ def test_ci_repairs_while_a_failed_review_waits_for_its_fix_get_no_reviewer_rest
     runs.append(_run(502, "Agent reviewer", head, conclusion="success"))
     github = FakeGitHub([_pr(7, head=head)], {7: [_changes(timedelta(hours=4))]}, {7: runs})
     assert _sweep(github) == 0
-    assert (github.started, github.posted) == ([], [])
+    # No reviewer; the review fixer, whose fix the CI repair is no answer to, starts again.
+    assert github.started == [("fixer-review", 7)]
+    assert github.posted == [(7, _again("fixer", 1))]
 
     fixed = _commit(tmp_path, "Fix review: keep offers without a title")
     github.prs, github.committed[fixed] = [_pr(7, head=fixed)], _ago(HOUR_1_01)
     runs.append(_run(503, "Agent reviewer", fixed))
     assert _sweep(github) == 0
-    assert github.started == [("reviewer", 503)]
+    assert github.started == [("fixer-review", 7), ("reviewer", 503)]
 
 
 @pytest.mark.parametrize("fail", ["pr list", "/comments?", "actions/runs", "commits/", "rerun"])
