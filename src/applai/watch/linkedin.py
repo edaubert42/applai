@@ -21,7 +21,7 @@ import os
 import re
 import shlex
 import time
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Collection, Sequence
 from contextlib import ExitStack, asynccontextmanager, closing, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -34,9 +34,9 @@ from mcp.types import CONNECTION_CLOSED, CallToolResult, TextContent
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferOrigin, OfferState
+from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
 from applai.orchestrator import Actor, TransitionError, move
-from applai.watch.details import Describing
+from applai.watch.details import Describing, to_read
 
 COMMAND_VARIABLE = "APPLAI_LINKEDIN_MCP"
 TOOL = "get_job_details"  # the only tool applAI calls on the server
@@ -149,8 +149,10 @@ def describe_linkedin_offers(
     progress: Progress | None = None,
     stop: Callable[[], bool] | None = None,
     described: Callable[[int], None] | None = None,
+    applied_statuses: Collection[str] = (),
 ) -> Describing:
     """Describe the new LinkedIn offers applAI found, as far as the limits allow; commits each.
+    The old workflow's are read unless their Notion status is in applied_statuses.
 
     clock gives UTC times without a time zone; sleep waits a number of seconds. progress,
     when given, hears how many offers the run went through, after each one. stop, when given,
@@ -158,7 +160,11 @@ def describe_linkedin_offers(
     described, when given, hears the id of each offer this run described, once committed.
     """
     describing = Describing()
-    offers = [offer for offer in _new_offers(session, user_id) if _is_linkedin(offer.url)]
+    offers = [
+        offer
+        for offer in _new_offers(session, user_id, applied_statuses)
+        if _is_linkedin(offer.url)
+    ]
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if offers and not command:
         message = "linkedin_not_set"
@@ -284,14 +290,16 @@ def _header(description: str) -> tuple[str | None, str | None, str | None]:
     return lines[0], lines[1], location
 
 
-def _new_offers(session: Session, user_id: int) -> Sequence[Offer]:
+def _new_offers(
+    session: Session, user_id: int, applied_statuses: Collection[str]
+) -> Sequence[Offer]:
     """New offers applAI found, those never failed first, then by age."""
     return session.scalars(
         select(Offer)
         .where(
             Offer.user_id == user_id,
             Offer.state == OfferState.NEW,
-            Offer.origin != OfferOrigin.OLD_WORKFLOW,  # the old workflow's are read only
+            to_read(applied_statuses),
         )
         .order_by(Offer.detail_error.is_not(None), Offer.id)
     ).all()

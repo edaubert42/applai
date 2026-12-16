@@ -106,6 +106,10 @@ _IDENTITY = re.compile(
     r"\b(nom|prenom|name|e ?mail|courriel|telephone|phone|tel|mobile|ville|city|url|linkedin"
     r"|github|site web|website|portfolio)\b"
 )
+# The address fields, likewise; anchored, so "Adresse de l'entreprise" is not one.
+STREET = re.compile(r"^((votre|your) )?(adresse( postale)?|address( line 1)?|street( address)?)$")
+POSTAL_CODE = re.compile(r"\b(code postal|postal code|zip code|zip|postcode)\b")
+COUNTRY = re.compile(r"^((votre|your) )?(pays|country)( de residence| of residence)?$")
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 # A file field that names another document: it never takes the cover letter.
@@ -257,6 +261,12 @@ class DraftingError(Exception):
     """An application not drafted. The message names facts by id, never their text."""
 
 
+def _is_identity(label: str) -> bool:
+    return bool(
+        _IDENTITY.search(label) or any(p.search(label) for p in (STREET, POSTAL_CODE, COUNTRY))
+    )
+
+
 def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]:
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
@@ -277,7 +287,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
             continue
         if kind in ("text", "textarea", "file") and _LETTER.search(label):
             asked.append(index)
-        elif kind == "textarea" or (kind == "text" and not _IDENTITY.search(label)):
+        elif kind == "textarea" or (kind == "text" and not _is_identity(label)):
             questions.append(index)
         elif kind == "file":
             files.append(index)

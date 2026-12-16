@@ -518,6 +518,7 @@
   "validation.choices.city": "Votre ville : {city}",
   "validation.choices.targets": "Vos cibles",
   "validation.choices.base_answers": "Vos réponses de base",
+  "validation.choices.employers": "Vos anciens employeurs",
   "validation.choices.fact": "Fait {id} : {text}",
   "validation.field.empty": "Non rempli",
   "validation.field.missing_file": "Fichier manquant",

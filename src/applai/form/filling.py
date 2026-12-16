@@ -7,7 +7,9 @@ cover letter to file fields, both to a lone field taking several files, the CV f
 asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
 letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
-action: the form_filler agent picks them in the page (applai.form.form_filler). Every text
+action: the form_filler agent picks them in the page (applai.form.form_filler). A select of
+the phone's country code beside a phone field is the exception: code picks the option holding
+the profile's code (+33) and enters the phone without it. Every text
 field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but
 in an add-another section: with cv_sources the filling agent plans those from the CV source, one
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
@@ -57,8 +59,11 @@ from applai.texts.cv import (
 )
 from applai.texts.cv_tailoring import chosen_source, tailored_pdf
 from applai.texts.drafting import (
+    COUNTRY,
     COVER_LETTER,
+    POSTAL_CODE,
     SOURCE_QUESTION,
+    STREET,
     AnswerStatus,
     drafted_fields,
     shared_file,
@@ -79,13 +84,23 @@ _CHOICES = ("select", "radio", "checkbox")
 
 # Matched on folded labels, in this order; email and phone fields also by their type.
 _FIRST_NAME = re.compile(r"\b(prenom|first name|given name)\b")
+_PHONE = re.compile(
+    r"\b(telephone|phone|tel)\b|\b(numero|number)\b.*\b(mobile|portable)\b"
+    r"|^(mobile|portable)$"
+)
+# A select of its own for the phone's country code, and the profile's phone split at its first
+# space: "+33 6 00 00 00 00" is the code "+33" and the number "6 00 00 00 00".
+_DIAL_SELECT = re.compile(r"\b(indicatif|country (phone )?code|dial(l)?ing code|phone code)\b")
+_DIAL_PHONE = re.compile(r"^(\+[0-9]+)\s+(\S.*)$")
 _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
     (_FIRST_NAME, lambda i: i.first_name),
     (re.compile(r"\b(nom de famille|last name|family name|surname)\b"), lambda i: i.last_name),
     (re.compile(r"\b(e ?mail|courriel)\b"), lambda i: i.email),
-    (re.compile(r"\b(telephone|phone|tel)\b|\b(numero|number)\b.*\b(mobile|portable)\b"
-                r"|^(mobile|portable)$"), lambda i: i.phone),
+    (_PHONE, lambda i: i.phone),
     (re.compile(r"\b(ville|city)\b"), lambda i: i.city),
+    (STREET, lambda i: i.street or ""),
+    (POSTAL_CODE, lambda i: i.postal_code or ""),
+    (COUNTRY, lambda i: i.country or ""),
 ]  # fmt: skip
 # The candidate's own name, as Drafting leaves it to identity: the last name when the form
 # also asks for the first one, else the full name. "Nom de l'école" is not one.
@@ -180,9 +195,12 @@ def by_code(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
+    dials = _dial_options(fields, profile.identity.phone)
+    dial_pages = {fields[i].get("page") for i in _dial_selects(fields)}
+    split = _DIAL_PHONE.match(profile.identity.phone)
     actions: list[FillAction] = []
 
-    def plan(index: int, kind: Literal["fill", "choose", "attach"], value: str) -> None:
+    def plan(index: int, kind: Literal["fill", "choose", "attach"], value: str | list[str]) -> None:
         actions.append(FillAction(field=index, label=fields[index]["label"], kind=kind,
                                   value=value))  # fmt: skip
 
@@ -192,7 +210,9 @@ def by_code(
             plan(index, "attach", CV)  # first: a field taking several files holds the letter next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
-        if index in answers:
+        if index in dials:
+            plan(index, "choose", [dials[index]])
+        elif index in answers:
             answer_kind, text = answers[index]
             if kind == "file" and answer_kind == COVER_LETTER:
                 plan(index, "attach", COVER_LETTER)
@@ -205,8 +225,32 @@ def by_code(
             value := _identity(field, profile.identity, asks_first)
             or (_link(fold(field["label"]), profile) if kind == "text" else None)
         ):
+            if split and value == profile.identity.phone and field.get("page") in dial_pages:
+                value = split.group(2)  # the form has a field of its own for the country code
             plan(index, "fill", value)
     return actions
+
+
+def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
+    """The selects asking the phone's country code, on a page that has a phone field."""
+    phones = [f for f in fields if f["type"] in ("text", "phone")
+              and (f["type"] == "phone" or _PHONE.search(fold(f["label"])))]  # fmt: skip
+    phone_pages = {f.get("page") for f in phones}
+    return [i for i, field in enumerate(fields)
+            if field["type"] == "select" and _DIAL_SELECT.search(fold(field["label"]))
+            and field.get("page") in phone_pages and not _in_section(field)]  # fmt: skip
+
+
+def _dial_options(fields: list[dict[str, Any]], phone: str) -> dict[int, str]:
+    """For each country-code select, the one option holding the phone's code at a token
+    boundary (+33, not +331); none when the profile's phone has no code or the options are not
+    one match."""
+    split = _DIAL_PHONE.match(phone)
+    if split is None:
+        return {}
+    code = re.compile(rf"(?<![0-9]){re.escape(split.group(1))}(?![0-9])")
+    held = {i: [o for o in fields[i]["options"] if code.search(o)] for i in _dial_selects(fields)}
+    return {i: options[0] for i, options in held.items() if len(options) == 1}
 
 
 def with_saved(
@@ -237,11 +281,13 @@ def with_saved(
     return sent, overridden
 
 
-def choice_fields(fields: list[dict[str, Any]]) -> list[int]:
+def choice_fields(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> list[int]:
     """The form's own choice fields with options, which the form_filler agent picks: those of
-    an add-another section are planned from the CV source."""
+    an add-another section are planned from the CV source, and a country code is planned by
+    code (a "choose" action of the plan)."""
+    planned = {action["field"] for action in plan if action["kind"] == "choose"}
     return [i for i, field in enumerate(fields) if field["type"] in _CHOICES
-            and field["options"] and not _in_section(field)]  # fmt: skip
+            and field["options"] and not _in_section(field) and i not in planned]  # fmt: skip
 
 
 def by_code_only(fields: list[dict[str, Any]]) -> bool:

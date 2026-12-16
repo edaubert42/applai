@@ -95,10 +95,11 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _offer(engine: Engine, job_id: str) -> int:
+def _offer(engine: Engine, job_id: str, **values: Any) -> int:
     with Session(engine) as session:
         url = f"https://www.linkedin.com/comm/jobs/view/{job_id}/?trackingId=x"
-        offer = Offer(user_id=1, url=url, title="Data engineer", company="Pivoine Analytics")
+        offer = Offer(user_id=1, url=url, title="Data engineer", company="Pivoine Analytics",
+                      **values)  # fmt: skip
         session.add(offer)
         session.commit()
         return offer.id
@@ -153,6 +154,25 @@ def test_the_server_gives_the_offer_its_description(engine: Engine, server: Fict
     assert (offer.state, offer.description, offer.detail_error) == ("described", POSTING, None)
     assert _changes(engine) == [("new", "described", "watch")]
     assert server.calls() == [{"tool": "get_job_details", "arguments": {"job_id": "4000000001"}}]
+
+
+def test_an_old_workflow_offer_is_read_when_its_notion_status_is_a_to_do_one(
+    engine: Engine, server: FictionalServer
+):
+    server.serve({"4000000001": _job(POSTING), "4000000002": _job(POSTING)})
+    todo = _offer(engine, "4000000001", origin="old_workflow", notion_status="A postuler ASAP")
+    sent = _offer(engine, "4000000002", origin="old_workflow", notion_status="Candidature envoyée")
+    clock = Clock()
+
+    with Session(engine) as session:
+        errors = describe_linkedin_offers(
+            session, clock, clock.sleep, applied_statuses=("Candidature envoyée", "Refus")
+        ).errors
+
+    assert errors == []
+    assert (_get(engine, todo).state, _get(engine, todo).description) == ("described", POSTING)
+    assert (_get(engine, sent).state, _get(engine, sent).description) == ("new", None)
+    assert [call["arguments"]["job_id"] for call in server.calls()] == ["4000000001"]
 
 
 @pytest.mark.parametrize(
