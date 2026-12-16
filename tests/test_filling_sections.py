@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 from demo_profile import profile_without_cv_sources
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
+from sqlalchemy.orm import Session
 from test_filling import (  # type: ignore[import-not-found]
     ANSWER,
     CV_BYTES,
@@ -25,6 +26,7 @@ from test_filling_cv import _edit, _sources  # type: ignore[import-not-found]
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.database import open_database
 from applai.form.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
+from applai.models import Application
 from applai.profile import load_profile
 from applai.texts.drafting import drafted_fields
 
@@ -143,6 +145,24 @@ def test_section_fields_are_not_drafted_and_the_filling_agent_plans_them_from_th
     assert planned == EXPECTED and 5 not in planned  # « À » of the current job: no value
     assert no_run.specs == []  # without cv_sources the section fields stay empty
     assert _planned(engine, without_sources) == {0: ("fill", "Jeanne"), 11: ("fill", ANSWER)}
+
+
+def test_a_workday_yaml_without_schools_leaves_the_schools_to_the_cv_plan(
+    data_dir: Path, engine: Engine
+):
+    (data_dir / "workday.yaml").write_text("skills: [Python]\n")
+    workday = ("https://exemple-pharma.wd3.myworkdayjobs.com/en-US/Careers/job/Paris/"
+               "Data-Engineer_R-0042/apply/applyManually")  # fmt: skip
+    application_id = _application(engine, FIELDS)
+    with Session(engine) as session, session.begin():
+        session.execute(update(Application).values(form_url=workday))
+    backend = FakeBackend([_sections(JOBS, STUDIES)])
+
+    plan_fill(AgentRunner(backend), engine, data_dir, application_id, load_profile(data_dir))
+
+    planned = _planned(engine, application_id)
+    assert planned[22] == ("fill", "École Exemple d'ingénieurs")
+    assert planned[25] == ("fill", "Université Exemple")
 
 
 def test_a_text_missing_from_the_cited_entry_and_a_month_whose_year_it_lacks_are_dropped(
