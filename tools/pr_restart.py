@@ -7,8 +7,8 @@ conflict fixer run on `agent/*` branches only; the reviewer on every branch (#83
             no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
             (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
-            with no commit or agent comment since, only `Fix CI:` repairs and merges of main excepted
-            (the reviewer skips them, ADR 0017): dispatches agent-fixer.yml, PR number.
+            with no commit or agent comment since, only `Fix CI:` repairs and merges of main
+            excepted (the reviewer skips them, ADR 0017): dispatches agent-fixer.yml, PR number.
   conflict  GitHub marks the PR `CONFLICTING` with main: no CI and no reviewer can run on it, so
             the sweep dispatches agent-fixer.yml with `conflict=<n>` at once, before any other
             restart, then 1 hour after its last one (#836).
