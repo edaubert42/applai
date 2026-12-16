@@ -113,7 +113,9 @@ _IDENTITY = re.compile(
     r"|github|site web|website|portfolio)\b"
 )
 # The address fields, likewise; anchored, so "Adresse de l'entreprise" is not one.
-STREET = re.compile(r"^((votre|your) )?(adresse( postale)?|address( line 1)?|street( address)?)$")
+STREET = re.compile(
+    r"^((votre|your) )?(adresse( postale)?|address( line 1)?|street( address| name( and type)?)?)$"
+)
 POSTAL_CODE = re.compile(r"\b(code postal|postal code|zip code|zip|postcode)\b")
 COUNTRY = re.compile(r"^((votre|your) )?(pays|country)( de residence| of residence)?$")
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")

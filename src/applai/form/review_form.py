@@ -38,6 +38,7 @@ from applai.texts.cv_tailoring import GENDER_MARKER, chosen_source
 from applai.texts.drafting import (
     COVER_LETTER,
     CV_LABEL,
+    STREET,
     AnswerStatus,
     draft_in_background,
     drafted_fields,
@@ -124,6 +125,7 @@ class ReviewedField(BaseModel):
     slots: list[Slot] = []  # the files Filling attaches to it, in order: the CV, then the letter
     # What Drafting answered here (applai.texts.drafting.drafted_fields); set by read_review only.
     drafted: Literal["question", "letter"] | None = None
+    asked: bool = False  # a street no source fills: the candidate answers it; set by read_review
 
 
 class SentCorrection(BaseModel):
@@ -211,6 +213,23 @@ def merged_fields(
 def _names(file: str | list[str] | None) -> list[str]:
     """A filled field's file names: one, as a fill before #905 stored it, or several."""
     return [file] if isinstance(file, str) else list(file or [])
+
+
+def street_asked(app: Application, fields: list[ReviewedField]) -> list[int]:
+    """The street fields asked in Review (applai.form.street_answers): required, empty on the
+    page, and no action of the plan fills them: the profile has no street."""
+    from applai.form.browser import FILL_AGAIN_STATES  # imported here: it imports Review
+
+    planned = {action["field"] for action in app.fill_plan or []}
+    return [
+        f.field
+        for f in fields
+        if app.state in FILL_AGAIN_STATES
+        and f.required
+        and STREET.search(fold(f.label))
+        and f.field not in planned
+        and _empty(f)
+    ]
 
 
 def _empty(field: ReviewedField) -> bool:
@@ -389,7 +408,7 @@ def review_form(
                 "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
             },
             "checked_answers": answers,
-            "filled_fields": [f.model_dump(exclude={"drafted"}) for f in fields],
+            "filled_fields": [f.model_dump(exclude={"drafted", "asked"}) for f in fields],
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
@@ -508,6 +527,8 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
     questions, letter = drafted_fields(app.fields_to_fill)  # the add-another copies are none
     for index, field in enumerate(fields):
         field.drafted = "letter" if index == letter else "question" if index in questions else None
+    for index in street_asked(app, fields):
+        fields[index].asked = True
     return FormReview(
         application_id=app.id, offer_id=offer.id, title=offer.title, company=offer.company,
         url=offer.url, form_url=app.form_url, state=app.state,

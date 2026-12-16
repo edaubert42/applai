@@ -61,6 +61,31 @@ function ChoiceQuestion({ id, choice, multiple, onSaved }: {
   );
 }
 
+/** A required street field no source fills, asked as free text: the answer fills it when the
+ * application is resumed and is kept as a base answer (POST /street). */
+function StreetQuestion({ id, label, onSaved }: { id: number; label: string; onSaved: () => void }) {
+  const { t } = useSettings();
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<"idle" | "saved" | "failed">("idle");
+  const save = () => {
+    setBusy(true);
+    setState("idle");
+    api.answerStreet(id, value).then(() => { setState("saved"); onSaved(); }, () => setState("failed")).finally(() => setBusy(false));
+  };
+  return (
+    <div className="space-y-2 rounded-block border border-unknown-border bg-unknown-bg p-4 text-sm">
+      <label className="block space-y-2">
+        <span className="block font-semibold [overflow-wrap:anywhere]">{label}</span>
+        <input type="text" value={value} maxLength={200} onChange={(e) => setValue(e.target.value)} className="w-full rounded-block border border-unknown-border bg-surface px-3 py-2" />
+      </label>
+      {state === "saved" && <p className="text-muted">{t("validation.street.answered")}</p>}
+      {state === "failed" && <p role="alert" className="text-minus">{t("validation.street.answer_failed")}</p>}
+      <button type="button" disabled={busy || value.trim() === ""} onClick={save} className={button}>{t("validation.street.answer")}</button>
+    </div>
+  );
+}
+
 /** Final validation: review problems, filled fields, attached PDFs, screenshot, and gates. */
 export default function FinalValidationScreen({
   row, onBack, onDone, onReopen,
@@ -238,6 +263,16 @@ export default function FinalValidationScreen({
               </p>
             )}
           </section>
+          )}
+
+          {review.fields.some((f) => f.asked) && (
+            <section aria-labelledby="validation-street" className="space-y-3">
+              <h3 id="validation-street" className="text-lg font-semibold">{t("validation.street.title")}</h3>
+              <p className="text-sm text-muted">{t("validation.street.asked_hint")}</p>
+              {review.fields.filter((f) => f.asked).map((f) => (
+                <StreetQuestion key={f.field} id={id} label={f.label} onSaved={() => api.formReview(id).then(setReview, () => {})} />
+              ))}
+            </section>
           )}
 
           {/* The form_filler's picks on the choice fields (fill_choices): none kept before it made them. */}

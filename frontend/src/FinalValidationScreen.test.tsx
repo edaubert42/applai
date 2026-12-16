@@ -414,6 +414,40 @@ describe("FinalValidationScreen", () => {
     expect(screen.queryByText(fr["validation.choices.answered"])).toBeNull();
   });
 
+  it.each(["fr", "en"] as const)("asks a required street no source fills and saves the answer, in %s", async (language) => {
+    const street = aReviewedField({ field: 1, label: "Street Name and Type", type: "text", value: null, asked: true });
+    const { calls, words } = await openValidation({
+      "POST /api/applications/1/street": new Response(null, { status: 204 }),
+    }, language, aFormReview({ fields: [aReviewedField(), street] }));
+
+    const input = screen.getByLabelText("Street Name and Type");
+    const save = screen.getByRole("button", { name: words["validation.street.answer"] });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "12 rue de l’Exemple" } });
+    fireEvent.click(save);
+
+    await screen.findByText(words["validation.street.answered"]);
+    expect(calls).toContainEqual({ method: "POST", path: "/api/applications/1/street", body: { value: "12 rue de l’Exemple" } });
+  });
+
+  it("says so when the street is refused, and keeps the question", async () => {
+    const street = aReviewedField({ field: 1, label: "Street Name and Type", type: "text", value: null, asked: true });
+    const refused = new Response(JSON.stringify({ detail: "No street is asked." }), { status: 409 });
+    await openValidation({ "POST /api/applications/1/street": refused }, "fr", aFormReview({ fields: [aReviewedField(), street] }));
+    fireEvent.change(screen.getByLabelText("Street Name and Type"), { target: { value: "12 rue de l’Exemple" } });
+    fireEvent.click(screen.getByRole("button", { name: fr["validation.street.answer"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["validation.street.answer_failed"]);
+    expect(screen.queryByText(fr["validation.street.answered"])).toBeNull();
+    expect(screen.getByLabelText("Street Name and Type")).toBeTruthy();
+  });
+
+  it("shows no street question when no field is asked", async () => {
+    await openValidation({}, "fr", aFormReview());
+
+    expect(screen.queryByText(fr["validation.street.title"])).toBeNull();
+  });
+
   it("shows no list of choices for an application filled before the form_filler picked them", async () => {
     await openValidation({}, "fr", aFormReview({ choices: null }));
 

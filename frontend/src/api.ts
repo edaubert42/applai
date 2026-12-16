@@ -306,6 +306,8 @@ export interface ReviewedField {
   value: string | string[] | null; file: string[]; unfilled: string | null; slots: FileSlot[];
   /** What Drafting answered in this field: an open question, or the cover letter. */
   drafted: "question" | "letter" | null;
+  /** A required street no source fills: the candidate answers it (POST /street). */
+  asked: boolean;
 }
 
 /** The form_filler's pick on a choice field, what it rests on (a fact's id, offer.contract_type,
@@ -598,6 +600,8 @@ export const api = {
   /** The candidate's answer to a required choice left blank: kept as a base answer (422 off its options). */
   answerChoice: (id: number, field: number, options: string[]) =>
     requestEmpty("POST", `/api/applications/${id}/choices/${field}`, { options }),
+  /** The candidate's answer to a required street field no source fills: kept as a base answer (422 blank or too long, 409 none asked). */
+  answerStreet: (id: number, value: string) => requestEmpty("POST", `/api/applications/${id}/street`, { value }),
   /** Back to drafted from reviewed or form_checked: the answers are corrected again (409 from any other state). */
   reopenAnswers: (id: number) => requestEmpty("POST", `/api/applications/${id}/reopen-answers`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),
