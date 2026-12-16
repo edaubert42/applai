@@ -52,7 +52,6 @@ CV_TAILORING_MODEL = "claude-opus-5-5"  # pinned, like Drafting
 CV_TAILORING_EFFORT: Effort = "high"
 REFUSED = "refused"  # the outcome of a run code refused a part of, followed by the reasons
 TWO_LINES = "the title line would take two lines"  # a refused headline's reason
-OVER_ONE_PAGE_REFUSAL = "the CV would be over one page"  # a refused intro's reason
 # Codes the page words (frontend/src/locales, "message.<code>"), with a detail after ":".
 UNTAILORED = "cv_untailored"
 OVER_ONE_PAGE = "cv_over_one_page"
@@ -378,15 +377,22 @@ def _ask(
     if photo in ("with", "without"):  # chosen in the extension: it wins over the profile's rule
         tailored.photo, tailored.photo_reason = photo, PHOTO_CHOSEN
     if tailored.headline:  # the title line, its contract's suffix after it, must hold one line
-        rendered, _ = _tried(data_dir, chosen, tailored)
+        try:
+            rendered, _ = _render(data_dir, chosen, tailored)
+        except Exception:  # the run is already recorded ok: say the headline could not be checked
+            rendered = None
         if rendered is None or rendered.checks.title_lines > 1:
             tailored.headline = None
             problem = "its lines could not be counted" if rendered is None else TWO_LINES
             refusals.append(f"headline: {problem}")
     adapted = [change for change in tailored.changes if change.op == "intro"]
     if adapted:  # with the kept changes pending, the CV must still hold one page
-        rendered, failed = _tried(data_dir, chosen, tailored)
-        problem = "its page count could not be checked" if failed else OVER_ONE_PAGE_REFUSAL
+        try:
+            rendered, _ = _render(data_dir, chosen, tailored)
+        except Exception:  # the run is already recorded ok: say the intro could not be checked
+            rendered, problem = None, "its page count could not be checked"
+        else:
+            problem = "the CV would be over one page"
         if rendered is None or rendered.checks.pages > 1:
             tailored.changes.remove(adapted[0])
             refusals.append(f"intro: {problem}")
@@ -449,15 +455,6 @@ def _render(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[Rendere
                          changes), warning  # fmt: skip
     except CvError:
         return None, warning
-
-
-def _tried(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[RenderedCv | None, bool]:
-    """The tailored CV (None if its changes no longer apply), and whether the render failed: the
-    run is already recorded ok, so a failure is a refusal saying what could not be checked."""
-    try:
-        return _render(data_dir, chosen, tailored)[0], False
-    except Exception:
-        return None, True
 
 
 def title_line_problem(

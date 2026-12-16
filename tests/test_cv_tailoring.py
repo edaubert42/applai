@@ -518,8 +518,10 @@ def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
     application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
 
     assert _changes(engine) == []
+    assert _application(engine, application_id).cv_headline is None
     outcome = _run(engine).outcome
     assert outcome.startswith("refused: ") and "page count could not be checked" in outcome
+    assert "headline: its lines could not be counted" in outcome
 
     monkeypatch.undo()
     runner = AgentRunner(FakeBackend([_tailored(intro=INTRO, intro_facts=("F3",))] * 2))
@@ -528,6 +530,7 @@ def test_a_render_that_fails_at_tailoring_refuses_the_intro_and_says_so(
         with Session(engine) as session, session.begin():
             store(session, session.get_one(Application, application_id), tailored)
     assert [c.op for c in _changes(engine)] == ["intro"]
+    assert _application(engine, application_id).cv_headline == "Analytics engineer"
 
 
 def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine, data_dir: Path):
