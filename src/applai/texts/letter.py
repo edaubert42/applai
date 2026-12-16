@@ -1,7 +1,8 @@
 """The cover letter as a one-page A4 PDF, laid out as a letter with the CV's font and colour.
 
 templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it: the candidate's name and
-contact details, place and date in the offer's language, the company as recipient, the subject
+contact details, place and date in the offer's language, the company as recipient, with the
+offer's street address under its name when the page gave one, the subject
 with the offer's title without its gender marker and its reference if it gives one, then the
 checked letter as it is (greeting, paragraphs, sign-off, name).
 """
@@ -47,10 +48,10 @@ def letter_subject(title: str, lang: Lang, description: str | None = None) -> st
 
 def render_letter(
     identity: Identity, company: str, title: str, description: str | None, text: str, lang: Lang,
-    day: date,
+    day: date, address: str | None = None,
 ) -> RenderedCv:  # fmt: skip
     """The PDF of the letter text (paragraphs split by a blank line) written on day, for the
-    offer titled title, whose description may give a reference."""
+    offer titled title, whose description may give a reference, at address when it has one."""
     first = "1er" if lang == "fr" and day.day == 1 else str(day.day)
     date_text = f"{first} {_MONTHS[lang][day.month - 1]} {day.year}"
     paragraphs = [block for block in text.strip().split("\n\n") if block.strip()]
@@ -64,6 +65,7 @@ def render_letter(
         city=identity.city,
         place_date=f"{identity.city}, {'le ' if lang == 'fr' else ''}{date_text}",
         company=company,
+        address=address,
         subject=letter_subject(title, lang, description),
         paragraphs=paragraphs,
     )

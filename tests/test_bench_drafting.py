@@ -93,7 +93,7 @@ class Scripted:
 
             output = {"answers": {str(q["field"]): one(q) for q in sent["questions"]}}
             letter = [one(None)] * self.paragraphs
-            output |= {"cover_letter": letter} if "cover_letter" in sent else {}
+            output |= {"cover_letter": letter, "formal": False} if "cover_letter" in sent else {}
             return AgentResult(output=output, usage=Usage(model=DRAFTING_MODEL, cost_usd=0.1))
         verdicts = [self.verdict(LABELS[s["text"]]) for s in sent["sentences"]]
         output = {"verdicts": [{"supported": v, "reason": None} for v in verdicts]}

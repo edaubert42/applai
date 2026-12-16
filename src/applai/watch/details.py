@@ -96,6 +96,7 @@ class Details:
     title: str | None = None  # the posting's, else og:title, else the page's <title>
     company: str | None = None
     location: str | None = None
+    address: str | None = None  # the street, postal code and city of a place that gives a street
     contract: str | None = None
     salary: str | None = None
     work_mode: str | None = None  # only remote: schema.org has no hybrid
@@ -216,7 +217,8 @@ def describe_offer(
     offer.description = details.description
     if details.title and offer.title in ("", offer.url):
         offer.title = details.title
-    for name in ("company", "location", "contract", "salary", "work_mode", "years_required"):
+    for name in ("company", "location", "address", "contract", "salary", "work_mode",
+                 "years_required"):  # fmt: skip
         # is not None: 0 years is a value; in (None, ""): an alert may give an empty company.
         if getattr(details, name) is not None and getattr(offer, name) in (None, ""):
             setattr(offer, name, getattr(details, name))
@@ -273,6 +275,7 @@ def read_page(html: str) -> Details:
         title=_string(posting.get("title")) or title,
         company=_string(_at(organization, "name")) or _string(organization),
         location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
+        address=next(filter(None, map(_address, _list(posting.get("jobLocation")))), None),
         contract=", ".join(_strings(posting.get("employmentType"))) or None,
         salary=_salary(posting.get("baseSalary")) or _salary(posting.get("estimatedSalary")),
         work_mode=REMOTE if "TELECOMMUTE" in map(str.upper, _strings(location_type)) else None,
@@ -545,6 +548,15 @@ def _place(place: Any) -> str | None:
         parts = [_at(address, "addressLocality"), _at(address, "postalCode")]
         return " ".join(_strings(parts)) or None
     return _string(address or place)
+
+
+def _address(place: Any) -> str | None:
+    """A place's street, postal code and city, when its address gives a street; else None."""
+    address = _at(place, "address")
+    if not (street := _string(_at(address, "streetAddress"))):
+        return None
+    city = " ".join(_strings([_at(address, "postalCode"), _at(address, "addressLocality")]))
+    return ", ".join(filter(None, [street, city]))
 
 
 def _salary(salary: Any) -> str | None:

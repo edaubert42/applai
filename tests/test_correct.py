@@ -538,7 +538,9 @@ LETTER_FIELDS: list[dict[str, Any]] = [
 
 def _letter_result(paragraphs: list[list[dict[str, Any]]]) -> AgentResult:
     usage = Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600)
-    return AgentResult(output={"answers": {}, "cover_letter": paragraphs}, usage=usage)
+    return AgentResult(
+        output={"answers": {}, "formal": False, "cover_letter": paragraphs}, usage=usage
+    )
 
 
 def _drafted_with_letter(engine: Engine) -> tuple[int, int, int]:
@@ -557,6 +559,7 @@ def _drafted_with_letter(engine: Engine) -> tuple[int, int, int]:
     initial = AgentResult(
         output={
             "answers": {"0": [{"text": SIX_YEARS, "facts": ["F1"]}]},
+            "formal": False,
             "cover_letter": padded(
                 [
                     [{"text": SIX_YEARS, "facts": ["F1"]}],

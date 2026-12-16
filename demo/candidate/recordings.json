@@ -138,6 +138,7 @@
           "missing": "Les faits ne disent pas ce que la candidate attend de son prochain poste."
         }
       },
+      "formal": false,
       "cover_letter": [
         [
           {
@@ -220,6 +221,7 @@
   "drafting:4236b8ce5843d28436378e352f01fa89bbfad69cff041f05677624b2d00767ef": {
     "output": {
       "answers": {},
+      "formal": false,
       "cover_letter": [
         [
           {
@@ -387,6 +389,7 @@
           }
         ]
       },
+      "formal": false,
       "cover_letter": [
         [
           {
@@ -499,6 +502,7 @@
   "drafting:fccef4314f6f32d765a17a988e8aff9d36abbb5308e104a9f1842e927b85a4e8": {
     "output": {
       "answers": {},
+      "formal": false,
       "cover_letter": [
         [
           {
