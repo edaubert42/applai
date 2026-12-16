@@ -7,8 +7,7 @@ conflict fixer run on `agent/*` branches only; the reviewer on every branch (#83
             no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
             (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
-            with no commit or agent comment since, only `Fix CI:` repairs and merges of main
-            excepted (the reviewer skips them, ADR 0017): dispatches agent-fixer.yml, PR number.
+            with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
   conflict  GitHub marks the PR `CONFLICTING` with main: no CI and no reviewer can run on it, so
             the sweep dispatches agent-fixer.yml with `conflict=<n>` at once, before any other
             restart, then 1 hour after its last one (#836).
@@ -122,15 +121,10 @@ def _unreviewed(
     latest = verdicts[-1]
     if _time(latest) > pushed:
         return False
-    return _scope(run, runs, latest, head) != "skip"
-
-
-def _scope(run: Run, runs: list[Item], verdict: Item, head: str) -> str:
-    """What the reviewer reads of the head after `verdict` (tools/review_scope.py)."""
-    before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= _time(verdict)]
+    before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= _time(latest)]
     reviewed = str(max(before, key=lambda r: int(r["id"]))["head_sha"]) if before else ""
     _gh(run, "git", "fetch", "--no-tags", "--quiet", "origin", head)
-    return scope(reviewed, head, _body(verdict).startswith(CHANGES))
+    return scope(reviewed, head, _body(latest).startswith(CHANGES)) != "skip"
 
 
 def _gh(run: Run, *args: str) -> str:
@@ -139,12 +133,8 @@ def _gh(run: Run, *args: str) -> str:
     return done.stdout
 
 
-def unanswered_changes(
-    thread: list[Item], committed: datetime, repairs_only: bool = False
-) -> Item | None:
-    """The latest `Verdict: changes needed` (under 3 total) with no commit or reply since.
-
-    With `repairs_only`, the commits since are only CI repairs and merges of main: no answer."""
+def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
+    """The latest `Verdict: changes needed` (under 3 total) with no commit or reply since."""
     verdicts = [c for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
     if not verdicts or not _body(verdicts[-1]).startswith(CHANGES):
         return None
@@ -152,7 +142,7 @@ def unanswered_changes(
         return None  # third failed review hands over to the owner
     latest = verdicts[-1]
     at = _time(latest)
-    if committed > at and not repairs_only:
+    if committed > at:
         return None  # a commit was pushed after the verdict
     replied = any(_login(c) == AGENT and _time(c) > at for c in thread)
     return None if replied else latest
@@ -179,13 +169,7 @@ def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str
     committed = datetime.fromisoformat(
         _gh(run, "gh", "api", "--jq", ".commit.committer.date", path).strip()
     )
-    changes = None
-    if fixer:
-        changes = unanswered_changes(thread, committed)
-        if not changes:  # a head with only CI repairs since the verdict still waits for its fix
-            late = unanswered_changes(thread, committed, repairs_only=True)
-            if late and _scope(run, runs, late, head) == "skip":
-                changes = late
+    changes = unanswered_changes(thread, committed) if fixer else None
     if changes and _due(thread, "fixer", _time(changes), now):
         return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"pr={pr['number']}"]
     pushed = max(committed, _time(pr, "createdAt"))

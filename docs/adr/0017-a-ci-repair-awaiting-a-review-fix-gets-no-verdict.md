@@ -14,4 +14,4 @@ ADR 0015 gives every new head a verdict, `Fix CI:` commits and merges of `main` 
 ## Consequences
 
 - The reviewer's delta must read both parents of a merge, `main`'s own commits left out (`git log --no-merges ^origin/main`, not `--first-parent`), so a review fix merged with CI repairs in either order is read. Agents may not edit workflows: the owner changes `agent-reviewer.yml`.
-- If the review fixer stops on an error after a CI repair was pushed, the sweep restarts it: such a head is no answer to the `changes needed`.
+- If the review fixer stops on an error after a CI repair was pushed, the sweep's fixer restart still waits for no commit since the verdict, as does `agent-fixer.yml`'s own gate on a dispatch; the owner starts it.
