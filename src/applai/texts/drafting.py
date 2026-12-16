@@ -313,6 +313,13 @@ def shared_file(fields: list[dict[str, Any]]) -> int | None:
     return None if _LETTER.search(fold(fields[files[0]]["label"])) else files[0]
 
 
+def asks_both(field: dict[str, Any]) -> bool:
+    """Whether a file field asks for the CV and the cover letter together (« CV et lettre de
+    motivation »): it holds both, the CV first (applai.form.filling)."""
+    label = fold(field["label"])
+    return field["type"] == "file" and bool(CV_LABEL.search(label) and _LETTER.search(label))
+
+
 def is_message(field: dict[str, Any]) -> bool:
     """Whether a field asks for a message to the company: a textarea labeled message."""
     return field["type"] == "textarea" and bool(_MESSAGE.search(fold(field["label"])))

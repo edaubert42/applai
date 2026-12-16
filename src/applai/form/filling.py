@@ -3,7 +3,8 @@
 Once the candidate closes the answers gate, plan_fill() maps the form's fields to actions,
 in the background (applai.app). Code maps what it knows: identity fields from the profile,
 each checked answer (accepted, or as the candidate edited it) to its field, the CV and the
-cover letter to file fields, both to a lone field taking several files, the CV first; a letter
+cover letter to file fields, both to a lone field taking several files, or asking for both, the
+CV first (the form_filler gives a field taking one file a PDF of both); a letter
 asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
 letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
@@ -41,6 +42,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from pypdf import PdfReader, PdfWriter
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -65,6 +67,7 @@ from applai.texts.drafting import (
     SOURCE_QUESTION,
     STREET,
     AnswerStatus,
+    asks_both,
     drafted_fields,
     shared_file,
 )
@@ -206,8 +209,9 @@ def by_code(
 
     for index, field in enumerate(fields):
         kind = field["type"]
-        if kind == "file" and cv and cvs and index == cvs[0]:
-            plan(index, "attach", CV)  # first: a field taking several files holds the letter next
+        both = asks_both(field) and (index in answers or index in cleared)
+        if kind == "file" and cv and ((cvs and index == cvs[0]) or both):
+            plan(index, "attach", CV)  # first: a field holding the letter too has it next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
         if index in dials:
@@ -676,6 +680,15 @@ def plan_in_background(
         return
     with suppress(Exception):  # recorded by plan_fill
         plan_fill(runner, database, data_dir, application_id, profile, clock)
+
+
+def combined_pdf(cv: Path, letter: Path, target: Path) -> None:
+    """Write the CV's pages then the letter's to target, one PDF."""
+    writer = PdfWriter()
+    for source in (cv, letter):
+        writer.append(PdfReader(source))
+    with target.open("wb") as written:
+        writer.write(written)
 
 
 def cv_name(identity: Identity, prefix: str = "CV") -> str:
