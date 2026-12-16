@@ -552,15 +552,15 @@ def write_cv(
 
 def _render_letter(
     data_dir: Path, application_id: int, profile: Profile,
-    offer: tuple[str, str, str | None, str | None, str | None], text: str, day: date,
+    offer: tuple[str, str, str | None, str | None, str | None, str], text: str, day: date,
     still_current: Callable[[], None],
 ) -> None:  # fmt: skip
     """Render the checked letter to the application's cover_letter.pdf, in the offer's language
     or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
     is kept."""
-    company, title, description, chosen, address = offer
+    company, title, description, chosen, address, url = offer
     lang = offer_language(title, description, ("fr", "en"), chosen)
-    rendered = render_letter(profile, company, title, description, text, lang, day, address)
+    rendered = render_letter(profile, company, title, description, text, lang, day, address, url)
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
@@ -593,7 +593,14 @@ def plan_fill(
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
         language = application.copilot_language  # chosen in the extension, if any
-        letter_offer = (offer.company, offer.title, offer.description, language, offer.address)
+        letter_offer = (
+            offer.company,
+            offer.title,
+            offer.description,
+            language,
+            offer.address,
+            offer.url,
+        )
         known = offer_known(offer, profile.targets)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
