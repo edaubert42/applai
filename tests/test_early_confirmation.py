@@ -10,11 +10,6 @@ import httpx2
 import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_acknowledgment_folder import (  # type: ignore[import-not-found]
-    FOLDER,
-    FOLDER_ID,
-    _with_folder,  # pyright: ignore[reportPrivateUsage]
-)
 from test_acknowledgment_mail import (  # type: ignore[import-not-found]
     _ack,  # pyright: ignore[reportPrivateUsage]
 )
@@ -23,10 +18,17 @@ from test_mail import engine as engine  # type: ignore[import-not-found]  # fixt
 from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
 from test_refusal_mail import (  # type: ignore[import-not-found]
     ACKNOWLEDGMENT,
+    REFUSAL,
+    _answer,  # pyright: ignore[reportPrivateUsage]
     _app,  # pyright: ignore[reportPrivateUsage]
     _mail,  # pyright: ignore[reportPrivateUsage]
     _mails_read,  # pyright: ignore[reportPrivateUsage]
     _read,  # pyright: ignore[reportPrivateUsage]
+)
+from test_updates_folder import (  # type: ignore[import-not-found]
+    FOLDER,
+    FOLDER_ID,
+    _with_folder,  # pyright: ignore[reportPrivateUsage]
 )
 
 from applai.agents import AgentError, FailureKind, FakeBackend
@@ -57,11 +59,15 @@ def _agent_read(engine: Engine) -> list[tuple[str, bool | None]]:
 
 
 def _unread_confirmation(
-    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, age: timedelta = timedelta(hours=1)
+    tmp_path: Path,
+    engine: Engine,
+    microsoft: FakeMicrosoft,
+    age: timedelta = timedelta(hours=1),
+    text: str = ACKNOWLEDGMENT,
 ) -> int:
-    """The watch reads a confirmation whose application is not marked sent yet, and has no agent
-    run for it; then the application is validated and marked sent."""
-    mail = _mail(ACKNOWLEDGMENT)
+    """The watch reads a confirmation (or the text given) whose application is not marked sent
+    yet, and has no agent run for it; then the application is validated and marked sent."""
+    mail = _mail(text)
     mail.received = NOW - age
     microsoft.mails.append(mail)
     backend = FakeBackend([])
@@ -87,6 +93,21 @@ def test_a_confirmation_read_before_the_send_is_read_by_the_agent_at_the_next_ru
     assert len(backend.specs) == 1
     assert _agent_read(engine) == [("reply-1", True)]
     assert _mails_read(engine) == [("reply-1", "reply")]
+
+
+def test_a_refusal_read_before_the_send_is_moved_to_the_folder_and_refuses_it_at_the_next_run(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
+):
+    _with_folder(tmp_path, microsoft)
+    app_id = _unread_confirmation(tmp_path, engine, microsoft, text=REFUSAL)
+    backend = FakeBackend([_answer("refusal", [app_id])])
+
+    assert _read(engine, tmp_path, microsoft, backend) == []
+
+    assert microsoft.moves == [("reply-1", FOLDER_ID)]
+    assert _app(engine, app_id).state == "refused"
+    assert _agent_read(engine) == [("reply-1", True)]
+    assert len(backend.specs) == 1
 
 
 @pytest.mark.parametrize(("age", "read"), [(timedelta(days=2), True), (timedelta(days=4), False)])

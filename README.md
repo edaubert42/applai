@@ -192,7 +192,7 @@ applAI runs locally, for one candidate.
 |---|---|
 | `applai serve` | runs applAI |
 | `applai demo` | runs the public demo; `applai demo record` records the agent runs it lacks |
-| `applai mail login`, `applai mail read` | signs in to the mailbox of job alerts once, then records the offers of unread alerts; applAI moves acknowledgments to `acknowledgment_folder` (`settings.yaml`) and nothing else |
+| `applai mail login`, `applai mail read` | signs in to the mailbox of job alerts once, then records the offers of unread alerts; applAI moves acknowledgments and sure refusals to `updates_folder` (`settings.yaml`) and nothing else |
 | `applai cv build` | renders the CV to a one-page PDF and checks it |
 | `applai check`, `applai sent` | reviews a CV, letter and answers made outside applAI against the offer, then keeps those it passed |
 | `python -m applai.bench triage` | runs a bench |

@@ -19,10 +19,11 @@ earlier one did (#833). It moves no state, a validated application's either: it 
 application, not a stage, and the watch never moves an application on the candidate's behalf. A
 doubtful one, or one naming several applications, records nothing.
 
-A sure acknowledgment of one application also goes to the candidate's Outlook folder of job
-updates, acknowledgment_folder in settings.yaml, before the mail is recorded read (#880). applAI
-moves acknowledgments and nothing else: every other mail stays where it is, and without the setting
-nothing moves. Moving a mail again where it already is does no harm.
+A sure acknowledgment of one application, and a sure refusal of one sent application, also go to
+the candidate's Outlook folder of job updates, updates_folder in settings.yaml, before the mail is
+recorded read (#880, #967). applAI moves acknowledgments and sure refusals and nothing else: every
+other mail stays where it is, and without the setting nothing moves. Moving a mail again where it
+already is does no harm.
 
 A reply read while no sent application named its company is recorded with agent_read false. When an
 application moves to sent, the replies read so, received at most 3 days before the move, are
@@ -53,7 +54,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, MailRead, Offer, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
-from applai.settings import acknowledgment_folder
+from applai.settings import updates_folder
 from applai.text import names_company
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 
@@ -123,7 +124,7 @@ def read_replies(
             MailRead.user_id == user_id, MailRead.received_at >= since
         )))  # fmt: skip
     sent = _sent_applications(engine, user_id)
-    folder, folder_id = acknowledgment_folder(data_dir), None
+    folder, folder_id = updates_folder(data_dir), None
 
     def read_one(reply: Reply, named: list[_Sent]) -> tuple[_Answer | None, list[str]]:
         """What the agent says of the reply and has been done for it, or the error that stops."""
@@ -132,7 +133,7 @@ def read_replies(
             answer = _ask(runner, engine, reply, named) if named else None
         except AgentError as error:
             return None, [f"{reply.sender}: {error}"]
-        if folder and answer is not None and answer.kind == "acknowledgment" and _sure(answer):
+        if folder and answer is not None and _moves(answer, named):
             folder_id = folder_id or mailbox.folder_id(folder)
             if folder_id is None:
                 return None, [f"{reply.sender}: Outlook has no folder « {folder} »"]
@@ -274,6 +275,18 @@ def _schema(ids: list[int]) -> dict[str, Any]:
             "quote": {"type": "string", "maxLength": 500},
         },
     }
+
+
+def _moves(answer: _Answer, named: list[_Sent]) -> bool:
+    """Whether the mail goes to the folder of job updates: a sure acknowledgment, or a sure
+    refusal of an application that is sent."""
+    if not _sure(answer):
+        return False
+    if answer.kind == "acknowledgment":
+        return True
+    return answer.kind == "refusal" and any(
+        s.id == answer.applications[0] and s.state == ApplicationState.SENT for s in named
+    )
 
 
 def _sure(answer: _Answer) -> bool:

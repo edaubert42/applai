@@ -83,12 +83,15 @@ def extension_id(data_dir: Path | str | None = None) -> str | None:
     return value
 
 
-def acknowledgment_folder(data_dir: Path | str | None = None) -> str | None:
-    """The display name of the top-level Outlook folder a mail confirming an application goes
-    to; None, the default, leaves every mail where it is."""
-    value = _read(data_dir).get("acknowledgment_folder")
+def updates_folder(data_dir: Path | str | None = None) -> str | None:
+    """The display name of the top-level Outlook folder a mail confirming an application, or a
+    sure refusal of one, goes to; None, the default, leaves every mail where it is."""
+    settings = _read(data_dir)
+    if "acknowledgment_folder" in settings:  # never stop moving without a word
+        raise SettingsError(f"{SETTINGS_FILE}: acknowledgment_folder is now called updates_folder")
+    value = settings.get("updates_folder")
     if value is not None and not (type(value) is str and value.strip()):
-        raise SettingsError(f"{SETTINGS_FILE}: acknowledgment_folder must be a folder name")
+        raise SettingsError(f"{SETTINGS_FILE}: updates_folder must be a folder name")
     return value
 
 
