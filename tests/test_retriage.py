@@ -145,6 +145,25 @@ def test_a_triaged_or_later_offer_gets_the_new_text_and_a_new_card_and_keeps_its
     assert NEW_TEXT in setup.backend.specs[0].input
 
 
+def test_a_to_do_old_workflow_offer_is_triaged_again_but_a_sent_one_is_not(setup: Setup):
+    (setup.root / "notion.yaml").write_text(
+        'database_id: "11111111111111111111111111111111"\n'
+        "properties: {url: Lien, title: Poste, company: Entreprise, status: Statut}\n"
+        "sent_status: Postulé\n",
+        encoding="utf-8",
+    )
+    to_do = setup.offer(_url("1"), origin="old_workflow", notion_status="À faire")
+    sent = setup.offer(_url("2"), origin="old_workflow", notion_status="Postulé")
+    setup.pages |= {_url("1"): 200, _url("2"): 200}
+    setup.answer(77)
+
+    setup.retriage()
+
+    assert setup.stored(to_do)[1].score == 77
+    assert setup.stored(sent)[1].score == 40
+    assert setup.fetched == [_url("1")]
+
+
 def test_a_page_saying_the_offer_is_closed_sets_it_aside_instead_of_triaging_it_again(
     setup: Setup, capsys: pytest.CaptureFixture[str]
 ):
