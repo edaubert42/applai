@@ -372,9 +372,8 @@ class SendCorrection(Base):
 
 
 class ChoiceAnswer(Base):
-    """The candidate's answer, in Review, to a required choice the form_filler left blank
-    (applai.form.choice_answers): a base answer it gets for a field asking the same question,
-    the same folded label (applai.text.fold), with the profile's."""
+    """The candidate's answer in Review to a blank required choice (applai.form.choice_answers),
+    a base answer for a field with the same folded label."""
 
     __tablename__ = "choice_answers"
     __table_args__ = (UniqueConstraint("user_id", "folded"),)

@@ -1,8 +1,6 @@
 """A required choice the form_filler left blank (fill_choices) is asked in Review with its own
-options, while the form may be filled again. The answer, written in fill_choices in the same
-transaction, fills it on « Remplir à nouveau » (applai.form.form_filler) and is kept as a base
-answer the form_filler gets, and cites (ADR 0008), for a field with the same folded label.
-profile.yaml stays read only; answering the same question again replaces the answer kept."""
+options. The answer, written in fill_choices, fills it on « Remplir à nouveau » and is kept as a
+base answer, cited (ADR 0008), for a field with the same folded label. A new answer replaces."""
 
 from typing import Any
 
@@ -24,8 +22,7 @@ class AnswerRequest(BaseModel):
 
 
 class Refused(Exception):
-    """An answer refused, with its HTTP status: 404 no such application, 409 a field not asked,
-    422 an answer off the field's own options (one unless a checkbox)."""
+    """A refused answer, with its status: 404 no application, 409 not asked, 422 bad options."""
 
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
@@ -33,8 +30,7 @@ class Refused(Exception):
 
 
 def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
-    """The options of the field a fill_choices entry is asked on, in Review: a required choice
-    left blank or answered by the candidate, while the form may be filled again; else None."""
+    """The options of the field a fill_choices entry is asked on in Review, else None."""
     from applai.form.browser import FILL_AGAIN_STATES  # imported here: it imports Review
 
     index: int = choice["field"]
@@ -48,9 +44,8 @@ def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
 def answer(
     session: Session, user_id: int, application_id: int, field: int, options: list[str]
 ) -> None:
-    """Write the candidate's answer to an asked field in this application's fill_choices and as
-    a base answer, under the write lock: a fill stored meanwhile is merged, not lost. Raises
-    Refused, and writes nothing then."""
+    """Write the answer to an asked field in fill_choices and as a base answer, under the write
+    lock: a fill stored meanwhile is merged, not lost. Raises Refused, writing nothing."""
     hold_write_lock(session)
     app = session.get(Application, application_id)
     if app is None or app.user_id != user_id:
@@ -80,7 +75,7 @@ def answer(
 
 
 def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
-    """The candidate's answers kept for these fields' questions, by their label as answered."""
+    """The answers kept for these labels, by the label as answered."""
     folded = {fold(label) for label in labels}
     kept = session.scalars(
         select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
