@@ -395,12 +395,16 @@ def _listed_sections(
         block = fields[section.start : section.start + section.size]
         labels = [_workday_label(field) for field in block]
         if any(_SCHOOL.search(label) for label in labels):
+            if not rows.education:  # none in workday.yaml: the CV plan keeps the section
+                continue
             listed[section] = [_block_plan(block, [
                 (_SCHOOL, s.school), (_DEGREE, s.degree), (_STUDY, s.field_of_study),
                 (_FROM, None if s.start is None else str(s.start)),
                 (_TO, None if s.end is None else str(s.end)),
             ]) for s in rows.education]  # fmt: skip
         elif any(_LANGUAGE.search(label) for label in labels):
+            if not rows.languages:
+                continue
             listed[section] = [_block_plan(block, [
                 (_FLUENT, language.fluent or None), (_LANGUAGE, language.language),
                 (_OVERALL, language.overall),
