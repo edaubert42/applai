@@ -255,7 +255,8 @@ def _fill(
                     _drafted(f, overridden) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
                 application.unread_fields = unread
-                mine = {c["field"]: c for c in application.fill_choices or []
+                mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
+                        for c in application.fill_choices or []  # pending: not sent
                         if c["rests_on"] == CANDIDATE}  # fmt: skip
                 chosen = [(i, result.output["choices"][str(i)]) for i in choices if i not in mine]
                 application.fill_choices = sorted([*mine.values(), *(  # each with its text as sent

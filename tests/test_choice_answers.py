@@ -188,3 +188,53 @@ def test_an_answer_given_while_the_form_is_filled_again_is_kept(tmp_path: Path, 
     assert [c["options"] for c in _get(engine, application_id).fill_choices or []] == [
         None, REFUSE]  # the run's blank pick does not erase the answer  # fmt: skip
     assert _answers(engine) == [(CONSENT["label"], REFUSE)]
+
+
+def test_an_answer_given_during_a_fill_blocks_until_a_fill_puts_it_on_the_page(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _asking(engine)
+    opening = opens_its_tab(engine)
+
+    def during(settings: Path) -> None:  # answered while the agent fills: the page never got it
+        opening(settings)
+        if len(backend.hooks) == 2:
+            with _client(tmp_path, Chrome()) as other:
+                _answer(other, application_id, 3, REFUSE)
+
+    # The page shows a default for the consent, which no fact settles.
+    backend = Chrome(_page(PICKS, "J'accepte"), REVIEWED, _page(PICKS, "J'accepte"), REVIEWED,
+                     during=during)  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        client.post(f"/api/applications/{application_id}/fill-again")
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        refused = _authorize(client, application_id)
+
+    assert [p["field"] for p in review["problems"]] == [CONSENT["label"]]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
+
+
+def test_answering_again_once_authorized_ends_the_send_authorization(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _asking(engine)
+    backend = Chrome(_page(PICKS), REVIEWED, _page({"2": BLANK}, REFUSE[0]), REVIEWED,
+                     during=opens_its_tab(engine))  # fmt: skip
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        _answer(client, application_id, 3, REFUSE)
+        client.post(f"/api/applications/{application_id}/fill-again")
+        _fills(client)
+        authorized = _authorize(client, application_id).status_code
+        changed = _answer(client, application_id, 3, ["J'accepte"])  # the page shows REFUSE
+        review = client.get(f"/api/applications/{application_id}/review").json()
+
+    assert (authorized, changed) == (204, 204)
+    assert _get(engine, application_id).send_authorized_at is None
+    assert review["send_authorized"] is False

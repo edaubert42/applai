@@ -66,7 +66,8 @@ def answer(
         raise Refused(422, f"The answer is not one of field {field}'s options.")
     label = asked_on["label"]
     entry = {"field": field, "label": label, "options": options, "rests_on": CANDIDATE,
-             "text": None}  # fmt: skip
+             "text": None, "pending": True}  # fmt: skip
+    app.send_authorized_at = None  # the page still shows the old value (ADR 0003)
     app.fill_choices = [entry if i == at else c for i, c in enumerate(choices)]
     folded = fold(label)
     kept = session.scalars(

@@ -202,7 +202,7 @@ def missing_required(
     """Deterministic code check: any empty required field is always blocking, and so is a
     required choice field the form_filler left blank (fill_choices), even when the page shows
     a value: a default no fact settles."""
-    blank = {choice["field"] for choice in choices or [] if choice["options"] is None}
+    blank = {c["field"] for c in choices or [] if c["options"] is None or c.get("pending")}
     return [
         ReviewProblem(severity="blocking", field=f.label, message=REQUIRED_EMPTY)
         for f in fields
