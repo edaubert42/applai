@@ -356,7 +356,7 @@ def letter_pdf(
     lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
     text = letter.edited_text or letter.text
     return render_letter(
-        profile.identity,
+        profile,
         offer.company,
         offer.title,
         offer.description,
