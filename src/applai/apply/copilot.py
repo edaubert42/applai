@@ -44,7 +44,16 @@ from applai.apply.by_hand import BY_HAND
 from applai.form.filling import CV, Slot, file_path, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.form.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
-from applai.models import Application, CvChange, DraftAnswer, Label, Offer, OfferOrigin, StateChange
+from applai.models import (
+    Application,
+    CvChange,
+    DraftAnswer,
+    Label,
+    Offer,
+    OfferOrigin,
+    OfferState,
+    StateChange,
+)
 from applai.offers.offer_reader import MAX_NAME
 from applai.offers.quota import QuotaFull, check_accept, check_company
 from applai.offers.review import Decision, DecisionRequest, decide
@@ -208,6 +217,8 @@ def start(
     if application is None:
         if offer is None:
             offer = _new_offer(session, user_id, click, data_dir, http)
+        elif offer.origin == OfferOrigin.OLD_WORKFLOW and offer.state == OfferState.NEW:
+            _describe(session, offer, click, data_dir, http)  # Notion gave no description
         check_accept(session, user_id, offer.id, data_dir, applied_statuses, now)
         decide(session, user_id, offer.id, DecisionRequest(decision=Decision.INTERESTED), min_score)
         application = session.scalars(
@@ -570,11 +581,19 @@ def _new_offer(
                   company=page.company, origin=OfferOrigin.MANUAL)  # fmt: skip
     session.add(offer)
     session.flush()
+    _describe(session, offer, click, data_dir, http)
+    return offer
+
+
+def _describe(
+    session: Session, offer: Offer, click: CopilotRequest, data_dir: Path, http: httpx2.Client
+) -> None:
+    """Describe the offer from the click's page; a page with no text, or Google's consent page,
+    is Refused (422): the caller rolls the offer back."""
     try:
         describe_offer(session, offer, data_dir, http, html=click.html)
-    except PageError:  # no text, or Google's consent page: the caller rolls the offer back
+    except PageError:
         raise Refused(422, UNREADABLE) from None
-    return offer
 
 
 def _dropped_on(session: Session, application: Application) -> str:

@@ -120,6 +120,7 @@ export default function FinalValidationScreen({
     if (id === "city") return t("validation.choices.city", { city: value });
     if (id === "targets") return t("validation.choices.targets");
     if (id === "base_answers") return t("validation.choices.base_answers");
+    if (id === "employers") return t("validation.choices.employers");
     if (id === "candidate") return t("validation.choices.candidate");
     return t("validation.choices.fact", { id: id ?? "", text: value });
   }

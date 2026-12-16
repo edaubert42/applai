@@ -337,6 +337,7 @@ describe("FinalValidationScreen", () => {
         { field: 7, label: "Région", options: ["Rhône"], rests_on: "city", text: "Lyon" },
         { field: 8, label: "Disponibilité", options: ["Immédiate"], rests_on: "base_answers", text: "{\"availability\": {}}" },
         { field: 9, label: "Statut", options: ["Salarié"], rests_on: "candidate", text: null }, // answered, then sent
+        { field: 10, label: "Déjà travaillé chez Acme ?", options: ["Non"], rests_on: "employers", text: "[\"Globex\"]" },
       ].map((choice) => ({ ...choice, asked: null })),
     });
     const { words } = await openValidation({}, language, review);
@@ -350,6 +351,7 @@ describe("FinalValidationScreen", () => {
       `RégionRhône${words["validation.choices.city"].replace("{city}", "Lyon")}`,
       `DisponibilitéImmédiate${words["validation.choices.base_answers"]}`, // its text, JSON, is not shown
       `StatutSalarié${words["validation.choices.candidate"]}`,
+      `Déjà travaillé chez Acme ?Non${words["validation.choices.employers"]}`,
     ]);
     const blank = within(made).getByRole("list", { name: words["validation.choices.blank"] });
     expect(within(blank).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Télétravail"]);

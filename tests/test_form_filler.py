@@ -20,6 +20,7 @@ from test_form_reader import (  # type: ignore[import-not-found]
     EXTENSION,
     EXTENSION_ID,
     FORM,
+    FORM_HOSTS,
     LINKEDIN,
     NAME,
     OFFER,
@@ -229,11 +230,11 @@ def test_an_application_read_by_the_extension_is_filled_by_the_agent(
     application = _get(engine, application_id)
     assert (application.state, application.filled_fields) == ("filled", FILLED)
     assert _runs(engine, application_id)[0] == "form_filler"
-    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
 
 
 OTHER_TAB = 7  # the tab another application's agent filled, locked
-_LOCK = {"tab_id": OTHER_TAB, "set": True}
+_LOCK = {"tab_id": OTHER_TAB, "set": True, **FORM_HOSTS}
 
 
 def _locked_elsewhere(engine: Engine) -> int:
@@ -272,7 +273,8 @@ def test_the_ask_for_the_locks_starts_the_agent_and_answers_as_before_it(
     assert _get(engine, application_id).filled_fields == FILLED
     assert _runs(engine, application_id)[0] == "form_filler"
     assert then == [{"application_id": other, **_LOCK},
-                    {"application_id": application_id, "tab_id": TAB, "set": True}]  # fmt: skip
+                    {"application_id": application_id, "tab_id": TAB, "set": True,
+                     **FORM_HOSTS}]  # fmt: skip
     assert gone == [404, 404]  # the extension's fill routes are removed
 
 
@@ -401,7 +403,7 @@ def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_valid
     assert (run.agent, run.model, run.duration_ms, run.cost_usd, run.outcome) == (
         "form_filler", "claude-sonnet-5-5", 95000, 0.61, "ok")  # fmt: skip
     assert [spec.name for spec in backend.specs] == ["form_filler", "review"]
-    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
     assert (validate, lifted, sends) == (204, [], [{"application_id": application_id, "url": FORM}])
 
 
@@ -855,6 +857,27 @@ def _choosing(engine: Engine, **offer: Any) -> int:
 
 def _chose(picks: dict[str, Any]) -> AgentResult:
     return _filled().model_copy(update={"output": {**_filled().output, "choices": picks}})
+
+
+def test_the_form_filler_gets_the_country_code_as_an_action_not_as_a_choice(
+    tmp_path: Path, engine: Engine
+):
+    dial = {**CONTRACT, "label": "Indicatif de pays", "options": ["Belgique (+32)", "France (+33)"]}
+    phone = {**NAME, "label": "Nº de téléphone", "type": "phone"}
+    application_id = _application(engine, state="answers_checked", read_in_chrome_at=_NOW,
+                                  form_fields=[dial, phone, CONTRACT])  # fmt: skip
+    backend = Chrome(_chose({"2": PICKS["2"]}))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    [spec] = backend.specs
+    sent = json.loads(spec.input)
+    assert sent["choices"] == [2]
+    assert [(a["field"], a["kind"], a["value"]) for a in sent["actions"]] == [
+        (0, "choose", ["France (+33)"]), (1, "fill", "6 00 00 00 00"),
+    ]  # fmt: skip
 
 
 @pytest.mark.parametrize(("offer", "known"), [

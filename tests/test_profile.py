@@ -150,6 +150,26 @@ def test_the_profile_dumps_its_base_answers_without_a_warning():
     }
 
 
+def test_the_address_is_optional_in_the_identity(tmp_path: Path):
+    without = load_profile(DEMO_DIR).identity
+    profile: dict[str, Any] = yaml.safe_load(profile_without_cv_sources())
+    profile["identity"] |= {
+        "street": "1 rue de l'Exemple",
+        "postal_code": "75000",
+        "country": "France",
+    }
+    _write(tmp_path, yaml.safe_dump(profile, allow_unicode=True))
+
+    identity = load_profile(tmp_path).identity
+
+    assert (without.street, without.postal_code, without.country) == (None, None, None)
+    assert (identity.street, identity.postal_code, identity.country) == (
+        "1 rue de l'Exemple", "75000", "France",
+    )  # fmt: skip
+    assert "street" not in without.for_model()
+    assert identity.for_model()["street"] == "1 rue de l'Exemple"
+
+
 def test_without_an_argument_the_profile_is_read_from_APPLAI_DATA_DIR(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -314,6 +334,14 @@ def test_a_profile_without_title_word_exceptions_loads_with_none(tmp_path: Path)
     _write(tmp_path, _edited(("triage", "max_years_required"), 3))
 
     assert dict(load_profile(tmp_path).triage.title_word_exceptions) == {}
+
+
+def test_a_profile_may_list_its_past_employers_and_one_without_loads_with_none(tmp_path: Path):
+    assert "employers" not in DEMO_TEXT
+    _write(tmp_path, _edited(("employers",), ["Exemple Conseil", "Exemple Banque"]))
+
+    assert load_profile(tmp_path).employers == ("Exemple Conseil", "Exemple Banque")
+    assert load_profile(DEMO_DIR).employers == ()
 
 
 def test_title_word_exceptions_are_read_for_an_excluded_word(tmp_path: Path):

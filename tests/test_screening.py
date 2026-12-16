@@ -258,6 +258,31 @@ def test_rescreen_waiting_follows_the_same_rule(engine: Engine, tmp_path: Path):
         assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:Data")
 
 
+def test_rescreen_waiting_sets_aside_a_to_do_old_workflow_offer_but_not_a_sent_one(
+    engine: Engine, tmp_path: Path
+):
+    shutil.copytree(DEMO_DIR, tmp_path, dirs_exist_ok=True)
+    (tmp_path / "notion.yaml").write_text(
+        'database_id: "11111111111111111111111111111111"\n'
+        "properties: {url: Lien, title: Poste, company: Entreprise, status: Statut}\n"
+        "sent_status: Postulé\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "profile.yaml"
+    text = path.read_text(encoding="utf-8")
+    old = "exclude_title_words: [Senior, Lead, Staff, Data Scientist, MLOps, Research]"
+    path.write_text(text.replace(old, "exclude_title_words: [Data, Senior]"), encoding="utf-8")
+    fields: dict[str, object] = {"title": "Data Engineer - Brightlake", "origin": "old_workflow"}
+    to_do = _store(engine, "triaged", notion_status="À faire", **fields)
+    sent = _store(engine, "triaged", notion_status="Postulé", **fields)
+
+    assert screening.rescreen_waiting(engine, tmp_path) == 1
+
+    with Session(engine) as session:
+        assert session.get_one(Offer, to_do).state == "screened_out"
+        assert session.get_one(Offer, sent).state == "triaged"
+
+
 @pytest.fixture
 def exceptions_profile(tmp_path: Path) -> Profile:
     """The demo profile excluding Senior and Marketing, with an exception for Marketing."""
@@ -324,6 +349,7 @@ def _rule_codes(source: str) -> set[str]:
     for function in tree.body:
         if isinstance(function, ast.FunctionDef) and function.name in {
             "_rule_against",
+            "_title_rule",
             "screen_triaged",
         }:
             for node in ast.walk(function):

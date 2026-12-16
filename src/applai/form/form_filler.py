@@ -14,7 +14,8 @@ final validation; the send path is unchanged. Its last browser call closes its t
 tab, so the run leaves no group behind; a close refused or failed changes nothing of its result.
 
 It picks the form's choice fields (applai.form.filling.choice_fields) from the offer it knows
-(applai.form.filling.offer_known) and the candidate's city, targets, base answers and facts: each
+(applai.form.filling.offer_known) and the candidate's city, targets, base answers and facts, and
+their employers, with whether the offer's company is one, as code compares names: each
 pick names what it rests on, or is blank, and is stored with the fill (fill_choices). Its
 schema lists each field's options and what it was sent: any other fails (fill_agent_unreadable).
 A required choice it left blank is asked in Review (applai.form.choice_answers): the candidate's
@@ -67,6 +68,7 @@ from applai.form.review_form import SCREENSHOT, review_in_background
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
+from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
@@ -97,8 +99,9 @@ options to pick, "attach" the path of a file to upload; cv, the path of the cand
 null; optionally tab_id, your tab when one is already open. With choices, the numbers of the
 choice fields whose options you pick yourself, and what a pick may rest on: offer (its
 contract_type when the candidate targets it; its source, the site where it was found, when
-known), the candidate's city, targets, base_answers and facts, each fact with its id. Your
-pick on a choice field is its action: "choose" the options you pick.
+known), the candidate's city, targets, base_answers and facts, each fact with its id; when
+the candidate lists them, employers: their names, the offer's company and worked_here, whether
+it is one of them. Your pick on a choice field is its action: "choose" the options you pick.
 
 1. Call tabs_context_mcp with createIfEmpty; without tab_id call tabs_create_mcp once, else never
    call tabs_create_mcp (tab_id is already yours). Give
@@ -140,12 +143,15 @@ none. Invent no field.
 choices, only when you received choices: under each choice field's number, options, the
 options you pick, copied exactly from its options (at most one for a select or a radio), and
 rests_on, what the pick rests on: a fact's id, offer.contract_type, offer.source, city,
-targets or base_answers. Give both null when the candidate's data does not settle the choice:
-never guess, invent nothing.
+targets, base_answers or employers. Give both null when the candidate's data does not settle
+the choice: never guess, invent nothing.
 - A field asking which contract the candidate seeks: pick the option that names the offer's
   contract type, when the offer gives one.
 - A field asking where the candidate found the offer, or how they applied: pick the option
   that names the offer's source, null when no option names it.
+- A field asking whether the candidate worked at the offer's company before: pick the option
+  meaning yes (« Oui », "Yes") when employers' worked_here is true, no (« Non », "No") when it
+  is false, resting on employers; both null without employers.
 - A field asking the question a key of base_answers names, its value a list of options: the
   candidate's own answer to it. Pick the option that names each, resting on base_answers.
 
@@ -198,8 +204,8 @@ def _fill(
                                           application.fill_choices or []
                                           if c["rests_on"] == CANDIDATE}  # fmt: skip
         kept = base_answers(session, application.user_id,
-                            [fields[i]["label"] for i in choice_fields(fields)])  # fmt: skip
-    choices = [i for i in choice_fields(fields) if i not in answered]
+                            [fields[i]["label"] for i in choice_fields(fields, plan)])  # fmt: skip
+    choices = [i for i in choice_fields(fields, plan) if i not in answered]
     result, called = None, False
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
@@ -336,9 +342,15 @@ def _choosing(
         "base_answers": kept | {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
     }  # fmt: skip
+    if profile.employers and fold(offer.company):  # else nothing settles it: no « Non » unread
+        sent["employers"] = {"names": list(profile.employers), "company": offer.company,
+                             "worked_here": any(same_company(name, offer.company)
+                                                for name in profile.employers)}  # fmt: skip
     texts = {fact["id"]: fact["text"] for fact in sent["facts"]}
     texts |= {f"offer.{key}": value for key, value in sent["offer"].items()}
-    for key in ("city", "targets", "base_answers"):
+    for key in ("city", "targets", "base_answers", "employers"):
+        if key not in sent:
+            continue
         value = sent[key]
         texts[key] = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return sent, texts

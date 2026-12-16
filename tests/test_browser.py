@@ -93,12 +93,15 @@ def _seed(
     state: str = "new",
     scanned: bool = True,
     title: str = "Data engineer",
+    notion_status: str | None = None,
 ) -> list[int]:
-    """Offers at urls; scanned: today's 08:30 scan is done, so none runs at startup."""
+    """Offers at urls; scanned: today's 08:30 scan is done, so none runs at startup;
+    notion_status: the offers are the old workflow's rows."""
+    origin = "old_workflow" if notion_status else "applai"
     engine = open_database(data_dir)
     with Session(engine) as session:
-        offers = [Offer(user_id=1, url=url, title=title, company="Givre Énergie",
-                        state=state) for url in urls]  # fmt: skip
+        offers = [Offer(user_id=1, url=url, title=title, company="Givre Énergie", state=state,
+                        origin=origin, notion_status=notion_status) for url in urls]  # fmt: skip
         session.add_all(offers)
         if scanned:
             done = datetime(2026, 11, 20, 7, 31)  # 08:31 in Paris, as UTC
@@ -141,6 +144,65 @@ def test_a_scan_leaves_a_jobteaser_offer_new_unread_and_lists_it_for_the_extensi
     states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
     assert states == {jobteaser: "new", other: "triaged"}
     assert pages.json() == [{"offer_id": jobteaser, "url": JOBTEASER}]
+
+
+TO_DO = "A postuler ASAP"
+
+
+def test_a_to_do_old_workflow_offer_of_an_extension_site_is_listed_read_and_triaged(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, WTTJ, notion_status=TO_DO)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
+        after = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert listed == [{"offer_id": offer_id, "url": WTTJ}]
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.origin, offer.state) == ("old_workflow", "triaged")
+    assert "réseaux de chaleur" in (offer.description or "")
+    assert after == []
+
+
+@pytest.mark.parametrize("status", ["Candidature envoyée", "Refus"])
+def test_an_old_workflow_offer_sent_or_refused_in_notion_is_not_listed_for_the_extension(
+    data_dir: Path, app: FastAPI, status: str
+):
+    (offer_id,) = _seed(data_dir, WTTJ, notion_status=status)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert listed == []
+    assert _offers(data_dir)[offer_id].state == "new"
+
+
+def test_a_to_do_old_workflow_offer_whose_page_keeps_failing_stays_new_and_is_read_again(
+    data_dir: Path, app: FastAPI, now: list[datetime]
+):
+    (offer_id,) = _seed(data_dir, WTTJ, notion_status=TO_DO)
+    failure = f"/api/browser/pages/{offer_id}/failure"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        for hour in (0, 1):  # the alert would describe an applAI offer after the second
+            now[0] = NOON + timedelta(hours=hour)
+            assert client.post(failure, json={"status": 403}, headers=EXTENSION).status_code == 204
+            failed_at = now[0].astimezone(UTC).replace(tzinfo=None)
+            _scan(data_dir, failed_at + timedelta(seconds=1), failed_at + timedelta(minutes=2))
+        failed = _offers(data_dir)[offer_id]
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
+
+    assert (failed.state, failed.description) == ("new", None)
+    assert failed.detail_error == "the page answered HTTP 403"
+    assert listed == [{"offer_id": offer_id, "url": WTTJ}]
+    assert sent.status_code == 204
+    read = _offers(data_dir)[offer_id]
+    assert (read.state, read.detail_error) == ("triaged", None)
+    assert len(_offers(data_dir)) == 1
 
 
 # Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script: Chrome reads.
@@ -527,3 +589,64 @@ def test_a_page_for_an_offer_the_extension_is_not_to_read_is_refused(
     assert (sent.status_code, failed.status_code) == (409, 409)
     offer = _offers(data_dir)[offer_id]
     assert (offer.state, offer.closed_at) == (state, None)
+
+
+STAFF_URL = (
+    "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/details/"
+    "PMO-IA---Chief-of-Staff--H-F-_R0000001-2"
+)
+
+
+def _page_titled(title: str) -> str:
+    posting = json.dumps({**POSTING, "title": title})
+    return f'<script type="application/ld+json">{posting}</script>'
+
+
+def test_a_manual_offer_whose_url_holds_a_screened_word_is_listed_read_described_and_triaged(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title=STAFF_URL)  # the URL is the title until read
+    page = _page_titled("Ingénieur IA (H/F)")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": page}, headers=EXTENSION)
+
+    assert [item["offer_id"] for item in listed] == [offer_id]
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.title, offer.screened_rule) == (
+        "triaged",
+        "Ingénieur IA (H/F)",
+        None,
+    )
+
+
+def test_a_manual_offer_whose_page_title_holds_a_screened_word_is_set_aside_once_read(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title=STAFF_URL)
+    page = _page_titled("Staff engineer")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": page}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:Staff")
+    assert offer.description  # read, and kept for the candidate who rescues it
+
+
+def test_an_offer_whose_title_is_known_is_set_aside_before_its_page_is_read(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title="Chief of Staff")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert listed == []
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule, offer.description) == (
+        "screened_out", "title_word:Staff", None,
+    )  # fmt: skip

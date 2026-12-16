@@ -569,6 +569,14 @@ describe("the Applications dashboard", () => {
   });
 
   it.each([
+    ["fr", fr, /dans un autre onglet de ce Chrome/],
+    ["en", en, /in another tab of this Chrome/],
+  ] as const)("tells the candidate to sign in in another tab of the same Chrome, never in the locked one, in %s", (_, words, other) => {
+    const codes = ["form_sign_in_needed", "fill_sign_in_needed", "fill_again_sign_in_needed"] as const;
+    for (const code of codes) expect(words[`message.${code}`]).toMatch(other);
+  });
+
+  it.each([
     ["fr", fr],
     ["en", en],
   ] as const)("reports a form outside the extension's list with its host, open link, I applied, and URL paste, in %s", async (language, words) => {

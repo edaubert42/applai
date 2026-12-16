@@ -31,6 +31,7 @@ from applai.orchestrator import Actor, move
 
 FORM = "https://jobs.lever.co/brindille-logistique/4f2a-chef-de-quai/apply"
 OFFER = "https://brindille-logistique.example.org/offres/chef-de-quai"
+OFFER_HOSTS = {"allowed_hosts": ["brindille-logistique.example.org"]}  # listed, without form URL
 LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
 JOBTEASER = "https://www.jobteaser.com/fr/job-offers/5c1e-chef-de-quai"
 EMPLOYER_FORM = "https://carrieres.brindille-logistique.example.org/postuler/chef-de-quai"
@@ -387,7 +388,7 @@ def test_the_hook_tells_applai_the_tab_its_agent_opened(agent: Agent, applai: Ap
     agent.open_tab(locked=False)
 
     assert applai.locks() == [
-        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": False}
+        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": False, **OFFER_HOSTS}
     ]
 
 
@@ -482,7 +483,7 @@ def test_an_applai_that_cannot_be_reached_refuses_the_call_and_a_retry_tells_it_
     applai.lock("/set")
     assert allowed(agent.call("computer", CLICK))
     assert applai.locks() == [  # told once: a second post would have unset the lock
-        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": True}
+        {"application_id": applai.application_id, "tab_id": AGENT_TAB, "set": True, **OFFER_HOSTS}
     ]
 
 

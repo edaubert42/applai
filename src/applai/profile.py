@@ -62,7 +62,15 @@ class Identity(_Section):
     email: str
     phone: str
     city: str
+    street: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
     grammatical_gender: Literal["masculine", "feminine"] | None = None  # of the CV's title line
+
+    def for_model(self) -> dict[str, Any]:
+        """The identity a model reads: an address the profile lacks is left out, not null."""
+        absent = {k for k in ("street", "postal_code", "country") if getattr(self, k) is None}
+        return self.model_dump(exclude=absent)
 
 
 class BaseAnswer(_Section):
@@ -207,6 +215,9 @@ class Profile(_Section):
     # Instead of cv: Filling renders the CV of the offer's language and contract from these.
     cv_sources: CvSources | None = None
     cv_photo_rule: str | None = None  # when the CV has a photo, in the candidate's words
+    # The companies the candidate worked for, by name: a form asking whether they worked at the
+    # offer's company before is answered from them (applai.form.form_filler); none: left blank.
+    employers: tuple[str, ...] = ()
     base_letters: BaseLetters = BaseLetters()  # set by load_profile, never in profile.yaml
 
     @model_validator(mode="after")
