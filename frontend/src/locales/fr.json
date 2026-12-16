@@ -368,7 +368,7 @@
   "settings.cv.lang": "Langue du CV",
   "settings.cv.photo": "Avec photo",
   "settings.cv.download": "Télécharger",
-  "settings.cv.title_refused": "Ce titre est refusé : 30 caractères au plus, sans mot de contrat, sans H/F.",
+  "settings.cv.title_refused": "Ce titre est refusé : 45 caractères au plus, sans mot de contrat, sans H/F.",
   "settings.cv.error": "Le CV n’a pas pu être généré : réessayez.",
   "settings.category.sites": "Sites d’offres",
   "settings.category.agents": "Agents",

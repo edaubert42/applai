@@ -93,6 +93,20 @@ def test_a_source_made_too_long_is_two_pages_and_the_command_fails(
     assert "FAIL" in capsys.readouterr().out
 
 
+def test_a_title_line_that_takes_two_lines_fails_the_checks_like_a_second_page(
+    data_dir: Path,
+) -> None:
+    # Capitals are wide: 44 of them and the internship's suffix wrap beside the photo.
+    title = "WORKFLOW AUTOMATION AND DATA QUALITY MANAGER"
+
+    one_line = render_cv(data_dir, "fr", "internship", headline=title).checks
+    two_lines = render_cv(data_dir, "fr", "internship", photo=True, headline=title).checks
+
+    assert (one_line.title_lines, one_line.problems) == (1, [])
+    assert (two_lines.pages, two_lines.title_lines) == (1, 2)
+    assert two_lines.problems == ["the title line takes 2 lines, expected 1"]
+
+
 def test_the_command_prints_pages_and_free_space_then_ok(
     data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

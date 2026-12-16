@@ -919,12 +919,16 @@ def decide_cv_change(
 
 @api.post("/applications/{application_id}/cv/headline")
 def edit_cv_headline(
-    application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile
-) -> correct.Draft:
-    """Replace the CV's title line with the candidate's (applai.texts.correct): the draft."""
+    application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile,
+    request: Request,
+) -> correct.Draft:  # fmt: skip
+    """Replace the CV's title line with the candidate's (applai.texts.correct): the draft. 409
+    when a rule refuses it, its title line on two lines of the CV among them."""
+    data_dir = request.app.state.data_dir
     try:
         with session.begin():
-            correct.edit_cv_headline(session, LOCAL_USER_ID, application_id, body)
+            correct.edit_cv_headline(session, LOCAL_USER_ID, application_id, body, data_dir,
+                                     profile)  # fmt: skip
             return correct.draft(session, LOCAL_USER_ID, application_id, profile)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None

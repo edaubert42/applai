@@ -235,7 +235,8 @@ def test_the_board_gives_a_by_hand_row_the_language_and_cv_title_the_add_answere
     assert (row["language"], row["cv_title"]) == ("fr", "Data engineer")
 
 
-LONG_ROLE = "Senior Machine Learning Platform Engineer"
+LONG_ROLE = "Senior Machine Learning Platform Engineer"  # 41 characters: kept
+TOO_LONG_ROLE = f"{LONG_ROLE} Lead"  # 46: over the headline's 45
 
 
 @pytest.mark.parametrize(
@@ -247,7 +248,8 @@ LONG_ROLE = "Senior Machine Learning Platform Engineer"
         ("Forward Deployed Engineer, Mid-Market - Paris 🇫🇷", "Forward Deployed Engineer"),
         ("[Northwind AI] - FDE", "FDE"),
         ("Applied AI Engineer", "Applied AI Engineer"),
-        (f"{LONG_ROLE} - Paris", None),
+        (f"{LONG_ROLE} - Paris", LONG_ROLE),
+        (f"{TOO_LONG_ROLE} - Paris", None),
         ("CDI - H/F", None),
     ],
 )
