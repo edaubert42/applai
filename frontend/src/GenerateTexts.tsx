@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import AnswerHighlights from "./AnswerHighlights";
-import { ApiError, api, type Answer, type Draft, type GenerateItem } from "./api";
+import { ApiError, api, type Answer, type Draft, type GenerateItem, type ReviewProblem } from "./api";
+import CheckProblems from "./CheckProblems";
 import { RewritePanel, useRewrite } from "./Rewrite";
 import { serverMessage } from "./server-message";
 import { useSettings } from "./settings";
@@ -14,9 +15,15 @@ const shown = (answer: Answer) => answer.edited_text ?? answer.text;
  * The letter and the questions of a by-hand application's page, under its CV: each is generated on
  * demand in the page's language and kept by the server. One run goes at a time, as the server allows
  * (a second one answers 409), so every button waits for it. The rewrite is Correct's: its remarks and
- * its general instruction, which alone rewrites every text.
+ * its general instruction, which alone rewrites every text. onLetter is told the letter's text as it
+ * changes; letterProblems are the check's, shown beside the letter's PDF.
  */
-export default function GenerateTexts({ applicationId, lang }: { applicationId: number; lang: "fr" | "en" }) {
+export default function GenerateTexts({ applicationId, lang, onLetter, letterProblems = [] }: {
+  applicationId: number;
+  lang: "fr" | "en";
+  onLetter?: (text: string | null) => void;
+  letterProblems?: ReviewProblem[];
+}) {
   const { t, lookup } = useSettings();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -70,6 +77,8 @@ export default function GenerateTexts({ applicationId, lang }: { applicationId: 
   const answers = draft?.answers ?? [];
   const letter = answers.find((a) => a.kind === "cover_letter");
   const questions = answers.filter((a) => a.kind === "question");
+  const letterText = letter ? shown(letter) : null;
+  useEffect(() => onLetter?.(letterText), [onLetter, letterText]);
 
   function card(answer: Answer) {
     return (
@@ -77,6 +86,7 @@ export default function GenerateTexts({ applicationId, lang }: { applicationId: 
         key={shown(answer)} // a new text starts over: not copied yet
         answer={answer}
         pdf={answer.kind === "cover_letter" ? `/api/applications/${applicationId}/files/cover_letter` : null}
+        problems={answer.kind === "cover_letter" ? letterProblems : []}
         remarks={rewrite.remarks.filter((r) => r.answer_id === answer.id)}
         disabled={busy}
         onAddRemark={rewrite.addRemark}
@@ -163,10 +173,11 @@ function QuestionForm({ lang, busy, running, onGenerate }: {
   );
 }
 
-/** One generated text: its question (not the letter's), the judge's warnings, its text to select from, « Copier », and the letter's PDF. */
-function TextCard({ answer, pdf, remarks, disabled, onAddRemark, onRemoveRemark }: {
+/** One generated text: its question (not the letter's), the judge's warnings, its text to select from, « Copier », and the letter's PDF with the check's problems. */
+function TextCard({ answer, pdf, problems, remarks, disabled, onAddRemark, onRemoveRemark }: {
   answer: Answer;
   pdf: string | null;
+  problems: ReviewProblem[];
   remarks: Parameters<typeof AnswerHighlights>[0]["remarks"];
   disabled: boolean;
   onAddRemark: Parameters<typeof AnswerHighlights>[0]["onAddRemark"];
@@ -208,6 +219,7 @@ function TextCard({ answer, pdf, remarks, disabled, onAddRemark, onRemoveRemark 
           </a>
         )}
       </div>
+      <CheckProblems problems={problems} />
     </article>
   );
 }

@@ -116,12 +116,12 @@ def test_a_letter_the_review_agent_blocks_answers_its_problem_and_nothing_is_rec
 ):
     backend = FakeBackend(drafted(review_ok(WRONG_FIGURE)))
     with _client(data_dir, backend) as client:
-        _generate(client)
+        letter = _generate(client)
         checked = _check(client)
         files = _download(client, tmp_path / "downloaded")
 
     assert checked.status_code == 200, checked.text
-    assert checked.json() == {"problems": [WRONG_FIGURE], "letter": True}
+    assert checked.json() == {"problems": [WRONG_FIGURE], "cv": CV_CHOICE, "letter": letter["text"]}
     review = backend.specs[-1]
     assert review.name == "review"
     attached = json.loads(review.input)["attachments"]
@@ -143,7 +143,7 @@ def test_a_cv_and_letter_with_no_blocking_problem_are_recorded_and_applai_sent_k
         checked = _check(client)
         files = _download(client, tmp_path / "downloaded")
 
-    assert checked.json() == {"problems": [warning], "letter": True}
+    assert checked.json()["problems"] == [warning]
     assert len(_checked(engine) or []) == 2
     _sent(files)  # no applai check ran
     kept = data_dir / "applications" / "1" / "sent"
@@ -218,7 +218,7 @@ def test_with_no_letter_yet_the_cv_alone_is_checked_and_recorded(
         checked = _check(client)
         cv = client.get("/api/applications/1/cv", params=CV_QUERY)
 
-    assert checked.json() == {"problems": [], "letter": False}
+    assert checked.json() == {"problems": [], "cv": CV_CHOICE, "letter": None}
     (tmp_path / NAMES["cv"]).write_bytes(cv.content)
     _sent({"cv": tmp_path / NAMES["cv"]})
 

@@ -47,8 +47,13 @@ class CvChoice(BaseModel):
 
 
 class Checked(BaseModel):
-    problems: list[ReviewProblem]  # the code's first, as applai check gives them
-    letter: bool  # the letter was checked too: there is one
+    """The problems, the code's first as applai check gives them, and what was checked: the CV's
+    choice and the letter's text, none before a letter. The screen asks for a new check once
+    they are no longer what it shows."""
+
+    problems: list[ReviewProblem]
+    cv: CvChoice
+    letter: str | None
 
 
 class LetterTooLong(Exception):
@@ -90,7 +95,8 @@ def check(
         problems = check_read(runner, engine, user_id, profile, offer_url, read)
         if not any(problem.severity == "blocking" for problem in problems):
             _keep(checked_dir(data_dir, application_id), read, made)
-    return Checked(problems=problems, letter=COVER_LETTER in made)
+    letter_text = made[COVER_LETTER]["text"] if COVER_LETTER in made else None
+    return Checked(problems=problems, cv=cv, letter=letter_text)
 
 
 def kept_file(data_dir: Path, application_id: int, slot: Slot, made: dict[str, Any]) -> bytes | None:

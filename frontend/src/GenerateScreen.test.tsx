@@ -25,7 +25,9 @@ function byHand(overrides: Partial<Row> = {}): Row {
 }
 
 const pdf = () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
-const cv = (title: string, lang: string) => `GET /api/cv?${new URLSearchParams({ title, contract: "permanent", lang, photo: "false" })}`;
+/** The by-hand application's CV: the one its check kept while the choice is the one checked. */
+const cv = (title: string, lang: string) =>
+  `GET /api/applications/7/cv?${new URLSearchParams({ title, contract: "permanent", lang, photo: "false" })}`;
 
 let downloads: string[];
 
