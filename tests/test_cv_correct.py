@@ -12,6 +12,9 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     CONTRACT_INTRO,
     FORECAST,
     INTRO,
+    TITLE_45,
+    TITLE_46,
+    WIDE,
     _change,  # pyright: ignore[reportPrivateUsage]
     _changes,  # pyright: ignore[reportPrivateUsage]
     _drafted,  # pyright: ignore[reportPrivateUsage]
@@ -238,3 +241,47 @@ def test_a_headline_that_holds_two_forms_a_contract_or_the_company_is_refused(
     assert refused.status_code == 409
     with Session(engine) as session:
         assert session.get_one(Application, application_id).cv_headline == "Analytics engineer"
+
+
+def _labels(engine: Engine) -> int:
+    with Session(engine) as session:
+        return len(list(session.scalars(select(Label))))
+
+
+@pytest.mark.parametrize(("headline", "message"), [
+    (TITLE_46, "The headline over 45 characters."),
+    (WIDE, "The headline takes two lines on the CV's title line: shorten it."),
+])  # fmt: skip
+def test_an_edited_headline_over_45_characters_or_on_two_lines_is_refused_with_a_message(
+    engine: Engine, data_dir: Path, headline: str, message: str
+):
+    application_id = _drafted(engine, data_dir, _tailored(photo="with"), contract="Stage")
+
+    with _client(data_dir) as client:
+        refused = client.post(_url(application_id, "/cv/headline"), json={"text": headline})
+        kept = client.post(_url(application_id, "/cv/headline"), json={"text": TITLE_45})
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, message)
+    assert kept.status_code == 200 and kept.json()["cv_headline"] == TITLE_45
+    assert _labels(engine) == 1  # the refused edit recorded nothing
+
+
+def test_an_edited_headline_that_cannot_be_checked_is_refused_and_saving_again_is_safe(
+    engine: Engine, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    application_id = _drafted(engine, data_dir, _tailored(), contract="Stage")
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("renderer down")
+
+    with _client(data_dir) as client:
+        monkeypatch.setattr("applai.texts.cv_tailoring.render_cv", broken)
+        refused = client.post(_url(application_id, "/cv/headline"), json={"text": "Data lead"})
+        assert _labels(engine) == 0  # the refused edit recorded nothing
+        monkeypatch.undo()
+        again = client.post(_url(application_id, "/cv/headline"), json={"text": "Data lead"})
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The headline could not be checked on the CV: try again."
+    assert again.status_code == 200 and again.json()["cv_headline"] == "Data lead"
+    assert _labels(engine) == 1

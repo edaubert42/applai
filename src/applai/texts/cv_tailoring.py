@@ -7,7 +7,8 @@ line, a photo (with, without, unknown; code puts the one the candidate chose in 
 in its place), the contract's intro fitted to the offer citing facts, and changes: reorder a
 list of bullets or the skills and, only when the candidate turns cv_reword_bullets on
 (applai.settings), reword a bullet citing facts or drop one. Code refuses
-each change that breaks a rule, an intro that puts the CV over one page among them, and keeps
+each change that breaks a rule, an intro that puts the CV over one page and a title line on two
+lines among them, and keeps
 the others, pending the candidate's check (applai.texts.correct); the run's outcome lists the
 refusals. A failed run keeps nothing and never blocks: Filling attaches the untailored CV.
 Filling renders the CV with the accepted and edited changes (tailored_pdf): over one page is
@@ -50,6 +51,8 @@ AGENT = "cv_tailoring"
 CV_TAILORING_MODEL = "claude-opus-5-5"  # pinned, like Drafting
 CV_TAILORING_EFFORT: Effort = "high"
 REFUSED = "refused"  # the outcome of a run code refused a part of, followed by the reasons
+TWO_LINES = "the title line would take two lines"  # a refused headline's reason
+OVER_ONE_PAGE_REFUSAL = "the CV would be over one page"  # a refused intro's reason
 # Codes the page words (frontend/src/locales, "message.<code>"), with a detail after ":".
 UNTAILORED = "cv_untailored"
 OVER_ONE_PAGE = "cv_over_one_page"
@@ -69,6 +72,9 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
 BULLET_OPS = ["reword", "drop"]  # only when the candidate turns cv_reword_bullets on
 INTRO_PATH = "summary"  # an intro change's path
 INTRO_GROWTH = 1.2  # an adapted intro is at most the contract's intro this many times as long
+# A headline's characters at most (the prompt says so too): with the contract's suffix it holds
+# on one line of the CV, which the CV's checks count (CvChecks.title_lines).
+HEADLINE_MAX = 45
 _CHANGE = _object({
     "op": {"enum": ["reorder", *BULLET_OPS]},
     "path": {"type": "string"},
@@ -106,7 +112,7 @@ offer, the CV (its language, title line, intro, skills, experience and projects)
 about the candidate you may rely on, the candidate's photo rule and grammatical gender.
 
 - headline: the CV's title line: the offer's own job title cut short, one title only, at most
-  30 characters. Never a generic title, never a translation. Never two forms: no "H/F",
+  45 characters. Never a generic title, never a translation. Never two forms: no "H/F",
   "F/H", "(e)", "/" or a middle dot.
   1. Keep the offer title's own words, in their language, even when the CV is in another
      one. No translation, no synonym, no generic title. One exception: "IA" next to an
@@ -115,12 +121,13 @@ about the candidate you may rely on, the candidate's photo rule and grammatical 
   2. Drop what is not the job: the contract (Stage, Intern, Internship, Stagiaire, CDI, CDD,
      Alternance, Alternant, Apprenti, Apprenticeship, Freelance); the gender marker (H/F,
      F/H, (e)); the company, the place, the reference; "-", "|" and "," used as separators.
-  3. When it is still over 30 characters, keep the core of the job (the specialty), not the
-     seniority or the tools.
+  3. When it is still over 45 characters, keep the core of the job (the specialty), not the
+     seniority or the tools. Within 45, keep the title whole.
   4. Masculine form for a masculine candidate's grammatical gender, as in the examples;
      feminine form for a feminine one.
   Examples:
   - "Stage - Portfolio Analytics & AI Intern H/F" → "Portfolio Analytics & AI"
+  - "Stage - Data Solutions & Automation Engineer" → "Data Solutions & Automation Engineer"
   - "Data Engineer - Kafka (H/F) - CDI" → "Data Engineer"
   - "Alternance - Chargé de projet IA F/H" → "Chargé de projet IA"
   - "Ingénieur(e) IA - Plateforme Workflow - Lyon" → "Ingénieur IA Workflow"
@@ -206,8 +213,8 @@ def headline_problem(headline: str, company: str) -> str | None:
     name = company.strip()
     if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", headline, re.IGNORECASE):
         return "holds the company's name"
-    if len(headline) > 30:
-        return "over 30 characters"
+    if len(headline) > HEADLINE_MAX:
+        return f"over {HEADLINE_MAX} characters"
     if _BOTH_FORMS.search(headline):
         return "holds two forms (H/F, (e), / or a middle dot)"
     if _IA_ENGLISH.search(headline):
@@ -370,14 +377,16 @@ def _ask(
     tailored, refusals = checked(result.output, data, profile, company, contract, reword_bullets)
     if photo in ("with", "without"):  # chosen in the extension: it wins over the profile's rule
         tailored.photo, tailored.photo_reason = photo, PHOTO_CHOSEN
+    if tailored.headline:  # the title line, its contract's suffix after it, must hold one line
+        rendered, _ = _tried(data_dir, chosen, tailored)
+        if rendered is None or rendered.checks.title_lines > 1:
+            tailored.headline = None
+            problem = "its lines could not be counted" if rendered is None else TWO_LINES
+            refusals.append(f"headline: {problem}")
     adapted = [change for change in tailored.changes if change.op == "intro"]
     if adapted:  # with the kept changes pending, the CV must still hold one page
-        try:
-            rendered, _ = _render(data_dir, chosen, tailored)
-        except Exception:  # the run is already recorded ok: say the intro could not be checked
-            rendered, problem = None, "its page count could not be checked"
-        else:
-            problem = "the CV would be over one page"
+        rendered, failed = _tried(data_dir, chosen, tailored)
+        problem = "its page count could not be checked" if failed else OVER_ONE_PAGE_REFUSAL
         if rendered is None or rendered.checks.pages > 1:
             tailored.changes.remove(adapted[0])
             refusals.append(f"intro: {problem}")
@@ -440,6 +449,34 @@ def _render(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[Rendere
                          changes), warning  # fmt: skip
     except CvError:
         return None, warning
+
+
+def _tried(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[RenderedCv | None, bool]:
+    """The tailored CV (None if its changes no longer apply), and whether the render failed: the
+    run is already recorded ok, so a failure is a refusal saying what could not be checked."""
+    try:
+        return _render(data_dir, chosen, tailored)[0], False
+    except Exception:
+        return None, True
+
+
+def title_line_problem(
+    data_dir: Path, profile: Profile, offer: Offer, application: Application, headline: str
+) -> str | None:
+    """Why headline, followed by its contract's suffix, does not hold on one line of the
+    application's CV, with its photo choice; None when it does."""
+    tailored = Tailored(headline, application.cv_photo or "without", "")
+    try:
+        chosen = chosen_source(data_dir, profile, offer.title, offer.description, offer.contract,
+                               application.copilot_language)  # fmt: skip
+        rendered, _ = _render(data_dir, chosen, tailored)
+    except Exception:  # the source or the renderer failed: nothing is kept, saving again is safe
+        rendered = None
+    if rendered is None:
+        return "could not be checked on the CV: try again"
+    if rendered.checks.title_lines > 1:
+        return "takes two lines on the CV's title line: shorten it"
+    return None
 
 
 def tailored_pdf(
