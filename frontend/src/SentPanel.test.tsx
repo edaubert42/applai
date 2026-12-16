@@ -31,10 +31,10 @@ function sentByApplai(overrides: Partial<FormReview> = {}): FormReview {
     state: "sent",
     fields: [
       aReviewedField({ field: 0, label: "Prénom", type: "text", value: "Camille" }),
-      aReviewedField({ field: 1, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" }),
+      aReviewedField({ field: 1, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] }),
       aReviewedField({ field: 2, label: "Pourquoi nous ?", type: "textarea", value: "Rempli par applAI.", drafted: "question" }),
       aReviewedField({ field: 3, label: "Votre expérience", type: "textarea", value: "Dix ans de quais.", drafted: "question" }),
-      aReviewedField({ field: 4, label: "Lettre", type: "file", value: null, file: "lettre.pdf", slot: "cover_letter", drafted: "letter" }),
+      aReviewedField({ field: 4, label: "Lettre", type: "file", value: null, file: ["lettre.pdf"], slots: ["cover_letter"], drafted: "letter" }),
       aReviewedField({ field: 5, label: "Ville", type: "text", value: "Lyon" }),
     ],
     problems: null, has_screenshot: true,

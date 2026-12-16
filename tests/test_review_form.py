@@ -37,7 +37,7 @@ FIELDS: list[dict[str, Any]] = [
     {"label": "Site web", "type": "text", "required": False, "options": []},
 ]
 CLEAN_FILLED = [
-    {"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": "cv-jeanne.pdf"},
+    {"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": ["cv-jeanne.pdf"]},
     {"field": 2, "value": "J'ai construit la prévision des délais de 120 entrepôts."},
     {"field": 3, "value": ""},
 ]  # fmt: skip
@@ -162,7 +162,7 @@ def test_fill_post_triggers_review_and_exposes_review_and_screenshot_routes(
         body = client.get(f"/api/applications/{app_id}/review").json()
         assert (body["state"], body["problems"], body["has_screenshot"]) == ("reviewed", [], True)
         assert (body["fields"][0]["value"], body["fields"][1]["file"]) == (
-            "Jeanne Dupont", "cv-jeanne.pdf",
+            "Jeanne Dupont", ["cv-jeanne.pdf"],
         )  # fmt: skip
         shot = client.get(f"/api/applications/{app_id}/screenshot")
         assert shot.status_code == 200 and shot.headers["content-type"] == "image/jpeg"

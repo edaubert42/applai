@@ -2,7 +2,8 @@
 
 Code picks the fields (drafted_fields): open questions are the textareas and the text fields
 that are not identity or contact; the cover letter fills the field that asks for one, else a
-message asking no question, else a free file field: not a CV nor another named document.
+message asking no question, else a lone file field taking several files, beside the CV, else a
+free file field: not a CV nor another named document.
 Review blocks that field left empty (applai.form.review_form). A form with neither moves to drafted
 with no agent run. Each answer is a list of sentences, each citing the facts it states; code
 checks every cited fact is in the profile, validated, and not of diffusion never (ADR 0008),
@@ -270,8 +271,9 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     """The indexes of the open questions, and of the field the cover letter fills, if any.
 
     With no field asking for a letter, the first message (is_message) whose label asks no
-    question takes the letter, as a field asking for one would; failing that, the first file
-    field that is not a CV nor another named document (a portfolio, a diploma), open
+    question takes the letter, as a field asking for one would; failing that, a lone file
+    field taking several files (shared_file), which holds the CV too; failing that, the first
+    file field that is not a CV nor another named document (a portfolio, a diploma), open
     questions or not, provided another file field remains for the CV.
     A field of an add-another section is none: Filling plans it from the CV source. Nor is a
     question on where the candidate found the offer: Filling answers it from its source.
@@ -294,10 +296,21 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     messages = [i for i in questions if is_message(fields[i]) and "?" not in fields[i]["label"]]
     if messages:
         return [i for i in questions if i != messages[0]], messages[0]
+    if (shared := shared_file(fields)) is not None:
+        return questions, shared
     others = [i for i in files if not CV_LABEL.search(fold(fields[i]["label"]))]
     others = [i for i in others if not _OTHER_DOCUMENT.search(fold(fields[i]["label"]))]
     # the CV keeps a file field of its own: a lone file field is its slot, not the letter's
     return questions, others[0] if others and len(files) > 1 else None
+
+
+def shared_file(fields: list[dict[str, Any]]) -> int | None:
+    """The form's only file field when it takes several files (multiple) and does not ask for
+    a letter alone: it holds the CV, then the cover letter (applai.form.filling)."""
+    files = [i for i, field in enumerate(fields) if field["type"] == "file"]
+    if len(files) != 1 or not fields[files[0]].get("multiple"):
+        return None
+    return None if _LETTER.search(fold(fields[files[0]]["label"])) else files[0]
 
 
 def is_message(field: dict[str, Any]) -> bool:

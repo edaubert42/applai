@@ -304,3 +304,55 @@ def test_a_free_file_field_on_a_later_page_gets_the_letter_when_the_cv_is_on_an_
     with Session(engine) as session:
         kinds = {a.field_index: a.kind for a in session.scalars(select(DraftAnswer))}
     assert kinds == {2: "cover_letter"}
+
+
+# A Workday step's one upload, its input taking several files (#905).
+FILES = {**_field("Déposer des fichiers", "file"), "multiple": True}
+
+
+def _attached(engine: Engine) -> list[tuple[int, str]]:
+    """The files the only application's plan attaches, in order, with their field."""
+    with Session(engine) as session:
+        plan = session.scalars(select(Application.fill_plan)).one() or []
+    return [(action["field"], action["value"]) for action in plan if action["kind"] == "attach"]
+
+
+def test_a_lone_file_field_taking_several_files_gets_the_letter_and_holds_the_cv_first(
+    data_dir: Path, engine: Engine
+):
+    backend, kinds, _ = _draft_and_plan(data_dir, engine, [NAME, WHY, FILES],
+                                        _drafted([1], letter=True))  # fmt: skip
+
+    assert json.loads(backend.specs[0].input)["cover_letter"]["label"] == FILES["label"]
+    assert kinds == {1: "question", 2: "cover_letter"}
+    assert _attached(engine) == [(2, "cv"), (2, "cover_letter")]
+
+
+def test_a_lone_file_field_taking_one_file_keeps_the_cv_alone(data_dir: Path, engine: Engine):
+    one = {**FILES, "multiple": False}
+    backend, kinds, _ = _draft_and_plan(data_dir, engine, [NAME, WHY, one],
+                                        _drafted([1], letter=False))  # fmt: skip
+
+    assert "cover_letter" not in json.loads(backend.specs[0].input)
+    assert kinds == {1: "question"}
+    assert _attached(engine) == [(2, "cv")]
+
+
+def test_a_later_step_whose_lone_field_takes_several_files_gets_the_letter_once_read(
+    data_dir: Path, engine: Engine
+):
+    fields = [{**NAME, "page": 1}, {**FILES, "page": 2}]  # Workday: step 1 read alone at first
+    application_id = _application(engine, fields, "form_captured")
+    with Session(engine) as session, session.begin():  # step 2 read after the answers gate
+        offer_id = session.get_one(Application, application_id).offer_id
+        session.add(StateChange(user_id=1, offer_id=offer_id, application_id=application_id,
+                                from_state="answers_checked", to_state="form_captured",
+                                actor="form_capture"))  # fmt: skip
+    backend = FakeBackend(_drafted([], letter=True))
+    draft_application(AgentRunner(backend), engine, application_id, load_profile(data_dir),
+                      data_dir)  # fmt: skip
+
+    assert json.loads(backend.specs[0].input)["cover_letter"]["label"] == FILES["label"]
+    with Session(engine) as session:
+        kinds = {a.field_index: a.kind for a in session.scalars(select(DraftAnswer))}
+    assert kinds == {1: "cover_letter"}

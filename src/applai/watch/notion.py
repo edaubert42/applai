@@ -46,7 +46,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.applications import same_form_url
-from applai.form.review_form import merged_fields
+from applai.form.review_form import holds, merged_fields
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
@@ -317,7 +317,7 @@ def write_sent_in_background(
             title, company, url = offer.title, offer.company, offer.url
             logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
             fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
-            letter = any(field.slot == "cover_letter" and field.file for field in fields)
+            letter = any("cover_letter" in f.slots and holds(f, "cover_letter") for f in fields)
         sent_on = (
             sent_at.replace(tzinfo=UTC).astimezone().date()
             if sent_at is not None

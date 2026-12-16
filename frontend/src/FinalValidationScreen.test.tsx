@@ -68,8 +68,8 @@ describe("FinalValidationScreen", () => {
       fields: [
         aReviewedField(),
         aReviewedField({ field: 1, label: "Compétences", type: "checkbox", value: ["Python", "SQL"] }),
-        aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" }),
-        aReviewedField({ field: 3, label: "Lettre", type: "file", value: null, file: null, slot: "cover_letter" }),
+        aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] }),
+        aReviewedField({ field: 3, label: "Lettre", type: "file", value: null, file: [], slots: ["cover_letter"] }),
       ],
       problems: [
         { severity: "blocking", field: "Lettre", message: "Fichier obligatoire absent." },
@@ -94,9 +94,22 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByAltText(words["validation.screenshot.alt"]).getAttribute("src")).toBe("/api/applications/1/screenshot");
   });
 
+  it("lists both files of a field taking several, with an eye button for each", async () => {
+    const both = ["CV_Camille_Martin.pdf", "Lettre_de_motivation_Camille_Martin.pdf"];
+    const review = aFormReview({
+      fields: [aReviewedField({ field: 0, label: "Déposer des fichiers", type: "file", value: null, file: both, slots: ["cv", "cover_letter"] })],
+    });
+    const { words } = await openValidation({}, "fr", review);
+
+    expect(screen.getByText(both.join(", "))).toBeTruthy();
+    for (const name of [words["validation.field.see_cv"], words["validation.field.see_cover_letter"]]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
   it("shows no eye button for a file field with no slot", async () => {
     const review = aFormReview({
-      fields: [aReviewedField({ field: 0, label: "Portfolio", type: "file", value: null, file: null, slot: null })],
+      fields: [aReviewedField({ field: 0, label: "Portfolio", type: "file", value: null, file: [], slots: [] })],
     });
     const { words } = await openValidation({}, "fr", review);
 
@@ -107,7 +120,7 @@ describe("FinalValidationScreen", () => {
 
   describe("PDF dialog", () => {
     const review = aFormReview({
-      fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: "cv-camille.pdf", slot: "cv" })],
+      fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] })],
     });
     const FILE = "GET /api/applications/1/files/cv";
     const pdf = () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));

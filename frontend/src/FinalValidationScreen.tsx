@@ -299,20 +299,22 @@ export default function FinalValidationScreen({
                     </div>
                     {field.type === "file" ? (
                       <div className="flex flex-wrap items-center gap-3 text-sm">
-                        {field.file ? <span className="[overflow-wrap:anywhere]">{field.file}</span> : <span className="text-minus">{t("validation.field.missing_file")}</span>}
-                        {field.slot && (
+                        {field.file.length > 0 ? <span className="[overflow-wrap:anywhere]">{field.file.join(", ")}</span> : <span className="text-minus">{t("validation.field.missing_file")}</span>}
+                        {field.slots.map((slot) => (
                           <button
+                            key={slot}
                             type="button"
                             onClick={(event) => {
                               eye.current = event.currentTarget;
-                              setPreview({ slot: field.slot!, name: field.file ?? field.label });
+                              // One file: its name; several share the field, named by its label.
+                              setPreview({ slot, name: (field.slots.length === 1 && field.file[0]) || field.label });
                             }}
-                            aria-label={t(`validation.field.see_${field.slot}`)} title={t(`validation.field.see_${field.slot}`)}
+                            aria-label={t(`validation.field.see_${slot}`)} title={t(`validation.field.see_${slot}`)}
                             className={`${button} px-3`}
                           >
                             <EyeIcon />
                           </button>
-                        )}
+                        ))}
                       </div>
                     ) : value ? (
                       <Paragraphs text={value} className="text-sm" />

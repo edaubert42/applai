@@ -301,7 +301,8 @@ export type FileSlot = "cv" | "cover_letter";
 
 export interface ReviewedField {
   field: number; label: string; type: string; required: boolean;
-  value: string | string[] | null; file: string | null; unfilled: string | null; slot: FileSlot | null;
+  /** file: the names of the files it holds; slots: those Filling attaches there, the CV first. */
+  value: string | string[] | null; file: string[]; unfilled: string | null; slots: FileSlot[];
   /** What Drafting answered in this field: an open question, or the cover letter. */
   drafted: "question" | "letter" | null;
 }

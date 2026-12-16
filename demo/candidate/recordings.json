@@ -869,7 +869,37 @@
       "output_tokens": 475
     }
   },
-  "review:7bd6737f3ec4607c0435d6464239896c6dbc62cff13040921904853fbccd1186": {
+  "review:0982c855480f0627557a853daa023ca71a483f242b0a1afb8fb5419867452d3b": {
+    "output": {
+      "problems": []
+    },
+    "usage": {
+      "cost_usd": 0.041001,
+      "duration_ms": 4229,
+      "input_tokens": 10576,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 273
+    }
+  },
+  "review:2ccb5c38bfb8ecde735c460abed4b0fe7ae8a8cf6895c0572707ba1fbd25e7e6": {
+    "output": {
+      "problems": [
+        {
+          "field": "0",
+          "message": "« first in logistics … then in energy » : les secteurs ne figurent pas dans les faits (F1 donne seulement les noms des entreprises). Déduit des noms ; à vérifier par la candidate.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.045049,
+      "duration_ms": 6076,
+      "input_tokens": 10898,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 549
+    }
+  },
+  "review:32b3d71600402c94d47b7919ec75f3e69a06911c07f1f4c2ddfe119c8924b5ab": {
     "output": {
       "problems": [
         {
@@ -905,7 +935,7 @@
       "output_tokens": 476
     }
   },
-  "review:968435c29fa8ceaa37677dcea7e3baf1f805df0a554d5e6c2e0dde64166cb7e8": {
+  "review:a45330922a2f73119ac933400c95bd95116b0728a620350025f3e780321f5e0d": {
     "output": {
       "problems": [
         {
@@ -921,36 +951,6 @@
       "input_tokens": 11047,
       "model": "claude-sonnet-5-5",
       "output_tokens": 525
-    }
-  },
-  "review:a4490ce71d1dbd47502e7b28f25ff2b9357c0c1537f250969a8173be0f55f7d7": {
-    "output": {
-      "problems": []
-    },
-    "usage": {
-      "cost_usd": 0.041001,
-      "duration_ms": 4229,
-      "input_tokens": 10576,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 273
-    }
-  },
-  "review:ce6529610b3ca19039fffb8db00e111af627c1afc030b82e3bb79eb5ebf171f2": {
-    "output": {
-      "problems": [
-        {
-          "field": "0",
-          "message": "« first in logistics … then in energy » : les secteurs ne figurent pas dans les faits (F1 donne seulement les noms des entreprises). Déduit des noms ; à vérifier par la candidate.",
-          "severity": "warning"
-        }
-      ]
-    },
-    "usage": {
-      "cost_usd": 0.045049,
-      "duration_ms": 6076,
-      "input_tokens": 10898,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 549
     }
   },
   "triage:04043a62096492aa0684b1868268a28e45ef66f59eb996b69f0789f1b9c3c647": {
