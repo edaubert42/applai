@@ -20,7 +20,8 @@ pick names what it rests on, or is blank, and is stored with the fill (fill_choi
 schema lists each field's options and what it was sent: any other fails (fill_agent_unreadable).
 A required choice it left blank is asked in Review (applai.form.choice_answers): the candidate's
 answer is a "choose" action of the next fill, kept in fill_choices over the run's pick, and a
-base answer it gets for a field asking the same question.
+base answer it gets for a field asking the same question. A required street field no source
+fills is asked too (applai.form.street_answers): the answer is a "fill" action of each fill.
 
 The form_reader stops at the first page asking for a value: past the last page of the fields
 it was sent, the agent fills nothing but a CV field, with the candidate's CV, sent whenever
@@ -68,13 +69,14 @@ from applai.form.filling import (
     with_saved,
 )
 from applai.form.review_form import SCREENSHOT, review_in_background
+from applai.form.street_answers import kept as kept_street
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
-from applai.texts.drafting import COVER_LETTER, drafted_fields
+from applai.texts.drafting import COVER_LETTER, STREET, drafted_fields
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
@@ -219,6 +221,7 @@ def _fill(
                                           if c["rests_on"] == CANDIDATE}  # fmt: skip
         kept = base_answers(session, application.user_id,
                             [fields[i]["label"] for i in choice_fields(fields, plan)])  # fmt: skip
+        street = kept_street(session, application.user_id)
     choices = [i for i in choice_fields(fields, plan) if i not in answered]
     result, called = None, False
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
@@ -238,7 +241,10 @@ def _fill(
             sent, overridden = with_saved(fields, to_send, saved)  # a copilot retry: the edits win
             mine = [{"field": i, "label": fields[i]["label"], "kind": "choose", "value": options}
                     for i, options in answered.items()]  # the candidate's, in Review  # fmt: skip
-            sent = sorted([*sent, *mine], key=lambda action: action["field"])
+            sent = sorted(
+                [*sent, *mine, *_street_actions(fields, sent, street)],
+                key=lambda action: action["field"],
+            )
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
             called = True
@@ -371,6 +377,18 @@ def _spec(
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=_object(properties),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
+
+
+def _street_actions(
+    fields: list[dict[str, Any]], planned: list[dict[str, Any]], street: str | None
+) -> list[dict[str, Any]]:
+    """The street the candidate answered in Review (applai.form.street_answers), entered in each
+    required street field no action of the plan fills: the profile has no street."""
+    taken = {action["field"] for action in planned}
+    return [{"field": i, "label": field["label"], "kind": "fill", "value": street}
+            for i, field in enumerate(fields)
+            if street and field.get("required") and STREET.search(fold(field["label"]))
+            and i not in taken]  # fmt: skip
 
 
 def _choosing(
