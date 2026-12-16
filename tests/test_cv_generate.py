@@ -165,6 +165,19 @@ def test_a_missing_photo_is_an_error_and_a_second_click_renders(data_dir: Path):
     assert retried.status_code == 200
 
 
+def test_a_title_whose_line_wraps_is_a_422_not_a_file_and_a_shorter_one_renders(data_dir: Path):
+    long = "MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMM"  # 45 wide characters, plus the suffix
+
+    with _client(data_dir) as client:
+        refused = _get(client, title=long)
+        retried = _get(client, title="Ingénieur IA")
+
+    assert len(long) <= 45
+    assert refused.status_code == 422
+    assert "lines" in refused.json()["detail"]
+    assert retried.status_code == 200
+
+
 def test_a_cv_over_one_page_is_an_error_not_a_file(data_dir: Path):
     _edit(data_dir, lambda source: source["experience"][0]["bullets"].extend(["Un point."] * 60))
 
