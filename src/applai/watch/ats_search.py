@@ -38,8 +38,13 @@ REREAD_AFTER = timedelta(hours=24)
 SOURCE = "search_ats"
 BLOCKED = "ats_search_blocked"  # recorded on the scan
 _SEARCH = "https://www.google.com/search"
-_APPLICATION = re.compile(r"Job Application for (.+) at (.+)")
-_SEPARATOR = re.compile(r" @ | - | \N{EN DASH} ")
+_APPLICATION = re.compile(
+    r"(?:Job Application for|Candidature à un emploi de) (.+) (?:at|chez) (.+)"
+)
+_SEPARATOR = re.compile(r" @ | - | \N{EN DASH} | \| ")
+# What a heading's first part reads when it is the site's own words, not the title (compacted,
+# folded): SmartRecruiters, Taleez.
+_SITE_WORDS = frozenset(("postulerfacilement", "easyapply", "offredemploi"))
 # What a heading's part reads when it names the site, not the company (compacted, folded).
 _SITES = frozenset((
     "ashby", "ashbyhq", "lever", "greenhouse", "workable", "smartrecruiters", "workday",
@@ -221,13 +226,19 @@ def _title_company(heading: str, slug: str) -> tuple[str, str]:
     if not parts:
         return "", named
     parts = [parts[0], *(part for part in parts[1:] if not _is_site(part))]
+    own = False  # the site's words led the heading: the other parts are the offer's own
+    while len(parts) > 1 and re.sub(r"\W", "", fold(parts[0])) in _SITE_WORDS:
+        del parts[0]
+        own = True
     if not slug:
-        return (" - ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (parts[0], "")
+        if own or len(parts) == 1:
+            return " - ".join(parts), ""
+        return " - ".join(parts[:-1]), parts[-1]
     # « Company - Title », as on Lever, only when the part starts the slug (brindille-studio): a
     # first part that starts with the slug is a title (« Brindille Applied AI Engineer - Paris »).
     for index, part in enumerate(parts if len(parts) > 1 else []):
         if _names(part, named, as_title=index == 0):
-            return " - ".join(parts[:index] + parts[index + 1 :]), part
+            return " - ".join(parts[:index] + parts[index + 1 :]), _unaffixed(part)
     words = parts[0].split()
     for count in range(len(words) - 1, 0, -1):  # « Brindille Applied AI Engineer », SmartRecruiters
         if _compact(" ".join(words[:count])) == _compact(named):
@@ -277,8 +288,11 @@ def _names(part: str, name: str, as_title: bool = False) -> bool:
 
 
 def _is_site(part: str) -> bool:
-    """Whether a heading part is the ATS site's name (Myworkdayjobs.com, Teamtailor)."""
-    return re.sub(r"(?:com|co|io|fr|de)$", "", _compact(part)) in _SITES
+    """Whether a heading part is the ATS site's name (Myworkdayjobs.com, Teamtailor) or Personio's
+    « Jobs at Company »."""
+    return re.sub(r"(?:com|co|io|fr|de)$", "", _compact(part)) in _SITES or fold(part).startswith(
+        "jobs at "
+    )
 
 
 def _compact(name: str) -> str:

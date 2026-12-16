@@ -346,6 +346,56 @@ def test_a_result_takes_its_company_from_the_urls_slug_not_from_the_headings_las
     assert _errors(running) == []
 
 
+def test_a_result_title_drops_the_words_the_ats_site_puts_in_its_heading(
+    running: TestClient, data_dir: Path
+):
+    smart = "https://jobs.smartrecruiters.com/Northwind/744000012345678-{}"
+    green = "https://job-boards.greenhouse.io/northwind/jobs/4012345007"
+    taleez = "https://taleez.com/apply/lead-ai-engineer-paris"
+    personio = "https://northwind.jobs.personio.com/job/2012345"
+    teamtailor = "https://northwind.teamtailor.com/jobs/5123456-product-engineer"
+    forward = smart.format("forward-deployed-engineer")
+    applied = smart.format("applied-ai-engineer")
+    page = _results(
+        (forward, "Postuler facilement - Forward Deployed Engineer"),
+        (applied, "Easy apply - Applied AI Engineer"),
+        (green, "Candidature à un emploi de Data Engineer chez Northwind"),
+        (taleez, "Offre d\N{RIGHT SINGLE QUOTATION MARK}emploi - Lead AI Engineer - CDI (F/H)"),
+        (personio, "Forward Deployed AI Engineer (m/f/d) | Jobs at Northwind GmbH"),
+        (teamtailor, "Product Engineer - Northwind careers"),
+    )  # fmt: skip
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted([
+        (forward, "Forward Deployed Engineer", "Northwind"),
+        (applied, "Applied AI Engineer", "Northwind"),
+        (green, "Data Engineer", "Northwind"),
+        (taleez, "Lead AI Engineer - CDI (F/H)", ""),
+        (personio, "Forward Deployed AI Engineer (m/f/d)", "Northwind"),
+        (teamtailor, "Product Engineer", "Northwind"),
+    ])  # fmt: skip
+    assert _errors(running) == []
+
+
+def test_a_result_title_keeps_the_site_s_words_when_they_are_part_of_the_role(
+    running: TestClient, data_dir: Path
+):
+    smart = "https://jobs.smartrecruiters.com/Northwind/744000012345678-product-engineer"
+    green = "https://job-boards.greenhouse.io/northwind/jobs/4012345007"
+    page = _results(
+        (smart, "Easy Apply Product Engineer"),
+        (green, "Careers Platform Engineer - Northwind"),
+    )
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted([
+        (smart, "Easy Apply Product Engineer", "Northwind"),
+        (green, "Careers Platform Engineer", "Northwind"),
+    ])  # fmt: skip
+
+
 def test_a_result_s_slug_loses_a_known_prefix_or_suffix_unless_it_is_only_that_word(
     running: TestClient, data_dir: Path
 ):
