@@ -1,7 +1,6 @@
 """A required choice the form_filler left blank (fill_choices) is asked in Review with its own
-options. The answer, written in fill_choices in the same transaction, fills it on « Remplir à
-nouveau » (applai.form.form_filler) and is kept as a base answer the form_filler gets, and cites
-(ADR 0008), for a field with the same folded label. Answering again replaces the answer kept."""
+options. The answer, written in fill_choices, fills it on « Remplir à nouveau » and is kept as a
+base answer, cited (ADR 0008), for a field with the same folded label; answering again replaces it."""
 
 from typing import Any
 
@@ -75,7 +74,7 @@ def answer(
 
 
 def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
-    """The candidate's answers kept for these fields' questions, by their label as answered."""
+    """The answers kept for these labels, by the label as answered."""
     folded = {fold(label) for label in labels}
     kept = session.scalars(
         select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
