@@ -102,7 +102,7 @@ from applai.form import filling, validation
 from applai.form.chrome import allowed_hosts
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.offers import closed, reread
-from applai.offers.screening import screen_offer
+from applai.offers.screening import screen_offer, screen_read_title
 from applai.offers.triage import retriage_offer, triage_offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, TransitionError, move
 from applai.profile import Profile, ProfileError, load_profile
@@ -410,7 +410,9 @@ def _triage(engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int) 
     """Triage the offer; a failure, recorded in its trace, leaves it described for the scan.
     An offer a scan is triaging already is left to it (AlreadyRunning)."""
     with suppress(Exception):
-        triage_offer(runner, engine, offer_id, load_profile(data_dir))
+        profile = load_profile(data_dir)
+        if screen_read_title(engine, offer_id, profile) is None:
+            triage_offer(runner, engine, offer_id, profile)
 
 
 class MatchesToRead(BaseModel):

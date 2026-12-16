@@ -527,3 +527,64 @@ def test_a_page_for_an_offer_the_extension_is_not_to_read_is_refused(
     assert (sent.status_code, failed.status_code) == (409, 409)
     offer = _offers(data_dir)[offer_id]
     assert (offer.state, offer.closed_at) == (state, None)
+
+
+STAFF_URL = (
+    "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/details/"
+    "PMO-IA---Chief-of-Staff--H-F-_R0000001-2"
+)
+
+
+def _page_titled(title: str) -> str:
+    posting = json.dumps({**POSTING, "title": title})
+    return f'<script type="application/ld+json">{posting}</script>'
+
+
+def test_a_manual_offer_whose_url_holds_a_screened_word_is_listed_read_described_and_triaged(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title=STAFF_URL)  # the URL is the title until read
+    page = _page_titled("Ingénieur IA (H/F)")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": page}, headers=EXTENSION)
+
+    assert [item["offer_id"] for item in listed] == [offer_id]
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.title, offer.screened_rule) == (
+        "triaged",
+        "Ingénieur IA (H/F)",
+        None,
+    )
+
+
+def test_a_manual_offer_whose_page_title_holds_a_screened_word_is_set_aside_once_read(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title=STAFF_URL)
+    page = _page_titled("Staff engineer")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": page}, headers=EXTENSION)
+
+    assert sent.status_code == 204
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:Staff")
+    assert offer.description  # read, and kept for the candidate who rescues it
+
+
+def test_an_offer_whose_title_is_known_is_set_aside_before_its_page_is_read(
+    data_dir: Path, app: FastAPI
+):
+    (offer_id,) = _seed(data_dir, STAFF_URL, title="Chief of Staff")
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+
+    assert listed == []
+    offer = _offers(data_dir)[offer_id]
+    assert (offer.state, offer.screened_rule, offer.description) == (
+        "screened_out", "title_word:Staff", None,
+    )  # fmt: skip
