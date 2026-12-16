@@ -48,6 +48,7 @@ from applai.watch.scan import Clock, Watch, local_now
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 FORM = "https://careers.brightlake.example/jobs/data-engineer/apply"
+FORM_HOSTS = {"allowed_hosts": ["careers.brightlake.example"]}  # a lock on FORM, listed
 OFFER = "https://jobs.example.org/brightlake/42"
 LINKEDIN = "https://www.linkedin.com/jobs/view/4012345678/"
 ADDRESS = "http://127.0.0.1:8000"
@@ -511,7 +512,7 @@ def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_fo
         locks = httpx2.get(f"{url}/api/browser/locks").json()
 
     assert _get(engine, application_id).state == "form_captured"
-    assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
+    assert locks == [{"application_id": application_id, "tab_id": 102, "set": True, **FORM_HOSTS}]
 
 
 LANGUAGE: Field = {
@@ -916,7 +917,8 @@ def test_a_sign_in_stop_keeps_its_locked_tab_and_resume_reads_in_it_or_afresh_on
         assert (json.loads(spec.input)["tab_id"], backend.hooks[1]["state"]["tab"]) == (102, 102)
         assert seen == [2, 0]  # no second tab; a call in its tab passes, still locked
         assert application.lock_set_at == stopped.lock_set_at is not None
-        assert locks == [{"application_id": application_id, "tab_id": 102, "set": True}]
+        locked = {"application_id": application_id, "tab_id": 102, "set": True, **FORM_HOSTS}
+        assert locks == [locked]
     assert not _kept(tmp_path, application_id).exists()
 
 

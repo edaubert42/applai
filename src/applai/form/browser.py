@@ -47,9 +47,10 @@ to reviewed: the candidate checks it again first.
 Send lock (ADR 0011): a filling agent's hook (form.chrome_hook) posts the tab its agent opened
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
 reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
-state, and the hook stops the agent. While form_reader or form_filler works in a copilot
-application's tab, GET /locks says it is working (the extension frames the tab) and gives its
-hosts (applai.form.chrome.allowed_hosts); the extension
+state, and the hook stops the agent. Each lock listed gives its application's allowed hosts,
+where lock.js lets a « Postuler » link open the form. While form_reader or form_filler works in
+a copilot application's tab, GET /locks says it is working (the extension frames the tab) and
+gives its hosts (applai.form.chrome.allowed_hosts); the extension
 reports the tab leaving them as a failure with reason left_site, which ends the lock as one
 failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
 the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
@@ -1069,6 +1070,8 @@ class Lock(BaseModel):
     send: Literal["candidate"] | None = None  # copilot: the candidate sends in this tab
     group_tab_id: int | None = None  # blank tab of a copilot agent's group
     hosts: list[str] | None = None  # copilot, while an agent works in the tab: its allowed hosts
+    # The application's allowed hosts, where a « Postuler » link may open the form (lock.js)
+    allowed_hosts: list[str] | None = None
     working: Literal[True] | None = None  # copilot: an agent reads or fills in the tab
     copilot: Literal[True] | None = None  # the candidate's tab, not one in its agent's group
 
@@ -1133,6 +1136,15 @@ def _hosts(session: Session, app: Application, running: Mapping[int, str]) -> li
         return None
 
 
+def _allowed_hosts(session: Session, app: Application) -> list[str] | None:
+    """The hosts the application's agents are held to (form.chrome_hook), else None."""
+    try:
+        offer_url = session.get_one(Offer, app.offer_id).url
+        return allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)
+    except ValueError:  # a URL that is not a web page's: no host
+        return None
+
+
 @router.get("/locks", response_model=list[Lock], response_model_exclude_none=True)
 def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
@@ -1154,6 +1166,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
                 send=_send_mode(a),
                 group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
                 hosts=_hosts(session, a, running),
+                allowed_hosts=_allowed_hosts(session, a),
                 working=_working(a, running) or None,
                 copilot=a.copilot_at is not None or None,
             )
@@ -1175,11 +1188,7 @@ def lock_status(application_id: int, request: Request) -> LockStatus:
         if app is None or app.user_id != LOCAL_USER_ID:
             raise HTTPException(404, "no such application")
         if app.state in ENDED_STATES:  # the extension closes the tab
-            try:
-                offer_url = session.get_one(Offer, app.offer_id).url
-                hosts = allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)
-            except ValueError:
-                hosts = []
+            hosts = _allowed_hosts(session, app) or []
             return LockStatus(status="lifted", tab_id=None, ended=True, hosts=hosts)
         if _lifted(app):
             return LockStatus(status="lifted", tab_id=None)

@@ -76,7 +76,7 @@ def _lock(
     extra = ({"group_tab_id": group} if group is not None else {}) | (
         {"copilot": True} if copilot else {}
     )
-    return {"application_id": aid, "tab_id": tab, "set": set_, **extra}
+    return {"application_id": aid, "tab_id": tab, "set": set_, **ch.OFFER_HOSTS, **extra}
 
 
 def _hook_flow(settings: Path, url: str, tab: int, blank: int, shot: bool = False) -> None:
@@ -145,7 +145,7 @@ def test_copilot_group_post_retry_validation_and_stop_or_lift_before_listed(
     locks_url = f"{applai.url}/api/browser/locks"
     assert httpx2.post(f"{locks_url}/{plain_id}", json={"tab_id": ch.AGENT_TAB}).status_code == 204
     plain_lock = next(x for x in applai.locks() if x["application_id"] == plain_id)
-    assert plain_lock == _lock(plain_id, ch.AGENT_TAB, copilot=False)
+    assert plain_lock == _lock(plain_id, ch.AGENT_TAB, copilot=False) | fr.FORM_HOSTS
     for suffix, body, headers, code in (
         (f"{plain_id}/group", {"tab_id": blank}, None, 409),
         ("9999/group", {"tab_id": blank}, None, 404),

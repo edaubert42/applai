@@ -17,6 +17,7 @@ from test_form_filler import (  # type: ignore[import-not-found]
     CV,
     EXTENSION,
     FILLED,
+    FORM_HOSTS,
     LAST,
     NAME,
     TAB,
@@ -110,7 +111,8 @@ def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_
 
     application = _get(engine, application_id)
     first = [] if state == "validated" else [  # its first tab stays locked until a new one
-        {"application_id": application_id, "tab_id": OLD_TAB, "set": True}]  # fmt: skip
+        {"application_id": application_id, "tab_id": OLD_TAB, "set": True,
+         **FORM_HOSTS}]  # fmt: skip
     assert (asked, served) == (204, first)
     assert (application.state, application.send_authorized_at) == (state, None)
     assert (application.fill_again_at is not None, application.fast_apply_stopped) == (
@@ -141,7 +143,7 @@ def test_the_next_ask_runs_the_agent_once_in_a_new_tab_with_the_same_plan_and_mo
     assert [{**a, "value": "cv"} if a["kind"] == "attach" else a for a in sent["actions"]] == PLAN
     assert relocking.posted == [204, 204]
     assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
-    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
 
 
 def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_final_validation(
@@ -164,7 +166,7 @@ def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_fin
 
     assert relocking.posted == [204, 204]
     assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
-    assert locked == [{"application_id": application_id, "tab_id": TAB, "set": True}]
+    assert locked == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
     assert stale == 409  # the first tab's lifted lock is never revived
     assert (validated, lifted) == (204, [])  # the candidate's final validation lifts it
 
