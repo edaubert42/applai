@@ -318,7 +318,7 @@ def review_form(
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
             "profile": {
-                "identity": profile.identity.model_dump(),
+                "identity": profile.identity.for_model(),
                 "targets": profile.targets.model_dump(mode="json", exclude_none=True),
                 "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
             },

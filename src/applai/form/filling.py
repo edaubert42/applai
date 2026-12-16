@@ -55,7 +55,15 @@ from applai.texts.cv import (
     source_dump,
 )
 from applai.texts.cv_tailoring import chosen_source, tailored_pdf
-from applai.texts.drafting import COVER_LETTER, SOURCE_QUESTION, AnswerStatus, drafted_fields
+from applai.texts.drafting import (
+    COUNTRY,
+    COVER_LETTER,
+    POSTAL_CODE,
+    SOURCE_QUESTION,
+    STREET,
+    AnswerStatus,
+    drafted_fields,
+)
 from applai.texts.letter import render_letter
 from applai.watch.alerts import SITE_NAMES
 from applai.watch.scan import Clock, local_now
@@ -79,6 +87,9 @@ _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
     (re.compile(r"\b(telephone|phone|tel)\b|\b(numero|number)\b.*\b(mobile|portable)\b"
                 r"|^(mobile|portable)$"), lambda i: i.phone),
     (re.compile(r"\b(ville|city)\b"), lambda i: i.city),
+    (STREET, lambda i: i.street or ""),
+    (POSTAL_CODE, lambda i: i.postal_code or ""),
+    (COUNTRY, lambda i: i.country or ""),
 ]  # fmt: skip
 # The candidate's own name, as Drafting leaves it to identity: the last name when the form
 # also asks for the first one, else the full name. "Nom de l'école" is not one.
