@@ -58,6 +58,7 @@ from applai.form.filling import (
     CV,
     FillingError,
     choice_fields,
+    combined_pdf,
     file_path,
     letter_language,
     offer_known,
@@ -71,6 +72,7 @@ from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
+from applai.texts.drafting import COVER_LETTER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
@@ -86,6 +88,7 @@ ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_time
           NO_SCREENSHOT: "fill_agent_no_screenshot", UNREADABLE: "fill_agent_unreadable",
           "schema_mismatch": "fill_agent_unreadable"}  # fmt: skip
 FAILED = "fill_agent_failed"
+BOTH = "cv_and_letter"  # the file a field taking one file gets for the CV and the letter
 SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
@@ -217,13 +220,16 @@ def _fill(
         try:
             choosing, texts = _choosing(data_dir, offer, choices, kept)
             uploads = _uploads(data_dir, application_id, plan, letter_lang)
+            to_send = _one_file(fields, plan)
+            if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
+                uploads[BOTH] = _both(directory, uploads)  # a failure here runs no agent
             settings = hook_settings(
                 directory, form_url, offer_url, application_id, address,
                 list(uploads.values()), copilot_tab_id=copilot_tab,
             )  # fmt: skip
             workdir = directory.absolute() / WORKDIR  # the CLI may read them, and nothing else
             paths = {slot: str(workdir / UPLOADS / n) for slot, (_, n) in uploads.items()}
-            sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
+            sent, overridden = with_saved(fields, to_send, saved)  # a copilot retry: the edits win
             mine = [{"field": i, "label": fields[i]["label"], "kind": "choose", "value": options}
                     for i, options in answered.items()]  # the candidate's, in Review  # fmt: skip
             sent = sorted([*sent, *mine], key=lambda action: action["field"])
@@ -296,6 +302,27 @@ def _uploads(
     if CV not in found and (cv := file_path(data_dir, application_id, CV, letter_lang)) is not None:
         found[CV] = cv
     return found
+
+
+def _one_file(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plan with the CV and the letter of a field taking one file as one action, BOTH."""
+    slots: dict[int, list[str]] = {}
+    for action in plan:
+        if action["kind"] == "attach":
+            slots.setdefault(action["field"], []).append(action["value"])
+    one = {i for i, held in slots.items() if len(held) > 1 and not fields[i].get("multiple")}
+    held = [a for a in plan if a["kind"] == "attach" and a["field"] in one]
+    return [{**a, "value": BOTH} if a in held and a["value"] == COVER_LETTER else a
+            for a in plan if not (a in held and a["value"] == CV)]  # fmt: skip
+
+
+def _both(directory: Path, uploads: dict[str, tuple[Path, str]]) -> tuple[Path, str]:
+    """The CV's pages then the letter's as one PDF, named for both, written in directory."""
+    name = f"CV_{uploads[COVER_LETTER][1]}"
+    (directory / "both").mkdir()
+    target = directory / "both" / name
+    combined_pdf(uploads[CV][0], uploads[COVER_LETTER][0], target)
+    return target, name
 
 
 def _spec(
