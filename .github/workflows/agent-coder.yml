@@ -132,8 +132,8 @@ jobs:
                error handling, or security.
                Use Read/Edit/Write for files, never shell redirections or heredocs (`cat <<EOF`, `>`); run `git` and `gh` commands standalone without chaining.
             4. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`). `main` moved while you built, and a PR
-               in conflict gets no CI: `git fetch origin main`, then `git merge origin/main` (never rebase), keeping both
-               sides of a conflict. Then run every gate listed in CLAUDE.md
+               in conflict gets no CI: commit your work, `git fetch origin main`, then `git merge origin/main` (never
+               rebase), keeping both sides of a conflict. Then run every gate listed in CLAUDE.md
                once at the end until all are green (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`). Commit in small steps.
                Over the size limit (`python3 tools/pr_size.py`)? Never drop a test, an assertion, error handling or a
                docstring's content to fit: say the count under `## Choices made`; a split or `big-ok` is the owner's call.

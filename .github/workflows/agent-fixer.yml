@@ -181,8 +181,8 @@ jobs:
             2. Read the tail of the failure log in `${{ runner.temp }}/ci-failed.log` (run `gh run view ${{ steps.target.outputs.run_id }} --log-failed` only if truncated), then CLAUDE.md.
             3. Make the smallest fix for the cause, not the symptom: never delete or weaken a test or a check to make it pass.
                The privacy job never prints the term it found; look for personal data near the reported line.
-               A red `size`: never drop a test, an assertion, error handling or a docstring's content to fit. Say the
-               count in a PR comment and stop: a split or the `big-ok` label is the owner's call.
+               A red `size`: never drop a test, an assertion, error handling or a docstring's content to fit. Fix what
+               else is red, then say the count in a PR comment: a split or the `big-ok` label is the owner's call.
             4. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix CI:`, and push.
             5. If you cannot fix it, comment on the PR explaining why and stop.
 
