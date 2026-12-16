@@ -1,11 +1,8 @@
-"""The candidate's answers to required choices (« Relecture »): a required choice field the
-form_filler left blank (fill_choices) is asked in Review with its own options, while the form
-may be filled again. The answer, written with this application's fill_choices entry in one
-transaction, fills that field on « Remplir à nouveau » (applai.form.form_filler), and is kept
-as a base answer: the form_filler gets it for any field asking the same question, the same
-folded label, with the profile's base answers, and cites it (ADR 0008). profile.yaml stays
-read only; answering the same question again replaces the answer kept.
-"""
+"""A required choice the form_filler left blank (fill_choices) is asked in Review with its own
+options, while the form may be filled again. The answer, written in fill_choices in the same
+transaction, fills it on « Remplir à nouveau » (applai.form.form_filler) and is kept as a base
+answer the form_filler gets, and cites (ADR 0008), for a field with the same folded label.
+profile.yaml stays read only; answering the same question again replaces the answer kept."""
 
 from typing import Any
 
