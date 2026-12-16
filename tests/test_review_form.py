@@ -88,12 +88,13 @@ def _client_of(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
 
 def _application(
     engine: Engine, state: str = "filled", filled: list[dict[str, Any]] | None = None,
-    title: str = "Data engineer", fields: list[dict[str, Any]] = FIELDS, **more: Any,
+    title: str = "Data engineer", fields: list[dict[str, Any]] = FIELDS,
+    description: str = "Pipelines Python.", contract: str | None = None, **more: Any,
 ) -> int:  # fmt: skip
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
                       title=title, company="Pivoine Analytics",
-                      description="Pipelines Python.", state="accepted")  # fmt: skip
+                      description=description, contract=contract, state="accepted")  # fmt: skip
         session.add(offer)
         session.flush()
         app = Application(user_id=1, offer_id=offer.id, state=state, form_url=FORM,
@@ -309,14 +310,16 @@ def _with_cv_sources(data_dir: Path) -> None:
 
 def _sent(
     engine: Engine, headline: str | None = None, letter: str = LETTER, answer: str = ANSWER,
-    site: str = "",
+    site: str = "", title: str = OFFER_TITLE, description: str = "Pipelines Python.",
+    contract: str | None = None,
 ) -> int:  # fmt: skip
     """A filled application of OFFER_TITLE whose plan attached the CV and the letter."""
     filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": CV_FILE},
               {"field": 2, "value": answer}, {"field": 3, "value": site},
               {"field": 4, "file": LETTER_FILE}]  # fmt: skip
-    app_id = _application(engine, filled=filled, title=OFFER_TITLE, fields=[*FIELDS, LETTER_FIELD],
-                          fill_plan=ATTACHED, cv_headline=headline)  # fmt: skip
+    app_id = _application(engine, filled=filled, title=title, fields=[*FIELDS, LETTER_FIELD],
+                          fill_plan=ATTACHED, cv_headline=headline, description=description,
+                          contract=contract)  # fmt: skip
     with Session(engine) as session, session.begin():
         question = session.scalars(select(DraftAnswer).filter_by(application_id=app_id)).one()
         question.edited_text = answer
@@ -385,6 +388,19 @@ def test_the_agents_input_holds_the_cv_title_line_and_the_letter_attached(
                          "subject": "Objet : Stage - Portfolio Analytics & AI Intern",
                          "text": LETTER, "file": LETTER_FILE},
     }  # fmt: skip
+
+
+def test_a_workday_internship_marked_full_time_gets_the_internship_title_line_and_intro(
+    engine: Engine, data_dir: Path
+):
+    _with_cv_sources(data_dir)
+    app_id = _sent(engine, headline="Portfolio Analytics & AI", title="Data engineer",
+                   description="Vous recherchez un stage de 6 mois.",
+                   contract="FULL_TIME")  # fmt: skip
+
+    cv = _reviewed(engine, data_dir, app_id)[1]["attachments"]["cv"]
+
+    assert cv["title_line"] == "Portfolio Analytics & AI · Stage 6 mois"
 
 
 def test_a_gender_marker_in_a_text_sent_is_blocking_and_names_its_field(
