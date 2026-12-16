@@ -308,9 +308,11 @@ export interface ReviewedField {
 }
 
 /** The form_filler's pick on a choice field, what it rests on (a fact's id, offer.contract_type,
- * offer.source, city, targets or base_answers) and its text as sent; blank: all null. */
+ * offer.source, city, targets or base_answers; candidate for an answer in Review) and its text as
+ * sent; blank: all null. asked: the field's own options, when the candidate answers it. */
 export interface FillChoice {
   field: number; label: string; options: string[] | null; rests_on: string | null; text: string | null;
+  asked: string[] | null;
 }
 
 export interface ReviewProblem {
@@ -589,6 +591,9 @@ export const api = {
     return { blob: await response.blob(), name };
   },
   fillAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/fill-again`),
+  /** The candidate's answer to a required choice left blank: kept as a base answer (422 off its options). */
+  answerChoice: (id: number, field: number, options: string[]) =>
+    requestEmpty("POST", `/api/applications/${id}/choices/${field}`, { options }),
   /** Back to drafted from reviewed or form_checked: the answers are corrected again (409 from any other state). */
   reopenAnswers: (id: number) => requestEmpty("POST", `/api/applications/${id}/reopen-answers`),
   markSent: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent`),

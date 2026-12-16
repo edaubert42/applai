@@ -29,6 +29,38 @@ function EyeIcon() {
   );
 }
 
+/** A required choice the form_filler left blank, asked with the field's own options: the answer
+ * fills it when the application is resumed and is kept as a base answer (POST /choices/{field}). */
+function ChoiceQuestion({ id, choice, multiple, onSaved }: {
+  id: number; choice: FillChoice; multiple: boolean; onSaved: () => void;
+}) {
+  const { t } = useSettings();
+  const [chosen, setChosen] = useState<string[]>(choice.options ?? []);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const toggle = (option: string) => setChosen((old) =>
+    !multiple ? [option] : old.includes(option) ? old.filter((o) => o !== option) : [...old, option]);
+  const save = () => {
+    setBusy(true);
+    setFailed(false);
+    api.answerChoice(id, choice.field, chosen).then(onSaved, () => setFailed(true)).finally(() => setBusy(false));
+  };
+  return (
+    <fieldset className="space-y-2 rounded-block border border-unknown-border bg-unknown-bg p-4 text-sm">
+      <legend className="font-semibold [overflow-wrap:anywhere]">{choice.label}</legend>
+      {(choice.asked ?? []).map((option) => (
+        <label key={option} className="flex cursor-pointer items-center gap-2">
+          <input type={multiple ? "checkbox" : "radio"} name={`choice-${choice.field}`} checked={chosen.includes(option)} onChange={() => toggle(option)} />
+          <span className="[overflow-wrap:anywhere]">{option}</span>
+        </label>
+      ))}
+      {choice.options !== null && <p className="text-muted">{t("validation.choices.answered")}</p>}
+      {failed && <p role="alert" className="text-minus">{t("validation.choices.answer_failed")}</p>}
+      <button type="button" disabled={busy || chosen.length === 0} onClick={save} className={button}>{t("validation.choices.answer")}</button>
+    </fieldset>
+  );
+}
+
 /** Final validation: review problems, filled fields, attached PDFs, screenshot, and gates. */
 export default function FinalValidationScreen({
   row, onBack, onDone, onReopen,
@@ -89,10 +121,12 @@ export default function FinalValidationScreen({
     if (id === "targets") return t("validation.choices.targets");
     if (id === "base_answers") return t("validation.choices.base_answers");
     if (id === "employers") return t("validation.choices.employers");
+    if (id === "candidate") return t("validation.choices.candidate");
     return t("validation.choices.fact", { id: id ?? "", text: value });
   }
-  const picked = review?.choices?.filter((c) => c.options !== null) ?? [];
-  const blank = review?.choices?.filter((c) => c.options === null) ?? [];
+  const asked = review?.choices?.filter((c) => c.asked !== null) ?? [];
+  const picked = review?.choices?.filter((c) => c.asked === null && c.options !== null) ?? [];
+  const blank = review?.choices?.filter((c) => c.asked === null && c.options === null) ?? [];
 
   const toggle = (field: number) =>
     setCorrected((old) => (old.includes(field) ? old.filter((i) => i !== field) : [...old, field]));
@@ -207,9 +241,17 @@ export default function FinalValidationScreen({
           )}
 
           {/* The form_filler's picks on the choice fields (fill_choices): none kept before it made them. */}
-          {(picked.length > 0 || blank.length > 0) && (
+          {(asked.length > 0 || picked.length > 0 || blank.length > 0) && (
             <section aria-labelledby="validation-choices" className="space-y-3">
               <h3 id="validation-choices" className="text-lg font-semibold">{t("validation.choices.title")}</h3>
+              {asked.length > 0 && <p className="text-sm text-muted">{t("validation.choices.asked_hint")}</p>}
+              {asked.map((choice) => (
+                <ChoiceQuestion
+                  key={choice.field} id={id} choice={choice}
+                  multiple={review.fields[choice.field]?.type === "checkbox"}
+                  onSaved={() => api.formReview(id).then(setReview, () => {})}
+                />
+              ))}
               {picked.length > 0 && (
                 <ul className="space-y-2">
                   {picked.map((choice) => (

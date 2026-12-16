@@ -184,6 +184,8 @@ def validate_and_authorize(
         raise Refused("validation_filling_again")
     if app.send_authorized_at is not None:
         raise Refused("validation_authorized")
+    if any(c.get("pending") for c in app.fill_choices or []):
+        raise Refused("validation_required_empty")  # an answer the page has not got: fill again
     if app.state == ApplicationState.REVIEWED and (code := _form_refused(app, request.note)):
         raise Refused(code)
     try:

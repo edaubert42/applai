@@ -66,7 +66,8 @@ def test_the_hook_lets_the_blank_tab_close_at_the_end_of_a_run_and_never_the_age
     assert not ch.allowed(plain.call("tabs_close_mcp", {"tabId": ch.AGENT_TAB}))
     assert ch.allowed(plain.call("tabs_close_mcp", {"tabId": ch.BLANK_TAB}))
     assert applai.locks() == [
-        {"application_id": applai.application_id, "tab_id": ch.AGENT_TAB, "set": True}]  # fmt: skip
+        {"application_id": applai.application_id, "tab_id": ch.AGENT_TAB, "set": True,
+         **ch.OFFER_HOSTS}]  # fmt: skip
 
     copilot_id = fr._application(applai.engine, state="answers_checked")
     copilot = ct._agent(tmp_path / "copilot", applai, copilot_id)
