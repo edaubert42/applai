@@ -175,6 +175,26 @@ def test_an_unread_page_with_no_letter_slot_drafts_nothing_and_blocks_nothing_ne
         ["form_filler", "review"], 0)  # fmt: skip
 
 
+def test_a_form_read_at_once_with_its_letter_slot_empty_is_reviewed_and_not_drafted_again(
+    tmp_path: Path, engine: Engine
+):
+    slot = {**BOTH, "label": "Lettre de motivation", "type": "textarea"}
+    slot.pop("page")
+    read_at = datetime.now(UTC).replace(tzinfo=None)
+    application_id = _application(engine, state="answers_checked", form_fields=[NAME, WHY, slot],
+                                  read_in_chrome_at=read_at)  # fmt: skip
+    backend = Chrome(_filled([], []), NO_PROBLEM, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    application = _get(engine, application_id)
+    assert application.state == "reviewed"
+    assert ([spec.name for spec in backend.specs], _letters(engine)) == (
+        ["form_filler", "review"], 0)  # fmt: skip
+
+
 def test_a_failed_drafting_of_the_page_is_kept_fills_nothing_and_a_retry_drafts_it_once(
     tmp_path: Path, engine: Engine
 ):

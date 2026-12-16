@@ -41,6 +41,8 @@ from applai.texts.drafting import (
     AnswerStatus,
     draft_in_background,
     drafted_fields,
+    last_page,
+    page_range,
 )
 from applai.texts.letter import letter_subject
 from applai.watch.scan import Clock
@@ -430,8 +432,11 @@ def review_form(
 
 def _no_letter(session: Session, app: Application, letter_at: int | None) -> bool:
     """Whether the form has a slot for the letter and no letter is drafted: its page is one the
-    form_filler met past those read (applai.form.form_filler)."""
-    if letter_at is None:
+    form_filler met past those read (applai.form.form_filler): the form's last page, the second
+    at least. A form read at once, or whose slot is on an earlier page, is none."""
+    fields = app.fields_to_fill
+    page = last_page(fields)
+    if letter_at is None or page is None or page < 2 or letter_at not in page_range(fields, page):
         return False
     letter = select(DraftAnswer.id).where(DraftAnswer.application_id == app.id,
                                           DraftAnswer.kind == COVER_LETTER)  # fmt: skip
