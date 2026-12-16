@@ -79,7 +79,7 @@ def _drafted() -> list[AgentResult]:
     letter = padded([[{"text": "Le suivi des données de Brightlake m'intéresse.",
                        "facts": ["F1"]}]] * 3)  # fmt: skip
     judged = {"verdicts": [{"supported": True, "reason": None}] * 3}
-    return [AgentResult(output={"answers": {}, "cover_letter": letter},
+    return [AgentResult(output={"answers": {}, "cover_letter": letter, "formal": False},
                         usage=Usage(model="claude-opus-5-5")),
             AgentResult(output=judged, usage=Usage(model="claude-haiku-5-5"))]  # fmt: skip
 
