@@ -140,7 +140,7 @@ _TO = re.compile(r"^(to|a|au|jusqu a|fin)$")
 _LANGUAGE = re.compile(r"^(language|langue)$")
 _FLUENT = re.compile(r"\b(fluent|couramment)\b")
 _OVERALL = re.compile(r"\b(overall|global|globale)\b")
-_SKILLS = re.compile(r"\b(skills?|competences?)\b")
+_SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
 _DEVICE = re.compile(r"\b(device type|type d appareil)\b")
 
 SYSTEM_PROMPT = """\

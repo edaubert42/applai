@@ -183,6 +183,8 @@ MY_INFORMATION: list[dict[str, Any]] = [
     {"label": "Phone Number", "type": "text", "required": True, "options": [], "section": None},
     {"label": "How Did You Hear About Us?", "type": "select", "required": True,
      "options": ["Job Board", "Social Media"], "section": None},
+    {"label": "Do you have skills in SAP?", "type": "radio", "required": False,
+     "options": ["Yes", "No"], "section": None},  # a question, not the skills list
 ]  # fmt: skip
 
 
@@ -193,7 +195,9 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
     application_id = _application(engine, state="answers_checked", form_url=WORKDAY,
                                   read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
                                   form_fields=MY_INFORMATION)  # fmt: skip
-    backend = Chrome(_shown(4), NO_PROBLEM, during=opens_its_tab(engine))
+    report = _shown(5)
+    report.output["choices"] = {"4": {"options": None, "rests_on": None}}
+    backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
@@ -202,7 +206,7 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
         0: ("choose", ["France (+33)"]), 1: ("choose", ["Mobile Phone"]),
         2: ("fill", "6 00 00 00 00"), 3: ("choose", ["Social Media"]),
     }  # fmt: skip
-    assert "choices" not in _sent(backend)
+    assert _sent(backend)["choices"] == [4]  # the question stays the form_filler's
 
 
 @pytest.mark.parametrize(
