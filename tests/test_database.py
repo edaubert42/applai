@@ -488,6 +488,45 @@ def test_general_writing_rules_migration_keeps_rules_from_remarks_and_downgrades
         assert notnull["application_id"] == 1
 
 
+def test_the_refusal_seen_migration_marks_every_refusal_already_recorded_as_seen(
+    tmp_path: Path, open_db: Opener
+):
+    from fastapi.testclient import TestClient
+
+    from applai.app import create_app
+
+    engine = open_db(tmp_path)
+    with engine.begin() as connection:
+        command.downgrade(_alembic(connection), "0062")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
+        for id, state, quote in [
+            (1, "refused", "sûre"),
+            (2, "sent", "probable"),
+            (3, "sent", None),
+        ]:
+            conn.execute(
+                "INSERT INTO offers (id, user_id, url, title, company, state, created_at,"
+                " updated_at) VALUES (?, 1, ?, 'Data engineer', 'Brindille', 'accepted', ?, ?)",
+                (id, f"{OFFER_URL}-{id}", "2026-11-19", "2026-11-19"),
+            )
+            conn.execute(
+                "INSERT INTO applications (id, user_id, offer_id, state, refusal_quote,"
+                " refusal_received_at, created_at, updated_at)"
+                " VALUES (?, 1, ?, ?, ?, '2026-12-01 09:00:00', '2026-11-19', '2026-11-19')",
+                (id, id, state, quote),
+            )
+
+    open_db(tmp_path)
+
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
+        seen = conn.execute("SELECT id, refusal_seen_at IS NOT NULL FROM applications").fetchall()
+        assert seen == [(1, 1), (2, 1), (3, 0)]
+    app = create_app(tmp_path, frontend_dir=tmp_path / "none")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert client.get("/api/refusals/unseen").json() == []
+
+
 def test_migrations_head_names_the_last_migration():
     # Two PRs that each add a migration both edit this file, so Git shows the second one
     # in conflict instead of letting both merge into two heads.

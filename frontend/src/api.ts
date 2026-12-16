@@ -172,6 +172,16 @@ export interface Row {
   acknowledged_at: string | null;
 }
 
+/** A refusal read in a mail that the candidate has not marked seen; on a sent application, a probable one. */
+export interface UnseenRefusal {
+  id: number;
+  company: string;
+  title: string;
+  state: "sent" | "refused";
+  refusal_received_at: string | null;
+  quote: string;
+}
+
 export interface BrowserStatus {
   connected: boolean;
   last_asked_at: string | null;
@@ -609,6 +619,9 @@ export const api = {
   markSentOutside: (id: number) => requestEmpty("POST", `/api/applications/${id}/sent-outside`),
   /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
   refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),
+  /** « Vu »: the refusal read in the mail received at that date (409 if it is no longer the stored one). */
+  refusalSeen: (id: number, received_at: string) => requestEmpty("POST", `/api/applications/${id}/refusal/seen`, { received_at }),
+  unseenRefusals: () => request<UnseenRefusal[]>("GET", "/api/refusals/unseen"),
   undoRefusal: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/refusal`),
   /** Turn fast apply off, while no send is queued (409 once it is). */
   cancelFastApply: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/fast-apply`),

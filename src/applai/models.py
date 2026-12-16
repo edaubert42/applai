@@ -285,6 +285,8 @@ class Application(Base):
     # sent application, a probable one the candidate confirms. The candidate's undo clears both.
     refusal_quote: Mapped[str | None]
     refusal_received_at: Mapped[datetime | None]
+    # When the candidate saw that refusal in the header; each new quote read clears it.
+    refusal_seen_at: Mapped[datetime | None]
     # When the company acknowledged receipt, read in a mail (applai.watch.replies): the first
     # acknowledgment's date. A fact about the application, never a stage.
     acknowledged_at: Mapped[datetime | None]
