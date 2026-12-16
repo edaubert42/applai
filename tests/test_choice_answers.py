@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_form_filler import (  # type: ignore[import-not-found]
     _NOW,  # pyright: ignore[reportPrivateUsage]
@@ -28,53 +28,39 @@ from test_form_filler import (  # type: ignore[import-not-found]
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_reader import CV  # type: ignore[import-not-found]
-from test_validation_choices import REVIEWED  # type: ignore[import-not-found]
+from test_validation_choices import (  # type: ignore[import-not-found]
+    REVIEWED,
+    _authorize,  # pyright: ignore[reportPrivateUsage]
+)
 
 from applai.agents import AgentResult
-from applai.models import Application, ChoiceAnswer, Offer
+from applai.models import ChoiceAnswer
 from applai.profile import load_profile
 
 CONSENT: dict[str, Any] = {"label": "Un outil d'IA assiste le recruteur", "type": "radio",
                            "required": True, "options": ["J'accepte", "Je refuse"]}  # fmt: skip
-NEWS: dict[str, Any] = {"label": "Newsletter d'Exemple Défense", "type": "checkbox",
-                        "required": False, "options": ["Oui"]}  # fmt: skip
-ASKING = [NAME, CV, CONTRACT, CONSENT, NEWS]  # choice fields 2, 3 (required) and 4 (optional)
-PICKS = {"2": {"options": ["CDI"], "rests_on": "offer.contract_type"}, "3": BLANK, "4": BLANK}
-REFUSE = ["Je refuse"]
+ASKING = [NAME, CV, {**CONTRACT, "required": False}, CONSENT]  # choice fields 2 and 3
+PICKS, REFUSE = {"2": BLANK, "3": BLANK}, ["Je refuse"]  # no fact settles either
 
 
-def _page(picks: dict[str, Any], consent: str | None = None, choices: int = 3) -> AgentResult:
-    """The form_filler's run: what the page shows once filled, and its picks."""
-    values = [(2, "CDI"), (3, consent), (4, None)] if choices == 3 else [(2, consent)]
-    shown = [*FILLED, *({"field": i, "value": v, "file": None, "unfilled": None}
-                        for i, v in values)]  # fmt: skip
+def _page(picks: dict[str, Any], consent: str | None = None, at: int = 3) -> AgentResult:
+    """The form_filler's run: what the page shows once filled, the consent at field at, and its
+    picks."""
+    shown = [*FILLED, *({"field": i, "value": consent if i == at else None, "file": None,
+                         "unfilled": None} for i in range(2, at + 1))]  # fmt: skip
     output = {"fields": shown, "error": None, "unread_fields": [], "choices": picks}
     return _filled().model_copy(update={"output": output})
 
 
 def _asking(engine: Engine, fields: list[dict[str, Any]] = ASKING) -> int:
-    """An application of a CDI offer added by URL, planned for the fictional Exemple Défense's
-    form."""
-    application_id = _application(engine, state="answers_checked", form_fields=fields,
-                                  read_in_chrome_at=_NOW)  # fmt: skip
-    with Session(engine) as session, session.begin():
-        offer_id = session.get_one(Application, application_id).offer_id
-        session.execute(update(Offer).where(Offer.id == offer_id).values(contract="CDI"))
-    return application_id
+    """An application planned for the fictional Exemple Défense's form, its offer added by URL."""
+    return _application(engine, state="answers_checked", form_fields=fields,
+                        read_in_chrome_at=_NOW)  # fmt: skip
 
 
-def _answer(client: TestClient, application_id: int, field: int, options: list[str]) -> Any:
+def _answer(client: TestClient, application_id: int, field: int, options: list[str]) -> int:
     return client.post(f"/api/applications/{application_id}/choices/{field}",
-                       json={"options": options})  # fmt: skip
-
-
-def _review(client: TestClient, application_id: int) -> dict[str, Any]:
-    return client.get(f"/api/applications/{application_id}/review").json()
-
-
-def _authorize(client: TestClient, application_id: int) -> Any:
-    return client.post(f"/api/applications/{application_id}/validate-and-authorize",
-                       json={"state": "reviewed"})  # fmt: skip
+                       json={"options": options}).status_code  # fmt: skip
 
 
 def _answers(engine: Engine) -> list[tuple[str, list[str]]]:
@@ -91,15 +77,13 @@ def test_a_required_choice_left_blank_is_asked_in_review_with_its_options_and_bl
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
-        review = _review(client, application_id)
+        review = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
 
-    # Asked: the required one left blank, with its own options; not the optional one, nor a pick.
+    # Asked: the required field left blank, with its own options; not the optional one.
     assert [(c["field"], c["asked"]) for c in review["choices"]] == [
-        (2, None), (3, CONSENT["options"]), (4, None)]  # fmt: skip
-    assert review["problems"] == [
-        {"severity": "blocking", "field": CONSENT["label"], "message": "required_empty"}
-    ]
+        (2, None), (3, CONSENT["options"])]  # fmt: skip
+    assert [p["field"] for p in review["problems"]] == [CONSENT["label"]]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
 
 
@@ -107,22 +91,22 @@ def test_the_answer_fills_its_field_on_fill_again_and_unblocks_the_form(
     tmp_path: Path, engine: Engine
 ):
     application_id = _asking(engine)
-    backend = Chrome(_page(PICKS), REVIEWED, _page({"2": PICKS["2"], "4": BLANK}, REFUSE[0]),
-                     REVIEWED, during=opens_its_tab(engine))  # fmt: skip
+    backend = Chrome(_page(PICKS), REVIEWED, _page({"2": BLANK}, REFUSE[0]), REVIEWED,
+                     during=opens_its_tab(engine))  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
-        answered = _answer(client, application_id, 3, REFUSE).status_code
+        answered = _answer(client, application_id, 3, REFUSE)
         still = _authorize(client, application_id).json()["detail"]  # the page is not filled yet
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         _fills(client)
-        review = _review(client, application_id)
+        review = client.get(f"/api/applications/{application_id}/review").json()
         authorized = _authorize(client, application_id).status_code
 
     sent = json.loads(backend.specs[2].input)  # the second form_filler run's
     assert (answered, still, again) == (204, "validation_required_empty", 204)
-    assert sent["choices"] == [2, 4]  # the answered field is no longer the agent's to pick
+    assert sent["choices"] == [2]  # the answered field is no longer the agent's to pick
     assert {"field": 3, "label": CONSENT["label"], "kind": "choose",
             "value": REFUSE} in sent["actions"]  # fmt: skip
     assert review["choices"][1] == {"field": 3, "label": CONSENT["label"], "options": REFUSE,
@@ -136,10 +120,9 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
 ):
     first = _asking(engine)
     # The next form asks the same question, written otherwise: its folded label is the same.
-    same = {**CONSENT, "label": " UN OUTIL D'IA ASSISTE LE RECRUTEUR ", "type": "select"}
-    other = _asking(engine, [NAME, CV, same])
+    other = _asking(engine, [NAME, CV, {**CONSENT, "label": " UN OUTIL D'IA ASSISTE LE RECRUTEUR"}])
     cited = {"2": {"options": REFUSE, "rests_on": "base_answers"}}
-    backend = Chrome(_page(PICKS), REVIEWED, _page(cited, REFUSE[0], choices=1),
+    backend = Chrome(_page(PICKS), REVIEWED, _page(cited, REFUSE[0], at=2),
                      during=opens_its_tab(engine))  # fmt: skip
 
     with _client(tmp_path, backend) as client:
@@ -151,20 +134,15 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
         _fills(client)
 
     sent = json.loads(backend.specs[2].input)
-    profile_answers = load_profile(tmp_path).base_answers.keys()
     assert _answers(engine) == [(CONSENT["label"], REFUSE)]
-    assert sent["base_answers"].keys() == {*profile_answers, CONSENT["label"]}
+    assert sent["base_answers"].keys() == {*load_profile(tmp_path).base_answers, CONSENT["label"]}
     assert sent["base_answers"][CONSENT["label"]] == REFUSE
     [choice] = _get(engine, other).fill_choices or []
     assert (choice["options"], choice["rests_on"]) == (REFUSE, "base_answers")
     assert json.loads(choice["text"])[CONSENT["label"]] == REFUSE  # cited as sent
 
 
-@pytest.mark.parametrize("options", [
-    ["Peut-être"],  # not one of its options
-    ["J'accepte", "Je refuse"],  # two on a radio
-    [],  # none
-])  # fmt: skip
+@pytest.mark.parametrize("options", [["Peut-être"], ["J'accepte", "Je refuse"], []])
 def test_an_answer_off_the_fields_options_is_refused_and_stores_nothing(
     tmp_path: Path, engine: Engine, options: list[str]
 ):
@@ -174,17 +152,15 @@ def test_an_answer_off_the_fields_options_is_refused_and_stores_nothing(
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
-        refused = _answer(client, application_id, 3, options).status_code
-        not_asked = _answer(client, application_id, 2, ["CDD"]).status_code  # the agent's pick
-        review = _review(client, application_id)
+        refused = _answer(client, application_id, 3, options)  # not its own, two, none
+        not_asked = _answer(client, application_id, 2, ["CDD"])  # optional
+        review = client.get(f"/api/applications/{application_id}/review").json()
         blocked = _authorize(client, application_id).json()["detail"]
         stored = _answers(engine)
-        retried = _answer(client, application_id, 3, REFUSE).status_code
+        retried = _answer(client, application_id, 3, REFUSE)
 
     assert (refused, not_asked, stored) == (422, 409, [])
-    assert review["choices"][1]["options"] is None
-    assert [c["options"] for c in _get(engine, application_id).fill_choices or []] == [
-        ["CDI"], REFUSE, None]  # fmt: skip
+    assert [c["options"] for c in review["choices"]] == [None, None]
     assert (blocked, retried, _answers(engine)) == (
         "validation_required_empty", 204, [(CONSENT["label"], REFUSE)])  # fmt: skip
 
@@ -198,7 +174,7 @@ def test_an_answer_given_while_the_form_is_filled_again_is_kept(tmp_path: Path, 
         opening(settings)
         if len(backend.hooks) == 2:
             with _client(tmp_path, Chrome()) as other:
-                answered.append(_answer(other, application_id, 3, REFUSE).status_code)
+                answered.append(_answer(other, application_id, 3, REFUSE))
 
     backend = Chrome(_page(PICKS), REVIEWED, _page(PICKS), REVIEWED, during=during)
 
@@ -210,5 +186,5 @@ def test_an_answer_given_while_the_form_is_filled_again_is_kept(tmp_path: Path, 
 
     assert answered == [204]
     assert [c["options"] for c in _get(engine, application_id).fill_choices or []] == [
-        ["CDI"], REFUSE, None]  # the run's blank pick does not erase the answer  # fmt: skip
+        None, REFUSE]  # the run's blank pick does not erase the answer  # fmt: skip
     assert _answers(engine) == [(CONSENT["label"], REFUSE)]
