@@ -397,7 +397,8 @@ def _listed_sections(
         if any(_SCHOOL.search(label) for label in labels):
             listed[section] = [_block_plan(block, [
                 (_SCHOOL, s.school), (_DEGREE, s.degree), (_STUDY, s.field_of_study),
-                (_FROM, _year(s.start)), (_TO, _year(s.end)),
+                (_FROM, None if s.start is None else str(s.start)),
+                (_TO, None if s.end is None else str(s.end)),
             ]) for s in rows.education]  # fmt: skip
         elif any(_LANGUAGE.search(label) for label in labels):
             listed[section] = [_block_plan(block, [
@@ -405,10 +406,6 @@ def _listed_sections(
                 (_OVERALL, language.overall),
             ]) for language in rows.languages]  # fmt: skip
     return listed
-
-
-def _year(year: int | None) -> str | None:
-    return None if year is None else str(year)
 
 
 def _block_plan(block: list[dict[str, Any]], values: _Values) -> dict[int, _Planned]:
