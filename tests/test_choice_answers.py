@@ -43,9 +43,7 @@ PICKS = {"2": {"options": ["CDI"], "rests_on": "offer.contract_type"}, "3": BLAN
 REFUSE = ["Je refuse"]
 
 
-def _page(
-    picks: dict[str, Any], consent: str | None = None, choices: int = 3
-) -> AgentResult:
+def _page(picks: dict[str, Any], consent: str | None = None, choices: int = 3) -> AgentResult:
     """The form_filler's run: what the page shows once filled, and its picks."""
     values = [(2, "CDI"), (3, consent), (4, None)] if choices == 3 else [(2, consent)]
     shown = [*FILLED, *({"field": i, "value": v, "file": None, "unfilled": None}
@@ -100,7 +98,8 @@ def test_a_required_choice_left_blank_is_asked_in_review_with_its_options_and_bl
     assert [(c["field"], c["asked"]) for c in review["choices"]] == [
         (2, None), (3, CONSENT["options"]), (4, None)]  # fmt: skip
     assert review["problems"] == [
-        {"severity": "blocking", "field": CONSENT["label"], "message": "required_empty"}]
+        {"severity": "blocking", "field": CONSENT["label"], "message": "required_empty"}
+    ]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
 
 

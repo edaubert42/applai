@@ -430,7 +430,7 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         fields=fields,
         choices=None if app.fill_choices is None else [
             FillChoice.model_validate({**choice, "asked": asked(app, choice)})
-            for choice in app.fill_choices],  # fmt: skip
+            for choice in app.fill_choices],
         problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,

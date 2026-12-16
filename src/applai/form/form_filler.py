@@ -194,8 +194,9 @@ def _fill(
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
         letter_lang = letter_language(offer, application)
-        answered = {c["field"]: c["options"] for c in application.fill_choices or []
-                    if c["rests_on"] == CANDIDATE}  # fmt: skip
+        answered: dict[int, list[str]] = {c["field"]: c["options"] for c in
+                                          application.fill_choices or []
+                                          if c["rests_on"] == CANDIDATE}  # fmt: skip
         kept = base_answers(session, application.user_id,
                             [fields[i]["label"] for i in choice_fields(fields)])  # fmt: skip
     choices = [i for i in choice_fields(fields) if i not in answered]
@@ -212,9 +213,9 @@ def _fill(
             workdir = directory.absolute() / WORKDIR  # the CLI may read them, and nothing else
             paths = {slot: str(workdir / UPLOADS / n) for slot, (_, n) in uploads.items()}
             sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
-            sent = sorted([*sent, *({"field": i, "label": fields[i]["label"], "kind": "choose",
-                                     "value": options} for i, options in answered.items())],
-                          key=lambda action: action["field"])  # the candidate's, in Review
+            mine = [{"field": i, "label": fields[i]["label"], "kind": "choose", "value": options}
+                    for i, options in answered.items()]  # the candidate's, in Review  # fmt: skip
+            sent = sorted([*sent, *mine], key=lambda action: action["field"])
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
             called = True

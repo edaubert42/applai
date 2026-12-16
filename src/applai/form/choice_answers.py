@@ -44,7 +44,8 @@ def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
     left blank or answered by the candidate, while the form may be filled again; else None."""
     from applai.form.browser import FILL_AGAIN_STATES  # imported here: it imports Review
 
-    field = app.fields_to_fill[choice["field"]]
+    index: int = choice["field"]
+    field = app.fields_to_fill[index]
     blank_or_answered = choice["options"] is None or choice["rests_on"] == CANDIDATE
     if app.state in FILL_AGAIN_STATES and field.get("required") and blank_or_answered:
         return list(field["options"])
@@ -65,11 +66,10 @@ def answer(
     at = next((i for i, c in enumerate(choices) if c["field"] == field), None)
     if at is None or asked(app, choices[at]) is None:
         raise NotAsked(field)
-    asked_on = app.fields_to_fill[field]
-    one = asked_on["type"] != "checkbox"
-    if not options or (one and len(options) > 1) or len(set(options)) < len(options) or any(
-        option not in asked_on["options"] for option in options
-    ):
+    asked_on: dict[str, Any] = app.fields_to_fill[field]
+    most = len(asked_on["options"]) if asked_on["type"] == "checkbox" else 1
+    unique = len(set(options)) == len(options)
+    if not 0 < len(options) <= most or not unique or not set(options) <= set(asked_on["options"]):
         raise OffOptions(field)
     label = asked_on["label"]
     entry = {"field": field, "label": label, "options": options, "rests_on": CANDIDATE,
