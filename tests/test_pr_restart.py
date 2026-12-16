@@ -293,6 +293,37 @@ def test_ci_repairs_and_merges_of_main_since_the_verdict_are_a_push_to_review(
     assert github.started == [("reviewer", 502)]
 
 
+def test_ci_repairs_while_a_failed_review_waits_for_its_fix_get_no_reviewer_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """#941: the reviewer skips such a head (tools/review_scope.py), so the sweep does too."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "ada@example.org")
+    _git(tmp_path, "config", "user.name", "Ada Martin")
+    _commit(tmp_path, "start", "README.md")
+    _git(tmp_path, "checkout", "-qb", "work")
+    monkeypatch.chdir(tmp_path)  # the sweep's checkout, once fetched
+    reviewed = _commit(tmp_path, "Watch: read every offer")
+    _commit(tmp_path, "Fix CI: sort the imports")
+    _git(tmp_path, "checkout", "-q", "main")
+    _commit(tmp_path, "Careers: read every page", "README.md")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "main")
+    _git(tmp_path, "checkout", "-q", "work")
+    _git(tmp_path, "merge", "-q", "--no-edit", "main")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    runs = [_run(501, "Agent reviewer", reviewed, ago=timedelta(hours=5))]
+    runs.append(_run(502, "Agent reviewer", head, conclusion="success"))
+    github = FakeGitHub([_pr(7, head=head)], {7: [_changes(timedelta(hours=4))]}, {7: runs})
+    assert _sweep(github) == 0
+    assert (github.started, github.posted) == ([], [])
+
+    fixed = _commit(tmp_path, "Fix review: keep offers without a title")
+    github.prs, github.committed[fixed] = [_pr(7, head=fixed)], _ago(HOUR_1_01)
+    runs.append(_run(503, "Agent reviewer", fixed))
+    assert _sweep(github) == 0
+    assert github.started == [("reviewer", 503)]
+
+
 @pytest.mark.parametrize("fail", ["pr list", "/comments?", "actions/runs", "commits/", "rerun"])
 def test_a_failed_call_starts_nothing_posts_nothing_and_the_next_run_tries_again(
     capsys: pytest.CaptureFixture[str], fail: str

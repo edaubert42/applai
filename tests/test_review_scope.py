@@ -8,6 +8,7 @@ import yaml
 from review_scope import main, scope
 
 REVIEWER = Path(__file__).parents[1] / ".github/workflows/agent-reviewer.yml"
+Out = pytest.CaptureFixture[str]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -24,11 +25,13 @@ def _commit(repo: Path, name: str, subject: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """main with one commit, and a PR branch `work` with one reviewed commit, checked out."""
+    """main with one commit, fetched as origin/main (the reviewer's checkout), and a PR branch
+    `work` with one reviewed commit, checked out."""
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "config", "user.email", "ada@example.org")
     _git(tmp_path, "config", "user.name", "Ada Martin")
     _commit(tmp_path, "README.md", "start")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "main")
     _git(tmp_path, "checkout", "-q", "-b", "work")
     _commit(tmp_path, "watch.py", "Watch: read every offer")
     monkeypatch.chdir(tmp_path)
@@ -75,41 +78,135 @@ def test_a_review_fix_or_an_owner_commit_reads_only_what_changed(repo: Path, sub
     assert scope(reviewed, _head(repo)) == "delta"
 
 
-def _reviewer_runs(runs: list[dict[str, Any]]):
-    """gh run list of the reviewer's runs on the branch `work`, newest first (the network)."""
+CHANGES = "Verdict: changes needed\n- `watch.py` drops offers without a title."
+READY = "Verdict: ready to merge"
+
+
+def _github(runs: list[dict[str, Any]], verdicts: list[tuple[str, str]], fail: bool = False):
+    """gh on PR #7 of the branch `work` (the network): the reviewer's runs, newest first, and
+    the PR's comments. With `fail`, reading the comments fails, as during an API outage."""
+    thread = [{"user": {"login": "claude[bot]"}, "body": b, "created_at": t} for t, b in verdicts]
 
     def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        assert args[:6] == ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch"]
-        assert args[6] == "work"
-        return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+        if args[:3] == ["gh", "run", "list"]:
+            assert args[3:7] == ["--workflow", "agent-reviewer.yml", "--branch", "work"]
+            return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+        assert args[:5] == ["gh", "api", "--paginate", "--jq", ".[]"], args
+        assert args[5].startswith("repos/{owner}/{repo}/issues/7/comments?")
+        if fail:
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
+        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(c) + "\n" for c in thread))
 
     return run
 
 
-def _review(run_id: int, sha: str, conclusion: str) -> dict[str, Any]:
-    return {"databaseId": run_id, "headSha": sha, "conclusion": conclusion}
+def _review(run_id: int, sha: str, conclusion: str, at: str = "17:05") -> dict[str, Any]:
+    created = f"2026-12-16T{at}:00Z"
+    return {"databaseId": run_id, "headSha": sha, "conclusion": conclusion, "createdAt": created}
+
+
+def _verdict(body: str, at: str = "17:09") -> tuple[str, str]:
+    return f"2026-12-16T{at}:16Z", body
+
+
+def _scope(out: Out, head: str, runs: list[dict[str, Any]], verdicts: list[Any]) -> list[str]:
+    """What review_scope.py prints for this run (id 9) on `head` of PR #7."""
+    assert main(["work", "9", head, "7"], run=_github(runs, verdicts)) == 0
+    return out.readouterr().out.splitlines()
+
+
+def _merge_main(repo: Path) -> str:
+    """Another PR merged on main meanwhile, fetched, then merged into `work`."""
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "other.py", "Offers: another PR merged meanwhile")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    _git(repo, "checkout", "-q", "work")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge main", "main")
+    return _head(repo)
 
 
 def test_a_failed_review_on_the_head_is_no_review_so_the_next_run_reviews_it(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+    repo: Path, capsys: Out
 ):
     """#829: a run that ended without a verdict, then a description edit on the same head."""
     reviewed = _head(repo)
     head = _commit(repo, "watch.py", "Watch: go on")
-    runs = [_review(3, head, ""), _review(2, head, "failure"), _review(1, reviewed, "success")]
-    assert main(["work", "3", head], run=_reviewer_runs(runs)) == 0
-    assert capsys.readouterr().out.splitlines() == [f"previous={reviewed}", "mode=delta"]
-
-    assert main(["work", "3", head], run=_reviewer_runs(runs[:2])) == 0
-    assert capsys.readouterr().out.splitlines() == ["previous=", "mode=full"]
+    runs = [_review(9, head, "", "17:30"), _review(2, head, "failure", "17:20"),
+            _review(1, reviewed, "success")]  # fmt: skip
+    assert _scope(capsys, head, runs, [_verdict(READY)]) == [f"previous={reviewed}", "mode=delta"]
+    assert _scope(capsys, head, runs[:2], []) == ["previous=", "mode=full"]
 
 
-def test_a_review_that_succeeded_on_the_head_skips_the_next_run_on_it(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-):
+def test_a_review_that_succeeded_on_the_head_skips_the_next_run_on_it(repo: Path, capsys: Out):
     head = _head(repo)
-    assert main(["work", "3", head], run=_reviewer_runs([_review(2, head, "success")])) == 0
-    assert capsys.readouterr().out.splitlines() == [f"previous={head}", "mode=skip"]
+    runs = [_review(2, head, "success")]
+    assert _scope(capsys, head, runs, [_verdict(READY)]) == [f"previous={head}", "mode=skip"]
+
+
+def test_ci_repairs_while_a_failed_review_waits_for_its_fix_get_no_verdict(repo: Path, capsys: Out):
+    """#934: verdict 1 `changes needed`, then the CI fixer pushed `Fix CI:` commits."""
+    reviewed = _head(repo)
+    _commit(repo, "watch.py", "Fix CI: sort the imports")
+    head = _commit(repo, "test_watch.py", "Fix CI: format the test")
+    runs = [_review(9, head, "", "17:11"), _review(1, reviewed, "success")]
+    assert _scope(capsys, head, runs, [_verdict(CHANGES)])[1] == "mode=skip"
+
+
+def test_a_merge_of_main_while_a_failed_review_waits_for_its_fix_gets_no_verdict(
+    repo: Path, capsys: Out
+):
+    reviewed = _head(repo)
+    head = _merge_main(repo)
+    runs = [_review(9, head, "", "17:11"), _review(1, reviewed, "success")]
+    assert _scope(capsys, head, runs, [_verdict(CHANGES)])[1] == "mode=skip"
+
+
+@pytest.mark.parametrize("first", ["ci", "review"])
+def test_a_review_fix_merged_with_ci_repairs_is_read_with_them(repo: Path, first: str, capsys: Out):
+    """The CI fixer and the review fixer pushed from the same reviewed head; either merged."""
+    reviewed = _head(repo)
+    _git(repo, "checkout", "-q", "-b", "ci")
+    _commit(repo, "test_watch.py", "Fix CI: format the test")
+    _git(repo, "checkout", "-q", "-b", "review", reviewed)
+    _commit(repo, "watch.py", "Fix review: keep offers without a title")
+    _git(repo, "checkout", "-q", "-B", "work", first)
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge", "review" if first == "ci" else "ci")
+    head = _head(repo)
+    runs = [_review(9, head, "", "17:18"), _review(1, reviewed, "success")]
+    assert _scope(capsys, head, runs, [_verdict(CHANGES)]) == [f"previous={reviewed}", "mode=delta"]
+
+
+def test_a_ci_repair_after_ready_to_merge_gets_a_new_verdict(repo: Path, capsys: Out):
+    """ADR 0015: the new head needs a verdict of its own to merge itself."""
+    reviewed = _head(repo)
+    head = _commit(repo, "watch.py", "Fix CI: sort the imports")
+    runs = [_review(9, head, "", "17:11"), _review(1, reviewed, "success")]
+    assert _scope(capsys, head, runs, [_verdict(READY)]) == [f"previous={reviewed}", "mode=delta"]
+
+
+def test_the_review_fix_after_skipped_ci_repairs_is_read_from_the_reviewed_head(
+    repo: Path, capsys: Out
+):
+    """The run that skipped the `Fix CI:` head succeeded, but it reviewed nothing."""
+    reviewed = _head(repo)
+    repaired = _commit(repo, "test_watch.py", "Fix CI: format the test")
+    head = _commit(repo, "watch.py", "Fix review: keep offers without a title")
+    runs = [_review(9, head, "", "17:18"), _review(2, repaired, "success", "17:11"),
+            _review(1, reviewed, "success")]  # fmt: skip
+    assert _scope(capsys, head, runs, [_verdict(CHANGES)]) == [f"previous={reviewed}", "mode=delta"]
+
+
+def test_verdicts_that_cannot_be_read_fail_the_run_instead_of_skipping_the_review(
+    repo: Path, capsys: Out
+):
+    reviewed = _head(repo)
+    head = _commit(repo, "watch.py", "Fix CI: sort the imports")
+    runs = [_review(9, head, "", "17:11"), _review(1, reviewed, "success")]
+    github = _github(runs, [_verdict(CHANGES)], fail=True)
+    assert main(["work", "9", head, "7"], run=github) == 1
+    out, err = capsys.readouterr()
+    assert "mode=" not in out
+    assert "the reviewer's verdicts: gh failed (1)" in err
 
 
 def test_the_workflow_runs_on_every_push_and_skips_the_review_on_skip():
@@ -118,8 +215,11 @@ def test_the_workflow_runs_on_every_push_and_skips_the_review_on_skip():
     assert "claude[bot]" not in job["if"]  # every push, whoever pushed it
     steps = job["steps"]
     run = "\n".join(step.get("run", "") for step in steps)
-    assert 'tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA"' in run
+    assert 'tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA" "$PR"' in run
     assert "--status success" not in run  # the tool reads each run's conclusion itself
     review = next(step for step in steps if "prompt" in step.get("with", {}))
     assert review["if"] == "steps.scope.outputs.mode != 'skip'"
-    assert "steps.scope.outputs.previous" in review["with"]["prompt"]
+    prompt = review["with"]["prompt"]
+    assert "steps.scope.outputs.previous" in prompt
+    # Both parents of a merge are read, main's own commits left out (#941).
+    assert "git log -p --no-merges ^origin/main {0}..{1}" in prompt

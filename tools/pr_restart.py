@@ -12,7 +12,9 @@ conflict fixer run on `agent/*` branches only; the reviewer on every branch (#83
             the sweep dispatches agent-fixer.yml with `conflict=<n>` at once, before any other
             restart, then 1 hour after its last one (#836).
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
-            with no `Verdict:` since, a head already reviewed excepted. The sweep reruns the
+            with no `Verdict:` since, a head the reviewer skips excepted (tools/review_scope.py):
+            one already reviewed, or one with only `Fix CI:` commits and merges of main since a
+            `changes needed`, which waits for its fix (ADR 0017). The sweep reruns the
             reviewer's latest run on the head.
 
 One restart per PR per sweep, the fixer first, 1 hour after the same agent's last. At most 3 a
@@ -112,16 +114,17 @@ def _conflict_due(thread: list[Item], now: datetime) -> bool:
 def _unreviewed(
     run: Run, runs: list[Item], thread: list[Item], head: str, pushed: datetime
 ) -> bool:
-    """True when no verdict followed the push, and the head has commits since the last one."""
-    verdicts = [_time(c) for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
+    """True when no verdict followed the push, and the reviewer would not skip the head."""
+    verdicts = [c for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
     if not verdicts:
         return True
-    if verdicts[-1] > pushed:
+    latest = verdicts[-1]
+    if _time(latest) > pushed:
         return False
-    before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= verdicts[-1]]
+    before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= _time(latest)]
     reviewed = str(max(before, key=lambda r: int(r["id"]))["head_sha"]) if before else ""
     _gh(run, "git", "fetch", "--no-tags", "--quiet", "origin", head)
-    return scope(reviewed, head) != "skip"
+    return scope(reviewed, head, _body(latest).startswith(CHANGES)) != "skip"
 
 
 def _gh(run: Run, *args: str) -> str:
