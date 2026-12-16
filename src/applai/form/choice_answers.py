@@ -22,7 +22,7 @@ class AnswerRequest(BaseModel):
 
 
 class Refused(Exception):
-    """A refused answer, with its HTTP status: 404 no application, 409 not asked, 422 bad options."""
+    """A refused answer, with its status: 404 no application, 409 not asked, 422 bad options."""
 
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
