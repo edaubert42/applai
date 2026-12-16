@@ -72,10 +72,11 @@ def test_final_validation_lists_the_choices_made_and_the_choice_fields_left_blan
 
     assert review["choices"] == [
         {"field": 2, "label": CONTRACT["label"], "options": ["CDI"],
-         "rests_on": "offer.contract_type", "text": "permanent"},
+         "rests_on": "offer.contract_type", "text": "permanent", "asked": None},
         {"field": 3, "label": HOW["label"], "options": ["JobTeaser"], "rests_on": "offer.source",
-         "text": "JobTeaser"},
-        {"field": 4, "label": REMOTE["label"], "options": None, "rests_on": None, "text": None},
+         "text": "JobTeaser", "asked": None},
+        {"field": 4, "label": REMOTE["label"], "options": None, "rests_on": None, "text": None,
+         "asked": REMOTE["options"]},  # required, left blank: asked (applai.form.choice_answers)
     ]  # fmt: skip
 
 

@@ -39,7 +39,7 @@ from applai.control.services import ServicesStatus, services_status
 from applai.costs import Costs, costs
 from applai.database import hold_write_lock, open_database
 from applai.demo import demo_fill
-from applai.form import browser, review_form, validation
+from applai.form import browser, choice_answers, review_form, validation
 from applai.form.filling import (
     CV,
     LETTER_PREFIX,
@@ -1076,6 +1076,24 @@ def read_review(application_id: int, session: _Session, request: Request) -> rev
         )
     except review_form.NotFound:
         raise HTTPException(404, "no such application") from None
+
+
+@api.post("/applications/{application_id}/choices/{field}", status_code=204)
+def answer_choice(
+    application_id: int, field: int, body: choice_answers.AnswerRequest, session: _Session
+) -> None:
+    """The candidate's answer to a required choice the form_filler left blank: it fills the
+    field on « Remplir à nouveau » and is kept as a base answer (applai.form.choice_answers).
+    409 for a field not asked, 422 for an answer off its options: nothing is written."""
+    try:
+        with session.begin():
+            choice_answers.answer(session, LOCAL_USER_ID, application_id, field, body.options)
+    except choice_answers.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except choice_answers.NotAsked:
+        raise HTTPException(409, f"Field {field} is not asked.") from None
+    except choice_answers.OffOptions:
+        raise HTTPException(422, f"The answer is not one of field {field}'s options.") from None
 
 
 @api.post("/applications/{application_id}/review", status_code=202)

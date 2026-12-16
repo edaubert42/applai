@@ -17,6 +17,9 @@ It picks the form's choice fields (applai.form.filling.choice_fields) from the o
 (applai.form.filling.offer_known) and the candidate's city, targets, base answers and facts: each
 pick names what it rests on, or is blank, and is stored with the fill (fill_choices). Its
 schema lists each field's options and what it was sent: any other fails (fill_agent_unreadable).
+A required choice it left blank is asked in Review (applai.form.choice_answers): the candidate's
+answer is a "choose" action of the next fill, kept in fill_choices over the run's pick, and a
+base answer it gets for a field asking the same question.
 
 The form_reader stops at the first page asking for a value: past the last page of the fields
 it was sent, the agent fills nothing but a CV field, with the candidate's CV, sent whenever
@@ -46,7 +49,9 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.applications import FORM_FILLER, fill_agent_waiting
+from applai.database import hold_write_lock
 from applai.form.browser import MAX_TEXT, form_filled
+from applai.form.choice_answers import CANDIDATE, base_answers
 from applai.form.chrome import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.form.filling import (
     CV,
@@ -141,6 +146,8 @@ never guess, invent nothing.
   contract type, when the offer gives one.
 - A field asking where the candidate found the offer, or how they applied: pick the option
   that names the offer's source, null when no option names it.
+- A field asking the question a key of base_answers names, its value a list of options: the
+  candidate's own answer to it. Pick the option that names each, resting on base_answers.
 
 error: null once the form is filled; "chrome_not_connected" when Claude in Chrome's tools are
 missing or cannot reach the browser; "no_form" when no form shows (a closed offer, no
@@ -187,12 +194,16 @@ def _fill(
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
         letter_lang = letter_language(offer, application)
-    choices = choice_fields(fields)
+        answered = {c["field"]: c["options"] for c in application.fill_choices or []
+                    if c["rests_on"] == CANDIDATE}  # fmt: skip
+        kept = base_answers(session, application.user_id,
+                            [fields[i]["label"] for i in choice_fields(fields)])  # fmt: skip
+    choices = [i for i in choice_fields(fields) if i not in answered]
     result, called = None, False
     with TemporaryDirectory(prefix="applai-chrome-") as name:  # a fresh hook state each run
         directory = Path(name)
         try:
-            choosing, texts = _choosing(data_dir, offer, choices)
+            choosing, texts = _choosing(data_dir, offer, choices, kept)
             uploads = _uploads(data_dir, application_id, plan, letter_lang)
             settings = hook_settings(
                 directory, form_url, offer_url, application_id, address,
@@ -201,6 +212,9 @@ def _fill(
             workdir = directory.absolute() / WORKDIR  # the CLI may read them, and nothing else
             paths = {slot: str(workdir / UPLOADS / n) for slot, (_, n) in uploads.items()}
             sent, overridden = with_saved(fields, plan, saved)  # a copilot retry: the edits win
+            sent = sorted([*sent, *({"field": i, "label": fields[i]["label"], "kind": "choose",
+                                     "value": options} for i, options in answered.items())],
+                          key=lambda action: action["field"])  # the candidate's, in Review
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
                          copilot_tab)  # fmt: skip
             called = True
@@ -218,6 +232,7 @@ def _fill(
             return False
     try:
         with Session(engine) as session, session.begin():
+            hold_write_lock(session)  # an answer given in Review meanwhile is read, and kept
             application = session.get_one(Application, application_id)
             locked = (
                 tab is not None
@@ -233,10 +248,13 @@ def _fill(
                     _drafted(f, overridden) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
                 application.unread_fields = unread
-                chosen = [(i, result.output["choices"][str(i)]) for i in choices]
-                application.fill_choices = [  # what each rests on, with its text as sent
+                mine = {c["field"]: c for c in application.fill_choices or []
+                        if c["rests_on"] == CANDIDATE}  # fmt: skip
+                chosen = [(i, result.output["choices"][str(i)]) for i in choices if i not in mine]
+                application.fill_choices = sorted([*mine.values(), *(  # each with its text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
-                     "text": texts.get(pick["rests_on"])} for i, pick in chosen]  # fmt: skip
+                     "text": texts.get(pick["rests_on"])} for i, pick in chosen)],
+                    key=lambda choice: choice["field"])  # fmt: skip
                 form_filled(session, application)
                 stored = data_dir / "applications" / str(application_id)
                 stored.mkdir(parents=True, exist_ok=True)
@@ -302,10 +320,11 @@ def _spec(
 
 
 def _choosing(
-    data_dir: Path, offer: Offer, choices: list[int]
+    data_dir: Path, offer: Offer, choices: list[int], kept: dict[str, list[str]]
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """What the agent is sent to pick the choice fields, none without one; and the text of each
-    thing a pick may rest on, by its id, as sent."""
+    thing a pick may rest on, by its id, as sent. kept: the candidate's answers in Review to
+    these fields' questions, base answers with the profile's (applai.form.choice_answers)."""
     if not choices:
         return {}, {}
     profile = load_profile(data_dir)
@@ -313,7 +332,7 @@ def _choosing(
         "choices": choices, "offer": offer_known(offer, profile.targets),
         "city": profile.identity.city,
         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
-        "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
+        "base_answers": kept | {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
     }  # fmt: skip
     texts = {fact["id"]: fact["text"] for fact in sent["facts"]}
