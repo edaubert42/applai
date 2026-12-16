@@ -7,13 +7,14 @@ conflict fixer run on `agent/*` branches only; the reviewer on every branch (#83
             no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
             (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
             Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
-            with no commit or agent comment since: dispatches agent-fixer.yml with the PR number.
+            with no agent comment and no commit since but `Fix CI:` repairs and merges, which
+            fix no finding (ADR 0017): dispatches agent-fixer.yml with the PR number.
   conflict  GitHub marks the PR `CONFLICTING` with main: no CI and no reviewer can run on it, so
             the sweep dispatches agent-fixer.yml with `conflict=<n>` at once, before any other
             restart, then 1 hour after its last one (#836).
   reviewer  pushed over 1 hour ago (the later of the head's committer date and the PR's creation)
-            with no `Verdict:` since, a head already reviewed excepted. The sweep reruns the
-            reviewer's latest run on the head.
+            with no `Verdict:` since, a head the reviewer skips excepted
+            (tools/review_scope.py). The sweep reruns the reviewer's latest run on the head.
 
 One restart per PR per sweep, the fixer first, 1 hour after the same agent's last. At most 3 a
 UTC day per PR, counted from `Sweep:` comments; a fourth is refused with a comment, which holds
@@ -34,7 +35,7 @@ from typing import Any
 from urllib.parse import quote
 
 from questions import comments
-from review_scope import scope
+from review_scope import CI_REPAIR, failed, scope
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 Item = dict[str, Any]
@@ -46,7 +47,6 @@ RESTARTS = 3  # per PR, a UTC day
 VERDICT = "Verdict:"
 CHANGES = "Verdict: changes needed"
 MAX_REVIEWS = 3
-CI_REPAIR = "Fix CI:"  # the fixer's own repair commits
 CHECKS = ("CI", "Frontend", "Screenshots")  # the workflows agent-fixer.yml repairs
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
@@ -121,13 +121,28 @@ def _unreviewed(
     before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= verdicts[-1]]
     reviewed = str(max(before, key=lambda r: int(r["id"]))["head_sha"]) if before else ""
     _gh(run, "git", "fetch", "--no-tags", "--quiet", "origin", head)
-    return scope(reviewed, head) != "skip"
+    return scope(reviewed, head, bool(failed(thread))) != "skip"
 
 
 def _gh(run: Run, *args: str) -> str:
     done = run(list(args), capture_output=True, text=True)
     done.check_returncode()
     return done.stdout
+
+
+def _fixed(run: Run, number: int) -> datetime:
+    """When the PR last got a commit that can fix a finding: no merge, no `Fix CI:` repair."""
+    path = f"repos/{{owner}}/{{repo}}/pulls/{number}/commits?per_page=100"
+    listed = [
+        json.loads(line)
+        for line in _gh(run, "gh", "api", "--paginate", "--jq", ".[]", path).splitlines()
+    ]
+    fixes = [
+        _time(c["commit"]["committer"], "date")
+        for c in listed
+        if len(c["parents"]) == 1 and not str(c["commit"]["message"]).startswith(CI_REPAIR)
+    ]
+    return max(fixes, default=datetime.min.replace(tzinfo=UTC))
 
 
 def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
@@ -166,7 +181,8 @@ def _restart(run: Run, pr: Item, thread: list[Item], now: datetime) -> tuple[str
     committed = datetime.fromisoformat(
         _gh(run, "gh", "api", "--jq", ".commit.committer.date", path).strip()
     )
-    changes = unanswered_changes(thread, committed) if fixer else None
+    number = int(pr["number"])
+    changes = unanswered_changes(thread, _fixed(run, number)) if fixer and failed(thread) else None
     if changes and _due(thread, "fixer", _time(changes), now):
         return "fixer", ["gh", "workflow", "run", "agent-fixer.yml", "-f", f"pr={pr['number']}"]
     pushed = max(committed, _time(pr, "createdAt"))

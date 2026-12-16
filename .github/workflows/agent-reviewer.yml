@@ -1,7 +1,9 @@
 # Reviewer agent: reads each new PR with a fresh context and posts one review.
 # After the first review it reads only the PR's own commits since its last review, `Fix CI:`
 # repairs and merges of main included, and nothing on a head it already reviewed
-# (tools/review_scope.py): every new head gets a verdict, which auto-merge needs (ADR 0015).
+# (tools/review_scope.py): a new head gets a verdict, which auto-merge needs (ADR 0015). One
+# exception: after `changes needed`, a head with only repairs and merges since waits for the
+# review fix, so one failed review is not counted twice (ADR 0017).
 # A run that posts no verdict fails (tools/review_verdict.py): it is no review, the sweep reruns it.
 name: Agent reviewer
 
@@ -46,8 +48,9 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          scope=$(python3 tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA")
+          scope=$(python3 tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA" "$PR")
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
       - name: Fetch target and After screenshots
