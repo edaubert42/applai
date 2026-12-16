@@ -9,7 +9,7 @@ ADR 0015 gives every new head a verdict, `Fix CI:` commits and merges of `main` 
 ## Considered options
 
 - **Keep a verdict on every head, but not count a `changes needed` on CI repairs.** Rejected: it still starts a review fixer, at Opus after the first, on findings already being fixed.
-- **Hold the CI fixer while a review fix is pending.** Rejected: CI stays red for the review fixer, which then repairs it too.
+- **Hold the CI fixer while a review fix is pending.** Rejected: the two fixers repair different things and can run side by side; holding one only slows the PR.
 
 ## Consequences
 
