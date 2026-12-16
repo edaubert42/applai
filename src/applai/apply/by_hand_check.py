@@ -99,7 +99,9 @@ def check(
     return Checked(problems=problems, cv=cv, letter=letter_text)
 
 
-def kept_file(data_dir: Path, application_id: int, slot: Slot, made: dict[str, Any]) -> bytes | None:
+def kept_file(
+    data_dir: Path, application_id: int, slot: Slot, made: dict[str, Any]
+) -> bytes | None:
     """The bytes the last check kept for the slot, when made from made and unchanged since."""
     folder = checked_dir(data_dir, application_id)
     try:

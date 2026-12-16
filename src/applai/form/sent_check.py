@@ -58,8 +58,7 @@ def check_read(
                         "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]},
         }  # fmt: skip
     attached: dict[str, Any] = {}
-    for slot in (slot for slot, name in kept.FILES.items() if name in read):
-        source, content = read[kept.FILES[slot]]
+    for slot, (source, content) in ((s, read[n]) for s, n in kept.FILES.items() if n in read):
         attached[slot] = {"file": source.name} | (
             {"title_line": title_line(source, content, profile.identity)} if slot == "cv"
             else {"text": "\n".join(_pages(source, content))}

@@ -1,5 +1,5 @@
-"""« Vérifier » on a by-hand application: applAI checks the CV and letter it renders, as applai check
-does, before the candidate downloads them. The real app, database and CLI; the models are mocked."""
+"""« Vérifier » on a by-hand application: applAI checks the CV and letter it renders, as applai
+check does, before the candidate downloads them. The real app, database and CLI; models mocked."""
 
 import io
 import json
@@ -29,8 +29,8 @@ from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 URL = "https://jobs.example.org/pivoine/data-engineer-stage"
-CV_CHOICE = {"title": "Data engineer", "contract": "internship", "lang": "fr", "photo": False}
-CV_QUERY = CV_CHOICE | {"photo": "false"}
+CV_QUERY = {"title": "Data engineer", "contract": "internship", "lang": "fr", "photo": "false"}
+CV_CHOICE = CV_QUERY | {"photo": False}
 WRONG_FIGURE = {"severity": "blocking", "field": "Lettre",
                 "message": "Les 120 entrepôts sont liés au mauvais fait."}  # fmt: skip
 NAMES = {"cv": "CV_Jeanne_Dupont.pdf", "letter": "Lettre_de_motivation_Jeanne_Dupont.pdf"}
