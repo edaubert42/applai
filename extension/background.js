@@ -329,14 +329,17 @@ const COPILOT_SAVED = "applai-copilot-saved"; // lock.js: the page is left
 const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
 const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
-// A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them.
-const hostsOf = (hosts) => (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { hosts } : {});
+// A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them. Its
+// allowedHosts, given for every lock: a « Postuler » link to them opens the form (lock.js).
+const hostsOf = (hosts, key = "hosts") =>
+  (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { [key]: hosts } : {});
 // Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame.
 // group: the agent's tab group, where a copilot tab is until it is filled, and a filling agent's
 // tab while locked; its blank tab is closed with the agent's tab.
 const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number"
     ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
+      ...hostsOf(raw.allowedHosts, "allowedHosts"),
       ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}),
       ...(raw.lifted === true ? { lifted: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
     : null);
@@ -508,7 +511,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     return; // applAI stopped or storage unreadable: fail closed and leave locks as they were
   }
   const locked = {}, shown = [];
-  for (const { application_id, tab_id, set, send: sendMode, hosts, group_tab_id, working, copilot } of listed) {
+  for (const { application_id, tab_id, set, send: sendMode, hosts, allowed_hosts, group_tab_id, working, copilot } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
     if (!tab) await send(fetch, browser, `/api/browser/locks/${application_id}/failure`, { tab_id });
     else {
@@ -520,7 +523,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
       const blanks = typeof group_tab_id === "number" ? [group_tab_id]
         : was?.applicationId === application_id ? was.blanks : own === undefined ? [] : await groupBlanks(own, tab_id, browser);
       locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts),
-        ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }),
+        ...hostsOf(allowed_hosts, "allowedHosts"), ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }),
         ...(blanksOf(blanks) ? { blanks } : {}) };
       shown.push([tab, application_id, set, into, Boolean(was?.working)]);
     }
@@ -615,12 +618,14 @@ export function unlockPage() {
   if (lock) [lock.asks, lock.state] = [lock.asks + 1, "free"];
 }
 
-// lock.js's question: whether the sender's tab is locked (and reads for copilot); locked on error.
+// lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
+// « Postuler » link may open the form on; locked on error.
 async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
     if (!entry || entry.lifted) return { locked: false };
-    return entry.reads ? { locked: true, reads: true } : { locked: true };
+    if (entry.reads) return { locked: true, reads: true };
+    return entry.allowedHosts ? { locked: true, hosts: entry.allowedHosts } : { locked: true };
   } catch {
     return { locked: true };
   }

@@ -19,6 +19,8 @@ from applai.models import Application, Offer
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 FORM = "https://jobs.example.org/brindille-logistique/chef-de-quai/apply"
+# Listed with each lock: where a « Postuler » link may open the form in its tab (lock.js)
+HOSTS = {"allowed_hosts": ["jobs.example.org"]}
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 TAB, NEXT_TAB = 102, 205
@@ -76,9 +78,9 @@ def test_applai_lists_the_tab_the_hook_posts_as_locked_and_whether_it_is_set(
     assert client.get(f"/api/browser/locks/{app_id}").json() == {"status": "pending", "tab_id": TAB}
     assert _lock(client, app_id, then="/set") == 204
 
-    assert pending == [{"application_id": app_id, "tab_id": TAB, "set": False}]
+    assert pending == [{"application_id": app_id, "tab_id": TAB, "set": False, **HOSTS}]
     assert client.get("/api/browser/locks").json() == [
-        {"application_id": app_id, "tab_id": TAB, "set": True}
+        {"application_id": app_id, "tab_id": TAB, "set": True, **HOSTS}
     ]
     assert client.get(f"/api/browser/locks/{app_id}").json() == {"status": "set", "tab_id": TAB}
 
@@ -142,7 +144,7 @@ def test_a_lock_that_cannot_be_set_is_recorded_on_the_application_and_a_retry_lo
     assert _lock(client, app_id, NEXT_TAB) == 204  # the next run's tab
     assert _stored(engine, app_id) == ("answers_checked", None)
     assert client.get("/api/browser/locks").json() == [
-        {"application_id": app_id, "tab_id": NEXT_TAB, "set": False}
+        {"application_id": app_id, "tab_id": NEXT_TAB, "set": False, **HOSTS}
     ]
 
 
