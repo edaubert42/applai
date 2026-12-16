@@ -27,6 +27,8 @@ it was sent, the agent fills nothing but a CV field, with the candidate's CV, se
 there is one, and stops at the first page it cannot turn. It lists the fields it met there,
 stored as unread_fields, each on a later page than the last read, in order, or the run fails
 (fill_agent_unreadable); Review flags them (applai.form.review_form), for the candidate's tab.
+The first of those pages joins the form when it holds the letter's slot and the form had none:
+Review flags the slot, and that page goes through its own answers gate.
 
 Its fields and the last screenshot the hook kept are stored (applai.form.browser.form_filled), only
 from the tab the extension reported locked: the application moves to filled, then is
@@ -72,7 +74,7 @@ from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
-from applai.texts.drafting import COVER_LETTER
+from applai.texts.drafting import COVER_LETTER, drafted_fields
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
@@ -149,8 +151,8 @@ unread_fields: each field you met on a page after the last page of fields, in th
 order: label, its question or name as the page writes it, without its required mark (*); type,
 "text", "email", "phone", "file", "select", "radio", "checkbox" or "textarea"; required, true
 when the page marks it required; options, the choices of a select, radio or checkbox, as
-written, else []; page, the number of its page, the form's first page being 1. [] when you met
-none. Invent no field.
+written, else []; multiple, for a file field only, true when it takes several files; page, the
+number of its page, the form's first page being 1. [] when you met none. Invent no field.
 
 choices, only when you received choices: under each choice field's number, options, the
 options you pick, copied exactly from its options (at most one for a select or a radio), and
@@ -269,7 +271,7 @@ def _fill(
                 application.filled_fields = [  # the draft stays the send's baseline (_drafted)
                     _drafted(f, overridden) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
-                application.unread_fields = unread
+                application.unread_fields = _letter_page_read(application, unread)
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
                         for c in application.fill_choices or []  # pending: not sent
                         if c["rests_on"] == CANDIDATE}  # fmt: skip
@@ -425,6 +427,26 @@ def _unread(
     last = max((field.get("page", 1) for field in fields), default=1)
     pages = [field["page"] for field in unread]
     return unread if all(page > last for page in pages) and pages == sorted(pages) else None
+
+
+def _letter_page_read(
+    application: Application, unread: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Add the first page of unread to the form's fields, and to the fields to fill, when the
+    letter's slot is there and the form had none (drafted_fields), each field read before on its
+    page, 1 for a form read at once; never for copilot, whose candidate fills the tab. The
+    fields left unread."""
+    read = application.form_fields or []
+    page = [field for field in unread if field["page"] == unread[0]["page"]] if unread else []
+    paged = [{"page": 1, **field} for field in read]
+    letter = drafted_fields([*paged, *page])[1]
+    if (application.copilot_at is not None or drafted_fields(read)[1] is not None
+            or letter is None or letter < len(read)):  # fmt: skip
+        return unread
+    application.form_fields = [*paged, *page]
+    if application.fill_fields is not None:  # as the plan and the fill index them
+        application.fill_fields = [*({"page": 1, **f} for f in application.fill_fields), *page]
+    return unread[len(page) :]
 
 
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
