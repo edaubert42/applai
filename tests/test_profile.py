@@ -316,6 +316,14 @@ def test_a_profile_without_title_word_exceptions_loads_with_none(tmp_path: Path)
     assert dict(load_profile(tmp_path).triage.title_word_exceptions) == {}
 
 
+def test_a_profile_may_list_its_past_employers_and_one_without_loads_with_none(tmp_path: Path):
+    assert "employers" not in DEMO_TEXT
+    _write(tmp_path, _edited(("employers",), ["Exemple Conseil", "Exemple Banque"]))
+
+    assert load_profile(tmp_path).employers == ("Exemple Conseil", "Exemple Banque")
+    assert load_profile(DEMO_DIR).employers == ()
+
+
 def test_title_word_exceptions_are_read_for_an_excluded_word(tmp_path: Path):
     _write(tmp_path, _edited(("triage", "title_word_exceptions"), {"lead": ["Tech Lead"]}))
 
