@@ -4,6 +4,7 @@ import { DemoProvider, useDemo } from "./demo";
 import GenerateScreen from "./GenerateScreen";
 import InsightsScreen from "./InsightsScreen";
 import Mark from "./Mark";
+import RefusalsChip from "./RefusalsChip";
 import ReviewScreen from "./ReviewScreen";
 import ServicesChip from "./ServicesChip";
 import SettingsScreen from "./SettingsScreen";
@@ -57,6 +58,7 @@ function Shell() {
             </button>
           ))}
         </nav>
+        {!demo && <RefusalsChip scanEnds={scanEnds} />}
         {!demo && <ServicesChip scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} />}
       </header>
       <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6 has-[[data-wide]]:max-w-350">

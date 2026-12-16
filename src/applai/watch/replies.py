@@ -335,6 +335,7 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
             continue
         application.refusal_quote = answer.quote
         application.refusal_received_at = reply.received_at
+        application.refusal_seen_at = None  # a notice again, whatever was seen before
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
             refused.append(application.id)

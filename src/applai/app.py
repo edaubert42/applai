@@ -79,7 +79,7 @@ from applai.texts.drafting import (
     redraft_answer,
     redraft_short_letter,
 )
-from applai.watch import glassdoor, notion
+from applai.watch import glassdoor, notion, refusal_notice
 from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo
 from applai.watch.scan import Clock, Scanner, ScanRefused, ScanStatus, Watch, local_now, run_scan
 
@@ -1354,6 +1354,8 @@ def _answered(
             raise HTTPException(404, "no such application")
         if application.state != start:  # refused -> sent only: any state -> sent is a send
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        if not undo and application.refusal_quote is not None:  # confirmed: no notice left
+            application.refusal_seen_at = browser.utc(request.app.state.clock())
         if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
             application.refusal_quote = application.refusal_received_at = None
         move(session, application, to, Actor.CANDIDATE)
@@ -1367,6 +1369,23 @@ def refuse(
 ) -> None:
     """Record the company's no to a sent application: sent -> refused, and Notion follows."""
     _answered(session, request, later, application_id, undo=False)
+
+
+@api.post("/applications/{application_id}/refusal/seen", status_code=204)
+def refusal_seen(
+    application_id: int, session: _Session, request: Request, body: refusal_notice.SeenRequest
+) -> None:
+    """« Vu »: take a refusal read in a mail off the header's notice; the application keeps its
+    state. 409 when it is not the refusal now stored."""
+    refusal_notice.mark_seen(
+        session, LOCAL_USER_ID, application_id, body, browser.utc(request.app.state.clock())
+    )
+
+
+@api.get("/refusals/unseen")
+def unseen_refusals(session: _Session) -> list[refusal_notice.Unseen]:
+    """The refusals read in a mail that the candidate has not marked seen, newest first."""
+    return refusal_notice.unseen(session, LOCAL_USER_ID)
 
 
 @api.delete("/applications/{application_id}/refusal", status_code=204)
