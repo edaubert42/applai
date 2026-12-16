@@ -121,7 +121,7 @@ def _unreviewed(
     before = [r for r in runs if r.get("name") == REVIEWER and _time(r) <= verdicts[-1]]
     reviewed = str(max(before, key=lambda r: int(r["id"]))["head_sha"]) if before else ""
     _gh(run, "git", "fetch", "--no-tags", "--quiet", "origin", head)
-    return scope(reviewed, head, failed(thread)) != "skip"
+    return scope(reviewed, head, bool(failed(thread))) != "skip"
 
 
 def _gh(run: Run, *args: str) -> str:

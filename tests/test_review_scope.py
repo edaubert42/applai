@@ -75,6 +75,7 @@ def test_a_review_fix_or_an_owner_commit_reads_only_what_changed(repo: Path, sub
     assert scope(reviewed, _head(repo)) == "delta"
 
 
+VERDICT_AT, LATER = "2026-12-16T17:09:16Z", "2026-12-16T17:12:00Z"
 CHANGES, READY = "Verdict: changes needed\n- `watch.py` drops offers.", "Verdict: ready to merge"
 
 
@@ -86,7 +87,10 @@ def _reviewer_runs(runs: list[dict[str, Any]], verdicts: tuple[str, ...] = (), f
             return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
         if args[:2] == ["gh", "api"]:
             assert "/issues/7/comments" in args[-1]
-            thread = [{"user": {"login": "claude[bot]"}, "body": body} for body in verdicts]
+            thread = [
+                {"user": {"login": "claude[bot]"}, "body": body, "created_at": VERDICT_AT}
+                for body in verdicts
+            ]
             return subprocess.CompletedProcess(
                 args, 0, "".join(f"{json.dumps(c)}\n" for c in thread), ""
             )
@@ -97,8 +101,8 @@ def _reviewer_runs(runs: list[dict[str, Any]], verdicts: tuple[str, ...] = (), f
     return run
 
 
-def _review(run_id: int, sha: str, conclusion: str) -> dict[str, Any]:
-    return {"databaseId": run_id, "headSha": sha, "conclusion": conclusion}
+def _review(run_id: int, sha: str, conclusion: str, at: str = "2026-12-16T17:02:00Z") -> Any:
+    return {"databaseId": run_id, "headSha": sha, "conclusion": conclusion, "createdAt": at}
 
 
 def test_a_failed_review_on_the_head_is_no_review_so_the_next_run_reviews_it(
@@ -175,6 +179,18 @@ def test_a_review_fix_merged_with_ci_repairs_is_reviewed_whichever_parent_it_is(
         _git(repo, "checkout", "-q", "work")
     _merge_main(repo)
     assert _mode(repo, reviewed, (CHANGES,), capsys) == "mode=delta"
+
+
+def test_a_skipped_repair_is_read_with_the_review_fix_that_follows_it(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    """The run that skipped the repair is green, yet it reviewed nothing."""
+    reviewed = _head(repo)
+    repair = _commit(repo, "watch.py", "Fix CI: sort the imports")
+    head = _commit(repo, "watch.py", "Fix review: keep the offer's state")
+    runs = [_review(2, repair, "success", LATER), _review(1, reviewed, "success")]
+    assert main(["work", "3", head, "7"], run=_reviewer_runs(runs, (CHANGES,))) == 0
+    assert capsys.readouterr().out.splitlines() == [f"previous={reviewed}", "mode=delta"]
 
 
 def test_a_ci_repair_after_a_ready_verdict_still_gets_a_verdict(
