@@ -415,7 +415,7 @@ def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
     """What the form_filler agent knows of the offer: its contract type, only when the candidate
     targets it; the site it was found on, by its name (a Google alert's board, else Google)."""
     known: dict[str, str] = {}
-    contract = offer_contract_type(offer.title, offer.contract)
+    contract = offer_contract_type(offer.title, offer.contract, offer.description)
     if contract in targets.contracts:
         known["contract_type"] = contract
     board = offer.board if offer.source == "alert_google" else None

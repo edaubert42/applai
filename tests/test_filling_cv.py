@@ -249,7 +249,11 @@ def test_the_offer_language_is_counted_from_common_words(
     ("title", "contract", "expected"),
     [
         ("Data engineer", "CDI", "permanent"),
-        ("Data engineer", "FULL_TIME", "permanent"),
+        ("Data engineer", "FULL_TIME", "freelance"),  # a working time names no contract
+        ("Data engineer", "Part time", "freelance"),
+        ("STG - AI Automation Engineer", "FULL_TIME", "internship"),
+        ("STG \N{EN DASH} AI Automation Engineer", None, "internship"),
+        ("Data engineer", "permanent", "permanent"),
         ("Data engineer", "INTERN", "internship"),
         ("Data engineer", "Alternance", "apprenticeship"),
         ("Alternance data engineer", None, "apprenticeship"),
@@ -265,6 +269,32 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
     targets = ("freelance", "permanent")
 
     assert offer_contract(title, contract, headlines, targets) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("Vous recherchez un stage de 6 mois.", "internship"),
+        ("CDI ou alternance, selon le profil.", "freelance"),  # two contracts: none named
+        ("Pipelines Python.", "freelance"),
+    ],
+)
+def test_an_offer_whose_contract_and_title_name_none_takes_it_from_its_description(
+    description: str, expected: str
+):
+    headlines = {"permanent", "internship", "apprenticeship", "freelance"}
+    targets = ("freelance", "permanent")
+
+    found = offer_contract("Data engineer", "FULL_TIME", headlines, targets, description)
+
+    assert found == expected
+
+
+def test_the_description_is_not_read_when_the_title_names_a_contract():
+    found = offer_contract("Alternance data", None, {"apprenticeship", "internship"}, (),
+                           "Un stage de 6 mois.")  # fmt: skip
+
+    assert found == "apprenticeship"
 
 
 @pytest.mark.parametrize(
