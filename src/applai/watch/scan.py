@@ -33,7 +33,13 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AlreadyRunning, FailureKind
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState, Scan
 from applai.offers.closed import check_closed
-from applai.offers.screening import CLOSED, rescreen_waiting, screen_offer, set_aside
+from applai.offers.screening import (
+    CLOSED,
+    rescreen_waiting,
+    screen_offer,
+    screen_read_title,
+    set_aside,
+)
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError, TransitionError
 from applai.profile import Profile, ProfileError, load_profile
@@ -139,7 +145,8 @@ def run_scan(
         tried.add(offer_id)
         report("triage")
         try:
-            triage_offer(watch.runner, engine, offer_id, profile)
+            if screen_read_title(engine, offer_id, profile) is None:
+                triage_offer(watch.runner, engine, offer_id, profile)
         except AlreadyRunning:  # its page's Triage runs (applai.form.browser) and keeps the card
             pass
         except AgentError as error:  # one line for the offers that failed the same way

@@ -15,6 +15,9 @@ described → screened_out, by Watch. A rule added to profile.yaml reaches the o
 waiting: rescreen_waiting() at startup and at each scan, when the file changed; already_applied,
 which a send can make true, at every scan.
 
+An offer whose page is not read yet has its URL for title: the title rule skips it, and
+screen_read_title() runs it on the title the page gave, before Triage.
+
 An excluded title word is not matched in a part of the title (split on a spaced hyphen, en
 dash or bar) that names the offer's company: « Brightlake Data & AI » is an entity, not a role.
 
@@ -246,13 +249,51 @@ def _title_without_company(offer: Offer) -> str:
     return " - ".join(part for part in parts if not names_company(part, offer.company))
 
 
-def _rule_against(offer: Offer, profile: Profile) -> str | None:
+def title_unread(offer: Offer) -> bool:
+    """Whether the offer's page was not read yet: its title is still empty or its URL."""
+    return offer.title in ("", offer.url)
+
+
+def _title_rule(offer: Offer, profile: Profile) -> str | None:
+    """The title rule against the offer's title; none while the title is unread, since a URL's
+    words are not the offer's (« Chief-of-Staff » in the URL of an AI engineer's page)."""
+    if title_unread(offer):
+        return None
     title = _title_without_company(offer)
     for word in profile.triage.exclude_title_words:
         if has_words(title, word) and not any(
             has_words(title, phrase) for phrase in profile.triage.exceptions_to(word)
         ):
             return f"title_word:{word}"
+    return None
+
+
+def screen_read_title(engine: Engine, offer_id: int, profile: Profile) -> str | None:
+    """Set a described offer aside on the title its page gave, before Triage reads it.
+
+    Returns the rule that set it aside, None if the offer passes, is not described or was moved
+    meanwhile by another session (the offer is left as it is).
+    """
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        if offer.state != OfferState.DESCRIBED:
+            return None
+        rule = _title_rule(offer, profile)
+        if rule is None:
+            return None
+        try:
+            set_aside(session, offer, rule)
+            session.commit()
+        except TransitionError:  # the candidate decided first
+            session.rollback()
+            return None
+        return rule
+
+
+def _rule_against(offer: Offer, profile: Profile) -> str | None:
+    rule = _title_rule(offer, profile)
+    if rule:
+        return rule
     # Folded on both sides: fold turns fixed_term into "fixed term".
     targeted = {fold(contract) for contract in profile.targets.contracts}
     known = {fold(contract) for contract in contracts(offer.contract)}

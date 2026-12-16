@@ -324,6 +324,7 @@ def _rule_codes(source: str) -> set[str]:
     for function in tree.body:
         if isinstance(function, ast.FunctionDef) and function.name in {
             "_rule_against",
+            "_title_rule",
             "screen_triaged",
         }:
             for node in ast.walk(function):
