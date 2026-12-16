@@ -857,6 +857,27 @@ def _chose(picks: dict[str, Any]) -> AgentResult:
     return _filled().model_copy(update={"output": {**_filled().output, "choices": picks}})
 
 
+def test_the_form_filler_gets_the_country_code_as_an_action_not_as_a_choice(
+    tmp_path: Path, engine: Engine
+):
+    dial = {**CONTRACT, "label": "Indicatif de pays", "options": ["Belgique (+32)", "France (+33)"]}
+    phone = {**NAME, "label": "Nº de téléphone", "type": "phone"}
+    application_id = _application(engine, state="answers_checked", read_in_chrome_at=_NOW,
+                                  form_fields=[dial, phone, CONTRACT])  # fmt: skip
+    backend = Chrome(_chose({"2": PICKS["2"]}))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    [spec] = backend.specs
+    sent = json.loads(spec.input)
+    assert sent["choices"] == [2]
+    assert [(a["field"], a["kind"], a["value"]) for a in sent["actions"]] == [
+        (0, "choose", ["France (+33)"]), (1, "fill", "6 00 00 00 00"),
+    ]  # fmt: skip
+
+
 @pytest.mark.parametrize(("offer", "known"), [
     (CDI_ON_JOBTEASER, {"contract_type": "permanent", "source": "JobTeaser"}),
     ({"contract": "Stage", "source": "alert_google", "board": "Indeed"}, {"source": "Indeed"}),
