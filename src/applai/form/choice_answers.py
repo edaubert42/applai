@@ -1,6 +1,6 @@
 """A required choice the form_filler left blank (fill_choices) is asked in Review with its own
 options. The answer, written in fill_choices, fills it on « Remplir à nouveau » and is kept as a
-base answer, cited (ADR 0008), for a field with the same folded label; answering again replaces it."""
+base answer, cited (ADR 0008), for a field with the same folded label. A new answer replaces."""
 
 from typing import Any
 
@@ -22,7 +22,7 @@ class AnswerRequest(BaseModel):
 
 
 class Refused(Exception):
-    """An answer refused, with its HTTP status: 404 no application, 409 not asked, 422 bad options."""
+    """A refused answer, with its HTTP status: 404 no application, 409 not asked, 422 bad options."""
 
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
