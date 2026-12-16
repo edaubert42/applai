@@ -299,7 +299,7 @@ export default function FinalValidationScreen({
                     </div>
                     {field.type === "file" ? (
                       <div className="flex flex-wrap items-center gap-3 text-sm">
-                        {field.file.length > 0 ? <span className="[overflow-wrap:anywhere]">{field.file.join(", ")}</span> : <span className="text-minus">{t("validation.field.missing_file")}</span>}
+                        {field.file.length > 0 ? <span className="[overflow-wrap:anywhere]">{field.file.join(", ")}</span> : <span className="text-minus">{field.unfilled ?? t("validation.field.missing_file")}</span>}
                         {field.slots.map((slot) => (
                           <button
                             key={slot}

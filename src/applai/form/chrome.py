@@ -66,8 +66,8 @@ def hook_settings(
     directory.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
     for source, name in uploads:
-        if Path(name).name != name or not name.endswith(".pdf"):
-            raise ValueError(f"not a served PDF's file name: {name!r}")
+        if Path(name).name != name or not name.endswith((".pdf", ".jpg")):
+            raise ValueError(f"not a served file's name (a PDF or the photo): {name!r}")
         (directory / WORKDIR / UPLOADS).mkdir(parents=True, exist_ok=True)
         target = directory.absolute() / WORKDIR / UPLOADS / name
         shutil.copyfile(source, target)
