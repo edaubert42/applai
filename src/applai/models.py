@@ -371,6 +371,20 @@ class SendCorrection(Base):
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
 
 
+class ChoiceAnswer(Base):
+    """The candidate's answer in Review to a blank required choice (applai.form.choice_answers),
+    a base answer for a field with the same folded label."""
+
+    __tablename__ = "choice_answers"
+    __table_args__ = (UniqueConstraint("user_id", "folded"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    label: Mapped[str]  # as the form wrote it
+    folded: Mapped[str]
+    options: Mapped[list[str]] = mapped_column(JSON)
+
+
 class StateChange(Base):
     """One move of an offer, or of its application, from one state to another."""
 

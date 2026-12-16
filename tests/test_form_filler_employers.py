@@ -104,7 +104,8 @@ def test_a_company_not_among_the_employers_is_answered_no_citing_them(
     assert review["state"] == "reviewed" and review["problems"] == []
     assert review["choices"] == [{"field": 2, "label": field["label"], "options": [answer],
                                   "rests_on": "employers",
-                                  "text": json.dumps(employers, ensure_ascii=False)}]  # fmt: skip
+                                  "text": json.dumps(employers, ensure_ascii=False),
+                                  "asked": None}]  # fmt: skip
 
 
 @pytest.mark.parametrize("company", ["Exemple Banque", "EXEMPLE BANQUE SA", "exemple-banque"])
@@ -151,7 +152,8 @@ def test_without_employers_the_choice_stays_blank_and_review_blocks(
         "answers_checked", "fill_agent_unreadable", None)  # fmt: skip
     assert (retried, review["state"], len(backend.hooks)) == (202, "reviewed", 2)
     assert review["choices"] == [{"field": 2, "label": FR["label"], "options": None,
-                                  "rests_on": None, "text": None}]  # fmt: skip
+                                  "rests_on": None, "text": None,
+                                  "asked": ["Oui", "Non"]}]  # the candidate answers it  # fmt: skip
     # The page shows « Oui », its default: still empty, as the form_filler picked nothing.
     assert review["problems"] == [
         {"severity": "blocking", "field": FR["label"], "message": "required_empty"}

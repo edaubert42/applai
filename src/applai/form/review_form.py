@@ -23,6 +23,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.form.choice_answers import asked
 from applai.form.filling import CV, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
@@ -120,13 +121,15 @@ class SentCorrection(BaseModel):
 
 
 class FillChoice(BaseModel):
-    """The form_filler's pick on a choice field and what it rests on, as sent; blank: none."""
+    """The form_filler's pick on a choice field and what it rests on, as sent; blank: none; the
+    candidate's, in Review: rests on candidate (applai.form.choice_answers)."""
 
     field: int
     label: str
     options: list[str] | None
     rests_on: str | None
     text: str | None
+    asked: list[str] | None = None  # the field's own options, when the candidate answers it
 
 
 class FormReview(BaseModel):
@@ -199,7 +202,7 @@ def missing_required(
     """Deterministic code check: any empty required field is always blocking, and so is a
     required choice field the form_filler left blank (fill_choices), even when the page shows
     a value: a default no fact settles."""
-    blank = {choice["field"] for choice in choices or [] if choice["options"] is None}
+    blank = {c["field"] for c in choices or [] if c["options"] is None or c.get("pending")}
     return [
         ReviewProblem(severity="blocking", field=f.label, message=REQUIRED_EMPTY)
         for f in fields
@@ -426,7 +429,8 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         url=offer.url, form_url=app.form_url, state=app.state,
         fields=fields,
         choices=None if app.fill_choices is None else [
-            FillChoice.model_validate(choice) for choice in app.fill_choices],
+            FillChoice.model_validate({**choice, "asked": asked(app, choice)})
+            for choice in app.fill_choices],
         problems=problems, review_error=app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
