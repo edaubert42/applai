@@ -176,11 +176,15 @@ jobs:
             You are the fixer agent of ${{ github.repository }}. CI run ${{ steps.target.outputs.run_id }} failed
             on branch `${{ steps.target.outputs.branch }}`, which you have checked out.
 
-            1. Read the tail of the failure log in `${{ runner.temp }}/ci-failed.log` (run `gh run view ${{ steps.target.outputs.run_id }} --log-failed` only if truncated), then CLAUDE.md.
-            2. Make the smallest fix for the cause, not the symptom: never delete or weaken a test or a check to make it pass.
+            1. CI tested this branch merged into today's `main`, so work on that: `git fetch origin main`, then
+               `git merge origin/main` (never rebase). If it conflicts, `git merge --abort` and go on with the branch alone.
+            2. Read the tail of the failure log in `${{ runner.temp }}/ci-failed.log` (run `gh run view ${{ steps.target.outputs.run_id }} --log-failed` only if truncated), then CLAUDE.md.
+            3. Make the smallest fix for the cause, not the symptom: never delete or weaken a test or a check to make it pass.
                The privacy job never prints the term it found; look for personal data near the reported line.
-            3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix CI:`, and push.
-            4. If you cannot fix it, comment on the PR explaining why and stop.
+               A red `size`: never drop a test, an assertion, error handling or a docstring's content to fit. Fix what
+               else is red, then say the count in a PR comment: a split or the `big-ok` label is the owner's call.
+            4. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix CI:`, and push.
+            5. If you cannot fix it, comment on the PR explaining why and stop.
 
   on-review-verdict:
     concurrency:
