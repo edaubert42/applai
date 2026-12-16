@@ -9,10 +9,10 @@ merges of main after a `ready to merge` included, so such a head gets a verdict 
 
 The earlier review is the head of the latest successful reviewer run on the branch started before
 the latest verdict, this run excepted: a failed run posted no verdict (tools/review_verdict.py),
-so it reviewed nothing (#835), and a successful run started since skipped its head. A verdict
-that cannot be read fails the run: it never skips a review.
+so it reviewed nothing (#835), and a successful run started since skipped its head. Verdicts are
+read on the branch's PR; when they cannot be read, the run fails: it never skips a review.
 
-Usage: python tools/review_scope.py BRANCH RUN_ID HEAD PR   (prints previous= and mode= lines)
+Usage: python tools/review_scope.py BRANCH RUN_ID HEAD   (prints previous= and mode= lines)
 """
 
 import json
@@ -22,15 +22,19 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from lesson import REVIEWER, by_login
 from questions import comments
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
-AGENT = "claude[bot]"
 VERDICT = "Verdict:"
 CHANGES = "Verdict: changes needed"
 CI_REPAIR = "Fix CI:"  # the fixer's own repair commits
 MAIN = "origin/main"
+
+
+def _body(comment: dict[str, Any]) -> str:
+    return str(comment.get("body") or "")
 
 
 def _ci_repairs_only(previous: str, head: str) -> bool:
@@ -59,7 +63,8 @@ def previous(run: Run, branch: str, run_id: int, verdict: dict[str, Any] | None)
         return ""
     posted = datetime.fromisoformat(str(verdict["created_at"]))
     args = ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch", branch, "--event",
-            "pull_request", "--limit", "20", "--json", "databaseId,headSha,conclusion,createdAt"]  # fmt: skip
+            "pull_request", "--limit", "20", "--json",
+            "databaseId,headSha,conclusion,createdAt"]  # fmt: skip
     runs = json.loads(run(args, capture_output=True, text=True, check=True).stdout)
     ok = [
         r["headSha"]
@@ -72,20 +77,19 @@ def previous(run: Run, branch: str, run_id: int, verdict: dict[str, Any] | None)
 
 
 def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
-    branch, run_id, head, pr = argv if argv is not None else sys.argv[1:]
+    branch, run_id, head = argv if argv is not None else sys.argv[1:]
     try:
-        thread = comments(run, int(pr))
+        pr = run(["gh", "pr", "view", branch, "--json", "number", "--jq", ".number"],
+                 capture_output=True, text=True)  # fmt: skip
+        pr.check_returncode()
+        thread = comments(run, int(pr.stdout))
     except subprocess.CalledProcessError as error:
         print(f"the reviewer's verdicts: gh failed ({error.returncode})", file=sys.stderr)
         return 1
-    verdicts = [
-        c
-        for c in thread
-        if (c.get("user") or {}).get("login") == AGENT and (c.get("body") or "").startswith(VERDICT)
-    ]
+    verdicts = [c for c in thread if by_login(c, REVIEWER) and _body(c).startswith(VERDICT)]
     latest = verdicts[-1] if verdicts else None
     reviewed = previous(run, branch, int(run_id), latest)
-    changes = latest is not None and str(latest["body"]).startswith(CHANGES)
+    changes = latest is not None and _body(latest).startswith(CHANGES)
     print(f"previous={reviewed}\nmode={scope(reviewed, head, changes)}")
     return 0
 

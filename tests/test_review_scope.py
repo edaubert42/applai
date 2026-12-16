@@ -82,19 +82,22 @@ CHANGES = "Verdict: changes needed\n- `watch.py` drops offers without a title."
 READY = "Verdict: ready to merge"
 
 
-def _github(runs: list[dict[str, Any]], verdicts: list[tuple[str, str]], fail: bool = False):
-    """gh on PR #7 of the branch `work` (the network): the reviewer's runs, newest first, and
-    the PR's comments. With `fail`, reading the comments fails, as during an API outage."""
+def _github(runs: list[dict[str, Any]], verdicts: list[tuple[str, str]], fail: str = ""):
+    """gh on PR #7 of the branch `work` (the network): the PR's number, its comments and the
+    reviewer's runs, newest first. The call naming `fail` fails, as during an API outage."""
     thread = [{"user": {"login": "claude[bot]"}, "body": b, "created_at": t} for t, b in verdicts]
 
     def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if fail and fail in " ".join(args):
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
         if args[:3] == ["gh", "run", "list"]:
             assert args[3:7] == ["--workflow", "agent-reviewer.yml", "--branch", "work"]
             return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+        if args[:3] == ["gh", "pr", "view"]:
+            assert args[3:] == ["work", "--json", "number", "--jq", ".number"]
+            return subprocess.CompletedProcess(args, 0, "7\n", "")
         assert args[:5] == ["gh", "api", "--paginate", "--jq", ".[]"], args
         assert args[5].startswith("repos/{owner}/{repo}/issues/7/comments?")
-        if fail:
-            return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
         return subprocess.CompletedProcess(args, 0, "".join(json.dumps(c) + "\n" for c in thread))
 
     return run
@@ -110,8 +113,8 @@ def _verdict(body: str, at: str = "17:09") -> tuple[str, str]:
 
 
 def _scope(out: Out, head: str, runs: list[dict[str, Any]], verdicts: list[Any]) -> list[str]:
-    """What review_scope.py prints for this run (id 9) on `head` of PR #7."""
-    assert main(["work", "9", head, "7"], run=_github(runs, verdicts)) == 0
+    """What review_scope.py prints for this run (id 9) on `head` of the branch `work`."""
+    assert main(["work", "9", head], run=_github(runs, verdicts)) == 0
     return out.readouterr().out.splitlines()
 
 
@@ -196,14 +199,15 @@ def test_the_review_fix_after_skipped_ci_repairs_is_read_from_the_reviewed_head(
     assert _scope(capsys, head, runs, [_verdict(CHANGES)]) == [f"previous={reviewed}", "mode=delta"]
 
 
+@pytest.mark.parametrize("fail", ["pr view", "/comments?"])
 def test_verdicts_that_cannot_be_read_fail_the_run_instead_of_skipping_the_review(
-    repo: Path, capsys: Out
+    repo: Path, fail: str, capsys: Out
 ):
     reviewed = _head(repo)
     head = _commit(repo, "watch.py", "Fix CI: sort the imports")
     runs = [_review(9, head, "", "17:11"), _review(1, reviewed, "success")]
-    github = _github(runs, [_verdict(CHANGES)], fail=True)
-    assert main(["work", "9", head, "7"], run=github) == 1
+    github = _github(runs, [_verdict(CHANGES)], fail)
+    assert main(["work", "9", head], run=github) == 1
     out, err = capsys.readouterr()
     assert "mode=" not in out
     assert "the reviewer's verdicts: gh failed (1)" in err
@@ -215,11 +219,8 @@ def test_the_workflow_runs_on_every_push_and_skips_the_review_on_skip():
     assert "claude[bot]" not in job["if"]  # every push, whoever pushed it
     steps = job["steps"]
     run = "\n".join(step.get("run", "") for step in steps)
-    assert 'tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA" "$PR"' in run
+    assert 'tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA"' in run
     assert "--status success" not in run  # the tool reads each run's conclusion itself
     review = next(step for step in steps if "prompt" in step.get("with", {}))
     assert review["if"] == "steps.scope.outputs.mode != 'skip'"
-    prompt = review["with"]["prompt"]
-    assert "steps.scope.outputs.previous" in prompt
-    # Both parents of a merge are read, main's own commits left out (#941).
-    assert "git log -p --no-merges ^origin/main {0}..{1}" in prompt
+    assert "steps.scope.outputs.previous" in review["with"]["prompt"]

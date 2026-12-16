@@ -2,8 +2,6 @@
 # After the first review it reads only the PR's own commits since its last review, `Fix CI:`
 # repairs and merges of main included, and nothing on a head it already reviewed
 # (tools/review_scope.py): every new head gets a verdict, which auto-merge needs (ADR 0015).
-# Except while a `changes needed` waits for its fix: a head with only `Fix CI:` commits or merges
-# of main since gets no verdict, and the next other push is read with them (ADR 0017).
 # A run that posts no verdict fails (tools/review_verdict.py): it is no review, the sweep reruns it.
 name: Agent reviewer
 
@@ -48,9 +46,8 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
-          scope=$(python3 tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA" "$PR")
+          scope=$(python3 tools/review_scope.py "$BRANCH" "$RUN_ID" "$HEAD_SHA")
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
       - name: Fetch target and After screenshots
@@ -91,7 +88,7 @@ jobs:
           prompt: |
             You are the reviewer agent of ${{ github.repository }}. Review PR #${{ github.event.pull_request.number }}.
             You did not write it; judge it only by what is in the repository and the linked issue.
-            ${{ steps.scope.outputs.mode == 'delta' && format('You reviewed this PR at commit {0}. Review only its commits since: `git log -p --no-merges ^origin/main {0}..{1}`. Check that the findings of your last verdict are fixed, and report only findings in those commits: the rest was already accepted. If it lists nothing, only main was merged in: post your verdict again.', steps.scope.outputs.previous, github.event.pull_request.head.sha) || 'Review the whole PR.' }}
+            ${{ steps.scope.outputs.mode == 'delta' && format('You reviewed this PR at commit {0}. Review only its commits since: `git log -p --first-parent --no-merges {0}..{1}`. Check that the findings of your last verdict are fixed, and report only findings in those commits: the rest was already accepted. If it lists nothing, only main was merged in: post your verdict again.', steps.scope.outputs.previous, github.event.pull_request.head.sha) || 'Review the whole PR.' }}
 
             Read the diff, the issue it closes, CLAUDE.md and what it points to. Check, in this order:
             1. Spec: every acceptance criterion of the issue is met and covered by a test; nothing outside the issue's scope.${{ steps.target.outputs.has_target == 'true' && format(' Also read the target image ({0}/target.png) and the After screenshot ({0}/after.png) and check that the screen matches the target: layout, elements and states the target shows (text, data and exact pixels may differ); a mismatch blocks the merge.', runner.temp) || '' }}
