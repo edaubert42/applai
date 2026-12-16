@@ -45,7 +45,7 @@ def check(
         payload: dict[str, Any] = {
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
-            "profile": {"identity": profile.identity.model_dump(),  # as review_form gives them
+            "profile": {"identity": profile.identity.for_model(),  # as review_form gives them
                         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
                         "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]},
         }  # fmt: skip

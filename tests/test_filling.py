@@ -359,6 +359,66 @@ def test_a_website_portfolio_or_other_link_field_gets_neither_link(data_dir: Pat
     assert _link_plan(profile, "Site web", "Portfolio", "Behance - Link") == {}
 
 
+def _with_address(data_dir: Path) -> Profile:
+    profile = load_profile(data_dir)
+    identity = profile.identity.model_copy(
+        update={"street": "1 rue de l'Exemple", "postal_code": "69000", "country": "France"}
+    )
+    return profile.model_copy(update={"identity": identity})
+
+
+ADDRESS_LABELS = ("Adresse", "Code postal", "Ville", "Pays")
+
+
+def test_a_form_asking_for_an_address_is_filled_with_the_profiles_address(data_dir: Path):
+    profile = _with_address(data_dir)
+
+    plan = _link_plan(profile, *ADDRESS_LABELS, "Street address", "Postal code", "Country")
+
+    assert plan == {
+        0: "1 rue de l'Exemple", 1: "69000", 2: "Lyon", 3: "France",
+        4: "1 rue de l'Exemple", 5: "69000", 6: "France",
+    }  # fmt: skip
+
+
+def test_an_address_field_drafting_leaves_to_identity_is_not_drafted_and_is_filled(
+    data_dir: Path, engine: Engine
+):
+    fields = [_field(label, "text") for label in ADDRESS_LABELS]
+    application_id = _application(engine, fields)
+
+    plan_fill(
+        AgentRunner(FakeBackend([])), engine, data_dir, application_id, _with_address(data_dir)
+    )
+
+    assert _planned(engine, application_id) == {
+        0: ("fill", "1 rue de l'Exemple"), 1: ("fill", "69000"),
+        2: ("fill", "Lyon"), 3: ("fill", "France"),
+    }  # fmt: skip
+
+
+def test_a_form_asking_for_an_address_when_the_profile_has_none_gets_no_action_on_it(
+    data_dir: Path, engine: Engine
+):
+    profile = load_profile(data_dir)
+    assert profile.identity.street is None
+    application_id = _application(engine, [_field(label, "text") for label in ADDRESS_LABELS])
+
+    plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
+
+    assert _planned(engine, application_id) == {2: ("fill", "Lyon")}  # the city, as before
+
+
+def test_an_address_label_that_is_not_the_candidates_own_is_left_empty(data_dir: Path):
+    profile = _with_address(data_dir)
+
+    plan = _link_plan(
+        profile, "Adresse e-mail du manager", "Adresse de l'entreprise", "Pays de naissance"
+    )
+
+    assert plan == {0: profile.identity.email}  # the e-mail, as before
+
+
 def test_a_label_that_is_not_the_candidates_own_name_or_phone_is_left_empty(
     data_dir: Path, engine: Engine
 ):
