@@ -2,10 +2,11 @@
 
 templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it: the candidate's name and
 contact details, place and date in the offer's language, the company as recipient, the subject
-with the offer's title without its gender marker, then the checked letter as it is (greeting,
-paragraphs, sign-off, name).
+with the offer's title without its gender marker and its reference if it gives one, then the
+checked letter as it is (greeting, paragraphs, sign-off, name).
 """
 
+import re
 from datetime import date
 
 from jinja2 import Environment, PackageLoader
@@ -22,17 +23,34 @@ _MONTHS = {
            "October", "November", "December"),
 }  # fmt: skip
 _SUBJECT = {"fr": "Objet :", "en": "Subject:"}
+_REF = {"fr": "réf.", "en": "ref."}
+# « réf. », « ref », « référence », « reference », then the reference: letters, digits and dashes
+# with a digit at least, so « references available » names none.
+_REFERENCE = re.compile(
+    r"\b(?:réf(?:érence)?|ref(?:erence)?)\b\.?\s*:?\s*([A-Za-z0-9-]*\d[A-Za-z0-9-]*)", re.IGNORECASE
+)
 
 
-def letter_subject(title: str, lang: Lang) -> str:
-    """The subject line: the offer's title in the masculine form, without H/F or (e)."""
-    return f"{_SUBJECT[lang]} {without_gender_marker(title)}"
+def offer_reference(description: str | None) -> str | None:
+    """The reference the offer's description gives after « réf. », « référence »... (the first)."""
+    found = _REFERENCE.search(description or "")
+    return found.group(1).strip("-") if found else None
+
+
+def letter_subject(title: str, lang: Lang, description: str | None = None) -> str:
+    """The subject line: the offer's title in the masculine form, without H/F or (e), then
+    « (réf. …) » when the offer's description gives a reference."""
+    subject = f"{_SUBJECT[lang]} {without_gender_marker(title)}"
+    reference = offer_reference(description)
+    return f"{subject} ({_REF[lang]} {reference})" if reference else subject
 
 
 def render_letter(
-    identity: Identity, company: str, title: str, text: str, lang: Lang, day: date
-) -> RenderedCv:
-    """The PDF of the letter text (paragraphs split by a blank line) written on day."""
+    identity: Identity, company: str, title: str, description: str | None, text: str, lang: Lang,
+    day: date,
+) -> RenderedCv:  # fmt: skip
+    """The PDF of the letter text (paragraphs split by a blank line) written on day, for the
+    offer titled title, whose description may give a reference."""
     first = "1er" if lang == "fr" and day.day == 1 else str(day.day)
     date_text = f"{first} {_MONTHS[lang][day.month - 1]} {day.year}"
     paragraphs = [block for block in text.strip().split("\n\n") if block.strip()]
@@ -46,7 +64,7 @@ def render_letter(
         city=identity.city,
         place_date=f"{identity.city}, {'le ' if lang == 'fr' else ''}{date_text}",
         company=company,
-        subject=letter_subject(title, lang),
+        subject=letter_subject(title, lang, description),
         paragraphs=paragraphs,
     )
     return print_pdf(html, _MARGINS_MM)

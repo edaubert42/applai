@@ -286,8 +286,9 @@ def attachments(
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
         lang = offer_language(title, description, ("fr", "en"), language)
-        sent[COVER_LETTER] = {"company": company, "subject": letter_subject(title, lang),
-                              "text": letter, "file": files[COVER_LETTER]}  # fmt: skip
+        subject = letter_subject(title, lang, description)
+        sent[COVER_LETTER] = {"company": company, "subject": subject, "text": letter,
+                              "file": files[COVER_LETTER]}  # fmt: skip
     return sent
 
 
