@@ -368,7 +368,7 @@ def board(
                 if application.state == _S.DROPPED
                 else [],
                 tab_open=_tab_open(application, open_tabs),
-                contract_type=offer_contract_type(offer.title, offer.contract),
+                contract_type=offer_contract_type(offer.title, offer.contract, offer.description),
                 logo=offer.logo,
                 fast_apply_at=application.fast_apply_at,
                 fast_apply_stopped=application.fast_apply_stopped,
@@ -405,7 +405,7 @@ def board(
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
                 changed_at=offer.updated_at,
-                contract_type=offer_contract_type(offer.title, offer.contract),
+                contract_type=offer_contract_type(offer.title, offer.contract, offer.description),
                 logo=offer.logo,
             ),
         )

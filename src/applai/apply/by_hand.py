@@ -355,4 +355,6 @@ def letter_pdf(
     chosen = application.copilot_language
     lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
     text = letter.edited_text or letter.text
-    return render_letter(profile.identity, offer.company, offer.title, text, lang, day)
+    return render_letter(
+        profile.identity, offer.company, offer.title, offer.description, text, lang, day
+    )
