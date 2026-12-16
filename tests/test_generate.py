@@ -214,6 +214,48 @@ def test_generate_on_an_application_not_by_hand_or_sent_answers_409_and_nothing_
     assert _get(engine, application_id).state == state
 
 
+def test_a_by_hand_letter_is_edited_after_review_the_pdf_shows_the_edit_and_the_state_stays(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _application(engine, state="reviewed")
+    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+    edited = f"Madame, Monsieur,\n\n{F1} Pivoine Analytics m'attire."
+
+    with _client(tmp_path, backend) as client:
+        [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
+        url = f"/api/applications/{application_id}/draft/{letter['id']}"
+        done = client.post(url, json={"decision": "edit", "text": edited})
+        pdf = client.get(f"/api/applications/{application_id}/files/cover_letter")
+
+    assert done.status_code == 200, done.text
+    assert (done.json()["status"], done.json()["edited_text"]) == ("edited", edited)
+    assert "m'attire" in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+    assert _get(engine, application_id).state == "reviewed"
+
+
+@pytest.mark.parametrize("state", ["sent", "refused", "dropped"])
+def test_a_by_hand_letter_is_not_edited_once_the_application_ended_and_nothing_changes(
+    tmp_path: Path, engine: Engine, state: str
+):
+    application_id = _application(engine, state=state)
+    with Session(engine) as session, session.begin():
+        session.add(DraftAnswer(user_id=1, application_id=application_id, kind="cover_letter",
+                                field_index=0, label=LETTER_LABEL, sentences=[],
+                                text="Madame, Monsieur,"))  # fmt: skip
+    [letter] = _answers(engine, application_id)
+
+    with _client(tmp_path, FakeBackend([])) as client:
+        refused = client.post(
+            f"/api/applications/{application_id}/draft/{letter.id}",
+            json={"decision": "edit", "text": "Autre texte."},
+        )
+
+    assert refused.status_code == 409
+    [kept] = _answers(engine, application_id)
+    assert (kept.status, kept.edited_text) == ("pending", None)
+    assert _get(engine, application_id).state == state
+
+
 @pytest.mark.parametrize(
     ("failure", "outcome", "said"),
     [(AgentError("drafting", FailureKind.UNKNOWN, "code 1"), FailureKind.UNKNOWN.value, "code 1"),

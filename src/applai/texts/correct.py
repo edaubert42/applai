@@ -320,14 +320,14 @@ def decide(
     answer; a reject's keeps the text rejected. Accepting an edited answer changes nothing: the
     edit stays, and so does its label. Rejecting again an answer whose redraft failed
     is a retry: its label takes the new reason, and no second label is recorded. Raises
-    NotFound, and GateRefused when the application is not drafted or a rejected or missing
-    answer is accepted.
+    NotFound, and GateRefused when its texts are closed (not drafted, or by hand and ended) or
+    a rejected or missing answer is accepted.
     """
     application = _application(session, user_id, application_id)
     answer = session.get(DraftAnswer, answer_id)
     if answer is None or answer.application_id != application.id:
         raise NotFound(answer_id)
-    if application.state != ApplicationState.DRAFTED:
+    if not drafts_open(application):  # drafted, or by hand (applai.apply.by_hand)
         raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
     refuse_earlier(session, application, answer)
     if answer.status == AnswerStatus.REJECTED and request.decision == AnswerDecision.ACCEPT:
