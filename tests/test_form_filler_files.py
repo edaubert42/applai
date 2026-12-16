@@ -29,6 +29,7 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 
 from applai.agents import AgentResult, Usage
 from applai.models import DraftAnswer, Label
+from applai.texts.drafting import AnswerStatus
 
 FILES: dict[str, Any] = {"label": "Déposer des fichiers", "type": "file", "required": True,
                          "options": [], "multiple": True}  # fmt: skip
@@ -124,3 +125,24 @@ def test_a_letter_upload_that_failed_blocks_moves_nothing_and_a_fill_again_adds_
     assert sends == []  # nothing sent
     with Session(engine) as session:
         assert session.scalars(select(Label)).all() == []  # the form gate recorded nothing
+
+
+def test_a_lone_field_holding_only_the_cv_is_missing_the_letter_emptied_at_the_gate(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    with Session(engine) as session, session.begin():
+        draft = session.scalars(select(DraftAnswer)).one()
+        draft.status = AnswerStatus.CLEARED  # the candidate emptied the letter at the gate
+    backend = Chrome(_filled(CV_NAME), NO_PROBLEM, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        checked = client.post(f"/api/applications/{application_id}/form-checked", json={})
+
+    assert review["fields"][1]["slots"] == ["cv"]
+    assert review["problems"] == [
+        {"severity": "blocking", "field": FILES["label"], "message": "letter_missing"}]  # fmt: skip
+    assert (checked.status_code, _get(engine, application_id).state) == (409, "reviewed")

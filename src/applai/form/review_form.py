@@ -214,6 +214,8 @@ def _named(field: ReviewedField, slot: Slot) -> str | None:
 
 def holds(field: ReviewedField, slot: Slot) -> bool:
     """Whether the field holds the slot's file, or, for a text field, its letter."""
+    if field.slots and slot not in field.slots:
+        return False  # Filling attached the other slot's file there: it is not this slot's
     return _named(field, slot) is not None if len(field.slots) > 1 else not _empty(field)
 
 

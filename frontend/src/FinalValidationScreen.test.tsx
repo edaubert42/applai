@@ -122,7 +122,7 @@ describe("FinalValidationScreen", () => {
     const review = aFormReview({
       fields: [aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] })],
     });
-    const FILE ="GET /api/applications/1/files/cv";
+    const FILE = "GET /api/applications/1/files/cv";
     const pdf = () => new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
     const missing = () => new Response("No cv file.", { status: 404 });
 
