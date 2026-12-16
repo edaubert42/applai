@@ -19,7 +19,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import LinkedInRead, Offer, Scan
 from applai.offers.triage import TRIAGE_MODEL
-from applai.watch.google import is_ats_host
+from applai.watch.ats import is_ats_host
 from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.watch.scan import Watch
 

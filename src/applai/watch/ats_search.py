@@ -23,8 +23,9 @@ from sqlalchemy.orm import Session
 from applai.models import AtsSearch
 from applai.profile import Profile
 from applai.text import fold
+from applai.watch.ats import ats_offer
 from applai.watch.details import is_consent_wall
-from applai.watch.google import ats_offer, on_google
+from applai.watch.google import on_google
 from applai.watch.wttj import Match
 
 HOSTS = (

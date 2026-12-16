@@ -10,6 +10,8 @@ and the salary (baseSalary, else estimatedSalary). The offer then moves new → 
 that fails records its error on the offer, which stays new and is read again on the next run.
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
+An ATS offer whose page redirects to an address that is no offer (its company's list of offers,
+after Google kept indexing a closed one) is closed too.
 LinkedIn offers are left new: their reader is another one, through the candidate's LinkedIn MCP
 server. So are those of EXTENSION_SITES, whose pages the applAI extension reads in the
 candidate's Chrome.
@@ -44,6 +46,7 @@ from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.offers.screening import CLOSED, REMOTE, set_aside
 from applai.orchestrator import Actor, move
 from applai.text import fold, slugify
+from applai.watch.ats import ats_offer
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
@@ -75,6 +78,7 @@ _CLOSED_MARKERS = tuple(
     fold(marker)
     for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
                    "offre expirée", "cette offre a expiré", "offre pourvue",
+                   "cette offre d'emploi n'est plus disponible",  # Workable's
                    "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
                    "les candidatures ne sont plus acceptées")  # LinkedIn's too
 )  # fmt: skip
@@ -321,7 +325,11 @@ def _read(http: httpx2.Client, url: str) -> tuple[str, Details]:
     offer = lesjeudis_offer(_fetch(http, api).text) if api else None
     response = _fetch(http, url)
     base, details = _parse(str(response.url), response.text)
-    if offer is not None and offer["status"] != "active":
+    # Google keeps indexing an ATS offer its company closed: its address then redirects to the
+    # company's list of offers, which is no offer.
+    if (offer is not None and offer["status"] != "active") or (
+        ats_offer(url) and not ats_offer(base)
+    ):
         details = replace(details, closed=True)
     return base, details
 
