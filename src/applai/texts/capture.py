@@ -414,12 +414,17 @@ def on_wttj_job(url: str) -> bool:
 
 def _manually(url: str) -> str:
     """A Workday job's apply-manually URL, whatever apply page, query or fragment url had."""
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    if not any(host == workday or host.endswith(f".{workday}") for workday in WORKDAY_HOSTS):
+    if not on_workday(url):
         return url
+    parts = urlsplit(url)
     job = _APPLY_TAIL.sub("", parts.path.rstrip("/"))
     return urlunsplit((parts.scheme, parts.netloc, f"{job}/apply/applyManually", "", ""))
+
+
+def on_workday(url: str) -> bool:
+    """Whether url is on a Workday host."""
+    host = urlsplit(url).hostname or ""
+    return any(host == workday or host.endswith(f".{workday}") for workday in WORKDAY_HOSTS)
 
 
 def on_ats(url: str) -> bool:

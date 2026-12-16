@@ -1,0 +1,21 @@
+[
+  {"label": "Job Title", "type": "text", "required": true, "options": [], "section": "Work Experience"},
+  {"label": "Company", "type": "text", "required": true, "options": [], "section": "Work Experience"},
+  {"label": "Location", "type": "text", "required": false, "options": [], "section": "Work Experience"},
+  {"label": "I currently work here", "type": "checkbox", "required": false, "options": [], "section": "Work Experience"},
+  {"label": "From", "type": "month", "required": true, "options": [], "section": "Work Experience"},
+  {"label": "To", "type": "month", "required": false, "options": [], "section": "Work Experience"},
+  {"label": "Role Description", "type": "textarea", "required": false, "options": [], "section": "Work Experience"},
+  {"label": "School or University", "type": "select", "required": true, "options": [], "section": "Education"},
+  {"label": "Degree", "type": "select", "required": true, "options": ["Bachelor's Degree", "Master's Degree", "Doctorate", "Other"], "section": "Education"},
+  {"label": "Field of Study", "type": "select", "required": false, "options": [], "section": "Education"},
+  {"label": "Overall Result (GPA)", "type": "text", "required": false, "options": [], "section": "Education"},
+  {"label": "From", "type": "text", "required": false, "options": [], "section": "Education"},
+  {"label": "To (Actual or Expected)", "type": "text", "required": false, "options": [], "section": "Education"},
+  {"label": "Language", "type": "select", "required": true, "options": ["English", "French", "German", "Spanish"], "section": "Languages"},
+  {"label": "I am fluent in this language.", "type": "checkbox", "required": false, "options": [], "section": "Languages"},
+  {"label": "Comprehension", "type": "select", "required": false, "options": ["Beginner", "Intermediate", "Advanced", "Native"], "section": "Languages"},
+  {"label": "Overall", "type": "select", "required": false, "options": ["Beginner", "Intermediate", "Advanced", "Native"], "section": "Languages"},
+  {"label": "Type to Add Skills", "type": "select", "required": false, "options": ["Accounting", "Data Analysis", "Programming Languages", "Python", "SQL"], "section": null},
+  {"label": "Resume/CV", "type": "file", "required": true, "options": [], "section": null}
+]

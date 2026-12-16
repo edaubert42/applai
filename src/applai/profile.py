@@ -313,8 +313,19 @@ def _no_data_dir() -> str:
     )
 
 
-def _refused(path: Path, problems: Iterable[str]) -> ProfileError:
-    return ProfileError("\n  ".join([f"{path}: profile refused", *problems]))
+def load_data_file[M: BaseModel](path: Path, model: type[M], what: str) -> M:
+    """Another YAML file of the data directory, read as model and refused as the profile is: the
+    ProfileError names the file, what it holds and where each problem is, never a value."""
+    content = _read_yaml(path, what)
+    try:
+        return model.model_validate(content)
+    except ValidationError as error:
+        problems = [_describe(detail, content) for detail in error.errors()]
+    raise _refused(path, problems, what)  # outside the except clause: nothing quoted is chained
+
+
+def _refused(path: Path, problems: Iterable[str], what: str = "profile") -> ProfileError:
+    return ProfileError("\n  ".join([f"{path}: {what} refused", *problems]))
 
 
 _UNKNOWN_FIELD = "<unknown field>"
@@ -374,12 +385,12 @@ _Loader.add_constructor(
 )
 
 
-def _read_yaml(path: Path) -> object:
+def _read_yaml(path: Path, what: str = "profile") -> object:
     # PyYAML's own messages can quote the file (a tag, a line), so only the position is kept.
     try:
         stream = path.open("rb")
     except OSError as error:
-        raise _refused(path, [f"cannot be read ({error.strerror})"]) from None
+        raise _refused(path, [f"cannot be read ({error.strerror})"], what) from None
     with stream:
         try:
             return yaml.load(stream, Loader=_Loader)
@@ -390,4 +401,4 @@ def _read_yaml(path: Path) -> object:
             problem = f"line {mark.line + 1}: not valid YAML" if mark else "not valid YAML"
         except yaml.YAMLError:
             problem = "not valid YAML"
-    raise _refused(path, [problem])
+    raise _refused(path, [problem], what)

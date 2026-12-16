@@ -18,6 +18,8 @@ It picks the form's choice fields (applai.form.filling.choice_fields) from the o
 their employers, with whether the offer's company is one, as code compares names: each
 pick names what it rests on, or is blank, and is stored with the fill (fill_choices). Its
 schema lists each field's options and what it was sent: any other fails (fill_agent_unreadable).
+A "choose" action's options are picked word for word, never a near row: a select or radio is
+stored with the picks the page shows, and unfilled says when one is missing (_shown).
 A required choice it left blank is asked in Review (applai.form.choice_answers): the candidate's
 answer is a "choose" action of the next fill, kept in fill_choices over the run's pick, and a
 base answer it gets for a field asking the same question.
@@ -123,7 +125,10 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    form_url shows an offer with « Postuler » and no field, click it once and fill what opens. With
    tab_id, look at your tab first, click « Postuler » if needed, and navigate only otherwise.
 3. On each page, carry out its fields' actions: type each text exactly as given, pick exactly
-   the options given, upload a file with Claude in Chrome's file upload tool and the path given;
+   the options given (on a list you search or scroll, the row written as the option, word for
+   word, each one when several, and no other; when the list has no such row, pick none and give
+   unfilled "option_missing": never a row that looks near), upload a file with Claude in
+   Chrome's file upload tool and the path given;
    several "attach" actions on one field: upload their files in one call, every path in it.
    Enter each field once: never type again in a field you filled, and a file the field already
    holds is attached: never upload it again (a site may keep the files of an earlier fill).
@@ -430,16 +435,21 @@ def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> 
 def _shown(
     filled: dict[str, Any], picked: dict[int, list[str]], fields: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """A select or radio filled as the page shows it: its option only when it is the pick made
-    for it (picked, by field), compared folded; else no value, and unfilled says the option is
+    """A select or radio filled as the page shows it: its options only when they are the picks
+    made for it (picked, by field), compared folded; else only those of its picks shown (a list
+    of several rows, as a Workday skills list), or no value, and unfilled says an option is
     missing (unless the agent gave its own reason). Any other field as it is."""
     options = picked.get(filled["field"])
     if not options or fields[filled["field"]]["type"] not in ("select", "radio"):
         return filled
     value = filled["value"]
-    if isinstance(value, str) and fold(value) in {fold(option) for option in options}:
+    shown = [value] if isinstance(value, str) else value or []
+    planned = {fold(option) for option in options}
+    kept = [row for row in shown if fold(row) in planned]
+    if shown and kept == shown and {fold(row) for row in kept} == planned:
         return filled
-    return {**filled, "value": None, "unfilled": filled["unfilled"] or "option_missing"}
+    kept_value = (kept or None) if isinstance(value, list) and len(options) > 1 else None
+    return {**filled, "value": kept_value, "unfilled": filled["unfilled"] or "option_missing"}
 
 
 def _unread(

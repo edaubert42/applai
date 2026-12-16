@@ -10,7 +10,10 @@ letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
 action: the form_filler agent picks them in the page (applai.form.form_filler). A select of
 the phone's country code beside a phone field is the exception: code picks the option holding
-the profile's code (+33) and enters the phone without it. Every text
+the profile's code (+33) and enters the phone without it. On a Workday form, with workday.yaml
+in the data directory (applai.form.workday), code picks its rows, matched by each field's
+Workday label: one block of a section of schools or of languages per row, the skills and the
+first step's choices outside sections; the form_filler picks each as written. Every text
 field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but
 in an add-another section: with cv_sources the filling agent plans those from the CV source, one
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
@@ -49,10 +52,12 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.form.workday import WorkdayRows, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
 from applai.text import fold, has_words
+from applai.texts.capture import on_workday
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
@@ -126,6 +131,17 @@ _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 _YEAR = re.compile(r"\b[0-9]{4}\b")
 _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a current job
+# The Workday labels of the fields workday.yaml fills, folded, without a hint in brackets.
+_SCHOOL = re.compile(r"\b(school|university|ecole|universite|etablissement)\b")
+_DEGREE = re.compile(r"\b(degree|diplome)\b")
+_STUDY = re.compile(r"\b(field of study|domaine d etudes?|discipline)\b")
+_FROM = re.compile(r"^(from|de|du|debut)$")
+_TO = re.compile(r"^(to|a|au|jusqu a|fin)$")
+_LANGUAGE = re.compile(r"^(language|langue)$")
+_FLUENT = re.compile(r"\b(fluent|couramment)\b")
+_OVERALL = re.compile(r"\b(overall|global|globale)\b")
+_SKILLS = re.compile(r"\b(skills?|competences?)\b")
+_DEVICE = re.compile(r"\b(device type|type d appareil)\b")
 
 SYSTEM_PROMPT = """\
 You plan the add-another sections of one job application form, for one candidate, from the
@@ -342,9 +358,9 @@ class _Section:
         return [k for k in range(self.size) if _value_schema(fields[self.start + k])]
 
 
-def _sections(fields: list[dict[str, Any]]) -> list[_Section]:
-    """The runs of fields of one section with a field the agent plans. A block ends before
-    the run's first label comes again."""
+def _runs(fields: list[dict[str, Any]]) -> list[_Section]:
+    """The runs of fields of one section. A block ends before the run's first label comes
+    again."""
     found: list[_Section] = []
     for name, run in groupby(range(len(fields)), key=lambda i: fields[i].get("section")):
         if not name:
@@ -352,10 +368,81 @@ def _sections(fields: list[dict[str, Any]]) -> list[_Section]:
         indices = list(run)
         labels = [fields[i]["label"] for i in indices]
         size = next((k for k in range(1, len(labels)) if labels[k] == labels[0]), len(labels))
-        section = _Section(indices[0], indices[-1] + 1, size)
-        if section.sent(fields):
-            found.append(section)
+        found.append(_Section(indices[0], indices[-1] + 1, size))
     return found
+
+
+def _sections(fields: list[dict[str, Any]]) -> list[_Section]:
+    """The runs of fields of one section with a field the agent plans."""
+    return [section for section in _runs(fields) if section.sent(fields)]
+
+
+type _Planned = tuple[Literal["fill", "choose"], str | list[str]]
+type _Values = list[tuple[re.Pattern[str], str | bool | None]]
+
+
+def _workday_label(field: dict[str, Any]) -> str:
+    return fold(_HINT.sub(" ", field["label"]))
+
+
+def _listed_sections(
+    fields: list[dict[str, Any]], rows: WorkdayRows
+) -> dict[_Section, list[dict[int, _Planned]]]:
+    """Each section of schools or of languages, known by its first block's Workday labels, with
+    one block per row of workday.yaml: what each field gets, by its place in the block."""
+    listed: dict[_Section, list[dict[int, _Planned]]] = {}
+    for section in _runs(fields):
+        block = fields[section.start : section.start + section.size]
+        labels = [_workday_label(field) for field in block]
+        if any(_SCHOOL.search(label) for label in labels):
+            listed[section] = [_block_plan(block, [
+                (_SCHOOL, s.school), (_DEGREE, s.degree), (_STUDY, s.field_of_study),
+                (_FROM, _year(s.start)), (_TO, _year(s.end)),
+            ]) for s in rows.education]  # fmt: skip
+        elif any(_LANGUAGE.search(label) for label in labels):
+            listed[section] = [_block_plan(block, [
+                (_FLUENT, language.fluent or None), (_LANGUAGE, language.language),
+                (_OVERALL, language.overall),
+            ]) for language in rows.languages]  # fmt: skip
+    return listed
+
+
+def _year(year: int | None) -> str | None:
+    return None if year is None else str(year)
+
+
+def _block_plan(block: list[dict[str, Any]], values: _Values) -> dict[int, _Planned]:
+    """What each field of a block gets: the value of the first pattern its label matches, a row
+    to pick on a choice field, a text to type on a text field; True ticks a box."""
+    planned: dict[int, _Planned] = {}
+    for k, field in enumerate(block):
+        label = _workday_label(field)
+        value = next((value for pattern, value in values if pattern.search(label)), None)
+        if value is True and field["type"] == "checkbox" and not field["options"]:
+            planned[k] = ("choose", [field["label"]])
+        elif isinstance(value, str) and field["type"] in _CHOICES:
+            planned[k] = ("choose", [value])
+        elif isinstance(value, str) and field["type"] == "text":
+            planned[k] = ("fill", value)
+    return planned
+
+
+def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
+    """The rows of workday.yaml each choice field outside a section gets, by its Workday label:
+    the skills, and the first step's choices."""
+    mine = rows.my_information
+    values: list[tuple[re.Pattern[str], list[str | None]]] = [
+              (_SKILLS, list(rows.skills)), (_DEVICE, [mine.phone_device_type]),
+              (SOURCE_QUESTION, [mine.how_did_you_hear]),
+              (_DIAL_SELECT, [mine.phone_country_code])]  # fmt: skip
+    listed: dict[int, list[str]] = {}
+    for index, field in enumerate(fields):
+        if field["type"] in _CHOICES and not _in_section(field):
+            label = _workday_label(field)
+            found = next((found for pattern, found in values if pattern.search(label)), None)
+            if chosen := [row for row in found or [] if row]:
+                listed[index] = chosen
+    return listed
 
 
 def _value_schema(field: dict[str, Any]) -> dict[str, Any] | None:
@@ -476,12 +563,12 @@ def _cited(number: int, blocks: list[dict[str, Any]], entries: Entries) -> list[
 
 
 def _with_blocks(
-    fields: list[dict[str, Any]], found: list[_Section], planned: list[list[Block]]
+    fields: list[dict[str, Any]], found: list[_Section], planned: list[int]
 ) -> tuple[list[dict[str, Any]], list[int]]:
     """The fields to fill: the form's, with copies of a section's first block after its last
-    one while it has fewer than planned; and each form field's index there."""
+    one while it has fewer than the blocks planned; and each form field's index there."""
     added = {s.stop: [dict(field) for field in fields[s.start : s.start + s.size]]
-                     * max(0, len(blocks) - (s.stop - s.start) // s.size)
+                     * max(0, blocks - (s.stop - s.start) // s.size)
              for s, blocks in zip(found, planned, strict=True)}  # fmt: skip
     expanded: list[dict[str, Any]] = []
     at: list[int] = []
@@ -603,13 +690,21 @@ def plan_fill(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status == AnswerStatus.CLEARED)))  # fmt: skip
         read_at = _last_move(session, application_id)
+        workday = on_workday(application.form_url or offer.url)
     try:
+        rows = workday_rows(data_dir) if workday else None  # read first: refused, nothing moves
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
         has_photo = (data_dir / CV_DIR / PHOTO_FILE).is_file()
         actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared,
                           has_photo)  # fmt: skip
-        found, entries = (_sections(fields) if profile.cv_sources else []), {}
+        listed, chosen = (_listed_sections(fields, rows), _listed_fields(fields, rows)) if rows \
+            else ({}, {})  # fmt: skip
+        actions = [a for a in actions if a.field not in chosen] + [
+            FillAction(field=i, label=fields[i]["label"], kind="choose", value=rows_chosen)
+            for i, rows_chosen in chosen.items()]  # fmt: skip
+        found = [s for s in (_sections(fields) if profile.cv_sources else []) if s not in listed]
+        entries: Entries = {}
         if found:
             source = chosen_source(data_dir, profile, *offer_text, language)[1]
             entries = _cv_entries(source_dump(data_dir, source))
@@ -631,13 +726,18 @@ def plan_fill(
                     clock().date(),
                     lambda: _check_not_moved(database, application_id, read_at),
                 )
-        to_fill, at = _with_blocks(fields, found, planned)
+        counts = [len(blocks) for blocks in [*planned, *listed.values()]]
+        to_fill, at = _with_blocks(fields, [*found, *listed], counts)
         actions = [action.model_copy(update={"field": at[action.field]}) for action in actions]
         for section, blocks in zip(found, planned, strict=True):
             actions += _block_actions(fields, at, section, blocks, entries)
+        actions += [FillAction(field=at[s.start] + number * s.size + k,
+                               label=fields[s.start + k]["label"], kind=kind, value=value)
+                    for s, blocks in listed.items() for number, block in enumerate(blocks)
+                    for k, (kind, value) in block.items()]  # fmt: skip
         actions.sort(key=lambda action: action.field)
     except Exception as error:  # these messages hold no candidate data
-        known = isinstance(error, AgentError | FillingError | CvError)
+        known = isinstance(error, AgentError | FillingError | CvError | ProfileError)
         with Session(database) as session, session.begin():
             if _last_move(session, application_id) == read_at:  # else a newer plan owns it
                 _keep_failure(session, application_id,
