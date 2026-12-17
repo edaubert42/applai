@@ -1,0 +1,177 @@
+"""A required privacy-policy box, a lone checkbox, is ticked by the fill plan and shown ticked in
+final validation; any other lone box is left to the candidate (#1015). In the real app, the
+models mocked, the hook real."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine
+from test_form_filler import (  # type: ignore[import-not-found]
+    _NOW,  # pyright: ignore[reportPrivateUsage]
+    FILLED,
+    NAME,
+    Chrome,
+    _application,  # pyright: ignore[reportPrivateUsage]
+    _client,  # pyright: ignore[reportPrivateUsage]
+    _filled,  # pyright: ignore[reportPrivateUsage]
+    _fills,  # pyright: ignore[reportPrivateUsage]
+    _plan,  # pyright: ignore[reportPrivateUsage]
+    opens_its_tab,
+)
+from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
+from test_form_reader import CV, _get  # type: ignore[import-not-found]
+from test_validation_choices import (  # type: ignore[import-not-found]
+    REVIEWED,
+    _authorize,  # pyright: ignore[reportPrivateUsage]
+)
+
+from applai.agents import AgentResult
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
+
+PRIVACY = "I have read the Privacy Policy"
+CONSENT: dict[str, Any] = {"label": PRIVACY, "type": "checkbox", "required": True, "options": []}
+ADULT = {**CONSENT, "label": "I am over 18"}
+TICK = {"field": 2, "label": PRIVACY, "kind": "choose", "value": [PRIVACY]}
+
+
+def _page(value: list[str] | None, unfilled: str | None = None) -> AgentResult:
+    """The form_filler's run: the page shows the box ticked (its label), or not."""
+    shown = [*FILLED, {"field": 2, "value": value, "file": None, "unfilled": unfilled}]
+    output = {"fields": shown, "error": None, "unread_fields": []}
+    return _filled().model_copy(update={"output": output})
+
+
+def _asking(engine: Engine, box: dict[str, Any]) -> int:
+    """An application planned for the fictional Brightlake's form, the box its third field."""
+    return _application(
+        engine, state="answers_checked", form_fields=[NAME, CV, box], read_in_chrome_at=_NOW
+    )
+
+
+def _boxes(backend: Chrome, run: int) -> list[dict[str, Any]]:
+    """The actions on the box the form_filler's run was sent."""
+    return [a for a in json.loads(backend.specs[run].input)["actions"] if a["field"] == 2]
+
+
+def _planned(engine: Engine, application_id: int) -> list[dict[str, Any]]:
+    """The actions on the box of the plan stored, which a failed plan would not have."""
+    plan = _get(engine, application_id).fill_plan
+    assert plan is not None
+    return [a for a in plan if a["field"] == 2]
+
+
+def test_a_required_privacy_box_is_planned_ticked_and_final_validation_shows_it_ticked(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _asking(engine, CONSENT)
+    backend = Chrome(_page([PRIVACY]), REVIEWED, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        authorized = _authorize(client, application_id).status_code
+
+    assert _boxes(backend, 0) == [TICK]
+    assert review["fields"][2]["value"] == [PRIVACY]
+    assert (review["problems"], authorized) == ([], 204)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "J'accepte la politique de confidentialité",
+        "Consentement au traitement des données personnelles",
+        "I agree to the processing of my personal data",
+        "J'accepte le RGPD *",
+        "GDPR consent",
+    ],
+)
+def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
+    tmp_path: Path, engine: Engine, label: str
+):
+    application_id = _asking(engine, {**CONSENT, "label": label})
+
+    with _client(tmp_path, Chrome()) as client:
+        planned = _plan(client, application_id)
+
+    assert planned == 202
+    assert _planned(engine, application_id) == [
+        {"field": 2, "label": label, "kind": "choose", "value": [label]}
+    ]
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        {**CONSENT, "required": False},  # optional: a talent pool's, a newsletter's
+        {**ADULT, "required": False},
+        {**CONSENT, "label": "Join our talent pool"},
+    ],
+)
+def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
+    tmp_path: Path, engine: Engine, box: dict[str, Any]
+):
+    application_id = _asking(engine, box)
+
+    with _client(tmp_path, Chrome()) as client:
+        planned = _plan(client, application_id)
+
+    assert planned == 202
+    assert _planned(engine, application_id) == []
+
+
+def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _asking(engine, ADULT)
+    backend = Chrome(_page(None), REVIEWED, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        refused = _authorize(client, application_id)
+
+    assert _boxes(backend, 0) == []
+    assert review["problems"] == [
+        {"severity": "blocking", "field": ADULT["label"], "message": "required_empty"}
+    ]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
+    assert _get(engine, application_id).state == "reviewed"
+
+
+def test_a_box_the_page_would_not_tick_blocks_and_fill_again_ticks_it_once(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _asking(engine, CONSENT)
+    backend = Chrome(
+        _page(None, "not_found"), REVIEWED, _page([PRIVACY]), REVIEWED, during=opens_its_tab(engine)
+    )
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        refused = _authorize(client, application_id)
+        stayed = _get(engine, application_id).state
+        again = client.post(f"/api/applications/{application_id}/fill-again").status_code
+        _fills(client)
+        reviewed = client.get(f"/api/applications/{application_id}/review").json()
+        authorized = _authorize(client, application_id).status_code
+
+    assert review["fields"][2]["unfilled"] == "not_found"
+    assert review["problems"] == [
+        {"severity": "blocking", "field": PRIVACY, "message": "required_empty"}
+    ]
+    assert (refused.status_code, refused.json()["detail"], stayed) == (
+        409,
+        "validation_required_empty",
+        "reviewed",
+    )
+    assert [spec.name for spec in backend.specs] == ["form_filler", "review"] * 2
+    assert (again, _boxes(backend, 0), _boxes(backend, 2)) == (204, [TICK], [TICK])
+    assert (reviewed["problems"], authorized) == ([], 204)
