@@ -13,13 +13,13 @@ from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
 from applai.api.deps import _for_agents, _Session
-from applai.apply import by_hand, by_hand_check, copilot, fast_apply
+from applai.apply import by_hand, by_hand_check, copilot
 from applai.form import browser, choice_answers, review_form, street_answers, validation
 from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
-from applai.models import LOCAL_USER_ID, Application, Offer
+from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
-from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
 from applai.texts.cv import cv_name
 from applai.texts.drafting import COVER_LETTER
@@ -70,7 +70,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         raise HTTPException(409, copilot.TAB_CLOSED)
     application.fill_again_at = browser.utc(request.app.state.clock())
     application.fill_error, application.send_authorized_at = None, None
-    fast_apply.stop(application, fast_apply.FILL_AGAIN)
+    stop(application, FILL_AGAIN)
     session.commit()
 
 
@@ -168,13 +168,7 @@ def retry_review(
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     s = request.app.state
     later.add_task(
-        review_form.review_in_background,
-        s.engine,
-        s.data_dir,
-        watch.runner,
-        application_id,
-        s.clock,
-        draft_in_background,
+        review_in_background, s.engine, s.data_dir, watch.runner, application_id, s.clock
     )
 
 

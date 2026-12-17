@@ -37,16 +37,13 @@ from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
-from applai.orchestrator import Actor, TransitionError, move
+from applai.orchestrator import TransitionError
 from applai.profile import PROFILE_FILE, Profile, ProfileError, load_profile
 from applai.text import fold, has_words, names_company
+from applai.watch.aside import REMOTE, set_aside
 
-REMOTE = "remote"
 ALREADY_APPLIED = (
     "already_applied"  # the same title at the same company, applied to (applai.offers.earlier)
-)
-CLOSED = (
-    "closed"  # the rule of an offer the site closed (applai.watch.details, applai.offers.closed)
 )
 _profile_seen: WeakKeyDictionary[Engine, int] = WeakKeyDictionary()  # profile.yaml's mtime_ns
 GRANDE_COURONNE = "grande_couronne"
@@ -229,12 +226,6 @@ def contracts(wording: str | None) -> set[str]:
     """What a contract's wording means, for each of its comma-separated parts applAI knows."""
     parts = (fold(part) for part in (wording or "").split(","))
     return {CONTRACTS[part] for part in parts if part in CONTRACTS}
-
-
-def set_aside(session: Session, offer: Offer, rule: str) -> None:
-    """Move an offer to screened_out, by Watch, with the rule that did it; does not commit."""
-    move(session, offer, OfferState.SCREENED_OUT, Actor.WATCH)
-    offer.screened_rule = rule
 
 
 _TITLE_SEPARATOR = re.compile(r" (?:-|\N{EN DASH}|\|) ")

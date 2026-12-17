@@ -11,6 +11,7 @@ One module per group of tables: offers, applications, watch and runs, over base.
 
 from applai.models.applications import (
     BLOCKED,
+    FILL_AGAIN,
     HANDED_OVER,
     Application,
     ChoiceAnswer,
@@ -20,6 +21,7 @@ from applai.models.applications import (
     StreetAnswer,
     Supervision,
     WritingRule,
+    stop,
 )
 from applai.models.base import LOCAL_USER_ID, Base
 from applai.models.guards import MOVE_OPTION
@@ -29,6 +31,7 @@ from applai.models.watch import AtsSearch, CompanyRating, LinkedInRead, MailRead
 
 __all__ = [
     "BLOCKED",
+    "FILL_AGAIN",
     "HANDED_OVER",
     "LOCAL_USER_ID",
     "MOVE_OPTION",
@@ -53,4 +56,5 @@ __all__ = [
     "Supervision",
     "Triage",
     "WritingRule",
+    "stop",
 ]

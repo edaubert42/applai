@@ -13,6 +13,24 @@ def fold(text: str) -> str:
     return _NOT_ALPHANUMERIC.sub(" ", ascii_only.lower()).strip()
 
 
+# Words of one language that are not words of the other, counted to tell a text's language.
+_FRENCH_WORDS = frozenset({
+    "le", "la", "les", "des", "du", "un", "une", "et", "pour", "avec", "dans", "nous", "vous",
+    "votre", "notre", "vos", "nos", "sur", "au", "aux", "que", "qui", "est", "sont", "ou", "ce",
+    "cette", "ses", "par",
+})  # fmt: skip
+_ENGLISH_WORDS = frozenset({
+    "the", "and", "of", "to", "for", "with", "you", "your", "our", "we", "are", "is", "will", "an",
+    "this", "that", "be", "as", "or", "from", "by", "their",
+})  # fmt: skip
+
+
+def reads_english(text: str) -> bool:
+    """Whether text has more common English words than French ones; a tie or no word is French."""
+    words = fold(text).split()
+    return sum(w in _ENGLISH_WORDS for w in words) > sum(w in _FRENCH_WORDS for w in words)
+
+
 def has_words(text: str, words: str) -> bool:
     """Whether the words of `words`, in that order, appear whole in text, folded."""
     return f" {fold(words)} " in f" {fold(text)} "

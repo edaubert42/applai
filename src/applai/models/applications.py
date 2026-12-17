@@ -232,6 +232,15 @@ class WritingRule(Base):
 # A supervision's actions that mark an application the candidate's: below every stage, as fast
 # apply (applai.apply.fast_apply) reads them and the supervisor writes them.
 BLOCKED, HANDED_OVER = "blocked", "handed_over"
+# Why fast apply ended on a form filled again: below every stage, as the form's routes end it
+# (applai.form.browser) and fast apply names its other codes (applai.apply.fast_apply).
+FILL_AGAIN = "fill_again"
+
+
+def stop(application: Application, code: str) -> None:
+    """End fast apply on an application it runs on, saying why with code."""
+    if application.fast_apply_at is not None and application.fast_apply_stopped is None:
+        application.fast_apply_stopped = code
 
 
 class Supervision(Base):
