@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
+from applai.form.validation import write_sent_in_background
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 from applai.watch.notion import (
@@ -24,7 +25,6 @@ from applai.watch.notion import (
     record_sent,
     same_offer,
     sync_notion,
-    write_sent_in_background,
 )
 
 TOKEN = "fictional-token"

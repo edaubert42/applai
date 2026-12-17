@@ -45,13 +45,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.form.review_form import holds, merged_fields
-from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, StateChange
+from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import without_gender_marker
 from applai.watch.ats import workday_offer
-from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
+from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, on_jobteaser, on_linkedin
 from applai.watch.mail import same_offer as same_company_and_title
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
@@ -250,7 +249,7 @@ def _missing_data_dir() -> str:
     )
 
 
-def _set_write_status(data_dir: Path, *, ok: bool, error: str | None = None) -> None:
+def set_write_status(data_dir: Path, *, ok: bool, error: str | None = None) -> None:
     now, key = datetime.now(UTC).replace(tzinfo=None), Path(data_dir).resolve()
     with _write_lock:
         p = _write_status.get(key, WriteStatus())
@@ -281,7 +280,7 @@ def sync_for_scan(engine: Engine, data_dir: Path) -> None:
     # A read never hides or replaces the error of a failed write: only its own error is its to set
     if last_write_status(data_dir).last_error not in (None, _SYNC_FAILED):
         return
-    _set_write_status(data_dir, ok=ok, error=None if ok else _SYNC_FAILED)
+    set_write_status(data_dir, ok=ok, error=None if ok else _SYNC_FAILED)
 
 
 def record_sent(
@@ -295,49 +294,13 @@ def record_sent(
     base_url: str | None = None,
 ) -> None:
     """Record a sent application in Notion by URL; quiet no-op when unconfigured."""
-    _write_sent(data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url)
+    write_sent(data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url)
 
 
-def write_sent_in_background(
-    database: Engine, data_dir: Path, application_id: int, *, base_url: str | None = None
-) -> None:
-    """Write a sent application to Notion in the background; never raises or rolls back."""
-    try:
-        with Session(database) as session:
-            app = session.get(Application, application_id)
-            offer = session.get(Offer, app.offer_id) if app else None
-            if app is None or offer is None:
-                return
-            sent_at = session.scalar(
-                select(StateChange.changed_at)
-                .where(StateChange.application_id == application_id, StateChange.to_state == "sent")
-                .order_by(StateChange.id.desc())
-                .limit(1)
-            )
-            title, company, url = offer.title, offer.company, offer.url
-            logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
-            fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
-            letter = any("cover_letter" in f.slots and holds(f, "cover_letter") for f in fields)
-        sent_on = (
-            sent_at.replace(tzinfo=UTC).astimezone().date()
-            if sent_at is not None
-            else datetime.now().astimezone().date()
-        )
-        wrote = _write_sent(
-            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url,
-            cover_letter=letter,
-        )  # fmt: skip
-    except Exception as err:
-        _write_failed(data_dir, err)
-        return
-    if wrote:
-        _set_write_status(data_dir, ok=True)
-
-
-def _write_failed(data_dir: Path, err: Exception) -> None:
+def write_failed(data_dir: Path, err: Exception) -> None:
     name = type(err).__name__
     msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
-    _set_write_status(data_dir, ok=False, error=msg)
+    set_write_status(data_dir, ok=False, error=msg)
 
 
 def write_refusal_in_background(
@@ -358,10 +321,10 @@ def write_refusal_in_background(
                 title, company, url = offer.title, offer.company, offer.url
             wrote = _write_answer(data_dir, title, company, url, refused, base_url)
     except Exception as err:
-        _write_failed(data_dir, err)
+        write_failed(data_dir, err)
         return
     if wrote:
-        _set_write_status(data_dir, ok=True)
+        set_write_status(data_dir, ok=True)
 
 
 def _write_answer(
@@ -596,7 +559,7 @@ def _write_prop(db: dict[str, Any], name: str, value: str, default: str) -> dict
     return {key: [{"text": {"content": value}}]}
 
 
-def _write_sent(
+def write_sent(
     data_dir: Path,
     title: str,
     company: str,
@@ -633,7 +596,7 @@ def _write_sent(
         if body:
             _request("PATCH", f"{root}/v1/pages/{pid}", token, body, "write")
         if logo_error is not None:
-            _set_write_status(data_dir, ok=False, error=logo_error)
+            set_write_status(data_dir, ok=False, error=logo_error)
             return False
         return True
     db = _request("GET", f"{root}/v1/databases/{cfg.database_id}", token, None, "query")
@@ -653,7 +616,7 @@ def _write_sent(
         body["icon"] = icon
     _request("POST", f"{root}/v1/pages", token, body, "write")
     if logo_error is not None:
-        _set_write_status(data_dir, ok=False, error=logo_error)
+        set_write_status(data_dir, ok=False, error=logo_error)
         return False
     return True
 
