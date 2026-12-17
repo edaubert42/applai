@@ -33,7 +33,7 @@ from pydantic_core import ErrorDetails
 
 from applai.offers.contract import contracts_named
 from applai.profile import Identity
-from applai.text import fold
+from applai.text import reads_english
 
 CV_DIR = "cv"
 PHOTO_FILE = "photo.jpg"
@@ -174,18 +174,6 @@ class RenderedCv:
     checks: CvChecks
 
 
-# Words of one language that are not words of the other, counted to tell an offer's language.
-_FRENCH_WORDS = frozenset({
-    "le", "la", "les", "des", "du", "un", "une", "et", "pour", "avec", "dans", "nous", "vous",
-    "votre", "notre", "vos", "nos", "sur", "au", "aux", "que", "qui", "est", "sont", "ou", "ce",
-    "cette", "ses", "par",
-})  # fmt: skip
-_ENGLISH_WORDS = frozenset({
-    "the", "and", "of", "to", "for", "with", "you", "your", "our", "we", "are", "is", "will", "an",
-    "this", "that", "be", "as", "or", "from", "by", "their",
-})  # fmt: skip
-
-
 _NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 
 
@@ -210,10 +198,7 @@ def offer_language(
     """
     if chosen in sources:
         return cast(Lang, chosen)
-    words = fold(f"{title} {description or ''}").split()
-    english = sum(word in _ENGLISH_WORDS for word in words)
-    french = sum(word in _FRENCH_WORDS for word in words)
-    found: Lang = "en" if english > french else "fr"
+    found: Lang = "en" if reads_english(f"{title} {description or ''}") else "fr"
     if found in sources:
         return found
     return "fr" if "fr" in sources else "en"
