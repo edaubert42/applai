@@ -1,7 +1,6 @@
 """A refusal read in a mail shows in the header until the candidate marks it seen (#966), against a
 fake Graph and model, the real database and the real HTTP app."""
 
-from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -10,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_mail import FakeMicrosoft, Mail  # type: ignore[import-not-found]
-from test_mail import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
 from test_refusal_mail import (  # type: ignore[import-not-found]
     QUOTE,
@@ -23,17 +21,9 @@ from test_refusal_mail import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, FakeBackend, Usage
-from applai.app import create_app
 
 SECOND = "nous avons le regret de vous informer que votre candidature n'est pas retenue"
 SEEN = {"received_at": f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}"}
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _unseen(client: TestClient) -> list[dict[str, Any]]:

@@ -8,13 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Offer
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
@@ -27,12 +25,8 @@ TAB, NEXT_TAB = 102, 205
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    eng = open_database(tmp_path)
-    yield eng
-    eng.dispose()
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 @pytest.fixture

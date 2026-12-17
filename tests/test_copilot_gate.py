@@ -31,7 +31,6 @@ from test_filling import (
     _field,  # pyright: ignore[reportPrivateUsage]
 )
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 from test_filling_cv import FRENCH  # type: ignore[import-not-found]
 from test_form_filler import filled_in_chrome, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome, _app  # type: ignore[import-not-found]

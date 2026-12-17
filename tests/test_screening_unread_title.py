@@ -3,20 +3,17 @@ URL, and a URL's words are not the offer's. Once read, its page's title is scree
 Real database, real screening, real scan; the network and the model are fakes."""
 
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_browser import CARD
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.database import open_database
 from applai.models import Offer, OfferOrigin
 from applai.offers.screening import screen_offer
 from applai.offers.triage import TRIAGE_MODEL
@@ -29,11 +26,8 @@ STAFF_PATH = "PMO-IA---Chief-of-Staff--H-F-_R0000001-2"
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
 
 
 def _offer(engine: Engine, title: str | None = None, **fields: object) -> int:

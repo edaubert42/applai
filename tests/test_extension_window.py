@@ -5,7 +5,7 @@ real database (the fixtures of test_copilot_choices); only chrome.* is stubbed."
 
 import json
 import mimetypes
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,10 +33,10 @@ from test_copilot_choices import (  # type: ignore[import-not-found]
     _sources,  # pyright: ignore[reportPrivateUsage]
     _tailored,  # pyright: ignore[reportPrivateUsage]
 )
+from test_copilot_choices import data_dir as data_dir  # fixture
 from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
-from applai.database import open_database
 from applai.form.browser import FORM_FILLER
 from applai.models import Application, Label, Offer
 from applai.texts.cv import run_in_chromium
@@ -61,23 +61,6 @@ globalThis.chrome = {
   }},
 };
 """
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    """The demo profile with its French and English CV sources, and the extension's id."""
-    rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
-    (tmp_path / "profile.yaml").write_text(f"{profile_without_cv_sources()}\n{rule}")
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    _sources(tmp_path, "fr", "en")
-    return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 @dataclass

@@ -33,13 +33,14 @@ from test_form_filler import (  # type: ignore[import-not-found]
     take_screenshots,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.control import supervisor
 from applai.models import Application, StateChange
 from applai.orchestrator import Actor, move
 from applai.trace import trace
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 OLD_TAB = 77  # the tab the first run filled
 OLD_PNG = b"\x89PNG\r\n\x1a\nold"

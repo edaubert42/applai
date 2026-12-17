@@ -2,20 +2,16 @@
 corrections at the send (applai.form.browser.send_done), and given to Drafting as edits."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Offer
 from applai.profile import load_profile
 from applai.texts.drafting import DRAFTING_MODEL, draft_application
@@ -40,19 +36,8 @@ CITY = {"label": "Ville", "value": "Lyon 3e"}
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    eng = open_database(tmp_path)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "none")
-    with TestClient(app, base_url="http://127.0.0.1") as test_client:
-        yield test_client
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 def _application(engine: Engine, state: str, **more: Any) -> int:

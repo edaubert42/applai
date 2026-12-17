@@ -25,10 +25,11 @@ from test_form_filler import (  # type: ignore[import-not-found]
     opens_its_tab,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, FakeBackend, Usage
 from applai.models import CvChange, DraftAnswer, StateChange
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 NOW = datetime(2026, 12, 14, 9, 0)
 Field = dict[str, Any]

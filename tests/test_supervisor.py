@@ -3,7 +3,7 @@ blocked with the step the candidate takes; it never touches an application that 
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,7 +21,6 @@ from test_form_filler import ADDRESS, Chrome, _filled  # type: ignore[import-not
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.control import supervisor
-from applai.database import open_database
 from applai.form import form_filler
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.orchestrator import ApplicationState
@@ -62,13 +61,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV")
     (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _watch(backend: FakeBackend) -> Watch:

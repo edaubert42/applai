@@ -1,6 +1,5 @@
 """Filling enters a phone number without its country code when the form has a field for it."""
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ from test_filling import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentRunner, FakeBackend
-from applai.database import open_database
 from applai.form.filling import FillAction, by_code, choice_fields, plan_fill
 from applai.profile import Profile, load_profile
 
@@ -29,13 +27,6 @@ NATIONAL = "6 00 00 00 00"
 def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "profile.yaml").write_text(f"{profile_without_cv_sources()}\n")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _dump(plan: list[FillAction]) -> list[dict[str, Any]]:  # as stored on the application

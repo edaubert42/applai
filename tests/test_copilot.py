@@ -3,7 +3,6 @@ or creates it, refuses a duplicate or a full quota, accepts it for the candidate
 capture and Drafting. In the real app on a real database; the models are mocked."""
 
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,8 +17,7 @@ from test_form_reader import Chrome, _app, _read  # type: ignore[import-not-foun
 
 from applai.agents import AgentError, FailureKind
 from applai.app import create_app
-from applai.database import open_database
-from applai.models import Application, Label, Offer, Scan, StateChange
+from applai.models import Application, Label, Offer, StateChange
 from applai.orchestrator import Actor, move
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.form_reader import AGENT as FORM_READER
@@ -47,14 +45,8 @@ FAILED = AgentError("form_reader", FailureKind.TIMEOUT)
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    engine = open_database(tmp_path)
-    with Session(engine) as session, session.begin():  # today's scan is done: none at startup
-        now = datetime.now(UTC).replace(tzinfo=None)
-        session.add(Scan(user_id=1, by_hand=False, started_at=now, finished_at=now, errors=[]))
-    yield engine
-    engine.dispose()
+def engine(scanned_engine: Engine) -> Engine:
+    return scanned_engine
 
 
 def _copilot(client: TestClient, url: str = URL, html: str = PAGE, **choices: Any) -> Any:

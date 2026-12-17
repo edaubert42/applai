@@ -1,7 +1,6 @@
 """Closed offers and offers breaking a profile rule leave the review (a scan, a startup)."""
 
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -10,7 +9,6 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 import yaml
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -18,7 +16,6 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.applications import board
-from applai.database import open_database
 from applai.form.review_form import read_review
 from applai.models import Application, Offer, StateChange
 from applai.pipeline.scan import run_scan
@@ -62,11 +59,8 @@ def network() -> Network:
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
 
 
 def _offer(engine: Engine, slug: str, state: str = "triaged", **fields: Any) -> int:

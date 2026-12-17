@@ -11,7 +11,6 @@ from test_letter import (  # type: ignore[import-not-found]
     _pdf,  # pyright: ignore[reportPrivateUsage]
     _plan,  # pyright: ignore[reportPrivateUsage]
     data_dir,  # noqa: F401  # pyright: ignore[reportUnusedImport]
-    engine,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 
 LONG = (
@@ -55,7 +54,7 @@ def test_a_letters_paragraph_is_justified(data_dir: Path, engine: Engine):  # no
 
 def test_a_french_letter_keeps_a_colon_a_percent_and_a_number_on_their_words_line(
     data_dir: Path,  # noqa: F811
-    engine: Engine,  # noqa: F811
+    engine: Engine,
 ):
     application_id = _checked(engine, None, _letter(LONG))
 
@@ -81,7 +80,7 @@ def test_the_signature_stands_a_blank_line_below_the_closing(data_dir: Path, eng
 
 def test_the_header_gives_the_linkedin_and_github_of_the_profiles_base_answers(
     data_dir: Path,  # noqa: F811
-    engine: Engine,  # noqa: F811
+    engine: Engine,
 ):
     profile = yaml.safe_load((data_dir / "profile.yaml").read_text(encoding="utf-8"))
     for key, url in (("linkedin", "https://www.linkedin.com/in/jeanne-dupont"),
@@ -99,7 +98,7 @@ def test_the_header_gives_the_linkedin_and_github_of_the_profiles_base_answers(
 
 def test_the_header_gives_city_and_country_then_phone_and_email(
     data_dir: Path,  # noqa: F811
-    engine: Engine,  # noqa: F811
+    engine: Engine,
 ):
     profile = yaml.safe_load((data_dir / "profile.yaml").read_text(encoding="utf-8"))
     profile["identity"]["country"] = "France"
