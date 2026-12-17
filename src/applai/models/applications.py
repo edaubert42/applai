@@ -1,0 +1,249 @@
+"""The tables of an application: its form, texts, corrections and supervision."""
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from applai.models.base import Base, utc_now
+
+
+class Application(Base):
+    __tablename__ = "applications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), unique=True)
+    state: Mapped[str]
+    form_url: Mapped[str | None]  # where the offer's form lives (applai.texts.capture)
+    form_url_error: Mapped[str | None]  # why it was not found or read: the candidate pastes it
+    # The form's fields as the extension read them (texts.capture.FormField), none until then.
+    form_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    form_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
+    form_failed_at: Mapped[datetime | None]  # the last of them
+    form_failed_page: Mapped[int | None]  # read page by page: the page form_url_error is about
+    # Why the form_reader agent failed to read the form in Chrome (texts.form_reader), until a
+    # read succeeds or the candidate pastes the URL.
+    form_agent_error: Mapped[str | None]
+    # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
+    # with form_agent_error. The row shows it instead of the error's message.
+    form_agent_reason: Mapped[str | None]
+    # When that agent read it; none: read by the extension before (ADR 0013).
+    read_in_chrome_at: Mapped[datetime | None]
+    draft_error: Mapped[str | None]  # why the last Drafting failed (applai.texts.drafting)
+    # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
+    rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Filling (form.filling): the actions planned, then what the extension reports it entered.
+    fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # The fields the plan and filled_fields index: form_fields with the add-another blocks the
+    # plan adds; none until planned (form_fields then). Answers keep form_fields' indices.
+    fill_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    filled_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # The form_filler's pick on each choice field and what it rests on (applai.form.form_filler).
+    fill_choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # The fields the form_filler met past the last page of fields_to_fill, unread and unfilled,
+    # each as the form_reader stores a field, with its page; none before such a fill.
+    unread_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    fill_error: Mapped[str | None]  # why the last plan or fill failed, until a fill succeeds
+    fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
+    fill_again_at: Mapped[datetime | None]  # the candidate's ask to fill again, until it ends
+    fill_count: Mapped[int] = mapped_column(server_default="0")  # the fills stored, for Review
+    # Review (form.review_form): problems found on the filled form, and the run that checked it.
+    review_problems: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    review_agent_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("agent_runs.id", use_alter=True)
+    )
+    review_error: Mapped[str | None]  # why the last Review failed, until a review succeeds
+    send_authorized_at: Mapped[datetime | None]  # per-application permission to send (ADR 0003)
+    send_error: Mapped[str | None]  # why the extension could not submit or confirm
+    # Sent by the extension without reading the tab first: its SendCorrections are unknown.
+    send_read_error: Mapped[str | None]
+    # Fast apply (ADR 0012): when the candidate turned it on, and the code of the problem that
+    # stopped it at a gate; none while it runs, or when it is off.
+    fast_apply_at: Mapped[datetime | None]
+    fast_apply_stopped: Mapped[str | None]
+    # The filling agent's tab, locked against sending until final validation (applai.form.browser,
+    # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
+    lock_tab: Mapped[int | None]
+    lock_set_at: Mapped[datetime | None]
+    # CV tailoring (texts.cv_tailoring): the title line kept, none for the source's; the photo
+    # (with, without, unknown) and why; what Filling warns of the CV it rendered.
+    cv_headline: Mapped[str | None]
+    cv_photo: Mapped[str | None]
+    cv_photo_reason: Mapped[str | None]
+    cv_warning: Mapped[str | None]
+    # Copilot (ADR 0014, applai.apply.copilot): when the candidate's click in the extension took the
+    # application, the tab it came from, and the language (fr, en) and photo (auto, with,
+    # without) they chose; none for an application copilot never took.
+    copilot_at: Mapped[datetime | None]
+    copilot_tab_id: Mapped[int | None]
+    copilot_language: Mapped[str | None]
+    copilot_photo: Mapped[str | None]
+    # Copilot send: page reads kept until the send, unconfirmed send, and finish-by-hand.
+    copilot_fields: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    copilot_send_unconfirmed_at: Mapped[datetime | None]
+    copilot_send_note: Mapped[str | None]  # review_running/review_blocking at a first send click
+    copilot_by_hand_at: Mapped[datetime | None]
+    # Saved from the candidate's tab, for « Réessayer ». Never a correction.
+    copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
+    by_hand_at: Mapped[datetime | None]
+    # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a
+    # sent application, a probable one the candidate confirms. The candidate's undo clears both.
+    refusal_quote: Mapped[str | None]
+    refusal_received_at: Mapped[datetime | None]
+    # When the candidate saw that refusal in the header; each new quote read clears it.
+    refusal_seen_at: Mapped[datetime | None]
+    # When the company acknowledged receipt, read in a mail (applai.watch.replies): the first
+    # acknowledgment's date. A fact about the application, never a stage.
+    acknowledged_at: Mapped[datetime | None]
+    # The SHA-256 of each file applai check passed, the only ones applai sent keeps (form.sent).
+    checked_files: Mapped[list[str] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+    @property
+    def fields_to_fill(self) -> list[dict[str, Any]]:
+        """The fields fill_plan and filled_fields index: fill_fields once planned, else the
+        form's."""
+        return self.fill_fields if self.fill_fields is not None else self.form_fields or []
+
+
+class CvChange(Base):
+    """One change CV tailoring kept on a copy of the application's CV (applai.texts.cv_tailoring).
+
+    op is reorder (path names a list: its items' texts, as JSON, in old and new order), reword
+    (path names a bullet, new_text cites facts) or drop (a bullet). pending until the
+    candidate's check.
+    """
+
+    __tablename__ = "cv_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    op: Mapped[str]
+    path: Mapped[str]  # in the CV source: experience[0].bullets[2], skills…
+    old_text: Mapped[str]
+    new_text: Mapped[str | None]  # none for a drop
+    edited_text: Mapped[str | None]  # the candidate's text for a reword; new_text stays as drafted
+    facts: Mapped[list[str]] = mapped_column(JSON)  # a reword's fact ids
+    status: Mapped[str] = mapped_column(server_default="pending")  # AnswerStatus values
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class DraftAnswer(Base):
+    """One answer, or the cover letter, the Drafting agent wrote for a field of a form.
+
+    sentences are the agent's, each {text, facts} citing validated facts (ADR 0008), and a
+    letter's also {paragraph}, its index; text is them joined without the facts' ids, a
+    letter's paragraphs by blank lines between its greeting and sign-off (applai.texts.drafting).
+    status is pending until the candidate's label
+    (applai.texts.correct); edited_text is the candidate's, when they edited it. An answer no fact
+    backs has no sentence, an empty text, the status missing, and in missing what the facts do
+    not say, until the candidate writes its text. An answer code copied from a base answer of
+    the profile (a salary expected, a start date) has no sentence, cites no fact, and names
+    that base answer in base_answer.
+    """
+
+    __tablename__ = "draft_answers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    agent_run_id: Mapped[int | None] = mapped_column(ForeignKey("agent_runs.id"))
+    kind: Mapped[str]  # question or cover_letter
+    field_index: Mapped[int]  # the field of applications.form_fields it fills
+    label: Mapped[str]  # the field's
+    sentences: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    text: Mapped[str]
+    edited_text: Mapped[str | None]
+    status: Mapped[str] = mapped_column(server_default="pending")  # accepted, edited, rejected
+    missing: Mapped[str | None]  # what the facts do not say, for a missing answer
+    base_answer: Mapped[str | None]  # the base answer's name, for an answer copied from it
+    # A letter's company is very formal: it closes formally (the candidate may switch it).
+    formal: Mapped[bool] = mapped_column(server_default="0")
+    # The judge's unsupported sentences, [{sentence, reason}]; None if it did not judge.
+    judge_issues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class SendCorrection(Base):
+    """A filled field changed in the tab before the extension sent the form (form.validation):
+    its label, the value filled and sent (a file's name), none sent when the read missed it."""
+
+    __tablename__ = "send_corrections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    label: Mapped[str]
+    filled: Mapped[str]
+    sent: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class ChoiceAnswer(Base):
+    """The candidate's answer in Review to a blank required choice (applai.form.choice_answers),
+    a base answer for a field with the same folded label."""
+
+    __tablename__ = "choice_answers"
+    __table_args__ = (UniqueConstraint("user_id", "folded"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    label: Mapped[str]  # as the form wrote it
+    folded: Mapped[str]
+    options: Mapped[list[str]] = mapped_column(JSON)
+
+
+class StreetAnswer(Base):
+    """The street the candidate answered in Review to a required street field no source in the
+    profile fills (applai.form.street_answers): a base answer for any street field."""
+
+    __tablename__ = "street_answers"
+    __table_args__ = (UniqueConstraint("user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    value: Mapped[str]
+
+
+class WritingRule(Base):
+    """A writing rule kept from a candidate's remark on a drafted text (applai.texts.correct), or a
+    general rule the candidate added in Settings, with no application and an empty passage.
+
+    Drafting receives every rule for every later draft and rewrite, while ADR 0008 still
+    holds: a rule never allows a sentence without a valid fact. The candidate lists, adds,
+    edits and deletes their rules in Settings.
+    """
+
+    __tablename__ = "writing_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
+    passage: Mapped[str]  # empty for a general rule
+    text: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class Supervision(Base):
+    """What the supervisor did on a failed stage of an application (applai.control.supervisor):
+    action "retried", "blocked", or its agent's "fixed", "refused", "failed" or "handed_over";
+    the error it saw, for a mark the candidate's step, and why: the agent's words, the refusal
+    or the failure. target is the answer an earlier answer fix was about, none since #589."""
+
+    __tablename__ = "supervisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    stage: Mapped[str]
+    action: Mapped[str]
+    error: Mapped[str]
+    step: Mapped[str | None]
+    reason: Mapped[str | None]
+    target: Mapped[str | None]
+    at: Mapped[datetime]

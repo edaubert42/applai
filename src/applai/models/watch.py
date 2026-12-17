@@ -1,0 +1,95 @@
+"""The tables of the watch: the mails and pages it has read, the ratings and its scans."""
+
+from datetime import datetime
+
+from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from applai.models.base import Base, utc_now
+
+
+class MailRead(Base):
+    """A mail the watch has read, so it is never read again: a job alert, or any other mail, a
+    reply, checked for a refusal or an acknowledgment of an application (applai.watch.replies).
+
+    error says why an alert's offers could not be read; none means they were. agent_read says
+    whether the mail_reply agent read a reply: false when no sent application named its company
+    then; none for the rows from before the column, and for alerts, which count as read.
+    """
+
+    __tablename__ = "mails_read"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    message_id: Mapped[str]  # Graph's immutable id of the mail
+    kind: Mapped[str] = mapped_column(default="alert", server_default="alert")  # or reply
+    sender: Mapped[str]  # the address the mail came from
+    received_at: Mapped[datetime]
+    error: Mapped[str | None]
+    read_at: Mapped[datetime] = mapped_column(default=utc_now)  # or last checked, if agent_read
+    agent_read: Mapped[bool | None]
+
+
+class CompanyRating(Base):
+    """A company's Glassdoor rating, kept once per company (applai.watch.glassdoor).
+
+    names are the folded names the company goes by (watch.notion.company_names). The rating and
+    its page are none when Glassdoor has no such company; due_at is when it is read again.
+    """
+
+    __tablename__ = "company_ratings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    company: Mapped[str]  # as the first offer wrote it
+    names: Mapped[list[str]] = mapped_column(JSON)
+    rating: Mapped[float | None]
+    url: Mapped[str | None]
+    read_at: Mapped[datetime]  # the last time it was asked, read or not
+    due_at: Mapped[datetime]
+
+
+class AtsSearch(Base):
+    """A Google site: search on an ATS host, and when the extension last read it
+    (applai.watch.ats_search). A search not read yet has no row."""
+
+    __tablename__ = "ats_searches"
+    __table_args__ = (UniqueConstraint("user_id", "query"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    query: Mapped[str]
+    read_at: Mapped[datetime]
+
+
+class LinkedInRead(Base):
+    """One call to get_job_details on the candidate's LinkedIn MCP server (applai.watch.linkedin).
+
+    Counted per UTC day against the daily limit, failed calls included.
+    """
+
+    __tablename__ = "linkedin_reads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"))
+    read_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class Scan(Base):
+    """One run of the watch (applai.watch.scan): the new offers it found and each step's error.
+
+    finished_at stays none while it runs, or if applAI stopped during it. Its times are the
+    scan's clock's.
+    """
+
+    __tablename__ = "scans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    by_hand: Mapped[bool]  # else at a slot of the schedule
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]
+    new_offers: Mapped[int] = mapped_column(default=0)
+    errors: Mapped[list[str]] = mapped_column(JSON, default=list)  # in plain words
