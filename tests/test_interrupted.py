@@ -2,7 +2,7 @@
 application shows its stage's error, and the candidate's retry runs the stage again."""
 
 import threading
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
@@ -20,7 +20,6 @@ from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.watch.scan import Watch
 
@@ -70,13 +69,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv").mkdir()
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:

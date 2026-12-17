@@ -4,6 +4,7 @@ required choice it left blank, in the real app; the models are mocked, the hook 
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from sqlalchemy import Engine
 from test_form_filler import (  # type: ignore[import-not-found]
@@ -25,9 +26,10 @@ from test_form_filler import (  # type: ignore[import-not-found]
     opens_its_tab,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 REVIEWED = AgentResult(output={"problems": []},
                        usage=Usage(model="claude-sonnet-5-5", duration_ms=1))  # fmt: skip

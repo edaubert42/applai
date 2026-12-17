@@ -1,7 +1,6 @@
 """ReplayBackend: the demo's agents answer with recorded runs, so the demo spends no token."""
 
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,6 @@ from applai.agents import (
     Usage,
     recording_key,
 )
-from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile, load_profile
 from applai.texts.drafting import draft_application, drafting_spec
@@ -35,13 +33,6 @@ FIELDS: list[dict[str, Any]] = [
 SENTENCES = [{"text": "J'ai construit la prévision utilisée par 120 entrepôts.", "facts": ["F3"]}]
 USAGE = Usage(model="claude-haiku-5-5-20261001", duration_ms=8400, input_tokens=3100,
               output_tokens=420, cost_usd=0.0123)  # fmt: skip
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 @pytest.fixture

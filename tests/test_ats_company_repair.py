@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from alembic import command
-from alembic.config import Config
+from helpers import alembic_config
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -55,20 +55,13 @@ OFFERS = [
 ]
 
 
-def _alembic(connection: object) -> Config:
-    config = Config()
-    config.set_main_option("script_location", "applai:migrations")
-    config.attributes["connection"] = connection
-    return config
-
-
 def _stored_before_the_repair(data_dir: Path, *offers: Offer) -> None:
     """Store offers on a database at the revision before the repair, as they were then."""
     engine = open_database(data_dir)
     with Session(engine) as session, session.begin():
         session.add_all(offers)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), BEFORE)
+        command.downgrade(alembic_config(connection), BEFORE)
     engine.dispose()
 
 
@@ -106,7 +99,7 @@ def test_the_repair_is_the_migration_after_the_last_one_and_a_second_run_changes
     first = _upgraded(tmp_path)
     engine = open_database(tmp_path)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), BEFORE)
+        command.downgrade(alembic_config(connection), BEFORE)
     engine.dispose()
 
     assert _upgraded(tmp_path) == first
@@ -129,7 +122,7 @@ def test_an_applied_to_offer_is_repaired_and_what_was_sent_stays_as_it_was(tmp_p
                                     field_index=0, label="Lettre", sentences=[],
                                     text="Northwind54 m'attire."))  # fmt: skip
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), BEFORE)
+        command.downgrade(alembic_config(connection), BEFORE)
     engine.dispose()
 
     companies = {url: company for url, (company, _) in _upgraded(tmp_path).items()}
@@ -161,7 +154,7 @@ def test_once_repaired_an_offer_already_applied_to_from_another_site_is_screened
         session.flush()
         session.add(Application(user_id=1, offer_id=earlier.id, state="sent"))
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), BEFORE)
+        command.downgrade(alembic_config(connection), BEFORE)
     engine.dispose()
 
     engine = open_database(tmp_path)

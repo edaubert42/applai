@@ -1,8 +1,9 @@
 """Fast apply (« Candidature express », ADR 0012): applAI passes the gates of one application
 whose send the candidate authorized in advance, while it is clean.
 
-Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), Review
-pass_form_gate on reaching reviewed, in the transaction that moves the application there. A
+The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
+applai.pipeline), Review calls pass_form_gate on reaching reviewed, in the transaction that
+moves the application there. A
 clean application passes with actor fast_apply and no label, counted in no correction rate
 (ADR 0004); the extension then sends it as any other (ADR 0003). At the first problem it waits
 at its gate, its fast_apply_stopped code saying why, and fast apply ends: every later gate is
@@ -15,9 +16,8 @@ from typing import Any, cast
 from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
-from applai.control.supervisor import BLOCKED, HANDED_OVER
 from applai.form.review_form import merged_fields, missing_required
-from applai.models import Application, CvChange, DraftAnswer, Supervision
+from applai.models import BLOCKED, HANDED_OVER, Application, CvChange, DraftAnswer, Supervision
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.correct import check_answers, judge_warnings

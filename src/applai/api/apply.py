@@ -18,7 +18,7 @@ from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import browser
+from applai.form import browser, validation
 from applai.form.browser import FORM_FILLER
 from applai.form.filling import CV
 from applai.form.sent import SentError
@@ -26,6 +26,7 @@ from applai.models import LOCAL_USER_ID, Application
 from applai.offers import offer_reader
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.orchestrator import SENT_STATES, ApplicationState, TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError
 from applai.texts import correct, form_reader
 from applai.texts.capture import find_form
@@ -154,7 +155,8 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
         later.add_task(find_form, s.engine, started.application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
-                           started.application_id, s.address, s.clock)  # fmt: skip
+                           started.application_id, s.address, s.clock,
+                           draft_in_background)  # fmt: skip
     return started
 
 
@@ -250,7 +252,7 @@ def copilot_sent(
     fields = None if body is None or read_error else browser.parse_shown(body.fields)
     if _run_copilot(session, copilot.record_sent, application_id, fields, read_error=read_error):
         s = request.app.state
-        later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+        later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
 
 
 @router.post("/browser/copilot/{application_id}/unconfirmed", status_code=204)

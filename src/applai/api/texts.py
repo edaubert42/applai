@@ -14,6 +14,7 @@ from applai.api.deps import _for_agents, _Profile, _Session
 from applai.apply import copilot
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.texts import correct, form_reader
 from applai.texts.capture import landed
 from applai.texts.cv import CvError, Lang
@@ -22,7 +23,6 @@ from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import (
     COVER_LETTER,
     DraftingError,
-    draft_in_background,
     redraft_answer,
     redraft_short_letter,
 )
@@ -145,7 +145,8 @@ def _start_reader(
         lock.release()
         raise
     later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, s.watch.runner,
-                   application_id, s.address, s.clock, lock, in_kept_tab)  # fmt: skip
+                   application_id, s.address, s.clock, draft_in_background, lock,
+                   in_kept_tab)  # fmt: skip
 
 
 @router.post("/applications/{application_id}/draft", status_code=202)

@@ -27,13 +27,13 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
 )
 from test_filling import EXTENSION
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 from test_form_filler import ADDRESS, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind
 from applai.form import form_filler
 from applai.models import Application, Offer
+from applai.pipeline.drafting import draft_in_background
 
 
 def _problems(*found: tuple[str, str, str]) -> AgentResult:
@@ -76,7 +76,7 @@ def _fill(
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
                                runner.lock(form_filler.AGENT, application_id=application_id),
-                               lambda: datetime.now(UTC))  # fmt: skip
+                               lambda: datetime.now(UTC), draft_in_background)  # fmt: skip
     return backend
 
 

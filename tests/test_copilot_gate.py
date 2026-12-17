@@ -31,15 +31,14 @@ from test_filling import (
     _field,  # pyright: ignore[reportPrivateUsage]
 )
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 from test_filling_cv import FRENCH  # type: ignore[import-not-found]
 from test_form_filler import filled_in_chrome, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome, _app  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.models import AgentRun, Application, CvChange, DraftAnswer, Label, Offer, StateChange
+from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
-from applai.texts.drafting import draft_application
 
 ADDRESS = "http://127.0.0.1:9"
 EXPECT = _field("Qu'attendez-vous de ce poste ?", "textarea")  # field 7: no fact answers it

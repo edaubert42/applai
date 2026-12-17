@@ -19,10 +19,10 @@ from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_langu
 from applai.form.sent import sent_file
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
+from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError, load_profile
 from applai.texts.cv import cv_name
 from applai.texts.drafting import COVER_LETTER
-from applai.watch import notion
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
@@ -174,6 +174,7 @@ def retry_review(
         watch.runner,
         application_id,
         s.clock,
+        draft_in_background,
     )
 
 
@@ -320,7 +321,7 @@ def mark_sent(
     """Record manual send as a label, move validated -> sent, and write back to Notion."""
     _run_gate(session, lambda: validation.mark_sent(session, LOCAL_USER_ID, application_id))
     s = request.app.state
-    later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+    later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
 
 
 @router.post("/applications/{application_id}/sent-outside", status_code=204)
@@ -331,7 +332,7 @@ def mark_sent_outside(
     back to Notion. It sends nothing and gives the extension nothing to do (ADR 0003)."""
     _run_gate(session, lambda: validation.mark_sent_outside(session, LOCAL_USER_ID, application_id))
     s = request.app.state
-    later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+    later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
 
 
 @router.post("/applications/{application_id}/drop", status_code=204)

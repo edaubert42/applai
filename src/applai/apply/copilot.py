@@ -14,7 +14,8 @@ taken over instead, never duplicated, and keeps its state. Either way it records
 tab and the choices. A language the profile has no CV source for is refused. The caller starts
 form capture and Drafting, or resumes them.
 
-Drafting calls pass_answers_gate on reaching drafted (a later page's gate too), and the click on
+The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
+applai.pipeline), and the click on
 an application already drafted does too: the candidate
 checks the answers in their tab, so copilot passes the gate on its own, with no label, and
 filling starts. Review runs after its fill (applai.form.review_form) and warns in the window: it

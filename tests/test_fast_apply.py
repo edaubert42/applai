@@ -1,7 +1,6 @@
 """Fast apply, recorded (ADR 0012): the candidate turns it on with the offer's decision and
 off on the application, while no send is queued. Passing the gates is another issue's."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,8 +11,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Label, Offer
+from applai.watch.scan import Clock
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 3, 9, 30, tzinfo=UTC)
@@ -21,17 +20,8 @@ AT = datetime(2026, 12, 2, 18, 0)  # when an application stored by _fast_applyin
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend", clock=lambda: NOW)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
+def app_clock() -> Clock:
+    return lambda: NOW
 
 
 def _offer(engine: Engine, state: str = "triaged") -> int:

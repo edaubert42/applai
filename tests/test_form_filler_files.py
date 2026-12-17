@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_form_filler import (  # type: ignore[import-not-found]
@@ -39,13 +38,7 @@ USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
 
 
-@pytest.fixture(autouse=True)
-def profile(tmp_path: Path) -> None:
-    """The fictional candidate's profile, with a CV to attach."""
-    write_profile_without_cv_sources(tmp_path)
-    with (tmp_path / "profile.yaml").open("a") as written:
-        written.write("cv: cv.pdf\n")
-    (tmp_path / "cv.pdf").write_bytes(b"%PDF-1.4 the fictional candidate's CV")
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 
 def _checked(engine: Engine) -> int:

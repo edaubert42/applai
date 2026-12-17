@@ -53,7 +53,7 @@ def test_the_contract_is_kept_on_the_repository() -> None:
     "line",
     [
         "applai.watch.scan -> applai.offers.triage",  # between two stages
-        "applai.texts.drafting -> applai.apply.copilot",  # inside a function only
+        "applai.form.review_form -> applai.apply.fast_apply",  # inside a function only
         "applai.form.browser -> applai.apply.fast_apply",  # at the top of a module
     ],
 )

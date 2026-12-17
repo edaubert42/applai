@@ -6,12 +6,11 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from helpers import stored_offers
 from sqlalchemy.orm import Session
-from test_browser import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
+from test_browser import CARD, EXTENSION, NOON, PAGE
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
@@ -52,11 +51,8 @@ def _page(number: int) -> str:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    monkeypatch.delenv("APPLAI_MS_CLIENT_ID", raising=False)
-    return tmp_path
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 class Network:
@@ -104,14 +100,6 @@ def _done() -> Scan:
     return Scan(user_id=1, by_hand=False, started_at=at, finished_at=at, new_offers=0, errors=[])
 
 
-def _offers(data_dir: Path) -> list[Offer]:
-    engine = open_database(data_dir)
-    with Session(engine) as session:
-        offers = list(session.scalars(select(Offer).order_by(Offer.id)))
-    engine.dispose()
-    return offers
-
-
 def _sent(client: TestClient, page: int, html: str, url: str = "") -> dict[str, object]:
     """Page page of the extension's round; url: the page read, by default page page of the new."""
     url = url or f"{MATCHES}?published_since=last_3d&page={page}"
@@ -144,7 +132,7 @@ def test_pages_1_and_2_make_20_new_offers_then_none_read_again(data_dir: Path, a
     seen = f"{MATCHES}/seen?published_since=last_3d&page=1"
     assert second == {"new_offers": 10, "next_page": seen}  # its next button is disabled
     assert [answer["new_offers"] for answer in again] == [0, 0]
-    offers = _offers(data_dir)
+    offers = stored_offers(data_dir)
     assert len(offers) == 20
     assert {offer.source for offer in offers} == {"alert_wttj"}
     assert {offer.state for offer in offers} == {"new"}  # the extension reads their pages
@@ -160,7 +148,7 @@ def test_a_card_already_known_from_linkedin_creates_no_offer(data_dir: Path, app
         answer = _sent(client, 1, _page(1))
 
     assert answer["new_offers"] == 9
-    companies = [offer.company for offer in _offers(data_dir)]
+    companies = [offer.company for offer in stored_offers(data_dir)]
     assert companies.count("Ferrolis") + companies.count("FERROLIS") == 1
 
 
@@ -180,7 +168,7 @@ def test_a_card_on_workday_known_under_another_of_its_urls_creates_no_offer(data
     engine.dispose()
 
     assert len(added) == 1
-    assert [offer.url for offer in _offers(data_dir)] == [stored, new.url]
+    assert [offer.url for offer in stored_offers(data_dir)] == [stored, new.url]
 
 
 @pytest.mark.parametrize(
@@ -214,7 +202,7 @@ def test_a_page_without_card_records_why_and_the_next_scan_reads_again(
     assert code in errors  # kept when the scan ended
     assert asked_again == after == {"url": None}  # a page answered waits for the next scan
     assert next_scan == {"url": f"{MATCHES}?published_since=last_3d&page=1"}
-    assert [offer.url for offer in _offers(data_dir)] == [HELD]
+    assert [offer.url for offer in stored_offers(data_dir)] == [HELD]
 
 
 def test_a_page_the_extension_could_not_read_is_recorded_and_waits_for_the_next_scan(
@@ -250,7 +238,7 @@ def test_an_offer_page_is_left_to_the_extension_whatever_the_site_answers_over_h
         listed = client.get("/api/browser/pages", headers=EXTENSION).json()
 
     assert (first["new_offers"], again["new_offers"]) == (10, 0)
-    offers = _offers(data_dir)
+    offers = stored_offers(data_dir)
     assert {(offer.state, offer.detail_error) for offer in offers} == {("new", None)}
     assert not any(error.startswith("Offer ") for error in errors)
     assert [page["offer_id"] for page in listed] == [offer.id for offer in offers]
@@ -294,7 +282,7 @@ def test_a_card_the_candidate_opened_on_wttj_becomes_an_offer(data_dir: Path, ap
         answer = _sent(client, 1, _page(2), seen)
 
     assert answer["new_offers"] == 10
-    assert {offer.company for offer in _offers(data_dir)} == set(COMPANIES[10:])
+    assert {offer.company for offer in stored_offers(data_dir)} == set(COMPANIES[10:])
 
 
 @pytest.mark.parametrize("url", [
@@ -310,7 +298,7 @@ def test_a_page_off_the_matches_lists_is_refused(data_dir: Path, app: FastAPI, u
         refused = client.post("/api/browser/wttj-matches", json=body, headers=EXTENSION)
 
     assert refused.status_code == 422
-    assert _offers(data_dir) == []
+    assert stored_offers(data_dir) == []
 
 
 def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
@@ -329,7 +317,7 @@ def test_no_match_in_the_last_3_days_is_no_error_and_the_next_scan_reads_again(
     assert answer == {"new_offers": 0, "next_page": seen}  # the matches opened may be new
     assert errors == []
     assert asked_again == {"url": None}  # answered: the next scan reads it again
-    assert _offers(data_dir) == []
+    assert stored_offers(data_dir) == []
 
 
 def test_an_empty_saved_list_is_no_error(data_dir: Path, app: FastAPI):

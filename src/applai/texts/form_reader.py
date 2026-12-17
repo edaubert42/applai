@@ -51,7 +51,7 @@ from applai.form.chrome import STATE, hook_settings
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import FIELDS_SCHEMA, MAX_FIELDS, WAITING, FormField, without_captcha
-from applai.texts.drafting import draft_in_background
+from applai.texts.drafting import Draft
 from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
 
@@ -176,10 +176,12 @@ def read_in_chrome(
     application_id: int,
     address: str,
     clock: Clock,
+    draft: Draft,
     lock: RunLock | None = None,
     in_kept_tab: bool = False,
 ) -> None:
-    """Read the application's form in Chrome and store it, then draft it; address is
+    """Read the application's form in Chrome and store it, then draft it with draft, which
+    the caller hands in; address is
     applAI's, where the hook tells the agent's tab. The read form is stored at the time clock
     gives. lock is the caller's lock of the agent on
     the application, released at the end; without it, this takes one. in_kept_tab: run with the
@@ -194,7 +196,7 @@ def read_in_chrome(
     with lock:
         if not _read(engine, data_dir, runner, application_id, address, in_kept_tab, clock):
             return
-    draft_in_background(engine, data_dir, runner, application_id)
+    draft(engine, data_dir, runner, application_id)
 
 
 def _read(

@@ -14,9 +14,7 @@ from test_final_validation import (  # type: ignore[import-not-found]
     _app,  # pyright: ignore[reportPrivateUsage]
     _state_and_labels,  # pyright: ignore[reportPrivateUsage]
 )
-from test_final_validation import client as client  # type: ignore[import-not-found]  # fixture
 from test_final_validation import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_final_validation import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.models import Application
 from applai.orchestrator import Actor, TransitionError, move

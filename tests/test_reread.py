@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from helpers import stored_offer_and_triage
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, AgentSpec, Usage
@@ -105,12 +105,7 @@ class Env:
         return offer_id
 
     def stored(self, offer_id: int) -> tuple[Offer, Triage]:
-        engine = open_database(self.root)
-        with Session(engine, expire_on_commit=False) as s:
-            offer = s.get_one(Offer, offer_id)
-            triage = s.scalars(select(Triage).where(Triage.offer_id == offer_id)).one()
-        engine.dispose()
-        return offer, triage
+        return stored_offer_and_triage(self.root, offer_id)
 
 
 @pytest.fixture

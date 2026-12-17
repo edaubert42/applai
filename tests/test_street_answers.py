@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -23,7 +24,6 @@ from test_form_filler import (  # type: ignore[import-not-found]
     opens_its_tab,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_reader import CV  # type: ignore[import-not-found]
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
@@ -32,6 +32,8 @@ from test_validation_choices import (  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult
 from applai.models import StreetAnswer
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 STREET: dict[str, Any] = {"label": "Street Name and Type", "type": "text", "required": True,
                           "options": []}  # fmt: skip
