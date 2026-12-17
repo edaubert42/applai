@@ -17,8 +17,9 @@ first step's choices outside sections; the form_filler picks each as written. Ev
 field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but
 in an add-another section: with cv_sources the filling agent plans those from the CV source, one
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
-(_checked_value). Blocks beyond
-those captured are inserted in fill_fields, which the plan and the fill index. A link field
+(_checked_value). Blocks beyond those captured are inserted in fill_fields, which the plan and
+the fill index. A number field asking the salary gets a figure alone (applai.form.salary).
+A link field
 (LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of the same
 name; with none, or for a website or a portfolio, it stays empty, for the candidate. With
 cv_sources in the profile, the CV is rendered for the offer
@@ -51,6 +52,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.form.salary import salary_fills
 from applai.form.workday import WorkdayRows, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.offers.contract import offer_contract_type
@@ -679,14 +681,7 @@ def plan_fill(
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
         language = application.copilot_language  # chosen in the extension, if any
-        letter_offer = (
-            offer.company,
-            offer.title,
-            offer.description,
-            language,
-            offer.address,
-            offer.url,
-        )
+        letter_offer = (offer.company, *offer_text[:2], language, offer.address, offer.url)
         known = offer_known(offer, profile.targets)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -704,6 +699,10 @@ def plan_fill(
         has_photo = (data_dir / CV_DIR / PHOTO_FILE).is_file()
         actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared,
                           has_photo)  # fmt: skip
+        actions += [
+            FillAction(field=i, label=fields[i]["label"], kind="fill", value=figure)
+            for i, figure in salary_fills(fields, profile.targets.salary, offer).items()
+        ]
         listed, chosen = (_listed_sections(fields, rows), _listed_fields(fields, rows)) if rows \
             else ({}, {})  # fmt: skip
         actions = [a for a in actions if a.field not in chosen] + [

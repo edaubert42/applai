@@ -75,7 +75,7 @@ _WTTJ_JOB = re.compile(r"/[a-z]{2}/companies/[^/]+/jobs/[^/]+/?")  # a job's pag
 
 MAX_LABEL, MAX_OPTIONS, MAX_FIELDS = 1000, 500, 500  # as extension/forms.js keeps them
 type FieldType = Literal[
-    "text", "email", "phone", "file", "select", "radio", "checkbox", "textarea"
+    "text", "email", "phone", "number", "file", "select", "radio", "checkbox", "textarea"
 ]  # the form_reader agent's; a form read by the extension before it also had "month" pairs
 
 

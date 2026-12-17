@@ -31,6 +31,11 @@ BASE_QUESTIONS = {
 }
 
 
+def asks(name: str, label: str) -> bool:
+    """Whether a question's label asks for the base answer of this name, in either language."""
+    return any(pattern.search(fold(label)) for pattern in BASE_QUESTIONS[name].values())
+
+
 def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, str] | None:
     """The name and the text of the base answer a question's label asks for (BASE_QUESTIONS),
     in the language chosen, else the label's; none when the profile has no such base answer."""
