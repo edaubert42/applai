@@ -29,7 +29,7 @@ from applai.form.form_filler import NON_FACT_SOURCES
 from applai.models import Application, Offer
 
 ROOT = Path(__file__).parents[1]
-SCREEN = ROOT / "frontend" / "src" / "FinalValidationScreen.tsx"
+SCREEN = ROOT / "frontend" / "src" / "final-validation" / "FinalValidationScreen.tsx"
 LOCALES = ROOT / "frontend" / "src" / "locales"
 LANGUAGES = ("en", "fr")
 JSON_TEXT = ("targets", "base_answers", "employers")  # their text is JSON: the screen names them

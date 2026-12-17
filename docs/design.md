@@ -1,6 +1,6 @@
 # Design
 
-The validated mockup, written down. The tokens live in `frontend/src/theme.ts`; `frontend/src/index.css` turns them into Tailwind classes (`bg-surface`, `text-muted`, `rounded-card`…), and Tailwind's own palette is off.
+The validated mockup, written down. The tokens live in `frontend/src/shared/lib/theme.ts`; `frontend/src/index.css` turns them into Tailwind classes (`bg-surface`, `text-muted`, `rounded-card`…), and Tailwind's own palette is off.
 
 ## Tokens
 
@@ -20,7 +20,7 @@ The validated mockup, written down. The tokens live in `frontend/src/theme.ts`; 
 | `unknown` on `unknown-bg`, `unknown-border` | `#FFC857` on `#1C1D22`, `#9A6B12` | `#7A5200` on `#FFF6E0`, `#E0B24F` | a doubt |
 | `status-green`, `status-orange`, `status-red` | `#4ADE80`, `#FFC857`, `#FF6B61` | `#22A55A`, `#F29D12`, `#E0443C` | a service's light in Réglages, never text |
 
-The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on each background it is drawn on, in both themes; `frontend/src/theme.test.ts` checks it.
+The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on each background it is drawn on, in both themes; `frontend/src/shared/lib/theme.test.ts` checks it.
 
 - Font: Figtree, self-hosted (`@fontsource-variable/figtree`), never from a CDN.
 - Radius: pills `999px` (`rounded-pill`), cards `32px` (`rounded-card`), blocks `20px` (`rounded-block`).

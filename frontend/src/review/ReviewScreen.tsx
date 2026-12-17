@@ -1,0 +1,406 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Quota, type View } from "../api";
+import ContractFilter, { Picker, matches, useContractChoice } from "../shared/ContractFilter";
+import DeclinePanel from "../shared/DeclinePanel";
+import { CardBody, Decisions, Header, Logo, OfferRow, useQuotaText, useSourceName } from "../shared/ReviewCard";
+import ScanBar from "./ScanBar";
+import { useSettings } from "../shared/lib/settings";
+
+type Lists = Record<View, Card[]>;
+type Sort = "score" | "date";
+const SORTS: readonly Sort[] = ["date", "score"];
+
+const focus = "focus-visible:outline-2 focus-visible:outline-link";
+const REREAD_POLL_MS = 5000;
+const WIDE = "(min-width: 64rem)"; // Tailwind's lg: the panel stands beside the rows from there on
+
+/** Whether the window is wide enough for the panel beside the rows. */
+function useWide() {
+  const [wide, setWide] = useState(() => typeof matchMedia === "undefined" || matchMedia(WIDE).matches);
+  useEffect(() => {
+    if (typeof matchMedia === "undefined") return;
+    const query = matchMedia(WIDE);
+    const changed = () => setWide(query.matches);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
+  return wide;
+}
+
+/** The quota a 409 carries as its detail, when it is one. */
+function asQuota(detail: unknown): Quota | null {
+  const quota = detail as Partial<Quota> | null;
+  return typeof quota === "object" && quota !== null && typeof quota.company === "string" && typeof quota.max === "number"
+    ? (quota as Quota)
+    : null;
+}
+
+/**
+ * The To review screen: the scan, the three views, and the offers with their decisions.
+ * To review lists its offers as rows at the left and shows the selected offer's card in a panel at the right;
+ * Later shows its cards.
+ * onScanEnded tells the page that a scan ended, so it asks for the services' state again.
+ */
+export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void }) {
+  const { t } = useSettings();
+  const quotaText = useQuotaText();
+  const [view, setView] = useState<View>("to_review");
+  const [sort, setSort] = useState<Sort>("date");
+  const [contract, setContract] = useContractChoice();
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState(false); // a decision the API refused
+  const [full, setFull] = useState<Quota | null>(null); // the quota that refused an Accept
+  const [rereadFailed, setRereadFailed] = useState(false);
+  const [declining, setDeclining] = useState<number | null>(null);
+  const [acceptingId, setAcceptingId] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null); // the row picked among those of To review
+  const deciding = useRef(false);
+  const visible = useRef(new Map<number, number>()); // the share of each card on screen
+
+  const [loads, setLoads] = useState(0); // each change loads the cards again
+  const reload = useCallback(() => setLoads((count) => count + 1), []);
+  const scanned = useCallback(() => {
+    reload();
+    onScanEnded();
+  }, [reload, onScanEnded]);
+
+  useEffect(() => {
+    let current = true;
+    Promise.all(VIEWS.map((name) => api.cards(name))).then(
+      ([to_review = [], later = [], screened_out = []]) => {
+        if (!current) return;
+        setLists({ to_review, later, screened_out });
+        setFailed(false);
+      },
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [loads]);
+
+  const shown = useMemo(() => {
+    const cards = (lists?.[view] ?? []).filter((card) => matches(contract, card));
+    if (view === "screened_out") return cards;
+    return [...cards].sort((a, b) =>
+      sort === "date"
+        ? new Date(b.seen_at).getTime() - new Date(a.seen_at).getTime()
+        : (b.score ?? -1) - (a.score ?? -1),
+    );
+  }, [lists, view, sort, contract]);
+  const decliningCard = shown.find((card) => card.id === declining);
+  const asRows = view === "to_review";
+  const wide = useWide();
+  // The selected offer: the one picked, the first when none is or the one picked left the list.
+  const selected = asRows ? (shown.find((card) => card.id === chosen) ?? shown[0]) : undefined;
+
+  // On a narrow window the card opens under its row, and the card above may have just closed: bring the row back up.
+  useEffect(() => {
+    if (!wide && chosen !== null) document.querySelector(`[data-row-id="${chosen}"]`)?.scrollIntoView?.({ block: "start" });
+  }, [wide, chosen]);
+
+  function select(id: number | null) {
+    setChosen(id);
+    setDeclining(null);
+  }
+
+  // In Later the decline panel is far shorter than its card: show the top again. In the panel of To review the
+  // card is drawn afresh, its scroll at the top.
+  useEffect(() => {
+    if (!asRows && declining !== null) document.getElementById(`offer-${declining}`)?.scrollIntoView?.({ block: "start" });
+  }, [asRows, declining]);
+
+  function moveBetweenRows(step: 1 | -1) {
+    const at = shown.findIndex((card) => card.id === selected?.id);
+    const next = shown[Math.min(Math.max(at + step, 0), shown.length - 1)];
+    if (!next) return;
+    select(next.id);
+    document.querySelector<HTMLElement>(`[data-row-id="${next.id}"]`)?.focus();
+  }
+
+  // The card in view: the one most on screen, the first when none is known.
+  const inView = useCallback(() => {
+    let best: Card | undefined;
+    for (const card of shown) {
+      if (!best || (visible.current.get(card.id) ?? 0) > (visible.current.get(best.id) ?? 0)) best = card;
+    }
+    return best;
+  }, [shown]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = Number((entry.target as HTMLElement).dataset.offerId);
+        if (entry.intersectionRatio > 0) visible.current.set(id, entry.intersectionRatio);
+        else visible.current.delete(id);
+      }
+    });
+    document.querySelectorAll("[data-offer-id]").forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [shown, declining]);
+
+  async function decide(card: Card, decision: Decision) {
+    if (deciding.current) return;
+    deciding.current = true;
+    setProblem(false);
+    setFull(null);
+    if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
+    try {
+      await api.decide(card.id, decision);
+      if (selected?.id === card.id) {
+        const at = shown.indexOf(card);
+        select((shown[at + 1] ?? shown[at - 1])?.id ?? null); // the next offer, or the one above the last
+      }
+      setLists((now) => {
+        if (!now) return now;
+        const without = (cards: Card[]) => cards.filter((other) => other.id !== card.id);
+        const later = decision.decision === "later" ? [{ ...card, state: "later" }, ...now.later] : now.later;
+        return { to_review: without(now.to_review), later: without(later), screened_out: without(now.screened_out) };
+      });
+      setDeclining(null);
+    } catch (error) {
+      const quota = error instanceof ApiError && error.status === 409 ? asQuota(error.detail) : null;
+      if (quota) setFull(quota);
+      else setProblem(true);
+    } finally {
+      deciding.current = false;
+      setAcceptingId(null);
+    }
+  }
+
+  // The extension answers within a minute or so: the cards load again until no read is pending.
+  const waiting = lists?.to_review.some((card) => card.rereading) ?? false;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(reload, REREAD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
+
+  async function reread(card: Card) {
+    try {
+      await api.reread(card.id);
+      setRereadFailed(false);
+      reload();
+    } catch {
+      setRereadFailed(true); // not connected, or not an offer to read again
+    }
+  }
+
+  // A layout effect: a passive one runs after the paint, and a key sent in between would reach the listener of the
+  // render before, and decide the card that has just left.
+  useLayoutEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (declining !== null || view === "screened_out" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target && ["TEXTAREA", "INPUT", "SELECT"].includes(target.tagName)) return;
+      if (asRows && event.key === "ArrowDown") moveBetweenRows(1);
+      else if (asRows && event.key === "ArrowUp") moveBetweenRows(-1);
+      else {
+        const card = selected ?? inView();
+        if (!card) return;
+        if (event.key === "ArrowRight") void decide(card, { decision: "interested" });
+        else if (event.key === "ArrowLeft") setDeclining(card.id);
+        else return;
+      }
+      event.preventDefault();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
+  /**
+   * An offer's card. In Later the cards follow one another; in To review the card is the panel at the right of the
+   * rows: its decisions stay at the bottom while the rest scrolls, and a new body starts at the top.
+   */
+  function fullCard(card: Card, panel = false) {
+    const declined = card.id === decliningCard?.id;
+    const body = declined ? (
+      <>
+        <Header card={card} compact />
+        <DeclinePanel
+          reasons={REASONS}
+          onCancel={() => setDeclining(null)}
+          onSave={(reasons, note) => void decide(card, { decision: "not_interested", reasons, ...(note ? { note } : {}) })}
+        />
+      </>
+    ) : (
+      <CardBody card={card} onReread={() => void reread(card)} />
+    );
+    const decisions = declined ? null : (
+      <Decisions
+        card={card}
+        accepted={card.state === "accepted" || acceptingId === card.id}
+        onInterested={() => void decide(card, { decision: "interested" })}
+        onFastApply={() => void decide(card, { decision: "fast_apply" })}
+        onNotInterested={() => setDeclining(card.id)}
+        onLater={() => void decide(card, { decision: "later" })}
+        onAlreadyApplied={() => void decide(card, { decision: "not_interested", reasons: ["already_applied"] })}
+      />
+    );
+    return (
+      <article
+        key={card.id}
+        id={`offer-${card.id}`}
+        data-offer-id={card.id}
+        aria-labelledby={`offer-${card.id}-title`}
+        className={
+          panel
+            ? "sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface"
+            : "scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
+        }
+      >
+        {panel ? (
+          <>
+            <div
+              key={`${card.id}-${declined}`}
+              className="space-y-5.5 overflow-y-auto p-7 [scrollbar-color:var(--ui-border)_transparent] [scrollbar-width:thin]"
+            >
+              {body}
+            </div>
+            {decisions && <div className="border-t border-border p-4">{decisions}</div>}
+          </>
+        ) : (
+          <>
+            {body}
+            {decisions}
+          </>
+        )}
+      </article>
+    );
+  }
+
+  return (
+    <div data-wide={asRows || undefined} className={`mx-auto space-y-7 ${asRows ? "max-w-350" : "max-w-215"}`}>
+      <ScanBar onScanned={scanned} onAdded={reload} />
+      {lists && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="tablist" aria-label={t("review.tabs")} className="flex flex-wrap gap-1 rounded-pill bg-surface p-1">
+            {VIEWS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={name === view}
+                onClick={() => {
+                  setView(name);
+                  select(null);
+                }}
+                className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
+                  name === view ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+                }`}
+              >
+                {t(`review.tab.${name}`, { n: lists[name].length })}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <ContractFilter
+              items={lists[view]}
+              choice={contract}
+              onChoose={(type) => {
+                setContract(type);
+                select(null);
+              }}
+            />
+            {view !== "screened_out" && (
+              <Picker
+                label={t("review.sort.short")}
+                name={t("review.sort.label")}
+                value={sort}
+                onChoose={setSort}
+                options={SORTS.map((by) => ({ value: by, text: t(`review.sort.${by}`) }))}
+              />
+            )}
+          </div>
+        </div>
+      )}
+      {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
+      {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
+      {full && <p role="alert" className="text-minus">{quotaText(full)}</p>}
+      {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}
+      {view === "screened_out" ? (
+        <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
+      ) : (
+        <>
+          {asRows ? (
+            <div className="flex flex-col items-start gap-6 lg:flex-row">
+              <ul className="w-full shrink-0 space-y-3 lg:w-105">
+                {shown.map((card) => (
+                  <li key={card.id}>
+                    <OfferRow card={card} selected={card.id === selected?.id} onSelect={() => select(card.id)} />
+                    {!wide && card.id === selected?.id && <div className="mt-3">{fullCard(card)}</div>}
+                  </li>
+                ))}
+              </ul>
+              {wide && selected && fullCard(selected, true)}
+              {lists && !selected && (
+                <p className="w-full min-w-0 flex-1 rounded-card border border-border bg-surface p-7 text-center text-muted">
+                  {t("review.empty")}
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              {lists && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
+              {shown.map((card) => fullCard(card))}
+            </>
+          )}
+          {shown.length > 0 && (
+            <p className="text-center text-sm text-muted">{t(asRows ? "review.keys.rows" : "review.keys")}</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ScreenedOut({
+  cards,
+  acceptingId,
+  onRescue,
+}: {
+  cards: Card[];
+  acceptingId: number | null;
+  onRescue: (card: Card) => void;
+}) {
+  const { t, lookup } = useSettings();
+  const sourceName = useSourceName();
+  // applai.screening names a rule by its code; title_word carries the word.
+  const ruleText = (rule: string) =>
+    rule.startsWith("title_word:")
+      ? t("screened.rule.title_word", { word: rule.slice("title_word:".length) })
+      : (lookup(`screened.rule.${rule}`) ?? rule);
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">{t("screened.title")}</h2>
+      <p className="text-muted">{t("screened.hint")}</p>
+      <ul className="space-y-3">
+        {cards.map((card) => (
+          <li key={card.id} className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
+            <Logo card={card} className="size-10 shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1 basis-60">
+              <h3 className="font-semibold [overflow-wrap:anywhere]">{card.title}</h3>
+              <p className="text-sm text-muted [overflow-wrap:anywhere]">
+                {[card.company, card.source && sourceName(card.source)].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <span className="rounded-pill bg-raised px-3 py-1 text-sm">
+              {card.rule ? t("screened.rule", { rule: ruleText(card.rule) }) : t("card.score", { n: card.score ?? 0 })}
+            </span>
+            {acceptingId !== card.id && card.state !== "accepted" && (
+              <button
+                type="button"
+                onClick={() => onRescue(card)}
+                className={`min-h-11 cursor-pointer rounded-pill border border-outline px-5 font-semibold text-link hover:bg-raised ${focus}`}
+              >
+                {t("screened.rescue")}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
