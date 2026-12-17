@@ -378,6 +378,56 @@ def test_a_result_title_drops_the_words_the_ats_site_puts_in_its_heading(
     assert _errors(running) == []
 
 
+def test_a_result_headed_with_the_sites_words_and_the_company_keeps_the_title_only(
+    running: TestClient, data_dir: Path
+):
+    smart = "https://jobs.smartrecruiters.com/Northwind/744000012345678-{}"
+    easy, french = smart.format("applied-ai-engineer"), smart.format("forward-deployed-engineer")
+    page = _results(
+        (easy, "Easy apply - Applied AI Engineer - Northwind"),
+        (french, "Postuler facilement - Forward Deployed Engineer - Northwind"),
+    )
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted(
+        [
+            (easy, "Applied AI Engineer", "Northwind"),
+            (french, "Forward Deployed Engineer", "Northwind"),
+        ]
+    )
+
+
+def test_a_workday_result_drops_the_logo_its_heading_ends_with(running: TestClient, data_dir: Path):
+    workday = "https://brindille.wd3.myworkdayjobs.com/en-US/Careers/job/Paris/AI-Engineer_R1"
+
+    _post(running, str(_ask(running)), _results((workday, "AI Engineer - Logo")))
+
+    assert _found(data_dir) == [(workday, "AI Engineer", "Brindille")]
+
+
+def test_a_teamtailor_company_loses_career_or_careers_unless_it_is_part_of_its_name(
+    running: TestClient, data_dir: Path
+):
+    url = "https://{}.teamtailor.com/jobs/5123456-ai-engineer"
+    singular, plural, lab = (url.format(slug) for slug in ("northwind", "brindille", "career-lab"))
+    page = _results(
+        (singular, "AI Engineer - Northwind career"),
+        (plural, "AI Engineer - Brindille careers"),
+        (lab, "AI Engineer - Career Lab"),
+    )
+
+    _post(running, str(_ask(running)), page)
+
+    assert _found(data_dir) == sorted(
+        [
+            (singular, "AI Engineer", "Northwind"),
+            (plural, "AI Engineer", "Brindille"),
+            (lab, "AI Engineer", "Career Lab"),
+        ]
+    )
+
+
 def test_a_result_title_keeps_the_site_s_words_when_they_are_part_of_the_role(
     running: TestClient, data_dir: Path
 ):
