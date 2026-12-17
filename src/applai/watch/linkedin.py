@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
 from applai.orchestrator import Actor, TransitionError, move
-from applai.watch.details import Describing, to_read
+from applai.watch.details import Describing, json_at, to_read
 
 COMMAND_VARIABLE = "APPLAI_LINKEDIN_MCP"
 TOOL = "get_job_details"  # the only tool applAI calls on the server
@@ -337,10 +337,10 @@ def _posting(text: str) -> str:
         details = json.loads(text)
     except json.JSONDecodeError:
         raise LinkedInError("linkedin_not_json") from None
-    posting = _at(details, "sections", "job_posting")
+    posting = json_at(details, "sections", "job_posting")
     if isinstance(posting, str) and posting.strip():
         return posting.strip()  # kept even with a section error: maybe incomplete, still text
-    kind = _at(details, "section_errors", "job_posting", "error_type")
+    kind = json_at(details, "section_errors", "job_posting", "error_type")
     reason = f":{kind}" if isinstance(kind, str) and kind else ""
     raise LinkedInError(f"linkedin_no_text{reason}")
 
@@ -393,9 +393,3 @@ def _single(error: BaseException) -> BaseException:
             break
         error = inner[0]
     return cast(BaseException, error)
-
-
-def _at(value: Any, *keys: str) -> Any:
-    for key in keys:
-        value = cast(dict[str, Any], value).get(key) if isinstance(value, dict) else None
-    return value

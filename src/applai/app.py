@@ -39,7 +39,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import trace
 from applai.agents import AgentError, AlreadyRunning
-from applai.applications import FORM_FILLER, Board, Row, board
+from applai.applications import Board, Row, board
 from applai.apply import by_hand, by_hand_check, copilot, fast_apply
 from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.control import supervisor
@@ -49,11 +49,11 @@ from applai.costs import Costs, costs
 from applai.database import hold_write_lock, open_database
 from applai.demo import demo_fill
 from applai.form import browser, choice_answers, review_form, street_answers, validation
+from applai.form.browser import FORM_FILLER
 from applai.form.filling import (
     CV,
     LETTER_PREFIX,
     Slot,
-    cv_name,
     file_path,
     letter_language,
     plan_in_background,
@@ -78,7 +78,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, extension_id, review_min_score
 from applai.texts import correct, form_reader
 from applai.texts.capture import find_form, landed
-from applai.texts.cv import CvError, Lang
+from applai.texts.cv import CvError, Lang, cv_name
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import (

@@ -36,8 +36,8 @@ from test_copilot_choices import (  # type: ignore[import-not-found]
 from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
-from applai.applications import FORM_FILLER
 from applai.database import open_database
+from applai.form.browser import FORM_FILLER
 from applai.models import Application, Label, Offer
 from applai.texts.cv import run_in_chromium
 
