@@ -950,7 +950,7 @@ def signed_in(application_id: int, request: Request) -> None:
         elif (
             application.fill_error == "fill_again_sign_in_needed"
             and application.state in FILL_AGAIN_STATES
-        ):  # as the candidate's ask does (applai.app.fill_again)
+        ):  # as the candidate's ask does (applai.api.form.fill_again)
             application.fill_again_at = utc(request.app.state.clock())
             application.fill_error = application.send_authorized_at = None
             fast_apply.stop(application, fast_apply.FILL_AGAIN)

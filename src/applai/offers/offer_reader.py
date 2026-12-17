@@ -1,8 +1,8 @@
 """The Offer reader agent: on a page with no JobPosting JSON-LD, it reads the offer's title and
 company from the page's text, or says the page holds no offer.
 
-The extension's « Scanner l'offre » runs it (applai.app) on the title and text read_page gives;
-it is sent nothing about the candidate. It stores nothing and its run is not recorded:
+The extension's « Scanner l'offre » runs it (applai.api.apply) on the title and text read_page
+gives; it is sent nothing about the candidate. It stores nothing and its run is not recorded:
 agent_runs needs an offer, and the page has none yet. The window keeps what it answers and asks
 the preview again with them (applai.apply.copilot).
 """

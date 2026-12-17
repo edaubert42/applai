@@ -3,7 +3,7 @@
 Once the form's URL step ends (applai.texts.capture), with a URL found or pasted, or none (an error
 not in WAITING: a page with no link, a LinkedIn offer with no link, as for its Easy Apply, a
 page not read), what ended it starts read_in_chrome once, in the background: the accept, after
-find_form (applai.app), the extension's answer for an offer's page (applai.form.browser), the
+find_form (applai.api.offers), the extension's answer for an offer's page (applai.form.browser), the
 candidate's paste. The extension never reads the form, nor clicks « Postuler ». Nothing else
 starts it, nor the supervisor, which marks the application blocked. The agent runs with Claude
 in Chrome alone (AgentRunner.run_in_chrome) and the hook of form.chrome, which holds it to the

@@ -57,7 +57,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["PLR0913"]
 "src/applai/agents.py" = ["PLR0913"]
-"src/applai/app.py" = ["C901", "PLR0913", "PLR0915"]
+"src/applai/api/apply.py" = ["C901", "PLR0915"]
+"src/applai/api/offers.py" = ["C901", "PLR0913"]
+"src/applai/api/texts.py" = ["PLR0913"]
+"src/applai/app.py" = ["PLR0913", "PLR0915"]
 "src/applai/applications.py" = ["C901", "PLR0913"]
 "src/applai/apply/by_hand.py" = ["PLC0415", "PLR0913"]
 "src/applai/apply/by_hand_check.py" = ["PLR0913"]
@@ -124,7 +127,7 @@ root_package = "applai"
 name = "The stages import each other in the order of the pipeline"
 type = "layers"
 layers = [
-    "applai.app : applai.cli : applai.demo",
+    "applai.app : applai.api : applai.cli : applai.demo",
     "applai.applications : applai.costs",
     "applai.apply",
     "applai.control : applai.bench",
