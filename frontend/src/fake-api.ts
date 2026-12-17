@@ -238,6 +238,7 @@ export function aDraft(answers: Answer[] = [anAnswer()], overrides: Partial<Draf
     cv_headline: null,
     cv_photo: null,
     cv_photo_reason: null,
+    cv_warning: null,
     cv_changes: [],
     resolved: answers.every((a) => a.status === "accepted" || a.status === "edited"),
     ...overrides,

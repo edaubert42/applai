@@ -31,7 +31,8 @@ there is one, and stops at the first page it cannot turn. It lists the fields it
 stored as unread_fields, each on a later page than the last read, in order, or the run fails
 (fill_agent_unreadable); Review flags them (applai.form.review_form), for the candidate's tab.
 The first of those pages joins the form when it holds the letter's slot and the form had none:
-Review flags the slot, and that page goes through its own answers gate.
+Review flags the slot, and that page goes through its own answers gate. An entry the site opened
+from the CV in error, which it could not cancel, is listed too (applai.form.unread_fields).
 
 Its fields and the last screenshot the hook kept are stored (applai.form.browser.form_filled), only
 from the tab the extension reported locked: the application moves to filled, then is
@@ -69,14 +70,15 @@ from applai.form.filling import (
 )
 from applai.form.review_form import SCREENSHOT, Review
 from applai.form.street_answers import kept as kept_street
+from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
+from applai.form.unread_fields import checked, letter_page_read
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
-from applai.texts.drafting import COVER_LETTER, STREET, drafted_fields
+from applai.texts.drafting import COVER_LETTER, STREET
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
-from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
 
@@ -129,6 +131,11 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    unfilled "option_missing": never a row that looks near), upload a file with Claude in
    Chrome's file upload tool and the path given;
    several "attach" actions on one field: upload their files in one call, every path in it.
+   After each upload, look for an entry the site opened itself, still in edit mode with a
+   required field in error (a section it filled from the CV, as « Experience »): cancel it
+   (« Cancel », « Annuler »); when it stays listed without its required field, delete it: its
+   bin button, then « Yes » (« Oui »). Leave an entry the site saved as it is. When you cannot
+   cancel or delete it, list its field in error in unread_fields, with error.
    Enter each field once: never type again in a field you filled. With filled_before, a file
    the field already holds is attached: never upload it again (the site kept it from your
    earlier fill). Without filled_before, upload each attach action's file even when the field
@@ -161,7 +168,8 @@ order: label, its question or name as the page writes it, without its required m
 "text", "email", "phone", "file", "select", "radio", "checkbox" or "textarea"; required, true
 when the page marks it required; options, the choices of a select, radio or checkbox, as
 written, else []; multiple, for a file field only, true when it takes several files; page, the
-number of its page, the form's first page being 1. [] when you met none. Invent no field.
+number of its page, the form's first page being 1; error, only for such an entry's field: the
+page's error, as written, on whatever page it is. [] when you met none. Invent no field.
 
 choices, only when you received choices: under each choice field's number, options, the
 options you pick, copied exactly from its options (at most one for a select or a radio), and
@@ -286,7 +294,7 @@ def _fill(
                 and application.lock_tab == tab
             )
             reported: str | None = result.output["error"]
-            unread = _unread(result.output["unread_fields"], fields)
+            unread = checked(result.output["unread_fields"], fields)
             if reported is None and screenshot is not None and locked and unread is not None:
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
@@ -305,7 +313,7 @@ def _fill(
                 application.filled_fields = [  # the draft stays the send's baseline (_drafted)
                     _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
-                application.unread_fields = _letter_page_read(application, unread)
+                application.unread_fields = letter_page_read(application, unread)
                 application.fill_cv_date = other_day(result.output, clock().date())
                 application.fill_choices = sorted([*mine.values(), *(  # each with its text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
@@ -356,7 +364,7 @@ def _spec(
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _FILES, "unfilled": _LABEL})  # fmt: skip
     properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
-                  "unread_fields": READ_SCHEMA["properties"]["fields"],  # as the reader's
+                  "unread_fields": UNREAD_SCHEMA,
                   "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",
                                      "sign_in_needed"]}}  # fmt: skip
     if easy_apply(form_url, offer_url):
@@ -460,36 +468,6 @@ def _shown(
         return filled
     kept_value = (kept or None) if isinstance(value, list) and len(options) > 1 else None
     return {**filled, "value": kept_value, "unfilled": filled["unfilled"] or "option_missing"}
-
-
-def _unread(
-    unread: list[dict[str, Any]], fields: list[dict[str, Any]]
-) -> list[dict[str, Any]] | None:
-    """The fields the agent met past the last page of fields (1 for a form read at once), or
-    None when one is on a page read or they go back a page: code cannot store them."""
-    last = max((field.get("page", 1) for field in fields), default=1)
-    pages = [field["page"] for field in unread]
-    return unread if all(page > last for page in pages) and pages == sorted(pages) else None
-
-
-def _letter_page_read(
-    application: Application, unread: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Add the first page of unread to the form's fields, and to the fields to fill, when the
-    letter's slot is there and the form had none (drafted_fields), each field read before on its
-    page, 1 for a form read at once; never for copilot, whose candidate fills the tab. The
-    fields left unread."""
-    read = application.form_fields or []
-    page = [field for field in unread if field["page"] == unread[0]["page"]] if unread else []
-    paged = [{"page": 1, **field} for field in read]
-    letter = drafted_fields([*paged, *page])[1]
-    if (application.copilot_at is not None or drafted_fields(read)[1] is not None
-            or letter is None or letter < len(read)):  # fmt: skip
-        return unread
-    application.form_fields = [*paged, *page]
-    if application.fill_fields is not None:  # as the plan and the fill index them
-        application.fill_fields = [*({"page": 1, **f} for f in application.fill_fields), *page]
-    return unread[len(page) :]
 
 
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
