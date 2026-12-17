@@ -61,12 +61,21 @@ def _attached(spec: AgentSpec) -> list[str]:
     return [Path(a["value"]).name for a in actions if a["kind"] == "attach"]
 
 
-@pytest.mark.parametrize(("days_ago", "problems", "gate"), [(2, [OTHER_DAY], 409), (0, [], 204)])
+SHOWN: dict[str, tuple[int | str, list[dict[str, str]], int]] = {
+    "two days ago": (2, [OTHER_DAY], 409),
+    "today": (0, [], 204),
+    "no such day": ("2026-02-30", [OTHER_DAY], 409),
+}
+
+
+@pytest.mark.parametrize("shown", SHOWN)
 def test_a_linkedin_cv_card_of_another_day_is_blocking_and_gets_no_send_authorization(
-    tmp_path: Path, engine: Engine, days_ago: int, problems: list[dict[str, str]], gate: int
+    tmp_path: Path, engine: Engine, shown: str
 ):
+    day, problems, gate = SHOWN[shown]
+    cv_date = _day(day) if isinstance(day, int) else day  # days before the candidate's day
     application_id = _linkedin(engine)
-    backend = Chrome(_filled(_day(days_ago)), NO_PROBLEM, during=opens_its_tab(engine))
+    backend = Chrome(_filled(cv_date), NO_PROBLEM, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
     with _client(tmp_path, backend) as client:
@@ -107,19 +116,12 @@ def test_a_linkedin_fill_again_uploads_the_plans_cv_once_more_and_clears_the_oth
     assert (review["state"], review["problems"]) == ("reviewed", [])
 
 
-FAILURES: dict[str, tuple[AgentResult | Exception, str]] = {
-    "upload refused": (AgentError("form_filler", FailureKind.UNKNOWN), "fill_agent_failed"),
-    "no such date": (_filled("2026-02-30"), "fill_agent_unreadable"),
-}
-
-
-@pytest.mark.parametrize("failure", FAILURES)
-def test_a_failed_linkedin_fill_moves_nothing_and_a_retry_uploads_the_cv_once(
-    tmp_path: Path, engine: Engine, failure: str
+def test_a_linkedin_upload_refused_moves_nothing_and_a_retry_uploads_the_cv_once(
+    tmp_path: Path, engine: Engine
 ):
-    result, code = FAILURES[failure]
+    refused = AgentError("form_filler", FailureKind.UNKNOWN)  # the run ends on the refused upload
     application_id = _linkedin(engine)
-    backend = Chrome(result, _filled(_day(0)), NO_PROBLEM, during=opens_its_tab(engine))
+    backend = Chrome(refused, _filled(_day(0)), NO_PROBLEM, during=opens_its_tab(engine))
 
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
@@ -130,7 +132,7 @@ def test_a_failed_linkedin_fill_moves_nothing_and_a_retry_uploads_the_cv_once(
         review = client.get(f"/api/applications/{application_id}/review").json()
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
-    assert (failed.state, failed.fill_error) == ("answers_checked", code)
+    assert (failed.state, failed.fill_error) == ("answers_checked", "fill_agent_failed")
     assert failed.filled_fields is None
     first, second = _fillers(backend)
     assert _attached(first) == _attached(second) == [CV_NAME]  # once each run

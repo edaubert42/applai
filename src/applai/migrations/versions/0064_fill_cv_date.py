@@ -14,7 +14,7 @@ depends_on: str | None = None
 
 
 def upgrade() -> None:
-    op.add_column("applications", sa.Column("fill_cv_date", sa.Date(), nullable=True))
+    op.add_column("applications", sa.Column("fill_cv_date", sa.String(), nullable=True))
 
 
 def downgrade() -> None:

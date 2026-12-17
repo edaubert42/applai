@@ -46,10 +46,9 @@ failed run keeps the ask and its fill_error, and runs again only at the candidat
 """
 
 import json
-from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -59,17 +58,17 @@ from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
 from applai.form.choice_answers import CANDIDATE, base_answers
-from applai.form.filling import (
-    CV,
-    FillingError,
-    choice_fields,
-    combined_pdf,
-    file_path,
-    letter_language,
-    offer_known,
-    picks,
-    with_saved,
+from applai.form.fill_files import (
+    BOTH,
+    CV_DATE,
+    both,
+    easy_apply,
+    filled_before,
+    one_file,
+    other_day,
+    to_upload,
 )
+from applai.form.filling import CV, choice_fields, letter_language, offer_known, picks, with_saved
 from applai.form.review_form import SCREENSHOT, Review
 from applai.form.street_answers import kept as kept_street
 from applai.models import AgentRun, Application, Offer
@@ -77,12 +76,10 @@ from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
-from applai.texts.cv import Lang
-from applai.texts.drafting import COVER_LETTER, STREET, drafted_fields
+from applai.texts.drafting import STREET, drafted_fields
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
-from applai.watch.details import on_linkedin
 from applai.watch.scan import Clock
 
 AGENT = FORM_FILLER
@@ -99,7 +96,6 @@ FAILED = "fill_agent_failed"
 # (FinalValidationScreen's restsOn), in each locale.
 NON_FACT_SOURCES = ("offer.contract_type", "offer.source", "city", "targets", "base_answers",
                     "employers")  # fmt: skip
-BOTH = "cv_and_letter"  # the file a field taking one file gets for the CV and the letter
 SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
@@ -113,7 +109,7 @@ page; fields, the form's fields as read, each with its number (field) and, on a 
 pages, its page; actions, what to enter in some of them: "fill" a text to type, "choose" the
 options to pick, "attach" the path of a file to upload; cv, the path of the candidate's CV, or
 null; optionally tab_id, your tab when one is already open, and filled_before, true when you
-fill this application's form again, off LinkedIn. With choices, the numbers of the
+fill this application's form again. With choices, the numbers of the
 choice fields whose options you pick yourself, and what a pick may rest on: offer (its
 contract_type when the candidate targets it; its source, the site where it was found, when
 known), the candidate's city, targets, base_answers and facts, each fact with its id; when
@@ -137,8 +133,7 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    Enter each field once: never type again in a field you filled. With filled_before, a file
    the field already holds is attached: never upload it again (the site kept it from your
    earlier fill). Without filled_before, upload each attach action's file even when the field
-   already shows a file of that name, and select it: a site may keep another application's
-   file under the same name (LinkedIn lists the CVs it keeps, one selected).
+   already shows a file of that name, and select it: it may be another application's.
    Leave a field without an action as it is. Then click « Suivant », « Continuer », « Next » or
    « Review » to reach the next page, until the page shows a send button. On a page after the
    last page of fields (page 1 when fields give no page), list each field you meet in
@@ -159,8 +154,8 @@ the text or the option shown (the options ticked, as a list, for a checkbox); fi
 of the files the field holds, as a list; unfilled, a short reason when you could not fill it as
 asked ("option_missing", "not_found", "refused"). Give null for what does not apply.
 
-cv_date, asked on LinkedIn only: the date the CV card selected shows (« Mis en ligne le … »,
-"Uploaded on …"), as YYYY-MM-DD; null when no CV card is selected.
+cv_date, asked on LinkedIn only: the date the CV card selected shows, as YYYY-MM-DD; null
+when no CV card is selected.
 
 unread_fields: each field you met on a page after the last page of fields, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -223,10 +218,8 @@ def _fill(
     address: str,
     clock: Clock,
 ) -> bool:
-    """Whether the form was filled and stored. Only a fill again off LinkedIn takes a file the
-    field holds as attached: LinkedIn keeps the CVs of other applications under the same name.
-    The date of the CV card the agent reports is kept when it is not the candidate's day
-    (fill_cv_date): Review blocks it. A date that is none fails the run."""
+    """Whether the form was filled and stored, with the CV card of another day than clock's
+    (applai.form.fill_files)."""
     with Session(engine) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
@@ -238,7 +231,7 @@ def _fill(
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
-        filled_before = application.fill_count > 0 and not _easy_apply(form_url, offer_url)
+        again = filled_before(application, offer_url)
         letter_lang = letter_language(offer, application)
         answered: dict[int, list[str]] = {c["field"]: c["options"] for c in
                                           application.fill_choices or []
@@ -252,10 +245,10 @@ def _fill(
         directory = Path(name)
         try:
             choosing, texts = _choosing(data_dir, offer, choices, kept)
-            uploads = _uploads(data_dir, application_id, plan, letter_lang)
-            to_send = _one_file(fields, plan)
+            uploads = to_upload(data_dir, application_id, plan, letter_lang)
+            to_send = one_file(fields, plan)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
-                uploads[BOTH] = _both(directory, uploads)  # a failure here runs no agent
+                uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
             settings = hook_settings(
                 directory, form_url, offer_url, application_id, address,
                 list(uploads.values()), copilot_tab_id=copilot_tab,
@@ -269,17 +262,8 @@ def _fill(
                 [*sent, *mine, *_street_actions(fields, sent, street)],
                 key=lambda action: action["field"],
             )
-            spec = _spec(
-                form_url,
-                offer_url,
-                fields,
-                sent,
-                paths,
-                choosing,
-                list(texts),
-                copilot_tab,
-                filled_before,
-            )
+            spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
+                         copilot_tab, again)  # fmt: skip
             called = True
             result = runner.run_in_chrome(spec, settings, cwd=workdir if uploads else None,
                                           database=engine, offer_id=offer.id,
@@ -304,14 +288,7 @@ def _fill(
             )
             reported: str | None = result.output["error"]
             unread = _unread(result.output["unread_fields"], fields)
-            cv_date = _date(result.output.get("cv_date"))
-            if (
-                reported is None
-                and screenshot is not None
-                and locked
-                and unread is not None
-                and cv_date is not False
-            ):
+            if reported is None and screenshot is not None and locked and unread is not None:
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
@@ -330,7 +307,7 @@ def _fill(
                     _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
                 application.unread_fields = _letter_page_read(application, unread)
-                application.fill_cv_date = cv_date if cv_date != clock().date() else None
+                application.fill_cv_date = other_day(result.output, clock().date())
                 application.fill_choices = sorted([*mine.values(), *(  # each with its text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
                      "text": texts.get(pick["rests_on"])} for i, pick in chosen)],
@@ -348,44 +325,6 @@ def _fill(
     return False
 
 
-def _uploads(
-    data_dir: Path, application_id: int, plan: list[dict[str, Any]], letter_lang: Lang
-) -> dict[str, tuple[Path, str]]:
-    """The file and served name of each slot the plan attaches, a FillingError for one missing;
-    and the CV's when the candidate has one, for a CV field on a page the form_reader did not
-    reach."""
-    found: dict[str, tuple[Path, str]] = {}
-    for slot in sorted({a["value"] for a in plan if a["kind"] == "attach"}):
-        file = file_path(data_dir, application_id, slot, letter_lang)
-        if file is None:
-            raise FillingError(f"No {slot} file.")
-        found[slot] = file
-    if CV not in found and (cv := file_path(data_dir, application_id, CV, letter_lang)) is not None:
-        found[CV] = cv
-    return found
-
-
-def _one_file(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The plan with the CV and the letter of a field taking one file as one action, BOTH."""
-    slots: dict[int, list[str]] = {}
-    for action in plan:
-        if action["kind"] == "attach":
-            slots.setdefault(action["field"], []).append(action["value"])
-    one = {i for i, held in slots.items() if len(held) > 1 and not fields[i].get("multiple")}
-    held = [a for a in plan if a["kind"] == "attach" and a["field"] in one]
-    return [{**a, "value": BOTH} if a in held and a["value"] == COVER_LETTER else a
-            for a in plan if not (a in held and a["value"] == CV)]  # fmt: skip
-
-
-def _both(directory: Path, uploads: dict[str, tuple[Path, str]]) -> tuple[Path, str]:
-    """The CV's pages then the letter's as one PDF, named for both, written in directory."""
-    name = f"CV_{uploads[COVER_LETTER][1]}"
-    (directory / "both").mkdir()
-    target = directory / "both" / name
-    combined_pdf(uploads[CV][0], uploads[COVER_LETTER][0], target)
-    return target, name
-
-
 def _spec(
     form_url: str | None,
     offer_url: str,
@@ -395,11 +334,11 @@ def _spec(
     choosing: dict[str, Any],
     sources: list[str],
     tab_id: int | None = None,
-    filled_before: bool = False,
+    again: bool = False,
 ) -> AgentSpec:
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
-    with choosing, the choice fields and what a pick may rest on, one of sources; with
-    filled_before, that a file a field holds is its earlier fill's."""
+    with choosing, the choice fields and what a pick may rest on, one of sources; again, that
+    a file a field holds is its earlier fill's (filled_before)."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
     filled = _object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
@@ -409,8 +348,8 @@ def _spec(
                   "unread_fields": READ_SCHEMA["properties"]["fields"],  # as the reader's
                   "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",
                                      "sign_in_needed"]}}  # fmt: skip
-    if _easy_apply(form_url, offer_url):
-        properties["cv_date"] = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+    if easy_apply(form_url, offer_url):
+        properties["cv_date"] = CV_DATE
     if choosing:
         choices: list[int] = choosing["choices"]
         properties["choices"] = _object({str(i): _pick(fields[i], sources) for i in choices})
@@ -419,7 +358,7 @@ def _spec(
                             "cv": paths.get(CV), **choosing}  # fmt: skip
     if tab_id is not None:
         sent["tab_id"] = tab_id
-    if filled_before:
+    if again:
         sent["filled_before"] = True
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=_object(properties),
@@ -540,20 +479,6 @@ def _letter_page_read(
     if application.fill_fields is not None:  # as the plan and the fill index them
         application.fill_fields = [*({"page": 1, **f} for f in application.fill_fields), *page]
     return unread[len(page) :]
-
-
-def _easy_apply(form_url: str | None, offer_url: str) -> bool:
-    """Whether the form opens from a LinkedIn offer: LinkedIn keeps the CVs of every
-    application, all under the same name, and selects one."""
-    return form_url is None and on_linkedin(offer_url)
-
-
-def _date(shown: str | None) -> date | Literal[False] | None:
-    """The date of the CV card the agent reported: None for none, False when it is no date."""
-    try:
-        return None if shown is None else date.fromisoformat(shown)
-    except ValueError:
-        return False
 
 
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:

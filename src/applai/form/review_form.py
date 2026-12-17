@@ -17,7 +17,7 @@ to form_captured: Drafting writes the letter, the page's own answers gate plans 
 
 import json
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -249,7 +249,7 @@ def _empty(field: ReviewedField) -> bool:
 
 
 # The start of each slot's file name, as Filling serves it (filling.cv_name).
-# A field taking one file holds both in CV_<the letter's name> (form_filler.BOTH).
+# A field taking one file holds both in CV_<the letter's name> (fill_files.BOTH).
 _LETTERS = [f"{prefix}_" for prefix in LETTER_PREFIX.values()]
 _NAMED = {CV: ("CV_",), COVER_LETTER: (*_LETTERS, *(f"CV_{name}" for name in _LETTERS))}
 
@@ -339,15 +339,13 @@ def attachments(
 
 def code_problems(
     fields: list[ReviewedField], answers: list[dict[str, Any]], attached: dict[str, Any],
-    tailoring: bool, choices: list[dict[str, Any]] | None = None,
+    tailoring: bool, choices: list[dict[str, Any]] | None = None, cv_date: str | None = None,
     unread: list[dict[str, Any]] | None = None, letter_at: int | None = None,
-    cv_date: date | None = None,
 ) -> list[ReviewProblem]:  # fmt: skip
     """Deterministic code checks, each blocking: an empty required field, a required choice
     left blank among choices (missing_required); the letter's field, at letter_at, or the CV's
-    left empty (missing_slots); any other field the
-    form_filler left unfilled, a missing photo apart; a CV card of another day, cv_date
-    (another application's CV, on LinkedIn); with tailoring
+    left empty (missing_slots); any other field the form_filler left unfilled, a missing photo
+    apart; LinkedIn's CV card of another day than the fill, cv_date; with tailoring
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each field of unread, on a page the form_reader did not reach, is one too, with its page:
@@ -361,9 +359,8 @@ def code_problems(
               and f.label not in flagged]  # fmt: skip
     found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
                             message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
-    if cv_date is not None:
-        label = labels.get(CV, "CV")
-        found.append(ReviewProblem(severity="blocking", field=label, message=CV_OTHER_DAY))
+    other = [ReviewProblem(severity="blocking", field=labels.get(CV, "CV"), message=CV_OTHER_DAY)]
+    found += other if cv_date is not None else []  # another application's CV
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
@@ -425,10 +422,9 @@ def review_form(
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
-        cv_date = app.fill_cv_date
         sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
-        language = app.copilot_language
+        language, cv_date = app.copilot_language, app.fill_cv_date
 
     try:
         attached = attachments(data_dir, profile, fields, sent_offer, cv_headline, letter,
@@ -448,7 +444,7 @@ def review_form(
 
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
-    found = code_problems(fields, answers, attached, tailoring, choices, unread, letter_at, cv_date)
+    found = code_problems(fields, answers, attached, tailoring, choices, cv_date, unread, letter_at)
     for p in [*found, *agent_problems]:
         if p not in problems:  # once each, the code's first
             problems.append(p)
