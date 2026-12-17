@@ -10,7 +10,9 @@ letter that does not fit on one page fails Filling.
 The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
 action: the form_filler agent picks them in the page (applai.form.form_filler). A select of
 the phone's country code beside a phone field is the exception: code picks the option holding
-the profile's code (+33) and enters the phone without it. On a Workday form, with workday.yaml
+the profile's code (+33) and enters the phone without it. A required checkbox with no options
+consenting to the privacy policy or the use of personal data is ticked by code, and shown in
+final validation; an optional one, or another lone box, is not. On a Workday form, with workday.yaml
 in the data directory (applai.form.workday), code picks its rows, matched by each field's
 Workday label: one block of a section of schools or of languages per row, the skills and the
 first step's choices outside sections; the form_filler picks each as written. Every text
@@ -141,6 +143,9 @@ _FLUENT = re.compile(r"\b(fluent|couramment)\b")
 _OVERALL = re.compile(r"\b(overall|global|globale)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
 _DEVICE = re.compile(r"\b(device type|type d appareil)\b")
+# A required box with no options consenting to the recruitment's privacy policy: code ticks it,
+# and final validation shows it (#1015). Any other lone box is the candidate's.
+_CONSENT = re.compile(r"\b(privacy|confidentialite|donnees personnelles|personal data|rgpd|gdpr)\b")
 
 SYSTEM_PROMPT = """\
 You plan the add-another sections of one job application form, for one candidate, from the
@@ -251,6 +256,8 @@ def by_code(
                 plan(index, "attach", COVER_LETTER)
             elif kind in ("text", "textarea"):
                 plan(index, "fill", text)
+        elif _consent(field):
+            plan(index, "choose", [field["label"]])  # as a Workday block's box (_block_plan)
         elif kind in ("text", "textarea") and SOURCE_QUESTION.search(fold(field["label"])):
             if source:
                 plan(index, "fill", source)
@@ -262,6 +269,12 @@ def by_code(
                 value = split.group(2)  # the form has a field of its own for the country code
             plan(index, "fill", value)
     return actions
+
+
+def _consent(field: dict[str, Any]) -> bool:
+    """A required lone box about privacy or personal data; never an optional one."""
+    lone = field["type"] == "checkbox" and not field["options"]
+    return lone and bool(field.get("required")) and bool(_CONSENT.search(fold(field["label"])))
 
 
 def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
