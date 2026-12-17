@@ -129,7 +129,7 @@ class ApplicationTrace(BaseModel):
 
     steps: list[RunStep | GateStep]  # in time order
     supervisions: list[SupervisionStep] = []  # in time order
-    unfilled_fields: list[UnfilledField] = []  # in the form's order
+    unfilled_fields: list[UnfilledField] = []  # as the last fill reported them
     total_cost_usd: float
     total_duration_ms: int  # the agents' time, not the candidate's waiting
 
