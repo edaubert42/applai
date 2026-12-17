@@ -17,7 +17,6 @@ from test_copilot_gate import (  # type: ignore[import-not-found]
 )
 from test_fast_apply_gates import _client, _get, _moves  # type: ignore[import-not-found]
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor
