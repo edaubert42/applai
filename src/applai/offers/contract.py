@@ -4,7 +4,7 @@ apprenticeship): the offer's own text, then its title's, then its description's.
 import re
 from collections.abc import Iterator
 
-from applai.text import fold
+from applai.text import fold, reads_english
 
 # What an offer says of its contract, folded, in the profile's contract words.
 _CONTRACTS = {
@@ -18,15 +18,20 @@ _STG_TITLE = re.compile(r"\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
 
 
 def _named_in(text: str) -> list[str]:
-    """The contracts a text names, each once, in the order of _CONTRACTS."""
+    """The contracts a text names, each once, in the order of _CONTRACTS. « stage » names none
+    in an English text (« an exciting stage of growth »)."""
     folded = f" {fold(text)} "
-    return list(dict.fromkeys(word for key, word in _CONTRACTS.items() if f" {key} " in folded))
+    keys = {k: w for k, w in _CONTRACTS.items() if k != "stage" or not reads_english(text)}
+    return list(dict.fromkeys(word for key, word in keys.items() if f" {key} " in folded))
 
 
 def contracts_named(title: str, contract: str | None, description: str | None) -> Iterator[str]:
-    """The contract the offer's own text names, then the one its title names (« STG - » is an
+    """The contract the offer's own text names when it names only one (a board's « Full-time job /
+    Internship / Apprenticeship » names none), then the one its title names (« STG - » is an
     internship), then the one its description names when it names only one."""
-    yield from _named_in(contract or "")[:1]
+    own = _named_in(contract or "")
+    if len(own) == 1:
+        yield own[0]
     yield from _named_in(title)[:1] or (["internship"] if _STG_TITLE.match(title) else [])
     named = _named_in(description or "")
     if len(named) == 1:

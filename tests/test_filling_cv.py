@@ -233,6 +233,8 @@ def test_the_offer_language_is_counted_from_common_words(
         ("Intern data engineer", "Other", "internship"),
         ("Data engineer", None, "freelance"),  # unknown: the first target with a headline
         ("Data engineer", "CDD", "freelance"),  # mapped, but the source has no fixed_term
+        # a board's list of contracts names none
+        ("Data engineer", "Full-time job / Internship / Apprenticeship", "freelance"),
     ],
 )
 def test_the_offer_contract_is_mapped_to_the_profile_words(
@@ -250,6 +252,12 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Vous recherchez un stage de 6 mois.", "internship"),
         ("CDI ou alternance, selon le profil.", "freelance"),  # two contracts: none named
         ("Pipelines Python.", "freelance"),
+        # « stage » is no internship in an English text
+        (
+            "Join us at an exciting stage of growth, where your ideas and the work of the team "
+            "matter.",
+            "freelance",
+        ),
     ],
 )
 def test_an_offer_whose_contract_and_title_name_none_takes_it_from_its_description(
