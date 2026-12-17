@@ -66,6 +66,7 @@ from applai.form.filling import (
     choice_fields,
     combined_pdf,
     file_path,
+    json_object,
     letter_language,
     offer_known,
     picks,
@@ -153,9 +154,8 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
 fields: for each field of fields, its number and what the page shows once you are done: value,
 the text or the option shown (the options ticked, as a list, for a checkbox); file, the names
 of the files the field holds, as a list; unfilled, a short reason when you could not fill it as
-asked ("option_missing", "not_found", "refused"). Give null for what does not apply. With
-"not_found" or "refused", add reason, the words the tool or the hook gave you, as given, at
-most their first 500 characters; else give no reason.
+asked ("option_missing", "not_found", "refused"), and for the last two, reason, the words the tool
+or the hook gave you, as given, at most 500 characters. Give null for what does not apply.
 
 unread_fields: each field you met on a page after the last page of fields, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -368,7 +368,7 @@ def _spec(
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
     with choosing, the choice fields and what a pick may rest on, one of sources."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
-    filled = _object({  # as applai.demo.demo_fill.FieldFilled
+    filled = json_object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _FILES, "unfilled": _LABEL})  # fmt: skip
@@ -379,14 +379,14 @@ def _spec(
                                      "sign_in_needed"]}}  # fmt: skip
     if choosing:
         choices: list[int] = choosing["choices"]
-        properties["choices"] = _object({str(i): _pick(fields[i], sources) for i in choices})
+        properties["choices"] = json_object({str(i): _pick(fields[i], sources) for i in choices})
     sent: dict[str, Any] = {"form_url": form_url, "offer_url": offer_url, "actions": actions,
                             "fields": [{"field": i, **field} for i, field in enumerate(fields)],
                             "cv": paths.get(CV), **choosing}  # fmt: skip
     if tab_id is not None:
         sent["tab_id"] = tab_id
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=_object(properties),
+                     system_prompt=SYSTEM_PROMPT, json_schema=json_object(properties),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
@@ -436,15 +436,9 @@ def _pick(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
     """The schema of a choice field's pick: some of its own options resting on one of sources,
     or blank."""
     options = {**picks(field), "type": "array", "minItems": 1}
-    return {"anyOf": [_object({"options": options, "rests_on": {"enum": sources}}),
-                      _object({"options": {"type": "null"},
-                               "rests_on": {"type": "null"}})]}  # fmt: skip
-
-
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
-    """The schema of an object with exactly these properties."""
-    return {"type": "object", "properties": properties, "required": list(properties),
-            "additionalProperties": False}  # fmt: skip
+    return {"anyOf": [json_object({"options": options, "rests_on": {"enum": sources}}),
+                      json_object({"options": {"type": "null"},
+                                   "rests_on": {"type": "null"}})]}  # fmt: skip
 
 
 def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> dict[str, Any]:
