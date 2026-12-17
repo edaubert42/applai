@@ -46,15 +46,17 @@ _SEPARATOR = re.compile(r" @ | - | \N{EN DASH} | \| ")
 # What a heading's first part reads when it is the site's own words, not the title (compacted,
 # folded): SmartRecruiters, Taleez.
 _SITE_WORDS = frozenset(("postulerfacilement", "easyapply", "offredemploi"))
-# What a heading's part reads when it names the site, not the company (compacted, folded).
+# What a heading's part reads when it names the site, not the company (compacted, folded): Workday
+# ends its headings with the alt text of its logo.
 _SITES = frozenset((
+    "logo",
     "ashby", "ashbyhq", "lever", "greenhouse", "workable", "smartrecruiters", "workday",
     "myworkdayjobs", "welcomekit", "thejungle", "welcometothejungle", "teamtailor", "recruitee",
     "personio", "taleez", "flatchr", "digitalrecruiters",
 ))  # fmt: skip
 # What a slug adds to the company's name (teamnorthwind, northwindioinc); folded. Only a word
 # that starts one is a prefix: a name may well start with io or inc (Iolite, Incline).
-_SUFFIXES = ("team", "jobs", "careers", "inc", "io", "hq", "technology", "linkedin")
+_SUFFIXES = ("team", "jobs", "careers", "career", "inc", "io", "hq", "technology", "linkedin")
 _PREFIXES = ("team", "jobs", "careers")
 _BLOCKERS = ("unusual traffic", "trafic exceptionnel")  # Google's captcha page
 _NO_MATCH = ("aucun document ne correspond", "did not match any documents")  # an empty list
