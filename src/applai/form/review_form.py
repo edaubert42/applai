@@ -8,7 +8,8 @@ letter's field or the CV's left empty, even when optional (missing_slots), a CV 
 whose title line was not tailored, and the offer's gender marker in any text sent; the form
 gate refuses them (applai.form.validation). A required field the form_filler met on a page the
 form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
-in the tab, and the form gate takes a note saying so. No tools, never sends (ADR 0003). A form
+in the tab, and the form gate takes a note saying so. An entry the site opened from the CV and
+the form_filler left in error blocks, note or not: fill again. No tools, never sends (ADR 0003). A form
 filled again is reviewed again, from reviewed (applai.form.browser). A reviewed form whose
 letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
 to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
@@ -57,6 +58,7 @@ LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optio
 UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
+SITE_ENTRY = "site_entry_error"  # an entry the site opened from the CV, left in error
 # A gate the caller hands Review: it runs with the open session, on the application just moved
 # to reviewed, in that move's transaction, at the time (UTC, no time zone) the clock gives.
 Gate = Callable[[Session, Application, datetime], None]
@@ -347,7 +349,8 @@ def code_problems(
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each field of unread, on a page the form_reader did not reach, is one too, with its page:
-    blocking when required, else a warning. Each names its field, never the value."""
+    blocking when required, else a warning; one of an entry the site left in error (its error)
+    is blocking. Each names its field, never the value."""
     labels = {slot: f.label for f in fields for slot in f.slots}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
     found = missing_required(fields, choices) + missing_slots(fields, letter_at)
@@ -355,7 +358,9 @@ def code_problems(
     found += [ReviewProblem(severity="blocking", field=f.label, message=UNFILLED)
               for f in fields if f.unfilled not in (None, NO_PHOTO)  # no photo: nothing blocks
               and f.label not in flagged]  # fmt: skip
-    found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
+    found += [ReviewProblem(severity="blocking", field=f["label"], message=SITE_ENTRY)
+              if "error" in f else
+              ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
                             message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))

@@ -133,6 +133,24 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
     assert (second["state"], second["problems"]) == ("reviewed", [])
 
 
+def test_an_entry_the_site_left_in_error_on_page_1_stays_unread_and_the_letter_page_joins(
+    tmp_path: Path, engine: Engine
+):
+    entry = {**BOTH, "label": "Title", "type": "text", "required": True, "page": 1}
+    entry["error"] = "This field is required"
+    application_id = _checked(engine)
+    run = [_filled([entry, BOTH]), NO_PROBLEM, *_drafted()]
+    backend = Chrome(*run, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    drafted = _get(engine, application_id)
+    assert drafted.form_fields == [{**NAME, "page": 1}, {**WHY, "page": 1}, BOTH]
+    assert (drafted.state, drafted.unread_fields) == ("drafted", [entry])
+
+
 def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_the_fill(
     tmp_path: Path, engine: Engine
 ):

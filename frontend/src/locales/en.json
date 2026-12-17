@@ -653,6 +653,7 @@
   "message.cv_missing": "CV missing.",
   "message.unfilled": "Field left unfilled.",
   "message.unread_field": "page {detail}: field not read, to fill in the tab",
+  "message.site_entry_error": "An entry the site opened is in error.",
   "message.cv_title_not_tailored": "The attached CV's title line is not tailored to the offer.",
   "message.gender_marker": "The text carries the offer's gender marker (H/F, (e)…).",
   "message.not_judged": "the drafting check did not read this answer.",
