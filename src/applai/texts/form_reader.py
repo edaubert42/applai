@@ -6,11 +6,11 @@ page not read), what ended it starts read_in_chrome once, in the background: the
 find_form (applai.api.offers), the extension's answer for an offer's page (applai.form.browser), the
 candidate's paste. The extension never reads the form, nor clicks « Postuler ». Nothing else
 starts it, nor the supervisor, which marks the application blocked. The agent runs with Claude
-in Chrome alone (AgentRunner.run_in_chrome) and the hook of form.chrome, which holds it to the
-one tab it opens and has the extension lock that tab against sending. It opens the form's URL,
-or the offer's page and its « Postuler », reads every page of the form, turning pages without
-filling a field, and leaves its tab open; its last browser call closes its tab group's blank
-tab, so the run leaves no group behind. The form_filler agent fills the form it read
+in Chrome alone (AgentRunner.run_in_chrome) and the hook of applai.chrome.settings, which holds
+it to the one tab it opens and has the extension lock that tab against sending. It opens the
+form's URL, or the offer's page and its « Postuler », reads every page of the form, turning
+pages without filling a field, and leaves its tab open; its last browser call closes its tab
+group's blank tab, so the run leaves no group behind. The form_filler agent fills the form it read
 (applai.form.form_filler).
 
 Its fields are stored as the extension posts them: a form of one page as if read at once, a form
@@ -46,8 +46,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
+from applai.chrome.settings import STATE, hook_settings
 from applai.database import hold_write_lock
-from applai.form.chrome import STATE, hook_settings
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import FIELDS_SCHEMA, MAX_FIELDS, WAITING, FormField, without_captcha

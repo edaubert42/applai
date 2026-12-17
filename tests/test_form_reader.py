@@ -291,10 +291,7 @@ def test_a_linkedin_page_with_no_link_runs_the_form_reader_in_chrome_once_with_i
     assert (hook["state"]["applai"], hook["state"]["tab"]) == (ADDRESS, None)
     # No file to read: no Read tool, no working directory of its own (`--tools ""`).
     assert (hook["state"]["uploads"], hook["cwd"], hook["readable"]) == ([], None, None)
-    assert (
-        "applai.form.chrome_hook"
-        in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    )
+    assert "applai.chrome.hook" in hook["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "never close your tab" in spec.system_prompt
     assert _get(engine, application_id).state == "form_captured"
 

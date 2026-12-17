@@ -22,9 +22,9 @@ from test_form_filler import engine as engine  # type: ignore[import-not-found]
 from test_form_filler import profile as profile  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
+from applai.chrome.settings import STATE, hook_settings
 from applai.form import form_filler
 from applai.form.browser import FORM_FILLER
-from applai.form.chrome import STATE, hook_settings
 from applai.models import Application
 from applai.texts import form_reader
 
