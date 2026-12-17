@@ -393,7 +393,8 @@ def answers_checked(
     except (correct.GateRefused, TransitionError) as error:
         raise HTTPException(409, str(error)) from None
     finally:
-        lock and lock.release()
+        if lock:
+            lock.release()
     if watch is not None:
         s = request.app.state
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
