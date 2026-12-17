@@ -15,7 +15,6 @@ in the caller's session and do not commit.
 import hashlib
 import json
 from datetime import UTC, datetime
-from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +27,7 @@ from applai.agents import AgentError, AgentRunner
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
+from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -293,21 +293,6 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
                  cv_warning=application.cv_warning if cv else None,
                  resolved=resolved and all(c.status != AnswerStatus.PENDING for c in changes),
                  )  # fmt: skip
-
-
-def word_diff(before: str, after: str) -> list[dict[str, str]]:
-    """after against before, word by word: equal, delete and insert runs, in order."""
-    old, new = before.split(), after.split()
-    diff: list[dict[str, str]] = []
-    for tag, i1, i2, j1, j2 in SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
-        if tag == "equal":
-            diff.append({"op": "equal", "text": " ".join(old[i1:i2])})
-            continue
-        if i2 > i1:
-            diff.append({"op": "delete", "text": " ".join(old[i1:i2])})
-        if j2 > j1:
-            diff.append({"op": "insert", "text": " ".join(new[j1:j2])})
-    return diff
 
 
 def decide(

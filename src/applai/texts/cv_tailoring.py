@@ -14,7 +14,7 @@ refusals. A failed run keeps nothing and never blocks: Filling attaches the unta
 Filling renders the CV with the accepted and edited changes (tailored_pdf): over one page is
 a Filling failure the candidate reads, unless the intro alone puts it there: then the
 contract's intro and a warning; another failed check, the untailored CV and a warning naming
-it. Reopening the answers of an application without a tailoring runs the agent again.
+it. Reopening its answers runs the agent again (applai.texts.cv_tailoring_again).
 """
 
 import json
@@ -27,20 +27,10 @@ from typing import Any, cast
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
+from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import ApplicationState
-from applai.profile import (
-    Diffusion,
-    Fact,
-    FactStatus,
-    Profile,
-    ProfileError,
-    cv_source_file,
-    load_profile,
-)
-from applai.settings import SettingsError, cv_reword_bullets
+from applai.profile import Diffusion, Fact, FactStatus, Profile, cv_source_file
 from applai.text import GENDER_MARKER
 from applai.texts.cv import (
     CV_DIR,
@@ -340,7 +330,7 @@ def checked(
     return tailored, refusals
 
 
-def _ask(
+def ask(
     runner: AgentRunner, database: Engine, data_dir: Path, application_id: int, profile: Profile,
     reword_bullets: bool,
 ) -> Tailored:  # fmt: skip
@@ -415,39 +405,8 @@ def tailor_cv(
     if profile.cv_sources is None:
         return None
     with suppress(Exception):
-        return _ask(runner, database, data_dir, application_id, profile, reword_bullets)
+        return ask(runner, database, data_dir, application_id, profile, reword_bullets)
     return None
-
-
-def tailor_again(
-    database: Engine, data_dir: Path, runner: AgentRunner, application_id: int, lock: RunLock
-) -> None:
-    """Run CV tailoring again on a drafted application without one, in the background: its
-    texts and their decisions stay. lock, Drafting's on it, is released at the end, however it
-    ends. A failure is kept as its draft_error, and it stays drafted. What the run keeps is
-    stored only while the application is still drafted; a title line the candidate set
-    meanwhile (applai.texts.correct.edit_cv_headline) is kept with the agent's changes."""
-    with lock:
-        tailored, failure = None, ""
-        try:
-            profile = load_profile(data_dir)
-            if profile.cv_sources is None:  # nothing to tailor: the CV is a file of its own
-                return
-            reword = cv_reword_bullets(data_dir)
-            tailored = _ask(runner, database, data_dir, application_id, profile, reword)
-        except Exception as error:
-            known = isinstance(error, AgentError | ProfileError | SettingsError)
-            failure = str(error) if known else f"agent {AGENT} failed: {type(error).__name__}"
-        with Session(database) as session, session.begin():
-            application = session.get_one(Application, application_id)
-            if application.state != ApplicationState.DRAFTED:  # the gate closed meanwhile
-                return
-            if tailored is None:
-                application.draft_error = failure
-                return
-            headline = application.cv_headline if application.cv_photo else tailored.headline
-            store(session, application, tailored)
-            application.cv_headline, application.cv_warning = headline, None
 
 
 def store(session: Session, application: Application, tailored: Tailored | None) -> None:

@@ -23,7 +23,7 @@ from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
 from applai.texts.cv import cv_name
-from applai.texts.cv_tailoring import tailor_again
+from applai.texts.cv_tailoring_again import tailor_again
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import COVER_LETTER
 from applai.watch.scan import Watch
@@ -85,7 +85,7 @@ def reopen_answers(
     and CV changes keep their text and decision, its fill and review are forgotten, planned
     again at the next gate, and its send authorization and fast apply end (ADR 0003, 0012).
     One without a CV tailoring (dropped at render, or failed) is tailored again in the
-    background under Drafting's lock, taken here (applai.texts.cv_tailoring.tailor_again).
+    background under Drafting's lock, taken here (applai.texts.cv_tailoring_again).
     409 in any other state, while it is tailored, or once another session moved it."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
