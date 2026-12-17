@@ -268,19 +268,19 @@ def read_page(html: str) -> Details:
             sign_in=page.password,
         )
     organization = posting.get("hiringOrganization")
-    logo = _at(organization, "logo")
+    logo = json_at(organization, "logo")
     location_type = posting.get("jobLocationType")
     return Details(
         _description(page.text(), _Page.of(str(posting.get("description") or "")).text()),
         title=_string(posting.get("title")) or title,
-        company=_string(_at(organization, "name")) or _string(organization),
+        company=_string(json_at(organization, "name")) or _string(organization),
         location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
         address=next(filter(None, map(_address, _list(posting.get("jobLocation")))), None),
         contract=", ".join(_strings(posting.get("employmentType"))) or None,
         salary=_salary(posting.get("baseSalary")) or _salary(posting.get("estimatedSalary")),
         work_mode=REMOTE if "TELECOMMUTE" in map(str.upper, _strings(location_type)) else None,
         years_required=_years(posting.get("experienceRequirements")),
-        logos=tuple(_strings(_at(logo, "url") or logo)),
+        logos=tuple(_strings(json_at(logo, "url") or logo)),
         page_logos=(*page.og_images, *page.icons),
         closed=_closed(page.text(), posting.get("validThrough")),
     )
@@ -537,37 +537,37 @@ def _postings(data: Any) -> Iterator[dict[str, Any]]:
         if isinstance(item, list):
             yield from _postings(item)
         elif isinstance(item, dict):
-            if "JobPosting" in _strings(_at(item, "@type")):
+            if "JobPosting" in _strings(json_at(item, "@type")):
                 yield cast(dict[str, Any], item)
-            yield from _postings(_at(item, "@graph") or [])
+            yield from _postings(json_at(item, "@graph") or [])
 
 
 def _place(place: Any) -> str | None:
-    address = _at(place, "address")
+    address = json_at(place, "address")
     if isinstance(address, dict):
-        parts = [_at(address, "addressLocality"), _at(address, "postalCode")]
+        parts = [json_at(address, "addressLocality"), json_at(address, "postalCode")]
         return " ".join(_strings(parts)) or None
     return _string(address or place)
 
 
 def _address(place: Any) -> str | None:
     """A place's street, postal code and city, when its address gives a street; else None."""
-    address = _at(place, "address")
-    if not (street := _string(_at(address, "streetAddress"))):
+    address = json_at(place, "address")
+    if not (street := _string(json_at(address, "streetAddress"))):
         return None
-    city = " ".join(_strings([_at(address, "postalCode"), _at(address, "addressLocality")]))
+    city = " ".join(_strings([json_at(address, "postalCode"), json_at(address, "addressLocality")]))
     return ", ".join(filter(None, [street, city]))
 
 
 def _salary(salary: Any) -> str | None:
     """A baseSalary as text: its amount or range, its currency, its unit."""
-    value = _at(salary, "value")
-    bounds = _strings([_at(value, "minValue"), _at(value, "maxValue")])
-    amount = "-".join(bounds) or _string(_at(value, "value")) or _string(value)
+    value = json_at(salary, "value")
+    bounds = _strings([json_at(value, "minValue"), json_at(value, "maxValue")])
+    amount = "-".join(bounds) or _string(json_at(value, "value")) or _string(value)
     if not amount:
         return _string(salary)
-    text = " ".join(_strings([amount, _at(salary, "currency")]))
-    unit = _string(_at(value, "unitText"))
+    text = " ".join(_strings([amount, json_at(salary, "currency")]))
+    unit = _string(json_at(value, "unitText"))
     return f"{text} per {unit.lower()}" if unit else text
 
 
@@ -575,7 +575,7 @@ def _years(requirements: Any) -> int | None:
     """The years an experienceRequirements asks: its monthsOfExperience ÷ 12, rounded down."""
     for requirement in _list(requirements):
         try:
-            months = float(_string(_at(requirement, "monthsOfExperience")) or "nan")
+            months = float(_string(json_at(requirement, "monthsOfExperience")) or "nan")
         except ValueError:
             continue
         if math.isfinite(months) and months >= 0:
@@ -583,7 +583,7 @@ def _years(requirements: Any) -> int | None:
     return None
 
 
-def _at(value: Any, *keys: str) -> Any:
+def json_at(value: Any, *keys: str) -> Any:
     """The value at keys in nested JSON objects; None where one is missing."""
     for key in keys:
         value = cast(dict[str, Any], value).get(key) if isinstance(value, dict) else None

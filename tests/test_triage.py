@@ -23,6 +23,7 @@ from applai.agents import (
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, Offer, StateChange, Triage
+from applai.offers.contract import offer_contract_type
 from applai.offers.review import View, cards
 from applai.offers.screening import contracts
 from applai.offers.triage import (
@@ -34,7 +35,6 @@ from applai.offers.triage import (
     triage_spec,
 )
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
-from applai.texts.cv import offer_contract_type
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"

@@ -30,6 +30,7 @@ from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import Diffusion, Fact, FactStatus, Profile, cv_source_file
+from applai.text import GENDER_MARKER
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
@@ -182,8 +183,6 @@ def chosen_source(
     return lang, source, offer_contract(title, contract, headlines, contracts, description)
 
 
-# An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (form.review_form).
-GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
 _BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
 CONTRACT_WORD = re.compile(
     r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
@@ -192,15 +191,6 @@ CONTRACT_WORD = re.compile(
 )
 _IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)\b", re.IGNORECASE)
 _TOKEN = re.compile(r"\w+")
-_EMPTY_PARENS = re.compile(r"\(\s*\)")
-_DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
-
-
-def without_gender_marker(title: str) -> str:
-    """title without its gender marker (GENDER_MARKER), so in the masculine form: Ingénieur(e)
-    gives Ingénieur; any other slash or middle dot stays."""
-    bare = _EMPTY_PARENS.sub("", GENDER_MARKER.sub("", title))
-    return _DANGLING.sub("", " ".join(bare.split())) or title
 
 
 def headline_problem(headline: str, company: str) -> str | None:

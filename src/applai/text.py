@@ -18,6 +18,19 @@ def has_words(text: str, words: str) -> bool:
     return f" {fold(words)} " in f" {fold(text)} "
 
 
+# An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (form.review_form).
+GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
+_EMPTY_PARENS = re.compile(r"\(\s*\)")
+_DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
+
+
+def without_gender_marker(title: str) -> str:
+    """title without its gender marker (GENDER_MARKER), so in the masculine form: Ingénieur(e)
+    gives Ingénieur; any other slash or middle dot stays."""
+    bare = _EMPTY_PARENS.sub("", GENDER_MARKER.sub("", title))
+    return _DANGLING.sub("", " ".join(bare.split())) or title
+
+
 # Legal forms dropped from the end of a company's name, folded.
 _LEGAL_FORMS = {"sas", "sasu", "sa", "sarl", "snc", "inc", "ltd", "llc", "gmbh", "se", "group",
                 "groupe"}  # fmt: skip

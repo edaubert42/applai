@@ -10,19 +10,23 @@ to mean sent or dropped.
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import defaults
-from applai.form.filling import TAB_LEFT
+from applai.control.supervisor import Blocked
+from applai.form.browser import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
+from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.texts.capture import WAITING
-from applai.texts.cv import Lang, offer_contract_type
+from applai.texts.cv import Lang
 from applai.texts.drafting import AnswerStatus
+from applai.texts.form_reader import TAB_LEFT
+from applai.watch.glassdoor import Rating
+from applai.watch.notion import same_form_url
 
 _S = ApplicationState
 
@@ -34,26 +38,8 @@ _IN_PROGRESS = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED, _S.FILLED)
 _FORM_READ = (_S.CREATED, _S.FORM_CAPTURED, _S.ANSWERS_CHECKED)
 SIGN_IN = ("form_agent_sign_in", "fill_sign_in_needed", "form_sign_in_needed")
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
-# The states of a filled form waiting for final validation: it caps the filling agents.
-TO_VALIDATE = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED)
-FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_filler)
 _OUTSIDE_APPLAI = "outside_applai"  # applai.form.validation.OUTSIDE_APPLAI
 AgentState = Literal["waiting", "running", "to_validate"]
-
-
-def fill_agent_waiting(application: Application) -> bool:
-    """Whether the form_filler agent is to fill the application, whoever read its form (ADR
-    0013): planned, and no failure since; answers_checked, or filled once and asked to fill
-    again (_FILLED_FORM)."""
-    return (
-        (
-            application.state == _S.ANSWERS_CHECKED
-            or (application.state in _FILLED_FORM and application.fill_again_at is not None)
-        )
-        and application.fill_plan is not None
-        and application.fill_error is None
-        and not (application.copilot_at is not None and application.copilot_tab_id is None)
-    )
 
 
 def _by_hand_texts(application: Application, offer: Offer) -> dict[str, Any]:
@@ -73,24 +59,6 @@ def _agent_state(application: Application, running: str | None) -> AgentState | 
     return None
 
 
-class FillWait(BaseModel):
-    """The cap a waiting fill stands behind: its setting, how many fill its room, its maximum."""
-
-    cap: Literal["filling_agents_max", "final_validation_max"]
-    count: int
-    max: int
-
-
-class Blocked(BaseModel):
-    """A failed stage the supervisor marked blocked (applai.control.supervisor): the error, and the
-    candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
-    send_by_hand, check_offer, correct_answers)."""
-
-    stage: str
-    error: str
-    step: str
-
-
 Code = Literal[
     "questions_missing", "sentences_flagged", "sign_in", "captcha", "closed", "no_form", "cap",
     "tab_left", "step_failed",
@@ -103,13 +71,6 @@ class Cause(BaseModel):
 
     code: Code
     count: int | None = None
-
-
-class Rating(BaseModel):
-    """A company's Glassdoor rating and its page (applai.watch.glassdoor)."""
-
-    rating: float
-    url: str
 
 
 class Row(BaseModel):
@@ -191,22 +152,6 @@ class Board(BaseModel):
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
     archived: list[Row]  # old workflow offers without a Notion status
-
-
-def _form_key(url: str) -> tuple[str, str, int | None, str, str]:
-    parts = urlsplit(url)
-    scheme = parts.scheme.lower()
-    port = parts.port or {"http": 80, "https": 443}.get(scheme)
-    return (scheme, (parts.hostname or "").lower(), port, parts.path.rstrip("/"), parts.query)
-
-
-def same_form_url(a: str, b: str) -> bool:
-    """Whether two URLs are the same form: same origin, path and query, as the extension's
-    sendForms (extension/background.js) matches a tab; host case and default port do not matter."""
-    try:
-        return _form_key(a) == _form_key(b)
-    except ValueError:
-        return a == b
 
 
 def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | None:
