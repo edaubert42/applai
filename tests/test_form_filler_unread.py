@@ -28,7 +28,6 @@ from test_form_filler import (  # type: ignore[import-not-found]
     opens_its_tab,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_filler_again import (  # type: ignore[import-not-found]
     OLD_PNG,
     REFUSED,
@@ -40,6 +39,8 @@ from test_form_filler_again import (  # type: ignore[import-not-found]
 from applai.agents import AgentResult, Usage
 from applai.form.chrome import STATE
 from applai.trace import trace
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=95000, cost_usd=0.61)
 REVIEWED = AgentResult(output={"problems": []}, usage=USAGE)  # the model finds no problem

@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
 from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, QUESTION, REMOTE
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]
 from test_form_filler import filled_in_chrome  # type: ignore[import-not-found]
 from test_notion import NOTION_YAML, TOKEN, FakeNotion

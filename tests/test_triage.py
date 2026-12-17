@@ -1,7 +1,6 @@
 import json
 import re
 import shutil
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,6 @@ from applai.agents import (
     Usage,
 )
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Offer, StateChange, Triage
 from applai.offers.contract import offer_contract_type
 from applai.offers.review import View, cards
@@ -83,13 +81,6 @@ def _result(output: dict[str, Any]) -> AgentResult:
 def _without(card: dict[str, Any], tag: str) -> dict[str, Any]:
     tags = {name: value for name, value in card["tags"].items() if name != tag}
     return card | {"tags": tags}
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 @pytest.fixture

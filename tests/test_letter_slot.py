@@ -2,7 +2,6 @@
 slot left empty after the fill, so the form gate refuses it (#823)."""
 
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,6 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.review_form import REVIEW_MODEL, review_form
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
@@ -53,13 +51,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV of Jeanne Dupont")
     (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:

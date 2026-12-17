@@ -27,7 +27,6 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
 )
 from test_filling import EXTENSION
 from test_filling import data_dir as data_dir  # fixture
-from test_filling import engine as engine  # fixture
 from test_form_filler import ADDRESS, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome  # type: ignore[import-not-found]
 

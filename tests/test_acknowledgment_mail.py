@@ -11,7 +11,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_mail import FakeMicrosoft  # type: ignore[import-not-found]
-from test_mail import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
 from test_refusal_mail import (  # type: ignore[import-not-found]
     ACKNOWLEDGMENT,
@@ -24,7 +23,6 @@ from test_refusal_mail import (  # type: ignore[import-not-found]
     _row,  # pyright: ignore[reportPrivateUsage]
     _sent,  # pyright: ignore[reportPrivateUsage]
 )
-from test_refusal_mail import client as client  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, FakeBackend, Usage
 

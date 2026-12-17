@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot as tc  # type: ignore[import-not-found]
 import test_form_filler as ff  # type: ignore[import-not-found]
@@ -19,7 +20,6 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
 from test_form_filler import engine as engine  # type: ignore[import-not-found]
-from test_form_filler import profile as profile  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
 from applai.form import form_filler
@@ -27,6 +27,8 @@ from applai.form.browser import FORM_FILLER
 from applai.form.chrome import STATE, hook_settings
 from applai.models import Application
 from applai.texts import form_reader
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 TAB, TAB2, TAB3 = 812, 900, 901
 NOON = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)

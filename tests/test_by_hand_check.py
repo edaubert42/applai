@@ -3,7 +3,6 @@ check does, before the candidate downloads them. The real app, database and CLI;
 
 import io
 import json
-import shutil
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +16,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
+from test_cv import data_dir as data_dir  # fixture
 from test_generate import ASK_LETTER, LETTER, NOON, _judge, _letter  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
@@ -44,15 +44,6 @@ def review_ok(*problems: dict[str, str]) -> AgentResult:
 def drafted(*review: AgentResult | Exception) -> list[AgentResult | Exception]:
     """The runs of a letter generated, then of the reviews given."""
     return [_letter(*LETTER), _judge(True, True, True), *review]
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The demo candidate's data, with its CV sources: applai sent reads it too."""
-    directory = tmp_path / "data"
-    shutil.copytree(DEMO_DIR, directory)
-    monkeypatch.setenv("APPLAI_DATA_DIR", str(directory))
-    return directory
 
 
 @pytest.fixture

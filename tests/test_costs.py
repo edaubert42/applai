@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_cv_tailoring import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import AgentRun, Application, Offer

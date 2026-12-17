@@ -1,17 +1,13 @@
 """An offer from a company the candidate already applied to shows that earlier application."""
 
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Application, Offer, StateChange, Triage
 
 CARD: dict[str, Any] = {
@@ -27,20 +23,6 @@ properties: {url: Lien, title: Poste, company: Entreprise, status: Statut}
 sent_status: Postulé
 keep_statuses: [Entretien]
 """
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _earlier(

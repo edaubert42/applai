@@ -4,20 +4,17 @@ street address when the page gave one."""
 import io
 import re
 import threading
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from letters import padded
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_filling import (  # type: ignore[import-not-found]
-    EXTENSION_ID,
     IDENTITY,
     NOON,
     _application,  # pyright: ignore[reportPrivateUsage]
@@ -27,7 +24,6 @@ from test_letter import ENGLISH, _in_order  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.filling import plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import load_profile
@@ -46,17 +42,8 @@ JUDGED = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] *
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 def _drafted(formal: bool | None) -> AgentResult:
