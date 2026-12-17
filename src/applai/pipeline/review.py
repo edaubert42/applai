@@ -2,13 +2,16 @@
 application to reviewed (ADR 0012), and Drafting, for a letter left to a later page."""
 
 from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.apply import fast_apply
 from applai.form import review_form as review
+from applai.models import Application
 from applai.pipeline.drafting import draft_in_background
 from applai.profile import Profile, ProfileError, load_profile
 from applai.watch.scan import Clock
@@ -24,11 +27,13 @@ def review_form(
 ) -> list[review.ReviewProblem]:
     """applai.form.review_form.review_form handed fast apply's form gate, and Drafting for a
     letter left to a later page."""
+
+    def gate(session: Session, application: Application, now: datetime) -> None:
+        fast_apply.pass_form_gate(session, application, profile, now)
+
     return review.review_form(
-        runner, database, data_dir, application_id, profile, clock, draft_in_background,
-        lambda session, application, now: fast_apply.pass_form_gate(
-            session, application, profile, now),
-    )  # fmt: skip
+        runner, database, data_dir, application_id, profile, clock, draft_in_background, gate
+    )
 
 
 def review_in_background(
