@@ -36,15 +36,17 @@ CREATE TRIGGER refuse_authorized BEFORE UPDATE OF send_authorized_at ON applicat
 WHEN NEW.send_authorized_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused'); END
 """
 GATE_PASSED = [
-    ("filled", "reviewed", "review"), ("reviewed", "form_checked", "fast_apply"),
+    ("filled", "reviewed", "review"),
+    ("reviewed", "form_checked", "fast_apply"),
     ("form_checked", "validated", "fast_apply"),
-]  # fmt: skip
+]
 
 
 def _filled(engine: Engine) -> int:
     """A clean fast-apply application, filled: the form gate would pass it."""
-    return _fast_applying(engine, "filled", form_fields=FIELDS, filled_fields=FILLED,
-                          fill_plan=PLAN)  # fmt: skip
+    return _fast_applying(
+        engine, "filled", form_fields=FIELDS, filled_fields=FILLED, fill_plan=PLAN
+    )
 
 
 def test_review_with_nothing_handed_in_moves_to_reviewed_and_authorizes_nothing(
@@ -53,8 +55,9 @@ def test_review_with_nothing_handed_in_moves_to_reviewed_and_authorizes_nothing(
     application_id = _filled(engine)
     runner = AgentRunner(FakeBackend([CLEAN]))
 
-    review_form.review_form(runner, engine, data_dir, application_id, load_profile(data_dir),
-                            lambda: NOON)  # fmt: skip
+    review_form.review_form(
+        runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON
+    )
 
     application = _get(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)
@@ -71,8 +74,9 @@ def test_a_form_gate_that_raises_keeps_its_error_authorizes_nothing_and_a_retry_
     runner = AgentRunner(FakeBackend([CLEAN]))
 
     with pytest.raises(IntegrityError, match="refused"):
-        review_through_the_pipeline(runner, engine, data_dir, application_id,
-                                    load_profile(data_dir), lambda: NOON)  # fmt: skip
+        review_through_the_pipeline(
+            runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON
+        )
 
     application = _get(engine, application_id)
     assert (application.state, application.review_error) == ("filled", "IntegrityError")

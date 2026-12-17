@@ -167,8 +167,9 @@ def retry_review(
     if cast(CursorResult[Any], taken).rowcount != 1:
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     s = request.app.state
-    later.add_task(review_in_background, s.engine, s.data_dir, watch.runner, application_id,
-                   s.clock)  # fmt: skip
+    later.add_task(
+        review_in_background, s.engine, s.data_dir, watch.runner, application_id, s.clock
+    )
 
 
 @router.get("/applications/{application_id}/screenshot")

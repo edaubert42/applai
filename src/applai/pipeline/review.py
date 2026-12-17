@@ -25,10 +25,17 @@ def review_form(
     """applai.form.review_form.review_form handed fast apply's form gate, and Drafting for a
     letter left to a later page."""
     return review.review_form(
-        runner, database, data_dir, application_id, profile, clock, draft_in_background,
+        runner,
+        database,
+        data_dir,
+        application_id,
+        profile,
+        clock,
+        draft_in_background,
         lambda session, application, now: fast_apply.pass_form_gate(
-            session, application, profile, now),
-    )  # fmt: skip
+            session, application, profile, now
+        ),
+    )
 
 
 def review_in_background(
