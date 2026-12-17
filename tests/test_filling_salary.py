@@ -1,5 +1,6 @@
 """Filling: a salary field that only takes a number gets a figure, inside the offer's range."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from test_review_form import (  # type: ignore[import-not-found]
     _application as _filled,  # pyright: ignore[reportPrivateUsage]
 )
 
-from applai.agents import AgentRunner, FakeBackend
+from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.form.filling import plan_fill
 from applai.form.review_form import review_form
 from applai.models import DraftAnswer
@@ -136,3 +137,38 @@ def test_a_text_field_asking_the_salary_keeps_the_base_answer_s_sentence(
     plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
 
     assert _planned(engine, application_id) == {0: ("fill", SENTENCE), 1: ("fill", "50000")}
+
+
+def test_any_other_number_field_is_filled_as_a_short_text_field(data_dir: Path, engine: Engine):
+    _profile(data_dir)
+    profile = load_profile(data_dir)
+    profile = profile.model_copy(
+        update={"identity": profile.identity.model_copy(update={"postal_code": "69003"})}
+    )
+    years = _field("Years of experience", "number")
+    fields = [_field("Code postal", "number"), years, SALARY]
+    application_id = _application(engine, fields, state="form_captured")
+    drafted = AgentResult(
+        output={"answers": {"1": [{"text": "6", "facts": ["F1"]}]}},
+        usage=Usage(model="claude-opus-5-5"),
+    )
+    judged = AgentResult(
+        output={"verdicts": [{"supported": True, "reason": None}]},
+        usage=Usage(model="claude-haiku-5-5"),
+    )
+    backend = FakeBackend([drafted, judged])
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+    with Session(engine) as session, session.begin():
+        [answer] = session.scalars(select(DraftAnswer))  # the years only
+        decide(session, 1, application_id, answer.id, AnswerRequest(decision=AnswerDecision.ACCEPT))
+        check_answers(session, 1, application_id)
+
+    plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
+
+    [sent] = [json.loads(spec.input) for spec in backend.specs if spec.name == "drafting"]
+    assert sent["questions"] == [{"field": 1, "label": years["label"], "type": "text"}]
+    assert _planned(engine, application_id) == {
+        0: ("fill", "69003"),
+        1: ("fill", "6"),
+        2: ("fill", "55000"),
+    }

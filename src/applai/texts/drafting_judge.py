@@ -18,6 +18,7 @@ from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import DraftAnswer
 from applai.profile import Profile
 from applai.text import names_company
+from applai.texts.drafting_base import SHORT
 
 JUDGE = "drafting_judge"
 JUDGE_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
@@ -75,7 +76,7 @@ def _answer_issues(answer: DraftAnswer, fields: list[dict[str, Any]], company: s
     if not answer.sentences:  # missing: nothing drafted
         return []
     text, field = rendered(answer.sentences), fields[answer.field_index]
-    if answer.kind == QUESTION and field["type"] == "text":
+    if answer.kind == QUESTION and field["type"] in SHORT:
         sentence = len(text.split()) > SHORT_WORDS or text.rstrip().endswith((".", "!", "?"))
         return [SHORT_VALUE] if sentence else []
     if (answer.kind == COVER_LETTER or is_message(field)) and not names_company(text, company):

@@ -1,7 +1,8 @@
 """Filling: the figure a salary field that only takes a number gets (a field of type number).
 
-A number field the salary base question asks (applai.texts.drafting_base.BASE_QUESTIONS), outside
-an add-another section, gets a yearly figure in digits alone. When the offer's salary or its
+A number field the salary base question asks (applai.texts.drafting_base.asks_figure), outside
+an add-another section, gets a yearly figure in digits alone; any other number field is a short
+field, as a text one. When the offer's salary or its
 description gives a yearly range in euros, the figure is the profile's targets.salary.minimum
 when it is inside, else the range's top; with no range, it is targets.salary.announced. Without
 that key the field gets no action: it stays empty, and Review blocks it when it is required
@@ -13,9 +14,8 @@ from typing import Any
 
 from applai.models import Offer
 from applai.profile import Salary
-from applai.texts.drafting_base import asks
+from applai.texts.drafting_base import asks_figure
 
-SALARY = "salary_expectation"  # the base question's name
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
 _THOUSAND = r"\d{1,3}(?:[\s.,]\d{3})+"  # 40 000, with a no-break space too, 40.000 or 40,000
@@ -28,11 +28,7 @@ _RANGE = re.compile(rf"(?<![\d.,]){_ONE}\s*{_TO}\s*{_ONE}", re.IGNORECASE)
 
 def salary_fills(fields: list[dict[str, Any]], salary: Salary, offer: Offer) -> dict[int, str]:
     """The figure each number field asking the salary gets, by its index; none without one."""
-    asked = [
-        i
-        for i, field in enumerate(fields)
-        if field["type"] == "number" and not field.get("section") and asks(SALARY, field["label"])
-    ]
+    asked = [i for i, field in enumerate(fields) if asks_figure(field)]
     found = _yearly_range(f"{offer.salary or ''}\n{offer.description or ''}") if asked else None
     if found is None:
         figure = salary.announced

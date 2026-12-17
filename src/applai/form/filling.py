@@ -251,12 +251,12 @@ def by_code(
             answer_kind, text = answers[index]
             if kind == "file" and answer_kind == COVER_LETTER:
                 plan(index, "attach", COVER_LETTER)
-            elif kind in ("text", "textarea"):
+            elif kind in ("text", "number", "textarea"):
                 plan(index, "fill", text)
         elif kind in ("text", "textarea") and SOURCE_QUESTION.search(fold(field["label"])):
             if source:
                 plan(index, "fill", source)
-        elif kind in ("text", "email", "phone") and (
+        elif kind in ("text", "number", "email", "phone") and (
             value := _identity(field, profile.identity, asks_first)
             or (_link(fold(field["label"]), profile) if kind == "text" else None)
         ):
