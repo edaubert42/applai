@@ -97,7 +97,6 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai.agents import AgentRunner, AlreadyRunning
-from applai.applications import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
 from applai.apply import fast_apply
 from applai.form import filling, validation
 from applai.form.chrome import allowed_hosts
@@ -807,6 +806,32 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
 # The states of a form filled once, which the candidate may ask to fill again.
 FILL_AGAIN_STATES = (ApplicationState.FILLED, ApplicationState.REVIEWED,
                      ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED)  # fmt: skip
+# The states of a filled form waiting for final validation: it caps the filling agents.
+TO_VALIDATE = (ApplicationState.FILLED, ApplicationState.REVIEWED, ApplicationState.FORM_CHECKED)
+FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_filler)
+
+
+def fill_agent_waiting(application: Application) -> bool:
+    """Whether the form_filler agent is to fill the application, whoever read its form (ADR
+    0013): planned, and no failure since; answers_checked, or filled once and asked to fill
+    again (FILL_AGAIN_STATES)."""
+    return (
+        (
+            application.state == ApplicationState.ANSWERS_CHECKED
+            or (application.state in FILL_AGAIN_STATES and application.fill_again_at is not None)
+        )
+        and application.fill_plan is not None
+        and application.fill_error is None
+        and not (application.copilot_at is not None and application.copilot_tab_id is None)
+    )
+
+
+class FillWait(BaseModel):
+    """The cap a waiting fill stands behind: its setting, how many fill its room, its maximum."""
+
+    cap: Literal["filling_agents_max", "final_validation_max"]
+    count: int
+    max: int
 
 
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
@@ -1060,7 +1085,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
 _LIFTED = (ApplicationState.VALIDATED, *ENDED_STATES)
-LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, filling.TAB_LEFT
+LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, form_reader.TAB_LEFT
 
 
 class LockedTab(BaseModel):

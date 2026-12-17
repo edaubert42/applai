@@ -37,7 +37,6 @@ No action sends anything (ADR 0003): the extension fills, attaches, and reports
 
 import json
 import re
-import unicodedata
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -54,6 +53,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.workday import WorkdayRows, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
+from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
 from applai.text import fold, has_words
@@ -63,7 +63,7 @@ from applai.texts.cv import (
     PHOTO_FILE,
     CvError,
     Lang,
-    offer_contract_type,
+    cv_name,
     offer_language,
     render_cv,
     source_dump,
@@ -126,7 +126,6 @@ _HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 # A link field and the base answer that holds its link, the same in both languages (fr is read).
 _LINKS = (("linkedin", re.compile(r"\blinkedin\b")), ("github", re.compile(r"\bgithub\b")))
-_NAME_SEPARATORS = f"[ '{chr(0x2019)}]"  # a space, an apostrophe, a typographic one
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 _YEAR = re.compile(r"\b[0-9]{4}\b")
@@ -659,7 +658,6 @@ def _render_letter(
 
 
 LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.form.browser)
-TAB_LEFT = "fill_tab_left"  # copilot: the candidate's tab left its hosts while an agent worked
 
 
 def plan_fill(
@@ -814,17 +812,6 @@ def combined_pdf(cv: Path, letter: Path, target: Path) -> None:
         writer.append(PdfReader(source))
     with target.open("wb") as written:
         writer.write(written)
-
-
-def cv_name(identity: Identity, prefix: str = "CV") -> str:
-    """CV_<first>_<last>.pdf, or another prefix's: accents removed, spaces and apostrophes
-    turned into hyphens."""
-    parts: list[str] = []
-    for name in (identity.first_name, identity.last_name):
-        hyphenated = re.sub(_NAME_SEPARATORS, "-", name)
-        ascii_name = unicodedata.normalize("NFKD", hyphenated).encode("ascii", "ignore").decode()
-        parts.append(re.sub(r"[^A-Za-z0-9-]", "", ascii_name))
-    return f"{prefix}_{parts[0]}_{parts[1]}.pdf"
 
 
 def letter_language(offer: Offer, application: Application) -> Lang:

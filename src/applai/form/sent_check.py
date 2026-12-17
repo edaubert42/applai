@@ -19,14 +19,15 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.form import review_form as review
 from applai.form import sent as kept
-from applai.form.filling import LETTER_PREFIX, Slot, cv_name, letter_language
+from applai.form.filling import LETTER_PREFIX, Slot, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.models import Offer
+from applai.offers.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.profile import Identity, Profile
-from applai.text import fold
-from applai.texts.cv import HEADLINE_SUFFIXES, Lang, offer_contract_type
-from applai.texts.cv_tailoring import CONTRACT_WORD, GENDER_MARKER
+from applai.text import GENDER_MARKER, fold
+from applai.texts.cv import HEADLINE_SUFFIXES, Lang, cv_name
+from applai.texts.cv_tailoring import CONTRACT_WORD
 
 
 def check(

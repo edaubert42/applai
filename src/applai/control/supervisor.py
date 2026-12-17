@@ -38,11 +38,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+from pydantic import BaseModel
 from sqlalchemy import ColumnElement, CursorResult, Engine, select, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
-from applai.applications import Blocked
 from applai.form.filling import plan_in_background
 from applai.form.review_form import review_in_background
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
@@ -54,6 +54,17 @@ from applai.texts.drafting import AnswerStatus, draft_in_background
 from applai.watch.scan import Clock
 
 log = logging.getLogger(__name__)
+
+
+class Blocked(BaseModel):
+    """A failed stage the supervisor marked blocked (applai.control.supervisor): the error, and the
+    candidate's step, a code the page words (retry, paste_form_url, sign_in, check_extension,
+    send_by_hand, check_offer, correct_answers)."""
+
+    stage: str
+    error: str
+    step: str
+
 
 EVERY_S = 300.0
 MIN_AGE = timedelta(minutes=2)

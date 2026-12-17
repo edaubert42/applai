@@ -54,9 +54,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
-from applai.applications import FORM_FILLER, fill_agent_waiting
 from applai.database import hold_write_lock
-from applai.form.browser import MAX_TEXT, form_filled
+from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
 from applai.form.choice_answers import CANDIDATE, base_answers
 from applai.form.chrome import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.form.filling import (

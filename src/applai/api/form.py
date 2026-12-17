@@ -15,11 +15,12 @@ from sqlalchemy.orm import Session
 from applai.api.deps import _for_agents, _Session
 from applai.apply import by_hand, by_hand_check, copilot, fast_apply
 from applai.form import browser, choice_answers, review_form, street_answers, validation
-from applai.form.filling import CV, LETTER_PREFIX, Slot, cv_name, file_path, letter_language
+from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.profile import ProfileError, load_profile
+from applai.texts.cv import cv_name
 from applai.texts.drafting import COVER_LETTER
 from applai.watch import notion
 from applai.watch.scan import Watch

@@ -139,30 +139,19 @@ layers = [
 ]
 unmatched_ignore_imports_alerting = "error"
 ignored_imports = [
-    # stage to stage, against the pipeline's order (#984 and #980 remove them)
+    # stage to stage, against the pipeline's order (#984 removes them)
     "applai.watch.glassdoor -> applai.offers.screening",
     "applai.watch.details -> applai.offers.screening",
     "applai.watch.scan -> applai.offers.screening",
     "applai.watch.scan -> applai.offers.closed",
     "applai.watch.scan -> applai.offers.triage",
-    "applai.watch.notion -> applai.texts.cv_tailoring",
     "applai.watch.notion -> applai.form.review_form",
-    "applai.offers.review -> applai.texts.cv",
-    "applai.texts.cv_generate -> applai.form.filling",
     "applai.texts.form_reader -> applai.form.chrome",
-    "applai.texts.form_reader -> applai.form.filling",
     "applai.texts.drafting -> applai.apply.copilot",
     "applai.texts.drafting -> applai.apply.fast_apply",
     "applai.texts.drafting -> applai.form.filling",
     "applai.form.browser -> applai.apply.fast_apply",
     "applai.form.review_form -> applai.apply.fast_apply",
-    # a stage to the Applications dashboard, which sits above all of them
-    "applai.watch.glassdoor -> applai.applications",
-    "applai.watch.notion -> applai.applications",
-    "applai.offers.review -> applai.applications",
-    "applai.form.browser -> applai.applications",
-    "applai.form.form_filler -> applai.applications",
-    "applai.control.supervisor -> applai.applications",
 ]
 
 [tool.pyright]
