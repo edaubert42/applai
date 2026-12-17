@@ -1,0 +1,135 @@
+/** The applications' board and their trace, as src/applai/api/applications.py serves them. */
+
+import { requestEmpty, request } from "./client";
+import type { Card, DropReason } from "./offers";
+
+/** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
+ * the form read in Chrome, whose path is retry-capture, and "resume", the same read after a stop at a
+ * sign-in page or a captcha, whose path is resume-capture. */
+export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
+
+/** What blocks a row, as the server names it (applai.applications.Cause). */
+export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "tab_left" | "step_failed";
+
+export const GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"] as const;
+export type Group = (typeof GROUPS)[number];
+
+/** One application of the dashboard, or an old-workflow offer, which has no application. */
+export interface Row {
+  id: number | null;
+  offer_id: number;
+  url: string;
+  title: string;
+  company: string;
+  /** The application's state, or the Notion status as written for an old-workflow offer. */
+  state: string | null;
+  origin: "applai" | "manual" | "old_workflow";
+  changed_at: string;
+  /** Where the offer's form lives, or why it was not found: the candidate pastes it. */
+  form_url: string | null;
+  form_url_error: string | null;
+  /** Why the agent reading the form in Chrome failed: a code the candidate can retry. */
+  form_agent_error: string | null;
+  /** What that agent saw on the page, in its own French sentence: shown instead of the error. */
+  form_agent_reason: string | null;
+  fill_error: string | null;
+  draft_error: string | null;
+  review_error: string | null;
+  /** Why the last send failed, until the send is authorized again. */
+  send_error: string | null;
+  /** The site closed the offer after it was accepted. */
+  offer_closed: boolean;
+  /** The agent running on it now (its name), or null. */
+  running: string | null;
+  /** Where the agent filling its form in Chrome stands; null: not read in Chrome, or past it. */
+  agent_state: "waiting" | "running" | "to_validate" | null;
+  /** The cap its waiting fill stands behind, with how many hold its room; null: room, or not waiting. */
+  waiting_on: { cap: "filling_agents_max" | "final_validation_max"; count: number; max: number } | null;
+  /** The one thing that blocks it, in the table's order; count: the questions or sentences, else null. */
+  cause: { code: Cause; count: number | null } | null;
+  /** Why the candidate dropped it; empty for any other application. */
+  reasons: DropReason[];
+  /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */
+  tab_open: boolean | null;
+  /** The offer's contract type, as on its review card. */
+  contract_type: Card["contract_type"];
+  /** The company's logo file, as on its review card. */
+  logo: string | null;
+  /** The company's Glassdoor rating and page, none when none was read, as on its review card. */
+  glassdoor: { rating: number; url: string } | null;
+  /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */
+  fast_apply_at: string | null;
+  fast_apply_stopped: string | null;
+  /** When copilot started on the open tab in Chrome (ADR 0014). */
+  copilot_at: string | null;
+  /** When the candidate added it by hand: they apply themselves, no agent runs on it. */
+  by_hand_at: string | null;
+  /** Of a by-hand application only: the offer's language and the CV's title (null when it is no headline). */
+  language: "fr" | "en" | null;
+  cv_title: string | null;
+  /** Sent outside applAI (« J’ai postulé » or « Déjà postulé »). */
+  sent_outside: boolean;
+  /** A send authorized: validated with it, the send is queued. */
+  send_authorized: boolean;
+  /** A refusal read in a mail: its sentence and when it came; on a sent row, a probable one to confirm. */
+  refusal_quote: string | null;
+  refusal_received_at: string | null;
+  /** When the company acknowledged receipt, read in a mail: a fact, never a stage. */
+  acknowledged_at: string | null;
+}
+
+export type Applications = Record<Group, Row[]>;
+
+/** GET /api/applications/{id}/trace, as src/applai/trace.py serves it. */
+export interface RunStep {
+  kind: "run";
+  at: string;
+  agent: string;
+  model: string;
+  effort: string | null;
+  duration_ms: number;
+  cost_usd: number | null; // a failed run has none
+  outcome: string; // "ok", or the kind of the error
+}
+
+export interface GateStep {
+  kind: "gate";
+  at: string;
+  to_state: string;
+  decision: string | null;
+  corrections: number;
+  reasons: string[];
+  rejections: Rejection[]; // the answers gate's
+}
+
+/** An answer the candidate rejected, or a letter asked shorter (reason "short"). */
+export interface Rejection {
+  answer_id: number | null; // none, as text, for a label older than this field
+  reason: string | null;
+  text: string | null; // the text turned down
+}
+
+export interface ApplicationTrace {
+  steps: (RunStep | GateStep)[]; // in time order
+  total_cost_usd: number;
+  total_duration_ms: number; // the agents' time
+}
+
+export const applicationsApi = {
+  applications: () => request<Applications>("GET", "/api/applications"),
+  trace: (id: number) => request<ApplicationTrace>("GET", `/api/applications/${id}/trace`),
+  /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
+  refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),
+  undoRefusal: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/refusal`),
+  /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
+  retryStage: (id: number, stage: RetryStage) =>
+    stage === "capture"
+      ? requestEmpty("POST", `/api/applications/${id}/retry-capture`)
+      : stage === "resume"
+        ? requestEmpty("POST", `/api/applications/${id}/resume-capture`)
+        : stage === "draft"
+          ? requestEmpty("POST", `/api/applications/${id}/draft`)
+          : stage === "fill"
+            ? requestEmpty("POST", `/api/applications/${id}/fill`)
+            : requestEmpty("POST", `/api/applications/${id}/review`),
+};
