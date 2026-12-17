@@ -56,6 +56,13 @@ def _boxes(backend: Chrome, run: int) -> list[dict[str, Any]]:
     return [a for a in json.loads(backend.specs[run].input)["actions"] if a["field"] == 2]
 
 
+def _planned(engine: Engine, application_id: int) -> list[dict[str, Any]]:
+    """The actions on the box of the plan stored, which a failed plan would not have."""
+    plan = _get(engine, application_id).fill_plan
+    assert plan is not None
+    return [a for a in plan if a["field"] == 2]
+
+
 def test_a_required_privacy_box_is_planned_ticked_and_final_validation_shows_it_ticked(
     tmp_path: Path, engine: Engine
 ):
@@ -92,7 +99,7 @@ def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
         planned = _plan(client, application_id)
 
     assert planned == 202
-    assert [a for a in _get(engine, application_id).fill_plan if a["field"] == 2] == [
+    assert _planned(engine, application_id) == [
         {"field": 2, "label": label, "kind": "choose", "value": [label]}
     ]
 
@@ -114,7 +121,7 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
         planned = _plan(client, application_id)
 
     assert planned == 202
-    assert [a for a in _get(engine, application_id).fill_plan if a["field"] == 2] == []
+    assert _planned(engine, application_id) == []
 
 
 def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(

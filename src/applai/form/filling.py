@@ -6,24 +6,21 @@ each checked answer (accepted, or as the candidate edited it) to its field, the 
 cover letter to file fields, both to a lone field taking several files, or asking for both, the
 CV first (the form_filler gives a field taking one file a PDF of both); a letter
 asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
-letter that does not fit on one page fails Filling.
-The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
-action: the form_filler agent picks them in the page (applai.form.form_filler). A select of
-the phone's country code beside a phone field is the exception: code picks the option holding
-the profile's code (+33) and enters the phone without it. A required checkbox with no options
-consenting to the privacy policy or the use of personal data is ticked by code, and shown in
-final validation; an optional one, or another lone box, is not. On a Workday form, with workday.yaml
+letter that does not fit on one page fails Filling. The form's own choice fields with options
+(select, radio, checkbox: choice_fields) get no action: the form_filler agent picks them in the
+page (applai.form.form_filler). A select of the phone's country code beside a phone field is the
+exception: code picks the option holding the profile's code (+33) and enters the phone without
+it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with workday.yaml
 in the data directory (applai.form.workday), code picks its rows, matched by each field's
 Workday label: one block of a section of schools or of languages per row, the skills and the
 first step's choices outside sections; the form_filler picks each as written. Every text
 field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but
 in an add-another section: with cv_sources the filling agent plans those from the CV source, one
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
-(_checked_value). Blocks beyond
-those captured are inserted in fill_fields, which the plan and the fill index. A link field
-(LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of the same
-name; with none, or for a website or a portfolio, it stays empty, for the candidate. With
-cv_sources in the profile, the CV is rendered for the offer
+(_checked_value). Blocks beyond those captured are inserted in fill_fields, which the plan and
+the fill index. A link field (LinkedIn, GitHub) Drafting leaves to identity is filled from the
+base answers of the same name; with none, or for a website or a portfolio, it stays empty, for
+the candidate. With cv_sources in the profile, the CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
@@ -53,6 +50,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.form.consent import consent_boxes
 from applai.form.workday import WorkdayRows, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.offers.contract import offer_contract_type
@@ -143,9 +141,6 @@ _FLUENT = re.compile(r"\b(fluent|couramment)\b")
 _OVERALL = re.compile(r"\b(overall|global|globale)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
 _DEVICE = re.compile(r"\b(device type|type d appareil)\b")
-# A required box with no options consenting to the recruitment's privacy policy: code ticks it,
-# and final validation shows it (#1015). Any other lone box is the candidate's.
-_CONSENT = re.compile(r"\b(privacy|confidentialite|donnees personnelles|personal data|rgpd|gdpr)\b")
 
 SYSTEM_PROMPT = """\
 You plan the add-another sections of one job application form, for one candidate, from the
@@ -228,7 +223,7 @@ def by_code(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
-    dials = _dial_options(fields, profile.identity.phone)
+    picked = _dial_options(fields, profile.identity.phone) | consent_boxes(fields)  # boxes: ticked
     dial_pages = {fields[i].get("page") for i in _dial_selects(fields)}
     split = _DIAL_PHONE.match(profile.identity.phone)
     actions: list[FillAction] = []
@@ -248,16 +243,14 @@ def by_code(
             plan(index, "attach", CV)  # first: a field holding the letter too has it next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
-        if index in dials:
-            plan(index, "choose", [dials[index]])
+        if index in picked:  # the country code's option, or a consent box's label
+            plan(index, "choose", [picked[index]])
         elif index in answers:
             answer_kind, text = answers[index]
             if kind == "file" and answer_kind == COVER_LETTER:
                 plan(index, "attach", COVER_LETTER)
             elif kind in ("text", "textarea"):
                 plan(index, "fill", text)
-        elif _consent(field):
-            plan(index, "choose", [field["label"]])  # as a Workday block's box (_block_plan)
         elif kind in ("text", "textarea") and SOURCE_QUESTION.search(fold(field["label"])):
             if source:
                 plan(index, "fill", source)
@@ -269,12 +262,6 @@ def by_code(
                 value = split.group(2)  # the form has a field of its own for the country code
             plan(index, "fill", value)
     return actions
-
-
-def _consent(field: dict[str, Any]) -> bool:
-    """A required lone box about privacy or personal data; never an optional one."""
-    lone = field["type"] == "checkbox" and not field["options"]
-    return lone and bool(field.get("required")) and bool(_CONSENT.search(fold(field["label"])))
 
 
 def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
