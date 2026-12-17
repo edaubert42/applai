@@ -97,10 +97,18 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai.agents import AgentRunner, AlreadyRunning
-from applai.apply import fast_apply
 from applai.form import filling, validation
 from applai.form.chrome import allowed_hosts
-from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
+from applai.models import (
+    FILL_AGAIN,
+    LOCAL_USER_ID,
+    Application,
+    Offer,
+    OfferOrigin,
+    OfferState,
+    Scan,
+    stop,
+)
 from applai.offers import closed, reread
 from applai.offers.screening import screen_offer, screen_read_title
 from applai.offers.triage import retriage_offer, triage_offer
@@ -878,7 +886,7 @@ def _fill_in_chrome(state: State) -> None:
                 started = True  # the run holds the lock now, and releases it
                 form_filler.fill_in_chrome(state.engine, state.data_dir, runner, application_id,
                                            state.address, lock, state.clock,
-                                           state.draft)  # fmt: skip
+                                           state.review)  # fmt: skip
         finally:
             if not started:
                 lock.release()  # whatever raised: no lock leaks, the next ask retries
@@ -979,7 +987,7 @@ def signed_in(application_id: int, request: Request) -> None:
         ):  # as the candidate's ask does (applai.api.form.fill_again)
             application.fill_again_at = utc(request.app.state.clock())
             application.fill_error = application.send_authorized_at = None
-            fast_apply.stop(application, fast_apply.FILL_AGAIN)
+            stop(application, FILL_AGAIN)
         session.commit()
 
 

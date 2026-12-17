@@ -38,7 +38,7 @@ from applai.form.chrome import STATE
 from applai.models import AgentRun, Application, Offer, StateChange, Supervision
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import Actor, move
-from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.profile import load_profile
 from applai.trace import trace
 
@@ -153,7 +153,7 @@ def filled_in_chrome(
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
                                runner.lock(form_filler.AGENT, application_id=application_id),
-                               lambda: datetime.now(UTC), draft_in_background)  # fmt: skip
+                               lambda: datetime.now(UTC), review_in_background)  # fmt: skip
     return backend
 
 

@@ -29,10 +29,10 @@ from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.apply.fast_apply import pass_form_gate
 from applai.database import open_database
-from applai.form.review_form import review_form
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move
 from applai.pipeline.drafting import draft_application
+from applai.pipeline.review import review_form
 from applai.profile import load_profile
 from applai.watch.scan import Watch
 

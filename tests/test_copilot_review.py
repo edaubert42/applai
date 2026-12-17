@@ -34,7 +34,7 @@ from test_form_reader import Chrome  # type: ignore[import-not-found]
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind
 from applai.form import form_filler
 from applai.models import Application, Offer
-from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 
 
 def _problems(*found: tuple[str, str, str]) -> AgentResult:
@@ -77,7 +77,7 @@ def _fill(
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
                                runner.lock(form_filler.AGENT, application_id=application_id),
-                               lambda: datetime.now(UTC), draft_in_background)  # fmt: skip
+                               lambda: datetime.now(UTC), review_in_background)  # fmt: skip
     return backend
 
 

@@ -44,7 +44,6 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
 from applai.form.filling import plan_in_background
-from applai.form.review_form import review_in_background
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
 from applai.models import (
     BLOCKED,
@@ -57,6 +56,7 @@ from applai.models import (
 )
 from applai.orchestrator import ENDED_STATES, ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.texts.capture import WAITING
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import AnswerStatus
@@ -363,7 +363,7 @@ def _retry(
             plan_in_background(engine, data_dir, runner, application_id, clock)
     elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
                 {"review_error": None}):  # fmt: skip
-        review_in_background(engine, data_dir, runner, application_id, clock, draft_in_background)
+        review_in_background(engine, data_dir, runner, application_id, clock)
 
 
 def _take_retry(

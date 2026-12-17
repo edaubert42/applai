@@ -69,7 +69,7 @@ from applai.form.filling import (
     picks,
     with_saved,
 )
-from applai.form.review_form import SCREENSHOT, review_in_background
+from applai.form.review_form import SCREENSHOT, Review
 from applai.form.street_answers import kept as kept_street
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
@@ -77,7 +77,7 @@ from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
 from applai.texts.cv import Lang
-from applai.texts.drafting import COVER_LETTER, STREET, Draft, drafted_fields
+from applai.texts.drafting import COVER_LETTER, STREET, drafted_fields
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
@@ -193,17 +193,17 @@ def fill_in_chrome(
     address: str,
     lock: RunLock,
     clock: Clock,
-    draft: Draft,
+    review: Review,
 ) -> None:
-    """Fill the application's form in Chrome and store it, then review it at the time clock
-    gives, handing Review draft (applai.form.review_form); address is applAI's, where the hook
-    tells the agent's tab. lock is the caller's lock
+    """Fill the application's form in Chrome and store it, then review it with review, which
+    the caller hands in, at the time clock gives (applai.pipeline); address is applAI's, where
+    the hook tells the agent's tab. lock is the caller's lock
     of the agent on the application, released at the end. A failure is in the trace and, as a
     code, on the application (fill_error)."""
     with lock:
         if not _fill(engine, data_dir, runner, application_id, address):
             return
-    review_in_background(engine, data_dir, runner, application_id, clock, draft)
+    review(engine, data_dir, runner, application_id, clock)
 
 
 def _fill(

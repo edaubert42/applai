@@ -31,6 +31,7 @@ from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting
 from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.settings import SettingsError, extension_id
 from applai.watch.scan import Clock, Scanner, Watch, local_now, run_scan
 
@@ -179,6 +180,7 @@ def create_app(
     app.state.extension_copy_error = None  # why applai serve could not copy the extension
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
     app.state.draft = draft_in_background  # what form.browser's stages hand on (ADR 0018)
+    app.state.review = review_in_background
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)
     if demo:

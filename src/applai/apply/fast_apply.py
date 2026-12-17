@@ -1,13 +1,14 @@
 """Fast apply (« Candidature express », ADR 0012): applAI passes the gates of one application
 whose send the candidate authorized in advance, while it is clean.
 
-The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
-applai.pipeline), Review calls pass_form_gate on reaching reviewed, in the transaction that
+The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too),
+and Review pass_form_gate for reaching reviewed (applai.pipeline), run in the transaction that
 moves the application there. A
 clean application passes with actor fast_apply and no label, counted in no correction rate
 (ADR 0004); the extension then sends it as any other (ADR 0003). At the first problem it waits
 at its gate, its fast_apply_stopped code saying why, and fast apply ends: every later gate is
-the candidate's. A fill again ends it too. Functions write in the caller's session only.
+the candidate's. A fill again ends it too (applai.models.stop, FILL_AGAIN). Functions write in
+the caller's session only.
 """
 
 from datetime import datetime
@@ -23,18 +24,11 @@ from applai.profile import Profile
 from applai.texts.correct import check_answers, judge_warnings
 from applai.texts.drafting import AnswerStatus
 
-FILL_AGAIN = "fill_again"
 _CHECKABLE = (AnswerStatus.PENDING, AnswerStatus.ACCEPTED, AnswerStatus.EDITED)
 
 
 def _running(application: Application) -> bool:
     return application.fast_apply_at is not None and application.fast_apply_stopped is None
-
-
-def stop(application: Application, code: str) -> None:
-    """End fast apply on an application it runs on, saying why with code."""
-    if _running(application):
-        application.fast_apply_stopped = code
 
 
 def _problem(
