@@ -217,7 +217,7 @@ applAI runs locally, for one candidate.
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
-│   ├── models.py, database.py, backup.py, migrations/    # the tables, their Alembic migrations, the backup
+│   ├── models/, database.py, backup.py, migrations/      # the tables, their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
 │   ├── applications.py       # the Applications dashboard
 │   ├── watch/                # finding offers: scan, mail, alerts, linkedin, wttj, google, glassdoor, notion, details
