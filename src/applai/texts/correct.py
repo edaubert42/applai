@@ -667,13 +667,19 @@ class PhotoRequest(BaseModel):
     photo: Literal["with", "without"]
 
 
-def _tailored_draft(session: Session, user_id: int, application_id: int) -> Application:
-    """The application, drafted and with a CV tailoring, for a decision on its CV."""
+def _cv_draft(session: Session, user_id: int, application_id: int) -> Application:
+    """The application, drafted, its CV decided at this gate, for a decision on its CV."""
     application = _application(session, user_id, application_id)
     if application.state != ApplicationState.DRAFTED:
         raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
     if gate_page(session, application) is not None:
         raise GateRefused(f"Application {application_id}'s CV was checked at an earlier gate.")
+    return application
+
+
+def _tailored_draft(session: Session, user_id: int, application_id: int) -> Application:
+    """The application, drafted and with a CV tailoring, for a decision on its CV."""
+    application = _cv_draft(session, user_id, application_id)
     if application.cv_photo is None:
         raise GateRefused(f"Application {application_id} has no CV tailoring.")
     return application
@@ -717,8 +723,10 @@ def edit_cv_headline(
     data_dir: Path, profile: Profile,
 ) -> Application:  # fmt: skip
     """Replace the CV's title line with the candidate's, a correction. The rules the agent's
-    headline obeys hold, one line on the CV among them: GateRefused says which one it breaks."""
-    application = _tailored_draft(session, user_id, application_id)
+    headline obeys hold, one line on the CV among them: GateRefused says which one it breaks.
+    An application without a CV tailoring gets one holding only this title line, no photo, as
+    the untailored CV: a right title never needs the agent."""
+    application = _cv_draft(session, user_id, application_id)
     text = request.text.strip()
     offer = session.get_one(Offer, application.offer_id)
     if problem := headline_problem(text, offer.company) or title_line_problem(
@@ -726,6 +734,8 @@ def edit_cv_headline(
     ):
         raise GateRefused(f"The headline {problem}.")
     before = application.cv_headline or ""
+    if application.cv_photo is None:
+        application.cv_photo, application.cv_warning = "without", None
     application.cv_headline = text
     session.add(_cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
     session.flush()
