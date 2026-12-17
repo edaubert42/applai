@@ -11,13 +11,13 @@ import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from helpers import stored_offers
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Offer, Scan
+from applai.models import Scan
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
 
@@ -74,19 +74,11 @@ def app(data_dir: Path) -> FastAPI:
     return create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
 
 
-def _offers(data_dir: Path) -> list[Offer]:
-    engine = open_database(data_dir)
-    with Session(engine) as session:
-        offers = list(session.scalars(select(Offer).order_by(Offer.id)))
-    engine.dispose()
-    return offers
-
-
 def test_a_posted_url_is_stored_as_a_new_offer_with_origin_manual(data_dir: Path, app: FastAPI):
     with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.post("/api/offers", json={"url": URL})
 
-    [offer] = _offers(data_dir)
+    [offer] = stored_offers(data_dir)
     assert response.status_code == 201
     assert response.json()["id"] == offer.id
     assert response.json()["added"] is True
@@ -100,7 +92,7 @@ def test_the_same_url_posted_twice_is_one_offer_and_the_second_answer_names_it(
         first = client.post("/api/offers", json={"url": URL})
         second = client.post("/api/offers", json={"url": f"  {URL} "})
 
-    [offer] = _offers(data_dir)
+    [offer] = stored_offers(data_dir)
     assert second.status_code == 200
     assert second.json()["id"] == first.json()["id"] == offer.id
     assert second.json()["added"] is False
@@ -118,7 +110,7 @@ def test_a_url_that_is_not_https_is_refused_and_nothing_is_stored(
         response = client.post("/api/offers", json={"url": url})
 
     assert response.status_code == 422
-    assert _offers(data_dir) == []
+    assert stored_offers(data_dir) == []
 
 
 def test_a_manual_offer_is_read_triaged_and_shown_in_to_review(data_dir: Path, app: FastAPI):
@@ -130,7 +122,7 @@ def test_a_manual_offer_is_read_triaged_and_shown_in_to_review(data_dir: Path, a
 
     assert [card["url"] for card in cards] == [URL]
     assert (cards[0]["title"], cards[0]["company"]) == ("Data engineer", "Givre Énergie")
-    assert _offers(data_dir)[0].state == "triaged"
+    assert stored_offers(data_dir)[0].state == "triaged"
 
 
 def test_a_manual_offer_on_an_extension_host_waits_for_the_extension(data_dir: Path, app: FastAPI):
@@ -150,7 +142,7 @@ def test_a_linkedin_offer_known_in_its_other_form_is_not_added_again(data_dir: P
         first = client.post("/api/offers", json={"url": WATCH_LINKEDIN})
         second = client.post("/api/offers", json={"url": PASTED_LINKEDIN})
 
-    [offer] = _offers(data_dir)
+    [offer] = stored_offers(data_dir)
     assert (first.status_code, second.status_code) == (201, 200)
     assert second.json() == {"id": offer.id, "url": WATCH_LINKEDIN, "state": "new", "added": False}
 
@@ -162,6 +154,6 @@ def test_two_forms_of_a_linkedin_offer_posted_at_once_leave_one_offer(data_dir: 
         calls = [pool.submit(client.post, "/api/offers", json={"url": url}) for url in forms]
         answers = [call.result(30) for call in calls]
 
-    [offer] = _offers(data_dir)
+    [offer] = stored_offers(data_dir)
     assert sorted(answer.status_code for answer in answers) == [200] * 5 + [201]
     assert {answer.json()["id"] for answer in answers} == {offer.id}

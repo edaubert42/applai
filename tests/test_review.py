@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -9,7 +8,6 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Application, Label, Offer, StateChange, Triage
 from applai.settings import DEFAULT_REVIEW_MIN_SCORE, SettingsError, review_min_score
 
@@ -27,20 +25,6 @@ CARD: dict[str, Any] = {
     "cons": [{"text": "Taille de l'équipe inconnue", "verdict": "?", "topic": "job"}],
 }
 LOGO = "pivoine-analytics.png"
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _offer(

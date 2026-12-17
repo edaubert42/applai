@@ -1,19 +1,15 @@
 """The form review marks the fields Drafting answered, so the sent-application panel can list
 the answers first (#760)."""
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Offer
 
 FIELDS: list[dict[str, Any]] = [
@@ -28,18 +24,8 @@ FILLED = [{"field": 0, "value": "Camille Martin"}, {"field": 1, "file": "CV_Cami
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    eng = open_database(tmp_path)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "none")
-    with TestClient(app, base_url="http://127.0.0.1") as test_client:
-        yield test_client
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
 
 
 def _application(engine: Engine, **more: Any) -> int:

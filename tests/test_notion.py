@@ -12,7 +12,6 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.validation import write_sent_in_background
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
@@ -224,13 +223,6 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("APPLAI_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _sync(engine: Engine, notion: FakeNotion) -> SyncReport:

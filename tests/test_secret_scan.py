@@ -5,37 +5,17 @@ CI installs it before pytest; without it, these tests fail rather than skip.
 
 import hashlib
 import io
-import subprocess
 import tarfile
 from pathlib import Path
 
 import pytest
 import secret_scan
 import yaml
+from helpers import git
 
 CI = Path(__file__).parents[1] / ".github/workflows/ci.yml"
 # Built at run time so that no line of this file holds the whole fake value.
 FAKE_PAT = "ghp_" + "R7kP2xQ9mW4tZ8vB1nC6dF3gH5jL0sY2uE8a"
-
-
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
-@pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A git repository with one commit on main and a branch `work` checked out."""
-    _git(tmp_path, "init", "-q", "-b", "main")
-    _git(tmp_path, "config", "user.email", "ada@example.org")
-    _git(tmp_path, "config", "user.name", "Ada Martin")
-    (tmp_path / "README.md").write_text("applAI\n")
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "-q", "-m", "start")
-    _git(tmp_path, "checkout", "-q", "-b", "work")
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
 
 
 def _commit(repo: Path, files: dict[str, str]) -> str:
@@ -43,9 +23,9 @@ def _commit(repo: Path, files: dict[str, str]) -> str:
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-q", "-m", "work")
-    return _git(repo, "rev-parse", "HEAD")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "work")
+    return git(repo, "rev-parse", "HEAD")
 
 
 def test_a_secret_added_then_removed_within_the_pr_passes(repo: Path):
@@ -67,17 +47,17 @@ def test_a_secret_in_the_net_diff_fails_naming_rule_and_file_not_value(
 
 
 def test_a_secret_the_pr_removes_is_not_scanned(repo: Path):
-    _git(repo, "checkout", "-q", "main")
+    git(repo, "checkout", "-q", "main")
     _commit(repo, {"src/client.py": f'GITHUB_PAT = "{FAKE_PAT}"\n'})
-    _git(repo, "checkout", "-q", "work")
-    _git(repo, "merge", "-q", "main")
+    git(repo, "checkout", "-q", "work")
+    git(repo, "merge", "-q", "main")
     (repo / "src/client.py").unlink()
     _commit(repo, {})
     assert secret_scan.main(["pr", "main"]) == 0
 
 
 def test_a_push_is_scanned_commit_by_commit(repo: Path, capsys: pytest.CaptureFixture[str]):
-    before = _git(repo, "rev-parse", "main")
+    before = git(repo, "rev-parse", "main")
     leaked = _commit(repo, {"src/client.py": f'GITHUB_PAT = "{FAKE_PAT}"\n'})
     after = _commit(repo, {"src/client.py": 'GITHUB_PAT = os.environ["GITHUB_PAT"]\n'})
     assert secret_scan.main(["push", before, after]) == 1
@@ -90,7 +70,7 @@ def test_a_push_is_scanned_commit_by_commit(repo: Path, capsys: pytest.CaptureFi
 
 
 def test_a_push_honors_gitleaksignore(repo: Path):
-    before = _git(repo, "rev-parse", "main")
+    before = git(repo, "rev-parse", "main")
     leaked = _commit(repo, {"src/client.py": f'GITHUB_PAT = "{FAKE_PAT}"\n'})
     after = _commit(repo, {".gitleaksignore": f"{leaked}:src/client.py:github-pat:1\n"})
     assert secret_scan.main(["push", before, after]) == 0

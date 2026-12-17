@@ -1,7 +1,6 @@
 """A company that accepts only so many applications shows its quota on each card, and refuses
 Accept once it is used."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,9 +10,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Application, Label, Offer, StateChange, Triage
+from applai.watch.scan import Clock
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 LIMIT = "- company: Norvane\n  max: 3\n  days: 90\n"
@@ -27,17 +25,8 @@ CARD: dict[str, Any] = {
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend", clock=lambda: NOW)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
+def app_clock() -> Clock:
+    return lambda: NOW
 
 
 def _ago(days: int) -> datetime:

@@ -1,7 +1,6 @@
 """What was sent outside applAI, kept with its application (applai.form.sent)."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -13,9 +12,7 @@ from test_sent_check import review_ok
 from text_pdf import text_pdf
 
 from applai.agents import AgentRunner, FakeBackend
-from applai.app import create_app
 from applai.cli import main
-from applai.database import open_database
 from applai.models import Application, Offer
 
 OFFER_URL = "https://jobs.example.org/pivoine/data-engineer"
@@ -51,20 +48,6 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (directory / "profile.yaml").write_text(profile_without_cv_sources())
     monkeypatch.setenv("APPLAI_DATA_DIR", str(directory))
     return directory
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    eng = open_database(data_dir)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def client(data_dir: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(data_dir, frontend_dir=data_dir / "none")
-    with TestClient(app, base_url="http://127.0.0.1") as test_client:
-        yield test_client
 
 
 @pytest.fixture

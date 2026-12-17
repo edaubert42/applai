@@ -20,7 +20,6 @@ from test_notion import (  # type: ignore[import-not-found]
     _sent_application,  # pyright: ignore[reportPrivateUsage]
 )
 from test_notion import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_notion import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_notion import notion as notion  # type: ignore[import-not-found]  # fixture
 
 from applai.app import create_app

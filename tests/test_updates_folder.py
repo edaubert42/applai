@@ -18,7 +18,6 @@ from test_mail import (  # type: ignore[import-not-found]
     FakeMicrosoft,
     _signed_in,  # pyright: ignore[reportPrivateUsage]
 )
-from test_mail import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
 from test_notion import (  # type: ignore[import-not-found]
     NOTION_YAML,

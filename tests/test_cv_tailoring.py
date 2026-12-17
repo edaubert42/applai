@@ -4,7 +4,6 @@ import io
 import json
 import re
 import shutil
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -68,13 +67,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "settings.yaml").write_text(f"{SETTINGS}cv_reword_bullets: true\n")
     _sources(tmp_path, "fr")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _change(op: str, path: str, order: list[int] | None = None, text: str | None = None,

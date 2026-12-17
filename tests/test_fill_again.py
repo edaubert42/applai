@@ -1,8 +1,6 @@
 """Fill again: a form filled again is reviewed and checked again (ADR 0003). The form_filler
 agent fills it again (test_form_filler_again)."""
 
-from collections import deque
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,14 +8,13 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import ScriptedBackend
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentRunner, AgentSpec
+from applai.agents import AgentRunner
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Offer, StateChange
 from applai.watch.scan import Watch
 
@@ -30,36 +27,12 @@ FIRST = [{"field": 0, "value": "Jeanne", "file": None, "unfilled": None}]
 OLD_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
 
-class _ScriptedBackend:
-    """Review's model calls: each item is a result, or the error it raises."""
-
-    def __init__(self, items: list[AgentResult | Exception]) -> None:
-        self._items: deque[AgentResult | Exception] = deque(items)
-        self.specs: list[AgentSpec] = []
-
-    def run(self, spec: AgentSpec) -> AgentResult:
-        self.specs.append(spec)
-        item = self._items.popleft()
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    return tmp_path
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    eng = open_database(data_dir)
-    yield eng
-    eng.dispose()
-
-
-def _watching(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
+def _watching(data_dir: Path, backend: ScriptedBackend) -> TestClient:
     """The app with the watch on: a form filled is reviewed with the scripted backend."""
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
@@ -107,7 +80,7 @@ def test_a_refilled_form_cannot_be_checked_before_its_review_arrives(
 ):
     app_id = _app(engine, data_dir, "reviewed", review_problems=None)
 
-    with _watching(data_dir, _ScriptedBackend([])) as client:
+    with _watching(data_dir, ScriptedBackend([])) as client:
         refused = client.post(f"/api/applications/{app_id}/form-checked")
         review = client.get(f"/api/applications/{app_id}/review").json()
 

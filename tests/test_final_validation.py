@@ -1,6 +1,5 @@
 """Final validation: form check, validation, manual send, drop and PDF file preview."""
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,8 +10,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Label, Offer, StateChange
 from applai.orchestrator import ApplicationState
 
@@ -47,20 +44,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv").mkdir()
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(CV_BYTES)
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    eng = open_database(data_dir)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def client(data_dir: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(data_dir, frontend_dir=data_dir / "none")
-    with TestClient(app, base_url="http://127.0.0.1") as test_client:
-        yield test_client
 
 
 def _app(
