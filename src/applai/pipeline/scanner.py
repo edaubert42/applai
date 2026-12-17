@@ -20,7 +20,7 @@ from applai.pipeline.scan import Found, scan_plain
 from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, reads_today
 from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, ServiceReport, local_now, utc
 
-SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
+SCAN_TIMES = ("10:30", "17:30")  # the candidate's local time
 COOLDOWN = timedelta(minutes=30)
 CHECK_EVERY_S = 300.0  # after the machine slept, a missed slot runs this late at most
 

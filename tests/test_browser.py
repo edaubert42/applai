@@ -91,7 +91,7 @@ def _seed(
     title: str = "Data engineer",
     notion_status: str | None = None,
 ) -> list[int]:
-    """Offers at urls; scanned: today's 08:30 scan is done, so none runs at startup;
+    """Offers at urls; scanned: today's 10:30 scan is done, so none runs at startup;
     notion_status: the offers are the old workflow's rows."""
     origin = "old_workflow" if notion_status else "applai"
     engine = open_database(data_dir)
@@ -100,7 +100,7 @@ def _seed(
                         origin=origin, notion_status=notion_status) for url in urls]  # fmt: skip
         session.add_all(offers)
         if scanned:
-            done = datetime(2026, 11, 20, 7, 31)  # 08:31 in Paris, as UTC
+            done = datetime(2026, 11, 20, 9, 31)  # 10:31 in Paris, as UTC
             session.add(Scan(user_id=1, by_hand=False, started_at=done, finished_at=done,
                              new_offers=0, errors=[]))  # fmt: skip
         session.commit()
@@ -389,7 +389,7 @@ def test_a_scan_does_not_triage_again_an_offer_whose_posted_page_is_triaging(dat
     hold = threading.Event()
     backend = FakeBackend([AgentResult(output=CARD, usage=usage)] * 2, hold=hold)
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
-    later = NOON + timedelta(minutes=1)  # the 08:30 scan is old enough for one by hand
+    later = NOON + timedelta(minutes=1)  # the 10:30 scan is old enough for one by hand
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: later)
     page = f"/api/browser/pages/{offer_id}"
 

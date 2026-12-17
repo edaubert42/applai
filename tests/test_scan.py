@@ -215,7 +215,7 @@ def app(data_dir: Path, network: Network, clock: Clock, backend: FakeBackend) ->
 
 @pytest.mark.parametrize("cut_off", [False, True], ids=["yesterday", "cut-off-by-a-stop"])
 def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastAPI, cut_off: bool):
-    last = _scan(datetime(2026, 11, 20 if cut_off else 19, 8, 35, tzinfo=PARIS))
+    last = _scan(datetime(2026, 11, 20 if cut_off else 19, 10, 35, tzinfo=PARIS))
     last.finished_at = None if cut_off else last.finished_at  # applAI stopped during it
     _seed(data_dir, last)
 
@@ -228,14 +228,14 @@ def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastA
     assert scans[1].finished_at is not None
 
 
-def test_at_startup_after_a_slot_already_done_no_scan_runs(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, 8, 31, tzinfo=PARIS)))
-
+@pytest.mark.parametrize(("hour", "n"), [(10, 1), (8, 2)], ids=["slot-done", "08:31-too-early"])
+def test_at_startup_only_a_scan_after_10_30_counts(data_dir: Path, app: FastAPI, hour: int, n: int):
+    _seed(data_dir, _scan(datetime(2026, 11, 20, hour, 31, tzinfo=PARIS)))
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scanner(client).wait()
         assert client.get("/api/scan").json()["running"] is False
 
-    assert len(_scans(data_dir)) == 1
+    assert len(_scans(data_dir)) == n
 
 
 def test_a_scan_by_hand_10_minutes_after_a_clean_scan_is_refused_with_the_time_left(
@@ -439,17 +439,17 @@ def test_a_triage_error_is_recorded_and_the_other_offers_go_on(
 def test_the_slots_follow_the_clock_given_without_sleeping(
     data_dir: Path, clock: Clock, app: FastAPI
 ):
-    clock.now = datetime(2026, 11, 20, 8, 0, tzinfo=PARIS)
+    clock.now = datetime(2026, 11, 20, 10, 0, tzinfo=PARIS)
     _seed(data_dir, _scan(datetime(2026, 11, 19, 17, 31, tzinfo=PARIS)))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        assert client.get("/api/scan").json()["next_slot"] == "2026-11-20T08:30:00+01:00"
-        assert _scanner(client).tick() is None  # 08:30 has not come yet
-        clock.now = datetime(2026, 11, 20, 8, 30, tzinfo=PARIS)
+        assert client.get("/api/scan").json()["next_slot"] == "2026-11-20T10:30:00+01:00"
+        assert _scanner(client).tick() is None  # 10:30 has not come yet
+        clock.now = datetime(2026, 11, 20, 10, 30, tzinfo=PARIS)
         assert _scanner(client).tick() == 2
         _scanner(client).wait()
-        clock.now = datetime(2026, 11, 20, 8, 45, tzinfo=PARIS)
-        assert _scanner(client).tick() is None  # 08:30 is done
+        clock.now = datetime(2026, 11, 20, 10, 45, tzinfo=PARIS)
+        assert _scanner(client).tick() is None  # 10:30 is done
         assert client.get("/api/scan").json()["next_slot"] == "2026-11-20T17:30:00+01:00"
 
     assert len(_scans(data_dir)) == 2
@@ -640,7 +640,7 @@ def test_with_50_reads_made_today_no_call_is_made_and_the_next_days_scan_reads_t
         _scanner(client).wait()
         assert _calls(calls) == []
         assert _states(data_dir) == {first: "new", second: "new"}
-        clock.now = datetime(2026, 11, 21, 8, 30, tzinfo=PARIS)
+        clock.now = datetime(2026, 11, 21, 10, 30, tzinfo=PARIS)
         assert _scanner(client).tick() is not None
         _scanner(client).wait()
 
@@ -765,7 +765,7 @@ def test_stop_scan_stops_a_running_scan_and_reports_active_services(
 
 
 def test_stop_scan_when_no_scan_runs_returns_409(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, 8, 31, tzinfo=PARIS)))
+    _seed(data_dir, _scan(datetime(2026, 11, 20, 10, 31, tzinfo=PARIS)))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scanner(client).wait()

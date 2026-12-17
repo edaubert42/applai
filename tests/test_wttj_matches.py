@@ -95,8 +95,8 @@ def _seed(data_dir: Path, *rows: Offer | Scan) -> None:
 
 
 def _done() -> Scan:
-    """Today's 08:30 scan, done: none runs at startup."""
-    at = NOON.replace(hour=8, minute=31).astimezone(UTC).replace(tzinfo=None)
+    """Today's 10:30 scan, done: none runs at startup."""
+    at = NOON.replace(hour=10, minute=31).astimezone(UTC).replace(tzinfo=None)
     return Scan(user_id=1, by_hand=False, started_at=at, finished_at=at, new_offers=0, errors=[])
 
 
