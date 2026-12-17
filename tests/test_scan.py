@@ -228,25 +228,14 @@ def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastA
     assert scans[1].finished_at is not None
 
 
-def test_at_startup_a_scan_of_08_31_no_longer_counts_for_the_10_30_slot(
-    data_dir: Path, app: FastAPI
-):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, 8, 31, tzinfo=PARIS)))
-
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
-
-    assert len(_scans(data_dir)) == 2
-
-
-def test_at_startup_after_a_slot_already_done_no_scan_runs(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, 10, 31, tzinfo=PARIS)))
-
+@pytest.mark.parametrize(("hour", "n"), [(10, 1), (8, 2)], ids=["slot-done", "08:31-too-early"])
+def test_at_startup_only_a_scan_after_10_30_counts(data_dir: Path, app: FastAPI, hour: int, n: int):
+    _seed(data_dir, _scan(datetime(2026, 11, 20, hour, 31, tzinfo=PARIS)))
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scanner(client).wait()
         assert client.get("/api/scan").json()["running"] is False
 
-    assert len(_scans(data_dir)) == 1
+    assert len(_scans(data_dir)) == n
 
 
 def test_a_scan_by_hand_10_minutes_after_a_clean_scan_is_refused_with_the_time_left(
