@@ -13,7 +13,8 @@ the others, pending the candidate's check (applai.texts.correct); the run's outc
 refusals. A failed run keeps nothing and never blocks: Filling attaches the untailored CV.
 Filling renders the CV with the accepted and edited changes (tailored_pdf): over one page is
 a Filling failure the candidate reads, unless the intro alone puts it there: then the
-contract's intro and a warning; another failed check, the untailored CV and a warning.
+contract's intro and a warning; another failed check, the untailored CV and a warning naming
+it. Reopening its answers runs the agent again (applai.texts.cv_tailoring_again).
 """
 
 import json
@@ -329,7 +330,7 @@ def checked(
     return tailored, refusals
 
 
-def _ask(
+def ask(
     runner: AgentRunner, database: Engine, data_dir: Path, application_id: int, profile: Profile,
     reword_bullets: bool,
 ) -> Tailored:  # fmt: skip
@@ -404,7 +405,7 @@ def tailor_cv(
     if profile.cv_sources is None:
         return None
     with suppress(Exception):
-        return _ask(runner, database, data_dir, application_id, profile, reword_bullets)
+        return ask(runner, database, data_dir, application_id, profile, reword_bullets)
     return None
 
 
@@ -486,8 +487,9 @@ def tailored_pdf(
         (rendered, _), warning = _render(data_dir, chosen, stored), INTRO_OVER_ONE_PAGE
     if rendered is not None and rendered.checks.pages > 1:
         raise CvError(OVER_ONE_PAGE)
-    if rendered is None or rendered.checks.problems:
-        rendered, warning = None, UNTAILORED
+    if rendered is None or rendered.checks.problems:  # the warning names the failed check
+        failed = "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
+        rendered, warning = None, f"{UNTAILORED}: {failed}"
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         if rendered is None:  # what is kept is what the CV shows

@@ -56,6 +56,7 @@ def _checked(engine: Engine, state: str, fields: list[Field] = FIELDS, **more: A
         "fill_choices": [], "unread_fields": [], "fill_error": "fill_agent_timeout",
         "fill_again_at": NOW, "review_problems": [], "review_error": "timeout",
         "fast_apply_at": NOW, "fast_apply_stopped": "fill_again", "send_authorized_at": NOW,
+        "cv_photo": "without",  # tailored: a reopen does not tailor it again
     }  # fmt: skip
     application_id = _application(engine, state=state, form_fields=fields, **(filled | more))
     with Session(engine) as session, session.begin():
