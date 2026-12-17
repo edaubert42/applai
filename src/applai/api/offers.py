@@ -18,6 +18,7 @@ from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits
 from applai.offers.reread import RereadRefused
 from applai.offers.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.orchestrator import TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.texts import form_reader
 from applai.texts.capture import find_form
 from applai.watch import glassdoor, notion
@@ -189,7 +190,7 @@ def decision(
         later.add_task(find_form, s.engine, application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
-                           application_id, s.address, s.clock)  # fmt: skip
+                           application_id, s.address, s.clock, draft_in_background)  # fmt: skip
     return recorded
 
 

@@ -26,6 +26,7 @@ from applai.models import LOCAL_USER_ID, Application
 from applai.offers import offer_reader
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.orchestrator import SENT_STATES, ApplicationState, TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError
 from applai.texts import correct, form_reader
 from applai.texts.capture import find_form
@@ -154,7 +155,8 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
         later.add_task(find_form, s.engine, started.application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
-                           started.application_id, s.address, s.clock)  # fmt: skip
+                           started.application_id, s.address, s.clock,
+                           draft_in_background)  # fmt: skip
     return started
 
 

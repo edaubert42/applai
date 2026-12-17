@@ -32,8 +32,8 @@ from applai.database import open_database
 from applai.form.review_form import review_form
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move
+from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
-from applai.texts.drafting import draft_application
 from applai.watch.scan import Watch
 
 FIELDS = [*IDENTITY, QUESTION]  # the question is field 6

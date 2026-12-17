@@ -10,6 +10,8 @@ One module per group of tables: offers, applications, watch and runs, over base.
 """
 
 from applai.models.applications import (
+    BLOCKED,
+    HANDED_OVER,
     Application,
     ChoiceAnswer,
     CvChange,
@@ -26,6 +28,8 @@ from applai.models.runs import AgentRun, StateChange
 from applai.models.watch import AtsSearch, CompanyRating, LinkedInRead, MailRead, Scan
 
 __all__ = [
+    "BLOCKED",
+    "HANDED_OVER",
     "LOCAL_USER_ID",
     "MOVE_OPTION",
     "AgentRun",

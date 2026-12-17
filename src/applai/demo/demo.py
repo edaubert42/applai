@@ -72,12 +72,13 @@ from applai.models import (
 from applai.offers.review import Decision, DecisionRequest, Reason, decide
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.pipeline.drafting import draft_application
 from applai.profile import Profile, load_profile
 from applai.settings import review_min_score
 from applai.texts import correct
 from applai.texts.correct import AnswerDecision, AnswerRequest
 from applai.texts.cv import CvError
-from applai.texts.drafting import AnswerStatus, DraftingError, draft_application
+from applai.texts.drafting import AnswerStatus, DraftingError
 from applai.trace import utc_now
 from applai.watch.glassdoor import REREAD_AFTER
 from applai.watch.notion import company_names
