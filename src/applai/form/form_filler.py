@@ -5,8 +5,8 @@ The extension fills no form: once one is planned (applai.form.filling), each ask
 for the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
 for final validation, runs included (applai.settings, applai.form.browser). With
-the hook of applai.form.chrome and copies of the files the plan attaches, under the CLI's working
-directory, which holds them alone (its Read tool lets Claude in Chrome's file upload read
+the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
+working directory, which holds them alone (its Read tool lets Claude in Chrome's file upload read
 them), the agent opens a new tab
 at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
 the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
@@ -54,10 +54,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
+from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
 from applai.form.choice_answers import CANDIDATE, base_answers
-from applai.form.chrome import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.form.filling import (
     CV,
     FillingError,

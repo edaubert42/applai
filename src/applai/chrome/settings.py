@@ -1,7 +1,7 @@
 """Claude in Chrome for the agents that act on a form in the candidate's Chrome (ADR 0011).
 
 hook_settings writes, in a directory of one agent run, the file applAI passes to
-`claude -p --chrome --settings`: it runs the hook applai.form.chrome_hook before every Claude in
+`claude -p --chrome --settings`: it runs the hook applai.chrome.hook before every Claude in
 Chrome call and after each that lists the tab group or may take a screenshot, with that run's
 state file, written anew. The agent may navigate only to its form's host and, for a LinkedIn or
 JobTeaser offer or a form without URL (its « Postuler » opens it in the page), to its offer
@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from applai.form.chrome_hook import PREFIX, new_state
+from applai.chrome.hook import PREFIX, new_state
 from applai.watch.details import on_jobteaser, on_linkedin
 
 STATE = "chrome-hook-state.json"  # the hook state's name in a run's directory
@@ -75,7 +75,7 @@ def hook_settings(
     state = directory / STATE
     data = new_state(hosts, application_id, applai.rstrip("/"), paths, copilot_tab_id)
     state.write_text(json.dumps(data))
-    command = shlex.join([sys.executable, "-I", "-m", "applai.form.chrome_hook", str(state)])
+    command = shlex.join([sys.executable, "-I", "-m", "applai.chrome.hook", str(state)])
     hook = [{"type": "command", "command": command}]
     settings = directory / "chrome-settings.json"
     matchers = {

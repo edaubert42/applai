@@ -10,6 +10,7 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -23,8 +24,8 @@ from demo_profile import profile_without_cv_sources
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
+from applai.chrome.settings import UPLOADS, WORKDIR, hook_settings
 from applai.database import open_database
-from applai.form.chrome import UPLOADS, WORKDIR, hook_settings
 from applai.form.filling import CV, LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
@@ -198,6 +199,15 @@ def test_the_settings_hook_every_claude_in_chrome_call_and_only_those(agent: Age
         assert agent.hook("PreToolUse", CHROME + name) is not None
     assert agent.hook("PreToolUse", "Bash") is None
     assert allowed(agent.call("tabs_context_mcp", {"createIfEmpty": True}, [(BLANK_TAB, "")]))
+
+
+def test_the_settings_run_the_hook_from_its_path_in_applai_chrome(agent: Agent) -> None:
+    command = agent.hook("PreToolUse", CHROME + "navigate")
+
+    assert command == [sys.executable, "-I", "-m", "applai.chrome.hook", str(agent.state_path)]
+    refused = agent.run("PreToolUse", CHROME + "navigate", {"tool_input": {"url": OFFER}})
+    assert not allowed(refused)  # the hook ran from that path, and decided
+    assert allowed(agent.call("tabs_context_mcp", {}, [(BLANK_TAB, "")]))
 
 
 def test_the_agent_may_open_one_tab_and_no_second(agent: Agent) -> None:

@@ -69,6 +69,16 @@ def test_an_import_against_the_order_that_is_not_ignored_fails_and_is_named(
     assert line in result.stdout
 
 
+def test_chrome_is_a_layer_between_texts_and_offers_reached_by_no_ignored_import() -> None:
+    config = tomllib.loads(CONFIG.read_text())
+    layers = config["tool"]["importlinter"]["contracts"][0]["layers"]
+
+    assert layers.index("applai.chrome") == layers.index("applai.texts") + 1
+    assert layers.index("applai.offers") == layers.index("applai.chrome") + 1
+    assert not [line for line in _ignored_imports() if "chrome" in line]
+    assert _lint(CONFIG).returncode == 0
+
+
 def test_an_ignored_import_that_does_not_exist_fails(tmp_path: Path) -> None:
     ghost = "applai.watch.scan -> applai.offers.nowhere"
 

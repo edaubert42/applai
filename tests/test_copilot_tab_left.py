@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_form_filler import engine as engine  # type: ignore[import-not-found]
 
+from applai.chrome.settings import STATE
 from applai.form.browser import FORM_FILLER
-from applai.form.chrome import STATE
 from applai.texts import form_reader
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")

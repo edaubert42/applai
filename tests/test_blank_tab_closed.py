@@ -20,8 +20,8 @@ from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]  # fixture
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
 
+from applai.chrome.settings import STATE
 from applai.form import form_filler
-from applai.form.chrome import STATE
 from applai.form.review_form import SCREENSHOT
 from applai.texts import form_reader
 
