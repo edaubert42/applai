@@ -108,6 +108,11 @@ def test_without_an_announced_figure_the_number_field_stays_empty_and_review_blo
         ({"description": "Package 40k-50k€ + RTT"}, 52000, "50000"),
         ({"description": "€40,000 - €50,000 a year"}, 45000, "45000"),
         ({"salary": "40 000 - 50 000 EUR", "description": "Pipelines."}, 40000, "40000"),
+        (
+            {"description": "Prime de 10 000 à 15 000 € ; salaire 40 000 - 50 000 €."},
+            52000,
+            "50000",
+        ),
     ],
 )
 def test_a_yearly_range_in_the_offer_gives_the_minimum_inside_it_else_its_top(
