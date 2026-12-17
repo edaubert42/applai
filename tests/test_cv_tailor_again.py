@@ -116,16 +116,16 @@ def test_a_second_reopen_while_the_cv_is_tailored_is_refused_and_it_runs_once(
             assert backend.started.wait(10)
             checked = client.post(_url(application_id, "/answers-checked")).status_code
             second = pool.submit(_reopen, client, application_id)  # a run it started would wait
-            refused = second.result(5) if checked == 204 else None
+            refused = second.result(5) if checked == 409 else None
         finally:
             hold.set()
         answers = (first.result(30), checked, refused)
 
     application = _application(engine, application_id)
-    assert answers == (204, 204, 409)
+    assert answers == (204, 409, 409)
     assert [spec.name for spec in backend.specs] == [AGENT]
-    # the gate closed while it ran: nothing is stored past it
-    assert (application.state, application.cv_photo) == ("answers_checked", None)
+    # the gate stayed open while it ran: the tailoring was kept
+    assert (application.state, application.cv_photo is not None) == ("drafted", True)
 
 
 def test_a_failed_tailoring_says_so_keeps_the_application_drafted_and_a_retry_is_safe(

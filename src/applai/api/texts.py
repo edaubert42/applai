@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning
+from applai.agents import AgentError, AlreadyRunning, RunLock
 from applai.api.deps import _for_agents, _Profile, _Session
 from applai.apply import copilot
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
@@ -380,6 +380,13 @@ def answers_checked(
     """Close the answers gate: 409 until every answer is accepted or edited. The fill is
     then planned in the background with the watch's runner (applai.form.filling), and in the demo
     its recorded fill replayed (applai.demo.demo_fill)."""
+    watch: Watch | None = request.app.state.watch
+    lock: RunLock | None = None
+    if watch is not None:  # a CV tailored again would be dropped by a closed gate
+        try:
+            lock = watch.runner.lock(DRAFTING, application_id=application_id)
+        except AlreadyRunning:
+            raise HTTPException(409, f"Application {application_id} is being drafted.") from None
     try:
         with session.begin():
             correct.check_answers(session, LOCAL_USER_ID, application_id)
@@ -387,7 +394,9 @@ def answers_checked(
         raise HTTPException(404, "no such application") from None
     except (correct.GateRefused, TransitionError) as error:
         raise HTTPException(409, str(error)) from None
-    watch: Watch | None = request.app.state.watch
+    finally:
+        if lock is not None:
+            lock.release()
     if watch is not None:
         s = request.app.state
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
