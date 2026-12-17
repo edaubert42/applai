@@ -169,8 +169,11 @@ BASE_QUESTIONS = {
                          r"|salary requirements?)\b"),
     },
     "availability": {
-        "fr": re.compile(r"\b(disponibilites?|preavis|date de (debut|demarrage|prise de poste))\b"),
-        "en": re.compile(r"\b(start date|notice period|availability|when can you start)\b"),
+        "fr": re.compile(r"\b(disponibilites?|preavis|date de (debut|demarrage|prise de poste)"
+                         r"|a partir de quand|disponible a partir de"
+                         r"|quand pouvez vous (commencer|demarrer))\b"),
+        "en": re.compile(r"\b(start date|notice period|availability|when can you start"
+                         r"|available (to start|from)|earliest start)\b"),
     },
 }  # fmt: skip
 _CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
