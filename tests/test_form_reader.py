@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -37,8 +37,7 @@ from applai.agents import (
 )
 from applai.app import create_app
 from applai.control import supervisor
-from applai.database import open_database
-from applai.models import Application, Offer, Scan, StateChange, Supervision
+from applai.models import Application, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move
 from applai.texts import form_reader
 from applai.texts.capture import CAPTCHA_RESPONSES, FIELDS_SCHEMA
@@ -95,14 +94,8 @@ class Chrome(FakeBackend):
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    engine = open_database(tmp_path)
-    with Session(engine) as session, session.begin():  # today's scan is done: none at startup
-        now = datetime.now(UTC).replace(tzinfo=None)
-        session.add(Scan(user_id=1, by_hand=False, started_at=now, finished_at=now, errors=[]))
-    yield engine
-    engine.dispose()
+def engine(scanned_engine: Engine) -> Engine:
+    return scanned_engine
 
 
 def _app(

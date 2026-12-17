@@ -4,7 +4,7 @@ import shlex
 import signal
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.database import open_database
 from applai.models import LinkedInRead, Offer, OfferState, StateChange
 from applai.orchestrator import Actor, move
 from applai.watch.linkedin import (
@@ -86,13 +85,6 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FictionalServer:
     server = FictionalServer(tmp_path)
     monkeypatch.setenv(COMMAND_VARIABLE, server.command)
     return server
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 def _offer(engine: Engine, job_id: str, **values: Any) -> int:

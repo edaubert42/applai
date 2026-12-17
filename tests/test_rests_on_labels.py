@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_filler_employers import (  # type: ignore[import-not-found]
     BLANK,
     EMPLOYERS,
@@ -27,6 +26,8 @@ from test_form_filler_employers import (  # type: ignore[import-not-found]
 from applai.form.choice_answers import CANDIDATE
 from applai.form.form_filler import NON_FACT_SOURCES
 from applai.models import Application, Offer
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 ROOT = Path(__file__).parents[1]
 SCREEN = ROOT / "frontend" / "src" / "final-validation" / "FinalValidationScreen.tsx"

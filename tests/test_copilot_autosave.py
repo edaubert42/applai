@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_copilot_send import (  # type: ignore[import-not-found]
@@ -21,13 +22,14 @@ from test_copilot_send import (  # type: ignore[import-not-found]
 from test_copilot_send import env as env  # type: ignore[import-not-found]  # fixture
 from test_form_filler import CV_NAME, Chrome, opens_its_tab  # type: ignore[import-not-found]
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_filler_again import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import CV, EXTENSION, NAME, _application, _get  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import WHY as WHY_FIELD  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Label, SendCorrection
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 EDITED = "Je suis ravie de rejoindre Brightlake."
 LYON = {"label": "Ville", "value": "Lyon 3e"}

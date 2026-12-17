@@ -4,15 +4,14 @@ file in logos/ is not kept. The posting's own logo, or a company page's image, i
 Real database and migrations; the network is mocked."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import httpx2
 import pytest
+from helpers import add_offer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.database import open_database
 from applai.models import Offer
 from applai.watch.details import LOGOS_DIR, describe_offers
 
@@ -53,21 +52,6 @@ class Network:
         return [url for url in self.asked if url.endswith((".png", ".ico"))]
 
 
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-def _offer(engine: Engine, url: str, company: str = "Pivoine Analytics") -> int:
-    with Session(engine) as session:
-        offer = Offer(user_id=1, url=url, title="Data engineer", company=company)
-        session.add(offer)
-        session.commit()
-        return offer.id
-
-
 def _describe(engine: Engine, tmp_path: Path, network: Network) -> list[str]:
     with (
         Session(engine) as session,
@@ -100,7 +84,7 @@ def test_a_board_page_with_only_its_own_image_gives_no_logo(
         "https://api.lesjeudis.com/api/v1/offers/abc123": httpx2.Response(
             200, json={"status": "active"}),
     })  # fmt: skip
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
 
     assert _describe(engine, tmp_path, network) == []
     assert _describe(engine, tmp_path, network) == []  # a retry changes nothing
@@ -116,7 +100,7 @@ def test_a_page_redirected_to_googles_consent_page_gives_no_logo(engine: Engine,
         start: httpx2.Response(302, headers={"location": CONSENT}),
         CONSENT: _html(PAGE.replace("Rejoignez", "Weiter zu Google, ")),
     })  # fmt: skip
-    offer_id = _offer(engine, start)
+    offer_id = add_offer(engine, start)
 
     assert _describe(engine, tmp_path, network) == []
 
@@ -129,7 +113,7 @@ def test_a_board_page_whose_posting_gives_the_companys_logo_keeps_it(
 ):
     url = "https://www.hellowork.com/fr-fr/emplois/2.html"
     network = Network({url: _html(POSTING_PAGE)}, image=OWN)
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
 
     _describe(engine, tmp_path, network)
 
@@ -140,7 +124,7 @@ def test_a_board_page_whose_posting_gives_the_companys_logo_keeps_it(
 def test_a_company_page_with_its_own_image_keeps_it(engine: Engine, tmp_path: Path):
     url = "https://pivoine.example.org/jobs/3"
     network = Network({url: _html(PAGE)}, image=OWN)
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
 
     _describe(engine, tmp_path, network)
 
@@ -153,7 +137,7 @@ def test_a_logo_equal_to_another_companys_file_is_not_kept(engine: Engine, tmp_p
     (tmp_path / LOGOS_DIR / "brightlake.png").write_bytes(PNG)
     url = "https://pivoine.example.org/jobs/4"
     network = Network({url: _html(PAGE)})  # every image is the bytes of brightlake.png
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
 
     assert _describe(engine, tmp_path, network) == []
 
@@ -178,7 +162,7 @@ def test_the_next_candidate_is_taken_when_the_first_equals_another_companys_file
             return httpx2.Response(404)
         return httpx2.Response(200, content=body, headers={"content-type": "image/png"})
 
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
     with Session(engine) as session, httpx2.Client(transport=httpx2.MockTransport(serve)) as http:
         describe_offers(session, tmp_path, http)
 

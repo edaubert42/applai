@@ -22,13 +22,14 @@ from test_form_filler import (  # type: ignore[import-not-found]
     _plan,  # pyright: ignore[reportPrivateUsage]
     opens_its_tab,
 )
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.form.review_form import UNFILLED
 from applai.models import Application, Offer
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 JOBTEASER = {"contract": "CDI", "source": "alert_jobteaser"}
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)

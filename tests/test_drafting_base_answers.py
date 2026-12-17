@@ -1,7 +1,6 @@
 """Drafting: a salary or start date question is answered by code from the base answers."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -15,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, load_profile
 from applai.texts.drafting import DRAFTING_MODEL, DraftingError, draft_application
@@ -60,13 +58,6 @@ def _why(index: int) -> AgentResult:  # the agent's answer to WHY, at that field
 def data_dir(tmp_path: Path) -> Path:
     write_profile_without_cv_sources(tmp_path)
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 @pytest.fixture

@@ -1,14 +1,11 @@
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from itertools import count
-from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, bindparam, func, select, update
 from sqlalchemy.orm import Session
 
-from applai.database import open_database
 from applai.models import Application, Offer, StateChange
 from applai.orchestrator import Actor, StaleStateError, TransitionError, move
 
@@ -92,13 +89,6 @@ MOVES["application"][("sent", "refused")].add("watch")  # a refusal read in a ma
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 
 _urls = count()
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 def _offer(session: Session, state: str) -> Offer:

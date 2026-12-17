@@ -1,27 +1,22 @@
 """Drafting learns from the candidate's edits: the most recent ones go with every draft."""
 
 import json
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import client_with
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, Offer
 from applai.profile import load_profile
 from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 from applai.texts.drafting_judge import JUDGE_MODEL
-from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 METIER = "Votre métier"
@@ -46,25 +41,6 @@ def _drafting(labels: list[str], text: str = SENTENCE) -> list[AgentResult]:
 def data_dir(tmp_path: Path) -> Path:
     write_profile_without_cv_sources(tmp_path)
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
-
-
-@contextmanager
-def _client(data_dir: Path, backend: FakeBackend | None = None) -> Generator[TestClient]:
-    watch = (
-        Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
-        if backend is not None
-        else None
-    )
-    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _drafted(engine: Engine, labels: list[str]) -> tuple[int, list[int], FakeBackend]:
@@ -100,7 +76,7 @@ def test_an_edit_on_one_application_reaches_the_drafting_input_of_the_next(
     data_dir: Path, engine: Engine
 ):
     application_id, [metier], _ = _drafted(engine, [METIER])
-    with _client(data_dir) as client:
+    with client_with(data_dir) as client:
         assert _decide(client, application_id, metier, decision="edit", text=TITLE) == 200
 
     assert _sent_edits(engine) == [{"label": METIER, "before": SENTENCE, "after": TITLE}]
@@ -111,7 +87,7 @@ def test_only_the_last_20_edits_go_newest_first_and_an_answer_accepted_as_drafte
 ):
     labels = [f"Question {n}" for n in range(22)]
     application_id, answers, _ = _drafted(engine, labels)
-    with _client(data_dir) as client:
+    with client_with(data_dir) as client:
         for n, answer_id in enumerate(answers[:21]):
             assert _decide(client, application_id, answer_id, decision="edit", text=f"T{n}") == 200
         assert _decide(client, application_id, answers[21], decision="accept") == 200
@@ -129,7 +105,7 @@ def test_an_edit_of_a_dropped_application_is_used_and_one_of_a_rejected_answer_i
     rejected, [turned_down], _ = _drafted(engine, ["Pourquoi nous ?"])
     failed = AgentError("drafting", FailureKind.UNKNOWN, "code 1")
     backend = FakeBackend([failed])
-    with _client(data_dir, backend) as client:
+    with client_with(data_dir, backend) as client:
         assert _decide(client, dropped, kept, decision="edit", text=TITLE) == 200
         drop = client.post(f"/api/applications/{dropped}/drop", json={"reasons": ["salary"]})
         assert drop.status_code == 204

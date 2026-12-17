@@ -259,13 +259,6 @@ def microsoft() -> Iterator[FakeMicrosoft]:
     assert fake.forbidden == []  # applAI never deletes, sends or flags mail (#880)
 
 
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
 def _signed_in(data_dir: Path, microsoft: FakeMicrosoft) -> Mailbox:
     mailbox = Mailbox(data_dir, CLIENT_ID, microsoft.client)
     mailbox.login(lambda _: None)

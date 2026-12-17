@@ -2,28 +2,26 @@
 
 import io
 import shutil
-from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 import yaml
-from demo_profile import profile_without_cv_sources
+from helpers import edit_cv_source
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_filling import (  # type: ignore[import-not-found]
     CV_BYTES,
     DEMO_DIR,
-    EXTENSION_ID,
     FORM,
     IDENTITY,
     _client,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
 )
+from test_filling import data_dir as data_dir  # fixture
 
-from applai.database import open_database
 from applai.form.filling import LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.profile import Identity, ProfileError, load_profile
@@ -33,37 +31,12 @@ ENGLISH = "We are looking for a data engineer to build the pipelines of our team
 FRENCH = "Nous cherchons une ingénieure data pour construire les pipelines de notre équipe."
 
 
-@pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    """The demo profile with a fixed CV, as the other Filling tests have it."""
-    profile = profile_without_cv_sources()
-    (tmp_path / "profile.yaml").write_text(f"{profile}\ncv: cv/jeanne-dupont.pdf\n")
-    (tmp_path / "cv").mkdir()
-    (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(CV_BYTES)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
-
-
 def _sources(data_dir: Path, *langs: str) -> None:
     """The demo CV sources in the data directory, and the profile naming those of `langs`."""
     shutil.copytree(DEMO_DIR / "cv", data_dir / "cv", dirs_exist_ok=True)
     named = "".join(f"  {lang}: cv/cv_{lang}.yaml\n" for lang in langs)
     profile = data_dir / "profile.yaml"
     profile.write_text(f"{profile.read_text()}cv_sources:\n{named}")
-
-
-def _edit(data_dir: Path, lang: str, change: Callable[[dict[str, Any]], object]) -> None:
-    path = data_dir / "cv" / f"cv_{lang}.yaml"
-    source = yaml.safe_load(path.read_text(encoding="utf-8"))
-    change(source)
-    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
 
 
 def _offer_application(
@@ -129,7 +102,7 @@ def test_an_offer_without_contract_gets_the_first_target_contract_the_source_has
     data_dir: Path, engine: Engine
 ):
     _sources(data_dir, "fr", "en")
-    _edit(data_dir, "fr", lambda source: source["headlines"].pop("permanent"))
+    edit_cv_source(data_dir, lambda source: source["headlines"].pop("permanent"))
 
     _, response = _served(data_dir, engine, "Data engineer", FRENCH, None)
 
@@ -157,7 +130,7 @@ def test_a_profile_with_only_a_french_source_gets_the_french_cv_for_an_english_o
 
 def test_a_source_on_two_pages_fails_the_filling_and_serves_nothing(data_dir: Path, engine: Engine):
     _sources(data_dir, "fr", "en")
-    _edit(data_dir, "fr", lambda source: source.update(projects=source["projects"] * 10))
+    edit_cv_source(data_dir, lambda source: source.update(projects=source["projects"] * 10))
 
     application_id, response = _served(data_dir, engine, "Data engineer", FRENCH, "CDI")
 
@@ -198,7 +171,7 @@ def test_a_cv_that_fails_on_a_form_without_file_field_is_recorded_and_serves_not
     data_dir: Path, engine: Engine
 ):
     _sources(data_dir, "fr", "en")
-    _edit(data_dir, "fr", lambda source: source.update(projects=source["projects"] * 10))
+    edit_cv_source(data_dir, lambda source: source.update(projects=source["projects"] * 10))
 
     application_id, response = _served_without_file_field(data_dir, engine, "Data engineer")
 
