@@ -58,17 +58,15 @@ from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
 from applai.form.choice_answers import CANDIDATE, base_answers
-from applai.form.fill_files import (
-    BOTH,
-    CV_DATE,
-    both,
-    easy_apply,
-    filled_before,
-    one_file,
-    other_day,
-    to_upload,
+from applai.form.fill_files import CV_DATE, both, easy_apply, filled_before, other_day, to_upload
+from applai.form.filling import (
+    CV,
+    choice_fields,
+    letter_language,
+    offer_known,
+    picks,
+    with_saved,
 )
-from applai.form.filling import CV, choice_fields, letter_language, offer_known, picks, with_saved
 from applai.form.review_form import SCREENSHOT, Review
 from applai.form.street_answers import kept as kept_street
 from applai.models import AgentRun, Application, Offer
@@ -76,7 +74,7 @@ from applai.offers.triage import prompt_facts
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
-from applai.texts.drafting import STREET, drafted_fields
+from applai.texts.drafting import COVER_LETTER, STREET, drafted_fields
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 from applai.trace import UNEXPECTED
@@ -96,6 +94,7 @@ FAILED = "fill_agent_failed"
 # (FinalValidationScreen's restsOn), in each locale.
 NON_FACT_SOURCES = ("offer.contract_type", "offer.source", "city", "targets", "base_answers",
                     "employers")  # fmt: skip
+BOTH = "cv_and_letter"  # the file a field taking one file gets for the CV and the letter
 SETTINGS = "fill_agent_settings"  # a cap in settings.yaml applAI cannot use: no run started
 _TEXT = {"type": "string", "maxLength": MAX_TEXT}
 _LABEL = {"type": ["string", "null"], "maxLength": MAX_LABEL}
@@ -246,7 +245,7 @@ def _fill(
         try:
             choosing, texts = _choosing(data_dir, offer, choices, kept)
             uploads = to_upload(data_dir, application_id, plan, letter_lang)
-            to_send = one_file(fields, plan)
+            to_send = _one_file(fields, plan)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
             settings = hook_settings(
@@ -323,6 +322,18 @@ def _fill(
         outcome = UNEXPECTED
     _record_error(engine, application_id, plan, outcome, result.run_id)
     return False
+
+
+def _one_file(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plan with the CV and the letter of a field taking one file as one action, BOTH."""
+    slots: dict[int, list[str]] = {}
+    for action in plan:
+        if action["kind"] == "attach":
+            slots.setdefault(action["field"], []).append(action["value"])
+    one = {i for i, held in slots.items() if len(held) > 1 and not fields[i].get("multiple")}
+    held = [a for a in plan if a["kind"] == "attach" and a["field"] in one]
+    return [{**a, "value": BOTH} if a in held and a["value"] == COVER_LETTER else a
+            for a in plan if not (a in held and a["value"] == CV)]  # fmt: skip
 
 
 def _spec(

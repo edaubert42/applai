@@ -249,7 +249,7 @@ def _empty(field: ReviewedField) -> bool:
 
 
 # The start of each slot's file name, as Filling serves it (filling.cv_name).
-# A field taking one file holds both in CV_<the letter's name> (fill_files.BOTH).
+# A field taking one file holds both in CV_<the letter's name> (form_filler.BOTH).
 _LETTERS = [f"{prefix}_" for prefix in LETTER_PREFIX.values()]
 _NAMED = {CV: ("CV_",), COVER_LETTER: (*_LETTERS, *(f"CV_{name}" for name in _LETTERS))}
 

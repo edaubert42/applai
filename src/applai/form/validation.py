@@ -132,8 +132,7 @@ _FORM_REFUSALS = {
         " unfilled: fill the form again"
     ),
     "validation_fill_again": (
-        "its review found an untailored CV, another application's CV or a gender marker:"
-        " fill the form again"
+        "its review found an untailored CV, another's CV or a gender marker: fill the form again"
     ),
     "validation_blocking": (
         "its review found a blocking problem: fill the form again, or say in the note why"
