@@ -86,7 +86,7 @@ def reopen_answers(
     again at the next gate, and its send authorization and fast apply end (ADR 0003, 0012).
     One without a CV tailoring (dropped at render, or failed) is tailored again in the
     background under Drafting's lock, taken here (applai.texts.cv_tailoring_again).
-    409 in any other state, while it is tailored, or once another session moved it."""
+    409 in any other state, while Drafting runs on it, or once another session moved it."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -96,7 +96,7 @@ def reopen_answers(
         try:
             lock = watch.runner.lock(DRAFTING, application_id=application_id)
         except AlreadyRunning:
-            raise HTTPException(409, f"Application {application_id} is being tailored.") from None
+            raise HTTPException(409, f"Application {application_id} is being drafted.") from None
     try:
         move(session, application, ApplicationState.DRAFTED, Actor.CANDIDATE)
         for column in _REOPEN_FORGETS:
