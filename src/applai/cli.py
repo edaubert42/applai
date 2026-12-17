@@ -1,7 +1,7 @@
 """The applai command.
 
 applai serve runs applAI at http://127.0.0.1:8000 until stopped, and the scan with it
-(applai.watch.scan). applai mail login signs
+(applai.pipeline.scan). applai mail login signs
 in to the candidate's mailbox once; applai mail read records the offers of new job alerts.
 applai cv build renders the candidate's CV to a PDF and checks it (applai.texts.cv).
 applai retriage reads the triaged offers' pages again and triages them again (offers.retriage);

@@ -4,13 +4,12 @@
 The real tool runs on the real package; nothing is faked.
 """
 
+import ast
 import re
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "pyproject.toml"
@@ -49,22 +48,19 @@ def test_the_contract_is_kept_on_the_repository() -> None:
     assert result.returncode == 0, result.stdout
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "applai.watch.scan -> applai.offers.triage",  # between two stages, at the top of a module
-    ],
-)
-def test_an_import_against_the_order_that_is_not_ignored_fails_and_is_named(
-    tmp_path: Path, line: str
-) -> None:
-    ignored = _ignored_imports()
-    assert line in ignored
+def test_an_import_against_the_order_fails_and_is_named(tmp_path: Path) -> None:
+    text = CONFIG.read_text()
+    swapped = text.replace(
+        '    "applai.offers",\n    "applai.watch",\n', '    "applai.watch",\n    "applai.offers",\n'
+    )
+    assert swapped != text
+    config = tmp_path / "pyproject.toml"
+    config.write_text(swapped)
 
-    result = _lint(_config_with(tmp_path, [other for other in ignored if other != line]))
+    result = _lint(config)
 
     assert result.returncode != 0
-    assert line in result.stdout
+    assert re.search(r"applai\.offers\.\w+ -> applai\.watch", result.stdout), result.stdout
 
 
 def test_chrome_is_a_layer_between_texts_and_offers_reached_by_no_ignored_import() -> None:
@@ -84,3 +80,16 @@ def test_an_ignored_import_that_does_not_exist_fails(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "nowhere" in result.stdout
+
+
+def test_no_module_of_watch_imports_a_stage_above_it() -> None:
+    watch = ROOT / "src" / "applai" / "watch"
+    imported = {
+        f"{path.name}: {node.module}"
+        for path in watch.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("applai.offers")
+    }
+
+    assert not imported
+    assert not [line for line in _ignored_imports() if line.startswith("applai.watch.")]

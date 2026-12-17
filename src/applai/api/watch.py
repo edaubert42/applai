@@ -10,9 +10,9 @@ from pydantic import BaseModel
 from applai.api.deps import _Scanner, _Session
 from applai.form import browser
 from applai.models import LOCAL_USER_ID
+from applai.pipeline.scanner import ScanRefused, ScanStatus
 from applai.watch import refusal_notice
 from applai.watch.details import IMAGE_TYPES, LOGOS_DIR
-from applai.watch.scan import ScanRefused, ScanStatus
 
 router = APIRouter(prefix="/api")
 

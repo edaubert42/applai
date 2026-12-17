@@ -10,6 +10,7 @@ gives its square logo, kept for a company with none yet (applai.form.browser).
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
@@ -20,8 +21,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.models import CompanyRating, Offer, OfferOrigin, OfferState
-from applai.offers.screening import screen_offer
-from applai.profile import Profile
 from applai.watch.alerts import VOID_TAGS
 from applai.watch.notion import company_names
 
@@ -140,13 +139,18 @@ def search_url(company: str) -> str:
 
 
 def next_company(
-    session: Session, profile: Profile, now: datetime, scan_started: datetime, user_id: int
+    session: Session,
+    screen: Callable[[Session, Offer], str | None],
+    now: datetime,
+    scan_started: datetime,
+    user_id: int,
 ) -> str | None:
     """The company to read next: the newest offer's whose rating is not known or is due again.
 
     Offers waiting for the candidate (new, described, triaged) that screening does not set
     aside, never the old workflow's. At most MAX_PER_SCAN companies are asked in a scan.
-    Screening a new offer sets it aside as applai.form.browser.pages does: the caller commits.
+    screen, handed in by the caller (ADR 0018), screens a new offer: it returns the rule that
+    sets it aside, as applai.form.browser.pages does; the caller commits.
     """
     read = session.scalar(
         select(func.count()).where(
@@ -166,7 +170,7 @@ def next_company(
         names = company_names(offer.company)
         if not names or any(names & set(row.names) and row.due_at > now for row in rows):
             continue
-        if offer.state == OfferState.NEW and screen_offer(session, offer, profile):
+        if offer.state == OfferState.NEW and screen(session, offer):
             continue
         return offer.company
     return None

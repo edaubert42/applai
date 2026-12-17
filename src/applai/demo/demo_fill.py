@@ -38,9 +38,10 @@ from applai.form.review_form import SCREENSHOT
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline.review import review_in_background
+from applai.pipeline.scan import Found
 from applai.texts.capture import MAX_LABEL
 from applai.watch.linkedin import Progress
-from applai.watch.scan import Clock, Found, ServiceReport
+from applai.watch.scan import Clock, ServiceReport
 
 FORMS = DEMO_DIR.parent / "forms"
 FILLS = DEMO_DIR.parent / "fills"

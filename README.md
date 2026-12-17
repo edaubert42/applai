@@ -221,13 +221,13 @@ applAI runs locally, for one candidate.
 │   ├── models/, database.py, backup.py, migrations/      # the tables, their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
 │   ├── applications.py       # the Applications dashboard
-│   ├── watch/                # finding offers: scan, mail, alerts, linkedin, wttj, google, glassdoor, notion, details
+│   ├── watch/                # finding offers: scan.py: Watch and the mail and LinkedIn readers, alerts, wttj, google, glassdoor, notion, details
 │   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, quota...
 │   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings (ADR 0011)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...
 │   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, browser, validation, sent...
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, by_hand
-│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018)
+│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the scan's order (scan.py) and its schedule (scanner.py)
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners

@@ -19,8 +19,8 @@ from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState
-from applai.offers.screening import CLOSED, set_aside
 from applai.orchestrator import ENDED_STATES, TransitionError
+from applai.watch.aside import CLOSED, set_aside
 from applai.watch.details import (
     PageError,
     offer_removed,

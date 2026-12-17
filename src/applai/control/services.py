@@ -21,6 +21,7 @@ from applai.form.form_filler import MOVED_ON
 from applai.models import AgentRun, MailRead, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
+from applai.pipeline.scanner import Scanner
 from applai.profile import ProfileError, load_profile
 from applai.settings import SettingsError, extension_id
 from applai.texts.cv_tailoring import REFUSED
@@ -35,7 +36,7 @@ from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
 from applai.watch.notion import TOKEN_VARIABLE as NOTION_VAR
 from applai.watch.notion import last_write_status
-from applai.watch.scan import Clock, Scanner, Watch
+from applai.watch.scan import Clock, Watch
 
 State = Literal["green", "orange", "red"]
 # What to do about a service that is not green; the page words each one (settings.hint.<code>).
