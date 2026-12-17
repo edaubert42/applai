@@ -2,6 +2,7 @@
 the transaction that moves the application to reviewed (ADR 0012, 0018). Real SQLite, migrations,
 profile and app; the models are mocked."""
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,9 +23,11 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
 )
 from test_filling import NOON
 from test_filling import data_dir as data_dir  # fixture
+from test_form_filler import filled_in_chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor
+from applai.demo import demo_fill
 from applai.form import review_form
 from applai.pipeline.review import review_form as review_through_the_pipeline
 from applai.pipeline.review import review_in_background
@@ -93,6 +96,36 @@ def test_a_form_gate_that_raises_keeps_its_error_authorizes_nothing_and_a_retry_
     assert application.review_error is None
     assert application.send_authorized_at == NOON.replace(tzinfo=None)
     assert _agents(engine, application_id) == ["review", "review"]  # the failed one and the retry
+
+
+def test_after_the_form_filler_fills_in_chrome_review_passes_the_form_gate(
+    data_dir: Path, engine: Engine
+):
+    application_id = _fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
+
+    filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
+
+    assert _moves(engine, application_id)[-3:] == GATE_PASSED
+    assert _get(engine, application_id).send_authorized_at is not None
+
+
+def test_after_the_demo_replays_a_fill_review_passes_the_form_gate(
+    data_dir: Path, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    application_id = _fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
+    recorded = tmp_path / demo_fill.fill_key(PLAN)
+    states = [
+        {"field": f["field"], "file": "CV_Jeanne_Dupont.pdf"} if "file" in f else f for f in FILLED
+    ]
+    recorded.with_suffix(".json").write_text(json.dumps(states))
+    recorded.with_suffix(".png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    monkeypatch.setattr(demo_fill, "FILLS", tmp_path)
+    runner = AgentRunner(FakeBackend([CLEAN]))
+
+    demo_fill.replay_fill(engine, data_dir, runner, application_id, lambda: NOON)
+
+    assert _moves(engine, application_id)[-3:] == GATE_PASSED
+    assert _get(engine, application_id).send_authorized_at is not None
 
 
 def _by_the_candidate(engine: Engine, data_dir: Path, application_id: int) -> None:
