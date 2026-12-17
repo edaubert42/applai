@@ -52,9 +52,7 @@ def test_the_contract_is_kept_on_the_repository() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "applai.watch.scan -> applai.offers.triage",  # between two stages
-        "applai.form.review_form -> applai.apply.fast_apply",  # inside a function only
-        "applai.form.browser -> applai.apply.fast_apply",  # at the top of a module
+        "applai.watch.scan -> applai.offers.triage",  # between two stages, at the top of a module
     ],
 )
 def test_an_import_against_the_order_that_is_not_ignored_fails_and_is_named(

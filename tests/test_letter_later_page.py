@@ -32,9 +32,8 @@ from test_form_reader import (  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
-from applai.form.review_form import review_in_background
 from applai.models import Application, DraftAnswer, StateChange
-from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
@@ -255,8 +254,7 @@ class _Overlapping(Chrome):
         if spec.name == "review" and not self.nested:
             self.nested = True
             review_in_background(self.engine, self.data_dir, AgentRunner(self),
-                                 self.application_id, lambda: datetime.now(UTC),
-                                 draft_in_background)  # fmt: skip
+                                 self.application_id, lambda: datetime.now(UTC))  # fmt: skip
         return super().run(spec)
 
 

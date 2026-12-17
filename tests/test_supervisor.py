@@ -25,6 +25,7 @@ from applai.form import form_filler
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.orchestrator import ApplicationState
 from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.watch.scan import Watch
 
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -176,7 +177,7 @@ def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_bl
         chrome = AgentRunner(Chrome(_filled()))  # the form_filler's run takes no screenshot
         form_filler.fill_in_chrome(engine, data_dir, chrome, application_id, ADDRESS,
                                    chrome.lock(form_filler.AGENT, application_id=application_id),
-                                   lambda: datetime.now(UTC), draft_in_background)  # fmt: skip
+                                   lambda: datetime.now(UTC), review_in_background)  # fmt: skip
         _tick(engine, data_dir, watch, minutes=6)
         _tick(engine, data_dir, watch, minutes=9)
         row = _row(client, application_id)

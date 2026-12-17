@@ -34,10 +34,10 @@ from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
 from applai.form.browser import MAX_TEXT
 from applai.form.filling import plan_in_background
-from applai.form.review_form import SCREENSHOT, review_in_background
+from applai.form.review_form import SCREENSHOT
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
-from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.review import review_in_background
 from applai.texts.capture import MAX_LABEL
 from applai.watch.linkedin import Progress
 from applai.watch.scan import Clock, Found, ServiceReport
@@ -139,4 +139,4 @@ def replay_fill(
         directory.mkdir(parents=True, exist_ok=True)
         (directory / SCREENSHOT).write_bytes(screenshot)
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
-    review_in_background(engine, data_dir, runner, application_id, clock, draft_in_background)
+    review_in_background(engine, data_dir, runner, application_id, clock)
