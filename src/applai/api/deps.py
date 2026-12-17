@@ -1,0 +1,74 @@
+"""What the routes of every stage depend on: the database session, the profile, the scanner."""
+
+# The helpers the modules share keep their underscore, as in app.py before the split.
+# pyright: reportUnusedFunction=false
+
+from collections.abc import Iterator, Sequence
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from applai.applications import Row
+from applai.apply import by_hand
+from applai.models import LOCAL_USER_ID, Application
+from applai.offers.review import Card
+from applai.profile import Profile, ProfileError, load_profile
+from applai.settings import SettingsError, review_min_score
+from applai.watch.details import LOGOS_DIR, cached_logo
+from applai.watch.scan import Scanner
+
+
+def _session(request: Request) -> Iterator[Session]:
+    with Session(request.app.state.engine) as session:
+        yield session
+
+
+_Session = Annotated[Session, Depends(_session)]
+
+
+def _min_score(request: Request) -> int:
+    try:
+        return review_min_score(request.app.state.data_dir)
+    except SettingsError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from None
+
+
+_MinScore = Annotated[int, Depends(_min_score)]
+
+
+def _company_logos(request: Request, items: Sequence[Card | Row]) -> None:
+    """An offer with no logo of its own shows the one kept for its company, as Notion does."""
+    logos = request.app.state.data_dir / LOGOS_DIR
+    for item in items:
+        item.logo = item.logo or cached_logo(item.company, logos)
+
+
+def _for_agents(session: Session, application_id: int) -> Application:
+    """The candidate's application an agent is to run on: 404, and 409 when it is by hand."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    if application.by_hand_at is not None:
+        raise HTTPException(409, by_hand.BY_HAND)
+    return application
+
+
+def _profile(request: Request) -> Profile:
+    try:
+        return load_profile(request.app.state.data_dir)
+    except ProfileError as error:  # its message holds no value of the profile
+        raise HTTPException(500, str(error)) from None
+
+
+_Profile = Annotated[Profile, Depends(_profile)]
+
+
+def _scanner(request: Request) -> Scanner:
+    scanner: Scanner | None = request.app.state.scanner
+    if scanner is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    return scanner
+
+
+_Scanner = Annotated[Scanner, Depends(_scanner)]

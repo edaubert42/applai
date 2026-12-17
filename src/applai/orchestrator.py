@@ -102,7 +102,7 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     # The company's no to a sent application, and its undo: the only moves of either state.
     (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
     (_A.REFUSED, _A.SENT): Actor.CANDIDATE,
-    # The candidate reopens the answers to correct a text (applai.app.reopen_answers).
+    # The candidate reopens the answers to correct a text (applai.api.form.reopen_answers).
     **{(state, _A.DRAFTED): Actor.CANDIDATE for state in ANSWERS_REOPEN_STATES},
 }
 # Who else makes a move: fast apply passes the gates (ADR 0012), copilot the answers gate

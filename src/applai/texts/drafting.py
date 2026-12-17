@@ -362,7 +362,7 @@ def gate_page(session: Session, application: Application) -> range | None:
     page posted after an answers gate, or met by the form_filler past those read
     (applai.form.review_form), is drafted and checked. None for the
     first gate, which reads the whole form, and for answers the candidate reopened since the last
-    such page (applai.app.reopen_answers): every answer is theirs to correct again."""
+    such page (applai.api.form.reopen_answers): every answer is theirs to correct again."""
     page = last_page(application.form_fields)
     if application.state not in (ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED):
         return None
@@ -659,7 +659,7 @@ def _draft_application(
         passed = copilot.pass_answers_gate(session, application) or pass_answers_gate(
             session, application, profile
         )
-    if passed and data_dir is not None:  # as the candidate's answers gate does (applai.app)
+    if passed and data_dir is not None:  # as the candidate's answers gate does (applai.api.texts)
         plan_in_background(database, data_dir, runner, application_id, local_now)
     return rows
 

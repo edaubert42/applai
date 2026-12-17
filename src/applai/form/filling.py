@@ -1,7 +1,7 @@
 """Filling (« Remplissage »), its backend half: the fill plan the applAI extension carries out.
 
 Once the candidate closes the answers gate, plan_fill() maps the form's fields to actions,
-in the background (applai.app). Code maps what it knows: identity fields from the profile,
+in the background (applai.api). Code maps what it knows: identity fields from the profile,
 each checked answer (accepted, or as the candidate edited it) to its field, the CV and the
 cover letter to file fields, both to a lone field taking several files, or asking for both, the
 CV first (the form_filler gives a field taking one file a PDF of both); a letter
@@ -668,7 +668,7 @@ def plan_fill(
 
     Any failure is raised and kept as its fill_error. No session is held while the agent runs.
     The letter is dated the day clock gives. The plan is stored only if the application has not
-    moved since its answers were read: reopened and checked again (applai.app.reopen_answers),
+    moved since its answers were read: reopened and checked again (applai.api.form.reopen_answers),
     the later plan holds the edits.
     """
     with Session(database) as session:

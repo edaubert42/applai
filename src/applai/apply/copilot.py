@@ -76,7 +76,7 @@ LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en ang
 # What the send's label says when it went out before Review's result, or over a blocking problem.
 REVIEW_RUNNING, REVIEW_BLOCKING = "review_running", "review_blocking"
 type ReviewState = Literal["running", "done", "failed"]
-# Held by a click from its read of the known offers to its commit (applai.app): two clicks on
+# Held by a click from its read of the known offers to its commit (applai.api.apply): two clicks on
 # one new offer, at one URL or at two, would each create it.
 CLICKS = threading.Lock()
 
@@ -274,7 +274,7 @@ def preview(
         refusal = Refusal(status=409, detail=duplicate.detail)
     except Refused as refused:
         refusal = Refusal(status=refused.status, detail=str(refused))
-    except QuotaFull as full:  # the same detail as the click's (applai.app)
+    except QuotaFull as full:  # the same detail as the click's (applai.api.apply)
         refusal = Refusal(status=409, detail=full.quota.model_dump(mode="json"))
     return Preview(
         offer_id=offer.id if offer else None,
@@ -505,7 +505,7 @@ def cv_languages(data_dir: Path) -> list[Lang]:
 
 def _files(data_dir: Path, application: Application, offer: Offer) -> list[File]:
     """The files the application's fill plan attaches, and its CV when the plan does not (the
-    site keeps its own), served by applai.app; a CV the candidate's choices did not tailor says
+    site keeps its own), served by applai.api.form; a CV the candidate's choices did not tailor says
     so (applai.texts.cv_tailoring.tailored_pdf)."""
     plan = application.fill_plan or []
     attached = {a["value"] for a in plan if a.get("kind") == "attach"}

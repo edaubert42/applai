@@ -1,0 +1,88 @@
+"""The routes of the Applications dashboard: the board, a trace, a refusal."""
+
+# The helpers the modules share keep their underscore, as in app.py before the split.
+# pyright: reportPrivateUsage=false
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from applai import trace
+from applai.api.deps import _company_logos, _Session
+from applai.applications import Board, board
+from applai.control import supervisor
+from applai.database import hold_write_lock
+from applai.form import browser
+from applai.models import LOCAL_USER_ID, Application
+from applai.orchestrator import Actor, ApplicationState, move
+from applai.watch import glassdoor, notion
+from applai.watch.scan import Watch
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/applications")
+def applications(session: _Session, request: Request) -> Board:
+    """The candidate's applications: in progress, waiting, sent, refused, dropped, archived."""
+    watch: Watch | None = request.app.state.watch
+    running = watch.runner.running() if watch else {}
+    blocked = supervisor.blocked(session, LOCAL_USER_ID)
+    waits = browser.fill_waits(session, request.app.state.data_dir, running)
+    statuses = notion.applied_statuses(request.app.state.data_dir)
+    tabs = browser.open_tabs(request)
+    found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
+    rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
+    rows += found.archived
+    rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
+    for row in rows:
+        row.glassdoor = rated.get(row.company)
+    _company_logos(request, rows)
+    return found
+
+
+@router.get("/applications/{application_id}/trace")
+def application_trace(application_id: int, request: Request) -> trace.ApplicationTrace:
+    """The timeline of an application: its agent runs and the candidate's gates, in order."""
+    try:
+        return trace.application_trace(request.app.state.engine, LOCAL_USER_ID, application_id)
+    except trace.NotFound:
+        raise HTTPException(404, "no such application") from None
+
+
+def _answered(
+    session: Session, request: Request, later: BackgroundTasks, application_id: int, undo: bool
+) -> None:
+    """Move a sent application to refused, or a refused one back (undo), and nothing else, under
+    the write lock so two clicks land one after the other (the second: 409); then Notion follows
+    in the background."""
+    sent, refused = ApplicationState.SENT, ApplicationState.REFUSED
+    start, to = (refused, sent) if undo else (sent, refused)
+    with session.begin():
+        hold_write_lock(session)
+        application = session.get(Application, application_id)
+        if application is None or application.user_id != LOCAL_USER_ID:
+            raise HTTPException(404, "no such application")
+        if application.state != start:  # refused -> sent only: any state -> sent is a send
+            raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        if not undo and application.refusal_quote is not None:  # confirmed: no notice left
+            application.refusal_seen_at = browser.utc(request.app.state.clock())
+        if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
+            application.refusal_quote = application.refusal_received_at = None
+        move(session, application, to, Actor.CANDIDATE)
+    s = request.app.state
+    later.add_task(notion.write_refusal_in_background, s.engine, s.data_dir, application_id)
+
+
+@router.post("/applications/{application_id}/refusal", status_code=204)
+def refuse(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Record the company's no to a sent application: sent -> refused, and Notion follows."""
+    _answered(session, request, later, application_id, undo=False)
+
+
+@router.delete("/applications/{application_id}/refusal", status_code=204)
+def undo_refusal(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Undo a refusal: refused -> sent, and Notion follows."""
+    _answered(session, request, later, application_id, undo=True)

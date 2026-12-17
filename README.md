@@ -213,7 +213,8 @@ applAI runs locally, for one candidate.
 ```text
 .
 ├── src/applai/               # the backend, one sub-package per stage; imports go one way, enforced by tests/test_import_order.py
-│   ├── app.py, cli.py        # the API under /api, the `applai` command
+│   ├── app.py, cli.py        # the web app and its middleware, the `applai` command
+│   ├── api/                  # the routes under /api, one module per stage
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
