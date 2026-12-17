@@ -4,6 +4,7 @@
 The real tool runs on the real package; nothing is faked.
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -52,7 +53,7 @@ def test_the_contract_is_kept_on_the_repository() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "applai.watch.scan -> applai.offers.triage",  # between two stages
+        "applai.texts.form_reader -> applai.form.chrome",  # between two stages
         "applai.form.review_form -> applai.apply.fast_apply",  # inside a function only
         "applai.form.browser -> applai.apply.fast_apply",  # at the top of a module
     ],
@@ -76,3 +77,16 @@ def test_an_ignored_import_that_does_not_exist_fails(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "nowhere" in result.stdout
+
+
+def test_no_module_of_watch_imports_a_stage_above_it() -> None:
+    watch = ROOT / "src" / "applai" / "watch"
+    imported = {
+        f"{path.name}: {node.module}"
+        for path in watch.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("applai.offers")
+    }
+
+    assert not imported
+    assert not [line for line in _ignored_imports() if line.startswith("applai.watch.")]

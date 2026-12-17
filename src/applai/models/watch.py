@@ -78,7 +78,7 @@ class LinkedInRead(Base):
 
 
 class Scan(Base):
-    """One run of the watch (applai.watch.scan): the new offers it found and each step's error.
+    """One run of the watch (applai.pipeline.scan): the new offers it found and each step's error.
 
     finished_at stays none while it runs, or if applAI stopped during it. Its times are the
     scan's clock's.

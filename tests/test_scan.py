@@ -28,8 +28,9 @@ from applai.models import Application, LinkedInRead, Offer, OfferState, Scan
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
 from applai.orchestrator import Actor, move
+from applai.pipeline.scanner import Scanner
 from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
-from applai.watch.scan import Scanner, Watch
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PARIS = ZoneInfo("Europe/Paris")

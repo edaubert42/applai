@@ -20,8 +20,9 @@ from applai.database import open_database
 from applai.models import Offer, OfferOrigin
 from applai.offers.screening import screen_offer
 from applai.offers.triage import TRIAGE_MODEL
+from applai.pipeline.scan import run_scan
 from applai.profile import load_profile
-from applai.watch.scan import Watch, run_scan
+from applai.watch.scan import Watch
 
 _urls = count()
 STAFF_PATH = "PMO-IA---Chief-of-Staff--H-F-_R0000001-2"

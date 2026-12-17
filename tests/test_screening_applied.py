@@ -17,9 +17,10 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import Application, Offer
 from applai.offers.screening import screen_offer
+from applai.pipeline.scan import read_new_offer
 from applai.profile import load_profile
 from applai.watch.notion import applied_statuses
-from applai.watch.scan import Watch, read_new_offer
+from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NOTION_YAML = """\

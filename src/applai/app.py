@@ -31,8 +31,10 @@ from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting
 from applai.pipeline.drafting import draft_in_background
+from applai.pipeline.scan import read_new_offer, run_scan
+from applai.pipeline.scanner import Scanner
 from applai.settings import SettingsError, extension_id
-from applai.watch.scan import Clock, Scanner, Watch, local_now, run_scan
+from applai.watch.scan import Clock, Watch, local_now
 
 # Where the frontend's build lands in a checkout of this repository.
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -132,7 +134,7 @@ def create_app(
     """The app on the database in database_dir, by default data_dir, serving frontend_dir if
     it exists; backup_dir, by default APPLAI_BACKUP_DIR, keeps the database's copies.
 
-    Given a watch, it scans on schedule and by hand (applai.watch.scan), at the time clock gives.
+    Given a watch, it scans on schedule and by hand (applai.pipeline.scan), at the time clock gives.
     In demo mode (applai.demo.demo) it never scans, refuses to send or authorize a send, and serves
     and replays its own forms' fills instead of waiting for the extension (applai.demo.demo_fill).
     Given public_host, the name the demo is hosted at behind https, it also answers that host,
@@ -179,6 +181,7 @@ def create_app(
     app.state.extension_copy_error = None  # why applai serve could not copy the extension
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
     app.state.draft = draft_in_background  # what form.browser's stages hand on (ADR 0018)
+    app.state.read_new_offer = read_new_offer  # what form.browser's matches go through
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)
     if demo:

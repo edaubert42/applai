@@ -13,10 +13,10 @@ from applai.applications import Row
 from applai.apply import by_hand
 from applai.models import LOCAL_USER_ID, Application
 from applai.offers.review import Card
+from applai.pipeline.scanner import Scanner
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
 from applai.watch.details import LOGOS_DIR, cached_logo
-from applai.watch.scan import Scanner
 
 
 def _session(request: Request) -> Iterator[Session]:

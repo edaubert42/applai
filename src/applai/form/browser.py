@@ -137,7 +137,7 @@ from applai.watch.details import (
 )
 from applai.watch.google import describe_google_offer, jobs_search_url, on_google
 from applai.watch.notion import applied_statuses
-from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Scanner, Watch, read_new_offer
+from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
 
 CONNECTED_FOR = timedelta(minutes=5)  # after the extension's last ask
 MAX_TEXT = 20_000  # characters of a field's value
@@ -234,7 +234,7 @@ def pages(request: Request) -> list[PageToRead]:
     request.app.state.extension_asked_at = request.app.state.clock()
     try:
         profile = load_profile(request.app.state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.watch.scan)
+    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
         return []
     with Session(request.app.state.engine) as session:
         last_scan = _last_scan(session)
@@ -438,7 +438,7 @@ def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
     scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
                           .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
     if scan is not None and errors:
-        # Once each: the scan may have written it too. Its end keeps them (applai.watch.scan).
+        # Once each: the scan may have written it too. Its end keeps them (applai.pipeline.scan).
         scan.errors = list(dict.fromkeys([*scan.errors, *errors]))
     return scan and scan.id
 
@@ -475,7 +475,7 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     missing = wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD
     why = [] if page.matches or page.empty else [missing]
     _matches_answered(request, why)
-    later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
+    later.add_task(_take_matches, state.engine, state.data_dir, watch, added, state.read_new_offer)
     more = body.page < wttj.MAX_PAGES and not why
     return MatchesRead(
         new_offers=len(added), next_page=wttj.next_page(body.url, page.has_next) if more else None
@@ -488,9 +488,16 @@ def wttj_matches_failed(request: Request) -> None:
     _matches_answered(request, [wttj.NOT_READ])
 
 
-def _take_matches(engine: Engine, data_dir: Path, watch: Watch, offer_ids: list[int]) -> None:
-    """Screen, read and triage the matches' new offers, as the scan does (read_new_offer); a
-    failure goes to the last scan's errors, and the next scan takes the offer again."""
+def _take_matches(
+    engine: Engine,
+    data_dir: Path,
+    watch: Watch,
+    offer_ids: list[int],
+    read_new_offer: Callable[[Engine, Path, Watch, Profile, int, list[str]], bool],
+) -> None:
+    """Screen, read and triage the matches' new offers, as the scan does (read_new_offer, handed
+    in by the caller: ADR 0018); a failure goes to the last scan's errors, and the next scan takes
+    the offer again."""
     try:
         profile = load_profile(data_dir)
     except ProfileError:  # nothing is read unscreened: the scan says why
@@ -533,10 +540,10 @@ def _glassdoor_next(request: Request) -> GlassdoorToRead:
     """The next company to read, while a scan runs: none once the scan found a page it could
     not read, or read as many as it may (applai.watch.glassdoor)."""
     state = request.app.state
-    scanner: Scanner | None = state.scanner
+    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
     try:
         profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.watch.scan)
+    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
         return GlassdoorToRead(company=None, url=None)
     with Session(state.engine) as session:
         scan = session.scalar(
@@ -549,7 +556,13 @@ def _glassdoor_next(request: Request) -> GlassdoorToRead:
         company = None
         if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
             now = utc(state.clock())
-            company = glassdoor.next_company(session, profile, now, scan.started_at, LOCAL_USER_ID)
+            company = glassdoor.next_company(
+                session,
+                lambda s, o: screen_offer(s, o, profile),
+                now,
+                scan.started_at,
+                LOCAL_USER_ID,
+            )
         session.commit()  # the offers screening set aside
     return GlassdoorToRead(company=company, url=company and glassdoor.search_url(company))
 
@@ -606,10 +619,10 @@ def _ats_search_next(request: Request) -> AtsSearchToRead:
     """The next search to read, while a scan runs: none once the scan was blocked, or read as
     many as it may (applai.watch.ats_search)."""
     state = request.app.state
-    scanner: Scanner | None = state.scanner
+    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
     try:
         profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.watch.scan)
+    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
         return AtsSearchToRead(query=None, url=None)
     with Session(state.engine) as session:
         scan = session.scalar(
@@ -653,7 +666,7 @@ def ats_search_sent(
         else:
             added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
             ats_search.record(session, LOCAL_USER_ID, body.query, now)
-    later.add_task(_take_matches, state.engine, state.data_dir, watch, added)
+    later.add_task(_take_matches, state.engine, state.data_dir, watch, added, state.read_new_offer)
     return _ats_search_next(request)
 
 

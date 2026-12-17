@@ -27,9 +27,10 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.models import Application, MailRead, Offer, Scan, StateChange
 from applai.orchestrator import Actor, move
+from applai.pipeline.scan import run_scan
 from applai.watch.mail import read_alerts
 from applai.watch.replies import read_replies
-from applai.watch.scan import Watch, run_scan
+from applai.watch.scan import Watch
 
 RECEIVED, SENT_AT = NOW - timedelta(hours=1), NOW - timedelta(days=9)
 QUOTE = "nous ne donnerons pas suite à votre candidature"

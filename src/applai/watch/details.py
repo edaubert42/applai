@@ -43,9 +43,9 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
-from applai.offers.screening import CLOSED, REMOTE, set_aside
 from applai.orchestrator import Actor, move
 from applai.text import fold, slugify
+from applai.watch.aside import CLOSED, REMOTE, set_aside
 from applai.watch.ats import ats_offer
 
 LOGOS_DIR = "logos"
