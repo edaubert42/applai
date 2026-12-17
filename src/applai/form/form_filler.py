@@ -305,8 +305,13 @@ def _fill(
             reported: str | None = result.output["error"]
             unread = _unread(result.output["unread_fields"], fields)
             cv_date = _date(result.output.get("cv_date"))
-            readable = unread is not None and cv_date is not False
-            if reported is None and screenshot is not None and locked and readable:
+            if (
+                reported is None
+                and screenshot is not None
+                and locked
+                and unread is not None
+                and cv_date is not False
+            ):
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
