@@ -643,7 +643,7 @@
   "message.validation_required_empty": "The review found an empty required field, CV or cover letter, or a field left unfilled: resume the application.",
   "message.validation_fill_again": "The review found an untailored CV or a gender marker: resume the application.",
   "message.validation_blocking": "The review found a blocking problem: resume the application to fix it.",
-  "message.cv_untailored": "the tailored CV failed its checks or no longer matches its source, so it is not tailored.",
+  "message.cv_untailored": "the tailored CV failed its checks or no longer matches its source, so it is not tailored.{detail}",
   "message.cv_over_one_page": "with your choices, the CV is over one page. Accept a drop, or reject a longer reword",
   "message.cv_intro_over_one_page": "with your intro, the CV was over one page, so it keeps the original intro.",
   "message.cv_no_photo": "the photo is unknown for this offer, so the CV has none.",

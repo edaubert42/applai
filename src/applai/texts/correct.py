@@ -137,6 +137,7 @@ class Draft(BaseModel):
     cv_headline: str | None  # none: the CV source's
     cv_photo: str | None  # with, without, unknown; none: no tailoring
     cv_photo_reason: str | None
+    cv_warning: str | None  # of the CV the last fill rendered (applai.texts.cv_tailoring)
     cv_changes: list[CvChangeView]
     resolved: bool  # every answer accepted or edited and every CV change decided
 
@@ -289,6 +290,7 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
                  cv_headline=application.cv_headline if cv else None,
                  cv_photo=application.cv_photo if cv else None,
                  cv_photo_reason=application.cv_photo_reason if cv else None, cv_changes=changes,
+                 cv_warning=application.cv_warning if cv else None,
                  resolved=resolved and all(c.status != AnswerStatus.PENDING for c in changes),
                  )  # fmt: skip
 
