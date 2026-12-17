@@ -17,7 +17,7 @@ from sqlalchemy import Engine
 from test_form_filler import engine as engine  # type: ignore[import-not-found]
 from test_form_filler import profile as profile  # type: ignore[import-not-found]
 
-from applai.applications import FORM_FILLER
+from applai.form.browser import FORM_FILLER
 from applai.form.chrome import STATE
 from applai.texts import form_reader
 

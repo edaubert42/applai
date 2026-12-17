@@ -32,9 +32,9 @@ from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
-from applai.text import fold
+from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
-from applai.texts.cv_tailoring import GENDER_MARKER, chosen_source
+from applai.texts.cv_tailoring import chosen_source
 from applai.texts.drafting import (
     COVER_LETTER,
     CV_LABEL,

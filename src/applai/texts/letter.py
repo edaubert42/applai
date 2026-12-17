@@ -17,8 +17,8 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, PackageLoader
 
 from applai.profile import Profile
+from applai.text import without_gender_marker
 from applai.texts.cv import Lang, RenderedCv, print_pdf
-from applai.texts.cv_tailoring import without_gender_marker
 
 _MARGINS_MM = (20, 22, 20, 22)  # top, right, bottom, left
 _MONTHS = {

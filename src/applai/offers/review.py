@@ -29,14 +29,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.applications import Rating
 from applai.models import Label, Offer, OfferState, Triage
+from applai.offers.contract import offer_contract_type
 from applai.offers.earlier import earlier_offers
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
 from applai.orchestrator import Actor, move
-from applai.texts.cv import offer_contract_type
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
+from applai.watch.glassdoor import Rating
 from applai.watch.notion import SENT_STATUS, company_names
 
 OFFER_LEVEL = "offer"
@@ -142,7 +142,7 @@ class Card(BaseModel):
     can_reread: bool = False  # the button "Relire l'offre" shows (applai.offers.reread)
     rereading: bool = False  # the extension has been asked and has not answered
     reread_error: str | None = None  # one line: why the last read again failed
-    # permanent, fixed_term, internship or apprenticeship, as texts.cv.offer_contract_type finds it
+    # permanent, fixed_term, internship or apprenticeship, as contract.offer_contract_type finds it
     contract_type: str | None = None
     seen_at: datetime | None = None  # when the offer was received (or added), in UTC
     # Nothing is set aside for it: the candidate decides (applai.offers.review.cards).

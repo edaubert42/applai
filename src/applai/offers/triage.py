@@ -52,7 +52,7 @@ type Summary = Mapping[str, str | int | None]
 WORK_MODES = ("remote", "hybrid", "onsite")  # offers.work_mode's values
 # What the card reads from the text, stored on the offer only when its source gave nothing.
 READ_FIELDS = ("work_mode", "years_required", "contract")
-# The card's contract: words screening.CONTRACTS and cv.offer_contract_type read.
+# The card's contract: words screening.CONTRACTS and contract.offer_contract_type read.
 CARD_CONTRACTS = ("cdi", "cdd", "stage", "alternance", "freelance")
 # The level of the profile the offer seeks; screening sets aside SCREENED_SENIORITIES.
 SENIORITIES = ("senior", "confirmed", "junior")

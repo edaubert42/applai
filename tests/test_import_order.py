@@ -54,7 +54,7 @@ def test_the_contract_is_kept_on_the_repository() -> None:
     [
         "applai.watch.scan -> applai.offers.triage",  # between two stages
         "applai.texts.drafting -> applai.apply.copilot",  # inside a function only
-        "applai.form.browser -> applai.applications",  # to a root module
+        "applai.form.browser -> applai.apply.fast_apply",  # at the top of a module
     ],
 )
 def test_an_import_against_the_order_that_is_not_ignored_fails_and_is_named(
