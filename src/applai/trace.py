@@ -112,11 +112,24 @@ class SupervisionStep(_Step):
     target: str | None = None
 
 
+class UnfilledField(BaseModel):
+    """A field the last fill left unfilled (filled_fields): its code, and the words the tool or
+    the hook gave the form_filler, for a field not_found or refused."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    field: int
+    label: str
+    unfilled: str
+    reason: str | None
+
+
 class ApplicationTrace(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     steps: list[RunStep | GateStep]  # in time order
     supervisions: list[SupervisionStep] = []  # in time order
+    unfilled_fields: list[UnfilledField] = []  # in the form's order
     total_cost_usd: float
     total_duration_ms: int  # the agents' time, not the candidate's waiting
 
@@ -199,6 +212,13 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
                 .order_by(Supervision.id)
             )
         ]
+        fields = application.fields_to_fill
+        unfilled = [
+            UnfilledField(field=f["field"], label=fields[f["field"]]["label"],
+                          unfilled=f["unfilled"], reason=f.get("reason"))
+            for f in application.filled_fields or []
+            if f.get("unfilled") and f["field"] < len(fields)
+        ]  # fmt: skip
     runs = trace(database, offer_id).runs
     steps: list[RunStep | GateStep] = [
         RunStep(
@@ -212,6 +232,7 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
     return ApplicationTrace(
         steps=steps,
         supervisions=supervisions,
+        unfilled_fields=unfilled,
         total_cost_usd=sum(run.cost_usd or 0.0 for run in runs),
         total_duration_ms=sum(run.duration_ms for run in runs),
     )

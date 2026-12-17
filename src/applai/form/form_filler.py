@@ -35,8 +35,9 @@ Review flags the slot, and that page goes through its own answers gate.
 
 Its fields and the last screenshot the hook kept are stored (applai.form.browser.form_filled), only
 from the tab the extension reported locked: the application moves to filled, then is
-reviewed. A failed run moves nothing; fill_error says why, the supervisor marks it blocked, and
-only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
+reviewed. A field it reports not_found or refused keeps the words the tool or the hook gave it
+(reason), which the application's trace shows (applai.trace). A failed run moves nothing;
+fill_error says why, the supervisor marks it blocked, and only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
 agent with a fresh hook state, in a new tab: no field is entered twice in one tab.
 
 A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
@@ -151,7 +152,9 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
 fields: for each field of fields, its number and what the page shows once you are done: value,
 the text or the option shown (the options ticked, as a list, for a checkbox); file, the names
 of the files the field holds, as a list; unfilled, a short reason when you could not fill it as
-asked ("option_missing", "not_found", "refused"). Give null for what does not apply.
+asked ("option_missing", "not_found", "refused"). Give null for what does not apply. With
+"not_found" or "refused", add reason, the words the tool or the hook gave you, as given, at
+most their first 500 characters; else give no reason.
 
 unread_fields: each field you met on a page after the last page of fields, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -368,6 +371,7 @@ def _spec(
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _FILES, "unfilled": _LABEL})  # fmt: skip
+    filled["properties"]["reason"] = _LABEL  # optional: why a file field is not_found or refused
     properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
                   "unread_fields": READ_SCHEMA["properties"]["fields"],  # as the reader's
                   "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",
