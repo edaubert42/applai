@@ -121,7 +121,7 @@ from applai.texts.capture import (
     on_wttj_job,
     wttj_apply_url,
 )
-from applai.watch import ats_search, details, glassdoor, notion, wttj
+from applai.watch import ats_search, details, glassdoor, wttj
 from applai.watch.details import (
     LOGOS_DIR,
     MAX_LOGO_BYTES,
@@ -1072,7 +1072,9 @@ def send_done(
         except TransitionError as error:
             raise HTTPException(409, str(error)) from None
         validation.record_send_corrections(session, application, shown)
-    later.add_task(notion.write_sent_in_background, state.engine, state.data_dir, application_id)
+    later.add_task(
+        validation.write_sent_in_background, state.engine, state.data_dir, application_id
+    )
 
 
 @router.post("/sends/{application_id}/failure", status_code=204)

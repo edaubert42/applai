@@ -147,7 +147,6 @@ ignored_imports = [
     "applai.watch.scan -> applai.offers.screening",
     "applai.watch.scan -> applai.offers.closed",
     "applai.watch.scan -> applai.offers.triage",
-    "applai.watch.notion -> applai.form.review_form",
     "applai.texts.form_reader -> applai.form.chrome",
     "applai.form.browser -> applai.apply.fast_apply",
     "applai.form.review_form -> applai.apply.fast_apply",

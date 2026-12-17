@@ -18,7 +18,7 @@ from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import browser
+from applai.form import browser, validation
 from applai.form.browser import FORM_FILLER
 from applai.form.filling import CV
 from applai.form.sent import SentError
@@ -252,7 +252,7 @@ def copilot_sent(
     fields = None if body is None or read_error else browser.parse_shown(body.fields)
     if _run_copilot(session, copilot.record_sent, application_id, fields, read_error=read_error):
         s = request.app.state
-        later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+        later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
 
 
 @router.post("/browser/copilot/{application_id}/unconfirmed", status_code=204)
