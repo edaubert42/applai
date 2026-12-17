@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from applai.form.review_form import (
     CV_MISSING,
+    CV_OTHER_DAY,
     GENDER,
     LETTER_MISSING,
     NOT_TAILORED,
@@ -131,7 +132,8 @@ _FORM_REFUSALS = {
         " unfilled: fill the form again"
     ),
     "validation_fill_again": (
-        "its review found an untailored CV or a gender marker: fill the form again"
+        "its review found an untailored CV, another application's CV or a gender marker:"
+        " fill the form again"
     ),
     "validation_blocking": (
         "its review found a blocking problem: fill the form again, or say in the note why"
@@ -142,14 +144,14 @@ _FORM_REFUSALS = {
 def _form_refused(app: Application, note: str | None) -> str | None:
     """Why the form gate refuses, as a code of _FORM_REFUSALS: its review is not in, or found a
     blocking problem. A note saying why lets a model's blocking problem through, never a code
-    problem (empty required field, CV or letter, unfilled field, untailored CV, gender marker):
-    fill again."""
+    problem (empty required field, CV or letter, unfilled field, untailored CV, another
+    application's CV, gender marker): fill again."""
     if app.review_problems is None:
         return "validation_review_pending"  # a form filled again waits for the new one
     blocking = {p["message"] for p in app.review_problems if p["severity"] == "blocking"}
     if blocking & {REQUIRED_EMPTY, LETTER_MISSING, CV_MISSING, UNFILLED}:
         return "validation_required_empty"
-    if blocking & {NOT_TAILORED, GENDER}:
+    if blocking & {NOT_TAILORED, GENDER, CV_OTHER_DAY}:
         return "validation_fill_again"
     if blocking and not (note or "").strip():
         return "validation_blocking"

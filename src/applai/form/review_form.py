@@ -5,7 +5,8 @@ review_form() compares what is sent against the offer, validated facts (ADR 0008
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
 an empty required field (a required choice the form_filler left blank too), the cover
 letter's field or the CV's left empty, even when optional (missing_slots), a CV attached
-whose title line was not tailored, and the offer's gender marker in any text sent; the form
+whose title line was not tailored, a CV card LinkedIn dates another day than the fill (another
+application's CV), and the offer's gender marker in any text sent; the form
 gate refuses them (applai.form.validation). A required field the form_filler met on a page the
 form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
 in the tab, and the form gate takes a note saying so. No tools, never sends (ADR 0003). A form
@@ -16,7 +17,7 @@ to form_captured: Drafting writes the letter, the page's own answers gate plans 
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -55,6 +56,7 @@ REVIEW_EFFORT: Effort = "medium"
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
 LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optional, left empty
 UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
+CV_OTHER_DAY = "cv_not_this_application"  # LinkedIn's CV card is of another day (fill_cv_date)
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 # A gate the caller hands Review: it runs with the open session, on the application just moved
@@ -339,11 +341,13 @@ def code_problems(
     fields: list[ReviewedField], answers: list[dict[str, Any]], attached: dict[str, Any],
     tailoring: bool, choices: list[dict[str, Any]] | None = None,
     unread: list[dict[str, Any]] | None = None, letter_at: int | None = None,
+    cv_date: date | None = None,
 ) -> list[ReviewProblem]:  # fmt: skip
     """Deterministic code checks, each blocking: an empty required field, a required choice
     left blank among choices (missing_required); the letter's field, at letter_at, or the CV's
     left empty (missing_slots); any other field the
-    form_filler left unfilled, a missing photo apart; with tailoring
+    form_filler left unfilled, a missing photo apart; a CV card of another day, cv_date
+    (another application's CV, on LinkedIn); with tailoring
     (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
     a filled text field, a checked answer, the CV's title line, the letter's subject or text.
     Each field of unread, on a page the form_reader did not reach, is one too, with its page:
@@ -357,6 +361,9 @@ def code_problems(
               and f.label not in flagged]  # fmt: skip
     found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
                             message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
+    if cv_date is not None:
+        found.append(ReviewProblem(severity="blocking", field=labels.get(CV, "CV"),
+                                   message=CV_OTHER_DAY))  # fmt: skip
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
@@ -418,6 +425,7 @@ def review_form(
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
         unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
+        cv_date = app.fill_cv_date
         sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
         language = app.copilot_language
@@ -440,7 +448,7 @@ def review_form(
 
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
-    found = code_problems(fields, answers, attached, tailoring, choices, unread, letter_at)
+    found = code_problems(fields, answers, attached, tailoring, choices, unread, letter_at, cv_date)
     for p in [*found, *agent_problems]:
         if p not in problems:  # once each, the code's first
             problems.append(p)

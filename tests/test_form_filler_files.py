@@ -113,7 +113,9 @@ def test_a_letter_upload_that_failed_blocks_moves_nothing_and_a_fill_again_adds_
     first, second = [spec for spec in backend.specs if spec.name == "form_filler"]
     assert _attached(first.input) == _attached(second.input) == [(1, CV_NAME), (1, LETTER_NAME)]
     told = " ".join(second.system_prompt.split())
-    assert "a file the field already holds is attached: never upload it again" in told
+    assert "With filled_before, a file the field already holds is attached: never upload" in told
+    filled_before = [json.loads(spec.input).get("filled_before") for spec in (first, second)]
+    assert filled_before == [None, True]  # a fill again of this application, off LinkedIn
     assert (reviewed["fields"][1]["file"], reviewed["problems"]) == ([CV_NAME, LETTER_NAME], [])
     assert sends == []  # nothing sent
     with Session(engine) as session:
