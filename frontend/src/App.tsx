@@ -1,14 +1,14 @@
 import { useCallback, useState } from "react";
-import ApplicationsScreen from "./ApplicationsScreen";
-import { DemoProvider, useDemo } from "./demo";
-import GenerateScreen from "./GenerateScreen";
-import InsightsScreen from "./InsightsScreen";
-import Mark from "./Mark";
-import RefusalsChip from "./RefusalsChip";
-import ReviewScreen from "./ReviewScreen";
-import ServicesChip from "./ServicesChip";
-import SettingsScreen from "./SettingsScreen";
-import { SettingsProvider, useSettings } from "./settings";
+import ApplicationsScreen from "./applications/ApplicationsScreen";
+import { DemoProvider, useDemo } from "./shared/lib/demo";
+import GenerateScreen from "./generate/GenerateScreen";
+import InsightsScreen from "./insights/InsightsScreen";
+import Mark from "./shared/Mark";
+import RefusalsChip from "./header/RefusalsChip";
+import ReviewScreen from "./review/ReviewScreen";
+import ServicesChip from "./header/ServicesChip";
+import SettingsScreen from "./settings/SettingsScreen";
+import { SettingsProvider, useSettings } from "./shared/lib/settings";
 
 const pages = ["review", "applications", "generate", "insights", "settings"] as const;
 type Page = (typeof pages)[number];

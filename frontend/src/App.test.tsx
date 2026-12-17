@@ -4,7 +4,7 @@ import App from "./App";
 import { fakeApi, reviewRoutes } from "./fake-api";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
-import { themes } from "./theme";
+import { themes } from "./shared/lib/theme";
 
 /** Every text and accessible name in the page: none may be missing from the locale file. */
 function shownStrings(): string[] {

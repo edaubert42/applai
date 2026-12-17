@@ -228,7 +228,7 @@ applAI runs locally, for one candidate.
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners
-├── frontend/src/             # the React app: one file per screen (ReviewScreen, ApplicationsScreen, InsightsScreen...)
+├── frontend/src/             # the React app: one folder per screen (review/, applications/, insights/...), shared/ for what several use
 ├── extension/                # the Chrome extension
 ├── bench/                    # the public bench cases and results
 ├── demo/                     # the fictional candidate and the recorded agent runs
