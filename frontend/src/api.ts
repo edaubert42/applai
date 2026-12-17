@@ -546,6 +546,14 @@ export interface CvParams {
   photo: boolean;
 }
 
+/** POST /api/applications/{id}/check: the problems found in the CV and letter rendered, and what was
+ * checked: the CV's choice and the letter's text (null before a letter). */
+export interface Checked {
+  problems: ReviewProblem[];
+  cv: CvParams;
+  letter: string | null;
+}
+
 /** POST /api/applications/{id}/generate: a by-hand application's letter, or one question's answer. */
 export type GenerateItem =
   | { kind: "cover_letter"; language: "fr" | "en" }
@@ -598,9 +606,13 @@ export const api = {
    * authorization still missing from the state the screen shows; a refusal's detail is a message code. */
   validateAndAuthorize: (id: number, state: string, corrected_fields: string[]) =>
     requestEmpty("POST", `/api/applications/${id}/validate-and-authorize`, state === "reviewed" ? { state, corrected_fields } : { state }),
-  /** A CV made for this title, contract, language and photo choice: the PDF and its file name. */
-  generateCv: async (params: CvParams): Promise<{ blob: Blob; name: string }> => {
-    const path = `/api/cv?${new URLSearchParams({ ...params, photo: String(params.photo) })}`;
+  /** « Vérifier » a by-hand application's CV, for this choice, and its letter (409 while a check runs). */
+  checkByHand: (id: number, params: CvParams) => request<Checked>("POST", `/api/applications/${id}/check`, params),
+  /** A CV made for this title, contract, language and photo choice: the PDF and its file name. A by-hand
+   * application's is the one its check kept while the choice is the one checked. */
+  generateCv: async (params: CvParams, applicationId?: number): Promise<{ blob: Blob; name: string }> => {
+    const base = applicationId === undefined ? "/api/cv" : `/api/applications/${applicationId}/cv`;
+    const path = `${base}?${new URLSearchParams({ ...params, photo: String(params.photo) })}`;
     const response = await fetch(path);
     if (!response.ok) throw new ApiError("GET", path, response.status, await detailOf(response));
     const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "CV.pdf";

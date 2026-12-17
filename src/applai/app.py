@@ -17,7 +17,16 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from alembic.runtime.migration import MigrationContext
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.datastructures import Headers
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -31,7 +40,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applai import trace
 from applai.agents import AgentError, AlreadyRunning
 from applai.applications import FORM_FILLER, Board, Row, board
-from applai.apply import by_hand, copilot, fast_apply
+from applai.apply import by_hand, by_hand_check, copilot, fast_apply
 from applai.bench.triage import BenchError, BenchResults, bench_results
 from applai.control import supervisor
 from applai.control.control import Control, level_rates
@@ -49,7 +58,7 @@ from applai.form.filling import (
     letter_language,
     plan_in_background,
 )
-from applai.form.sent import sent_file
+from applai.form.sent import SentError, sent_file
 from applai.models import (
     LOCAL_USER_ID,
     Application,
@@ -1227,15 +1236,65 @@ def _by_hand_letter(session: Session, application: Application, request: Request
         profile = load_profile(request.app.state.data_dir)
     except ProfileError as error:  # its message holds no value of the profile
         raise HTTPException(500, str(error)) from None
-    rendered = by_hand.letter_pdf(session, application, profile, request.app.state.clock().date())
-    if rendered is None:
-        raise HTTPException(404, "No cover_letter file.")
-    if rendered.checks.pages != 1:
-        raise HTTPException(422, f"La lettre fait {rendered.checks.pages} pages : raccourcis-la.")
+    pdf = by_hand_check.kept_letter(session, request.app.state.data_dir, application)
+    if pdf is None:  # not checked as it is now (applai.apply.by_hand_check)
+        day = request.app.state.clock().date()
+        rendered = by_hand.letter_pdf(session, application, profile, day)
+        if rendered is None:
+            raise HTTPException(404, "No cover_letter file.")
+        if rendered.checks.pages != 1:
+            raise HTTPException(422, str(by_hand_check.LetterTooLong(rendered.checks.pages)))
+        pdf = rendered.pdf
     offer = session.get_one(Offer, application.offer_id)
     name = cv_name(profile.identity, LETTER_PREFIX[letter_language(offer, application)])
-    return Response(rendered.pdf, media_type="application/pdf",
+    return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"'})  # fmt: skip
+
+
+@api.post("/applications/{application_id}/check")
+def check_by_hand(
+    application_id: int, body: by_hand_check.CvChoice, profile: _Profile, request: Request
+) -> by_hand_check.Checked:
+    """« Vérifier » a by-hand application's CV and letter (applai.apply.by_hand_check): the
+    problems. 409 when it is not by hand or a check runs, 422 for a CV title refused or a letter
+    over a page, 502 when the Review agent fails: then nothing is recorded."""
+    s = request.app.state
+    if s.watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    try:
+        return by_hand_check.check(s.watch.runner, s.engine, s.data_dir, LOCAL_USER_ID,
+                                   application_id, body, profile, s.clock().date())  # fmt: skip
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except by_hand.NotByHand:
+        raise HTTPException(409, by_hand.NOT_BY_HAND) from None
+    except AlreadyRunning:
+        raise HTTPException(409, f"Application {application_id} is being checked.") from None
+    except (TitleRefused, by_hand_check.LetterTooLong) as error:
+        raise HTTPException(422, str(error)) from None
+    except CvError as error:  # its message holds no value of the CV source
+        raise HTTPException(500, str(error)) from None
+    except SentError as error:  # the Review agent's failure: it holds no candidate data
+        raise HTTPException(502, str(error)) from None
+
+
+@api.get("/applications/{application_id}/cv")
+def by_hand_cv(
+    application_id: int, choice: Annotated[by_hand_check.CvChoice, Query()], session: _Session,
+    profile: _Profile, request: Request,
+) -> Response:  # fmt: skip
+    """A by-hand application's CV for the CV block's choice: the bytes its last check kept while
+    made from this choice (applai.apply.by_hand_check), else made as GET /api/cv makes it."""
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    data_dir = request.app.state.data_dir
+    pdf = by_hand_check.kept_file(data_dir, application_id, CV, choice.model_dump())
+    if pdf is None:
+        return generated_cv(choice.title, choice.contract, choice.lang, choice.photo, profile,
+                            request)  # fmt: skip
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{cv_name(profile.identity)}"'})  # fmt: skip
 
 
 @api.get("/cv")

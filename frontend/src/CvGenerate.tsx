@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ApiError, api, type CvParams } from "./api";
+import { useEffect, useState } from "react";
+import { ApiError, api, type CvParams, type ReviewProblem } from "./api";
+import CheckProblems from "./CheckProblems";
 import { useSettings } from "./settings";
 import { button } from "./styles";
 
@@ -25,9 +26,16 @@ const CONTRACTS: CvParams["contract"][] = ["permanent", "internship", "apprentic
  * The « Générer un CV » block of Générer: a CV made from a title, a contract, a language and a
  * photo choice, and downloaded. Nothing is stored; a click that fails says so, and the next click
  * renders again. On an offer's page, title is its CV title and chosenLang the page's language
- * choice, which replaces the block's own.
+ * choice, which replaces the block's own; the block tells onChoice its choice, downloads the
+ * application's CV (the one checked while the choice is unchanged) and shows the check's problems.
  */
-export default function CvGenerate({ title: initialTitle = "", chosenLang }: { title?: string; chosenLang?: CvParams["lang"] }) {
+export default function CvGenerate({ title: initialTitle = "", chosenLang, applicationId, onChoice, problems = [] }: {
+  title?: string;
+  chosenLang?: CvParams["lang"];
+  applicationId?: number;
+  onChoice?: (choice: CvParams) => void;
+  problems?: ReviewProblem[];
+}) {
   const { t } = useSettings();
   const [title, setTitle] = useState(initialTitle);
   const [contract, setContract] = useState<CvParams["contract"]>("permanent");
@@ -37,11 +45,13 @@ export default function CvGenerate({ title: initialTitle = "", chosenLang }: { t
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => onChoice?.({ title: title.trim(), contract, lang, photo }), [onChoice, title, contract, lang, photo]);
+
   function download() {
     if (busy || !title.trim()) return;
     setBusy(true);
     setError(null);
-    api.generateCv({ title: title.trim(), contract, lang, photo }).then(
+    api.generateCv({ title: title.trim(), contract, lang, photo }, applicationId).then(
       ({ blob, name }) => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -94,6 +104,7 @@ export default function CvGenerate({ title: initialTitle = "", chosenLang }: { t
           <span>{t("settings.cv.photo")}</span>
         </label>
         <button type="submit" disabled={busy || !title.trim()} className={button}>{t("settings.cv.download")}</button>
+        <CheckProblems problems={problems} />
       </form>
     </section>
   );

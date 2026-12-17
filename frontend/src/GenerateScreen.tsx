@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, api, type Row } from "./api";
+import { ApiError, api, type Checked, type CvParams, type Row } from "./api";
+import CheckProblems from "./CheckProblems";
 import CvGenerate from "./CvGenerate";
 import GenerateTexts from "./GenerateTexts";
 import { useSettings } from "./settings";
@@ -155,10 +156,45 @@ function AddByHand({ onAdded }: { onAdded: () => void }) {
   );
 }
 
-/** A by-hand application's page: its offer, the language of its texts, its CV, then its letter and answers. */
+/** What « Vérifier » checked, and what it found. */
+const CHOICE_KEYS = ["title", "contract", "lang", "photo"] as const;
+
+/**
+ * A by-hand application's page: its offer, the language of its texts, its CV, « Vérifier », then its
+ * letter and answers. The check's problems show beside the CV (field CV) and the letter (any other);
+ * once the CV choice or the letter's text is no longer the one checked, they go, and the page asks
+ * for a new check.
+ */
 function OfferPage({ row, onBack }: { row: Row; onBack: () => void }) {
   const { t } = useSettings();
   const [lang, setLang] = useState<"fr" | "en">(row.language ?? "fr");
+  const [choice, setChoice] = useState<CvParams | null>(null);
+  const [letter, setLetter] = useState<string | null>(null);
+  const [check, setCheck] = useState<Checked | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const stale = check !== null && (check.letter !== letter || CHOICE_KEYS.some((key) => check.cv[key] !== choice?.[key]));
+  const found = check && !stale ? check.problems : [];
+  const onCv = found.filter((problem) => problem.field === "CV");
+  const onLetter = found.filter((problem) => problem.field !== "CV");
+
+  function verify() {
+    if (checking || row.id === null || !choice?.title) return;
+    setChecking(true);
+    setCheckError(null);
+    api.checkByHand(row.id, choice).then(
+      (result) => {
+        setCheck(result);
+        setChecking(false);
+      },
+      (failure: unknown) => {
+        const detail = failure instanceof ApiError && failure.status === 422 ? failure.detail : null;
+        setCheck(null);
+        setCheckError(typeof detail === "string" ? t("generate.check_failed_with", { error: detail }) : t("generate.check_failed"));
+        setChecking(false);
+      },
+    );
+  }
 
   return (
     <div className="mx-auto max-w-215 space-y-6">
@@ -179,8 +215,19 @@ function OfferPage({ row, onBack }: { row: Row; onBack: () => void }) {
           <option value="en">{t("language.en")}</option>
         </select>
       </label>
-      <CvGenerate title={row.cv_title ?? ""} chosenLang={lang} />
-      {row.id !== null && <GenerateTexts applicationId={row.id} lang={lang} />}
+      <CvGenerate title={row.cv_title ?? ""} chosenLang={lang} applicationId={row.id ?? undefined} onChoice={setChoice} problems={onCv} />
+      <section className="space-y-2">
+        <button type="button" disabled={checking || !choice?.title} aria-busy={checking} onClick={verify} className={button}>
+          {checking ? t("generate.checking") : t("generate.check")}
+        </button>
+        {checkError && <p role="alert" className="text-sm text-minus">{checkError}</p>}
+        {stale && <p role="status" className="text-sm text-minus">{t("generate.check_again")}</p>}
+        {check && !stale && !found.some((problem) => problem.severity === "blocking") && (
+          <p role="status" className="text-sm">{t("generate.checked")}</p>
+        )}
+        {letter === null && <CheckProblems problems={onLetter} />}
+      </section>
+      {row.id !== null && <GenerateTexts applicationId={row.id} lang={lang} onLetter={setLetter} letterProblems={onLetter} />}
     </div>
   );
 }

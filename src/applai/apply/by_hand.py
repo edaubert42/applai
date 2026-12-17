@@ -346,6 +346,25 @@ def letter_pdf(
     session: Session, application: Application, profile: Profile, day: date
 ) -> RenderedCv | None:
     """Its letter's last version laid out in its language, dated day; none before a letter."""
+    made = letter_made(session, application)
+    if made is None:
+        return None
+    offer = session.get_one(Offer, application.offer_id)
+    return render_letter(
+        profile,
+        offer.company,
+        offer.title,
+        offer.description,
+        *made,
+        day,
+        offer.address,
+        offer.url,
+    )
+
+
+def letter_made(session: Session, application: Application) -> tuple[str, Lang] | None:
+    """What its letter is laid out from: its last version's text and its language; none before
+    a letter. The profile and the day are not part of it."""
     query = select(DraftAnswer).where(DraftAnswer.application_id == application.id,
                                       DraftAnswer.kind == COVER_LETTER)  # fmt: skip
     letter = session.scalar(query)
@@ -354,15 +373,4 @@ def letter_pdf(
     offer = session.get_one(Offer, application.offer_id)
     chosen = application.copilot_language
     lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
-    text = letter.edited_text or letter.text
-    return render_letter(
-        profile,
-        offer.company,
-        offer.title,
-        offer.description,
-        text,
-        lang,
-        day,
-        offer.address,
-        offer.url,
-    )
+    return letter.edited_text or letter.text, lang
