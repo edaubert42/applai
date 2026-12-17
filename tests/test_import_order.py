@@ -11,8 +11,6 @@ import sys
 import tomllib
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "pyproject.toml"
 LINT_IMPORTS = Path(sys.executable).parent / "lint-imports"
@@ -50,23 +48,19 @@ def test_the_contract_is_kept_on_the_repository() -> None:
     assert result.returncode == 0, result.stdout
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "applai.form.review_form -> applai.apply.fast_apply",  # inside a function only
-        "applai.form.browser -> applai.apply.fast_apply",  # at the top of a module
-    ],
-)
-def test_an_import_against_the_order_that_is_not_ignored_fails_and_is_named(
-    tmp_path: Path, line: str
-) -> None:
-    ignored = _ignored_imports()
-    assert line in ignored
+def test_an_import_against_the_order_fails_and_is_named(tmp_path: Path) -> None:
+    text = CONFIG.read_text()
+    swapped = text.replace(
+        '    "applai.offers",\n    "applai.watch",\n', '    "applai.watch",\n    "applai.offers",\n'
+    )
+    assert swapped != text
+    config = tmp_path / "pyproject.toml"
+    config.write_text(swapped)
 
-    result = _lint(_config_with(tmp_path, [other for other in ignored if other != line]))
+    result = _lint(config)
 
     assert result.returncode != 0
-    assert line in result.stdout
+    assert re.search(r"applai\.offers\.\w+ -> applai\.watch", result.stdout), result.stdout
 
 
 def test_chrome_is_a_layer_between_texts_and_offers_reached_by_no_ignored_import() -> None:

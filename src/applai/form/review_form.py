@@ -15,7 +15,7 @@ to form_captured: Drafting writes the letter, the page's own answers gate plans 
 """
 
 import json
-from contextlib import suppress
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -31,7 +31,7 @@ from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
-from applai.profile import Profile, ProfileError, load_profile
+from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
 from applai.texts.cv_tailoring import chosen_source
@@ -57,6 +57,11 @@ LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optio
 UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
+# A gate the caller hands Review: it runs with the open session, on the application just moved
+# to reviewed, in that move's transaction, at the time (UTC, no time zone) the clock gives.
+Gate = Callable[[Session, Application, datetime], None]
+# Review started in the background, as a stage's caller hands it on (applai.pipeline).
+Review = Callable[[Engine, Path, AgentRunner, int, Clock], None]
 SYSTEM_PROMPT = """\
 You review a filled job application form before the candidate checks and sends it.
 You receive JSON: the offer, identity, targets, validated facts, checked answers, filled fields,
@@ -375,18 +380,17 @@ def review_form(
     profile: Profile,
     clock: Clock,
     draft: Draft | None = None,
+    gate: Gate | None = None,
 ) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (form.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fill reviewed is still the form's (_fill): a fill
     again meanwhile is reviewed on its own. A CV source it cannot read is an error, like the
-    model's. Fast apply may then pass the form gate, in the same transaction (apply.fast_apply),
-    at the time clock gives. An application copilot took stays filled, its send the candidate's
-    click (ADR 0016): its problems warn in the extension's window, and are kept when they come
-    after the send. A letter left to a later page moves the application back to form_captured,
-    and draft, if handed in, drafts it."""
-    from applai.apply.fast_apply import pass_form_gate  # imported here: it imports this module
-
+    model's. gate, if handed in, runs in the same transaction, at the time clock gives; one that
+    raises rolls it back and is kept as the error. An application copilot took stays filled,
+    its send the candidate's click (ADR 0016): its problems warn in the extension's window, and
+    are kept when they come after the send. A letter left to a later page moves the application
+    back to form_captured, and draft, if handed in, drafts it. Nothing else follows (ADR 0018)."""
     with Session(database) as session:
         app = session.get_one(Application, application_id)
         if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
@@ -431,11 +435,7 @@ def review_form(
         )
         agent_problems = [ReviewProblem.model_validate(p) for p in res.output["problems"]]
     except Exception as error:
-        known = isinstance(error, AgentError | ReviewError | CvError)
-        with Session(database) as session, session.begin():
-            app = session.get_one(Application, application_id)
-            if _fill(app) == reviewed:
-                app.review_error = str(error) if known else type(error).__name__
+        _record(database, application_id, reviewed, error)
         raise
 
     problems: list[ReviewProblem] = []
@@ -445,22 +445,25 @@ def review_form(
         if p not in problems:  # once each, the code's first
             problems.append(p)
 
-    with Session(database) as session, session.begin():
-        app = session.get_one(Application, application_id)
-        if _fill(app) != reviewed:
-            raise ReviewError(f"Application {application_id} moved while being reviewed.")
-        app.review_problems = [p.model_dump() for p in problems]
-        app.review_agent_run_id, app.review_error = res.run_id, None
-        letter_page = False
-        if app.copilot_at is None:
-            if app.state == ApplicationState.FILLED:
-                move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
-            if letter_page := _no_letter(session, app, letter_at):
-                move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
-                app.fill_plan = app.fill_again_at = None  # planned again at the page's gate
-            else:
-                now = clock().astimezone(UTC).replace(tzinfo=None)
-                pass_form_gate(session, app, profile, now)
+    try:
+        with Session(database) as session, session.begin():
+            app = session.get_one(Application, application_id)
+            if _fill(app) != reviewed:
+                raise ReviewError(f"Application {application_id} moved while being reviewed.")
+            app.review_problems = [p.model_dump() for p in problems]
+            app.review_agent_run_id, app.review_error = res.run_id, None
+            letter_page = False
+            if app.copilot_at is None:
+                if app.state == ApplicationState.FILLED:
+                    move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+                if letter_page := _no_letter(session, app, letter_at):
+                    move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
+                    app.fill_plan = app.fill_again_at = None  # planned again at the page's gate
+                elif gate is not None:
+                    gate(session, app, clock().astimezone(UTC).replace(tzinfo=None))
+    except Exception as error:  # rolled back: the application stays where the fill left it
+        _record(database, application_id, reviewed, error)
+        raise
     if letter_page and draft is not None:
         draft(database, data_dir, runner, application_id)
     return problems
@@ -490,31 +493,24 @@ def _fill(app: Application) -> tuple[Any, ...]:
 _COPILOT_REVIEWED = (ApplicationState.FILLED, *SENT_STATES)
 
 
+def _record(
+    database: Engine, application_id: int, reviewed: tuple[Any, ...], error: Exception
+) -> None:
+    """Keep error as the application's review_error while the fill reviewed is still its own:
+    its message when it holds no candidate data, else its type's name."""
+    known = isinstance(error, AgentError | ReviewError | CvError)
+    with Session(database) as session, session.begin():
+        app = session.get_one(Application, application_id)
+        if _fill(app) == reviewed:
+            app.review_error = str(error) if known else type(error).__name__
+
+
 def record_failure(database: Engine, application_id: int, error: str) -> None:
     """Keep why Review failed while the application waits for it: filled, or filled again."""
     with Session(database) as session, session.begin():
         app = session.get_one(Application, application_id)
         if app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             app.review_error = error
-
-
-def review_in_background(
-    database: Engine,
-    data_dir: Path,
-    runner: AgentRunner,
-    application_id: int,
-    clock: Clock,
-    draft: Draft,
-) -> None:
-    """Run Review in the background; any error stays on the application for manual retry.
-    draft drafts a letter left to a later page (review_form)."""
-    try:
-        profile = load_profile(data_dir)
-    except ProfileError as error:
-        record_failure(database, application_id, str(error))
-        return
-    with suppress(Exception):
-        review_form(runner, database, data_dir, application_id, profile, clock, draft)
 
 
 def screenshot_path(data_dir: Path, application_id: int) -> Path | None:
