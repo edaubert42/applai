@@ -3,13 +3,12 @@
 import io
 import re
 import shutil
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from fastapi.testclient import TestClient
+from helpers import edit_cv_source
 from pypdf import PdfReader
 from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
@@ -26,16 +25,9 @@ def data_dir(tmp_path: Path) -> Path:
     """The demo candidate's data, its CV source naming an intro for two contracts."""
     directory = tmp_path / "data"
     shutil.copytree(DEMO_DIR, directory)
-    _edit(directory, lambda source: source["summaries"].update(
+    edit_cv_source(directory, lambda source: source["summaries"].update(
         internship=INTERNSHIP_INTRO, permanent=PERMANENT_INTRO))  # fmt: skip
     return directory
-
-
-def _edit(data_dir: Path, change: Callable[[dict[str, Any]], object], lang: str = "fr") -> None:
-    path = data_dir / "cv" / f"cv_{lang}.yaml"
-    source = yaml.safe_load(path.read_text(encoding="utf-8"))
-    change(source)
-    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
 
 
 def _get(client: TestClient, **query: str) -> Any:
@@ -89,7 +81,9 @@ def test_a_permanent_cv_has_the_bare_title_and_the_permanent_intro_without_photo
 
 
 def test_an_english_apprenticeship_cv_has_its_english_suffix(data_dir: Path):
-    _edit(data_dir, lambda source: source["headlines"].update(apprenticeship="Data engineer"), "en")
+    edit_cv_source(
+        data_dir, lambda source: source["headlines"].update(apprenticeship="Data engineer"), "en"
+    )
 
     with _client(data_dir) as client:
         response = _get(client, contract="apprenticeship", lang="en", photo="false")
@@ -143,7 +137,9 @@ def test_a_source_without_the_contracts_headline_is_an_error_and_a_second_click_
         assert "headlines.apprenticeship" in failed.json()["detail"]
         assert failed.headers["content-type"].startswith("application/json")
 
-        _edit(data_dir, lambda source: source["headlines"].update(apprenticeship="Data engineer"))
+        edit_cv_source(
+            data_dir, lambda source: source["headlines"].update(apprenticeship="Data engineer")
+        )
         retried = _get(client, contract="apprenticeship")
 
     assert retried.status_code == 200
@@ -179,7 +175,9 @@ def test_a_title_whose_line_wraps_is_a_422_not_a_file_and_a_shorter_one_renders(
 
 
 def test_a_cv_over_one_page_is_an_error_not_a_file(data_dir: Path):
-    _edit(data_dir, lambda source: source["experience"][0]["bullets"].extend(["Un point."] * 60))
+    edit_cv_source(
+        data_dir, lambda source: source["experience"][0]["bullets"].extend(["Un point."] * 60)
+    )
 
     with _client(data_dir) as client:
         response = _get(client)

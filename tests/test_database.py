@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Engine, create_engine, inspect, select
+from helpers import alembic_config
+from sqlalchemy import Engine, create_engine, inspect, select
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -50,15 +50,8 @@ def open_db() -> Iterator[Opener]:
         engine.dispose()
 
 
-def _alembic(connection: Connection | None = None) -> Config:
-    config = Config()
-    config.set_main_option("script_location", "applai:migrations")
-    config.attributes["connection"] = connection
-    return config
-
-
 def _head() -> str:
-    head = ScriptDirectory.from_config(_alembic()).get_current_head()
+    head = ScriptDirectory.from_config(alembic_config()).get_current_head()
     assert head is not None
     return head
 
@@ -125,7 +118,7 @@ def test_without_APPLAI_DATA_DIR_the_error_names_it(
 
 def test_a_database_behind_head_is_copied_before_it_is_upgraded(tmp_path: Path, open_db: Opener):
     with open_db(tmp_path).begin() as connection:
-        command.downgrade(_alembic(connection), "-1")
+        command.downgrade(alembic_config(connection), "-1")
     behind = _revision(tmp_path / "applai.db")
     assert behind != _head()
     # Something only this database holds, to recognize its copy.
@@ -217,7 +210,7 @@ def test_every_connection_enforces_foreign_keys_uses_wal_and_waits_when_busy(
 
 def test_an_offer_older_than_the_notion_sync_is_one_applai_found(tmp_path: Path, open_db: Opener):
     with open_db(tmp_path).begin() as connection:
-        command.downgrade(_alembic(connection), "0001")
+        command.downgrade(alembic_config(connection), "0001")
         connection.exec_driver_sql(
             "INSERT INTO offers (user_id, url, title, company, created_at, updated_at)"
             f" VALUES (1, '{OFFER_URL}', 'Data engineer', 'Brindille Logistique',"
@@ -239,7 +232,7 @@ def test_models_and_migrations_agree(tmp_path: Path, open_db: Opener):
 
 def test_the_agent_runs_migration_only_adds_its_table(tmp_path: Path, open_db: Opener):
     with open_db(tmp_path).begin() as connection:
-        command.downgrade(_alembic(connection), "0001")
+        command.downgrade(alembic_config(connection), "0001")
     with closing(sqlite3.connect(tmp_path / "applai.db")) as connection, connection:
         connection.execute(
             "INSERT INTO offers (user_id, url, title, company, state, created_at, updated_at)"
@@ -263,7 +256,7 @@ def test_the_triages_migration_keeps_every_offer_with_no_description(
     tmp_path: Path, open_db: Opener
 ):
     with open_db(tmp_path).begin() as connection:
-        command.downgrade(_alembic(connection), "0002")
+        command.downgrade(alembic_config(connection), "0002")
     with closing(sqlite3.connect(tmp_path / "applai.db")) as connection, connection:
         connection.execute(
             "INSERT INTO offers (user_id, url, title, company, state, created_at, updated_at)"
@@ -284,7 +277,7 @@ def test_the_triages_migration_keeps_every_offer_with_no_description(
 
 def test_the_answer_labels_migration_keeps_every_offer_label(tmp_path: Path, open_db: Opener):
     with open_db(tmp_path).begin() as connection:
-        command.downgrade(_alembic(connection), "0017")
+        command.downgrade(alembic_config(connection), "0017")
     with closing(sqlite3.connect(tmp_path / "applai.db")) as connection, connection:
         connection.execute(
             "INSERT INTO offers (id, user_id, url, title, company, state, created_at, updated_at)"
@@ -323,7 +316,7 @@ def test_answer_labels_from_before_the_rejected_text_keep_working_and_show_in_th
                                 actor="candidate", changed_at=datetime(2026, 11, 20)))  # fmt: skip
         offer_id, application_id = offer.id, application.id
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0026")
+        command.downgrade(alembic_config(connection), "0026")
     engine.dispose()
     with closing(sqlite3.connect(tmp_path / "applai.db")) as connection, connection:
         connection.execute(
@@ -354,7 +347,7 @@ def test_draft_answer_nullable_agent_run_migration_keeps_answer_labels(
 
     engine = open_db(tmp_path)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0030")
+        command.downgrade(alembic_config(connection), "0030")
     engine.dispose()
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -399,7 +392,7 @@ def test_agent_run_effort_migration_keeps_existing_runs_and_downgrades_cleanly(
 
     engine = open_db(tmp_path)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0031")
+        command.downgrade(alembic_config(connection), "0031")
     engine.dispose()
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -438,7 +431,7 @@ def test_agent_run_effort_migration_keeps_existing_runs_and_downgrades_cleanly(
         assert session.get_one(DraftAnswer, 1).agent_run_id == 1
 
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0031")
+        command.downgrade(alembic_config(connection), "0031")
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
         columns = [row[1] for row in conn.execute("PRAGMA table_info(agent_runs)")]
         assert "effort" not in columns
@@ -454,7 +447,7 @@ def test_general_writing_rules_migration_keeps_rules_from_remarks_and_downgrades
 
     engine = open_db(tmp_path)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0032")
+        command.downgrade(alembic_config(connection), "0032")
     engine.dispose()
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
         conn.execute(
@@ -480,7 +473,7 @@ def test_general_writing_rules_migration_keeps_rules_from_remarks_and_downgrades
         session.add(WritingRule(user_id=1, application_id=None, passage="", text="Cordialement."))
 
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0032")
+        command.downgrade(alembic_config(connection), "0032")
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
         rows = conn.execute("SELECT id, application_id, passage, text FROM writing_rules")
         assert rows.fetchall() == [(1, 1, "six ans", "donne des exemples")]
@@ -497,7 +490,7 @@ def test_the_refusal_seen_migration_marks_every_refusal_already_recorded_as_seen
 
     engine = open_db(tmp_path)
     with engine.begin() as connection:
-        command.downgrade(_alembic(connection), "0062")
+        command.downgrade(alembic_config(connection), "0062")
     engine.dispose()
     with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
         for id, state, quote in [

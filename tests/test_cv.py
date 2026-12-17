@@ -1,12 +1,11 @@
 import io
 import re
 import shutil
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
+from helpers import edit_cv_source
 from pdf_fonts import embedded_fonts
 from pypdf import PdfReader
 
@@ -24,14 +23,6 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     shutil.copytree(DEMO_DIR, directory)
     monkeypatch.setenv("APPLAI_DATA_DIR", str(directory))
     return directory
-
-
-def _edit(data_dir: Path, change: Callable[[dict[str, Any]], None], lang: str = "fr") -> None:
-    """Rewrite the CV source of lang after change(source)."""
-    path = data_dir / "cv" / f"cv_{lang}.yaml"
-    source = yaml.safe_load(path.read_text(encoding="utf-8"))
-    change(source)
-    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
 
 
 def _text(pdf: bytes) -> str:
@@ -64,7 +55,7 @@ def test_the_demo_french_cv_is_one_valid_page_with_the_headline_and_french_typog
 def test_a_source_with_an_em_dash_is_reported_and_the_command_fails(
     data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _edit(data_dir, lambda source: source["skills"][0].update(text="Python — SQL"))
+    edit_cv_source(data_dir, lambda source: source["skills"][0].update(text="Python — SQL"))
 
     checks = render_cv(data_dir, "fr", "permanent").checks
     out = tmp_path / "cv.pdf"
@@ -81,7 +72,7 @@ def test_a_source_made_too_long_is_two_pages_and_the_command_fails(
     data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Many small entries, so the length does not hang on where one long entry breaks.
-    _edit(data_dir, lambda source: source.update(projects=source["projects"] * 10))
+    edit_cv_source(data_dir, lambda source: source.update(projects=source["projects"] * 10))
 
     checks = render_cv(data_dir, "fr", "permanent").checks
     with pytest.raises(SystemExit) as exit:
@@ -164,7 +155,7 @@ def test_a_source_missing_a_key_is_refused_with_its_name_and_no_pdf(
             node = node[part]
         del node[where[-1]]
 
-    _edit(data_dir, remove)
+    edit_cv_source(data_dir, remove)
     out = tmp_path / "cv.pdf"
 
     with pytest.raises(CvError, match=re.escape(key)):
@@ -213,7 +204,7 @@ def test_a_company_written_with_its_sector_keeps_its_text_in_order(data_dir: Pat
     def add_sector(source: dict[str, Any]) -> None:
         source["experience"][0]["company"] = "Transports Exemple - logistique, Lyon"
 
-    _edit(data_dir, add_sector)
+    edit_cv_source(data_dir, add_sector)
 
     rendered = render_cv(data_dir, "fr", "permanent")
 

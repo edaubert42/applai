@@ -2,8 +2,6 @@
 
 import json
 import shutil
-from collections import deque
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -11,15 +9,14 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import ScriptedBackend
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_form_filler import LAST, filled_in_chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.review_form import REVIEW_MODEL, SYSTEM_PROMPT, ReviewError, review_form
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
@@ -44,43 +41,21 @@ CLEAN_FILLED = [
 PLAN = [{"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"}]
 
 
-class _ScriptedBackend:
-    def __init__(self, items: list[AgentResult | Exception]) -> None:
-        self._items: deque[AgentResult | Exception] = deque(items)
-        self.specs: list[AgentSpec] = []
-
-    def run(self, spec: AgentSpec) -> AgentResult:
-        self.specs.append(spec)
-        item = self._items.popleft()
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-
 def _ok(problems: list[dict[str, str]]) -> AgentResult:
     u = Usage(model=REVIEW_MODEL, duration_ms=120, input_tokens=400, output_tokens=60)
     return AgentResult(output={"problems": problems}, usage=u)
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    eng = open_database(data_dir)
-    yield eng
-    eng.dispose()
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 def _client(data_dir: Path, *items: AgentResult | Exception) -> TestClient:
-    return _client_of(data_dir, _ScriptedBackend(list(items)))
+    return _client_of(data_dir, ScriptedBackend(list(items)))
 
 
-def _client_of(data_dir: Path, backend: _ScriptedBackend) -> TestClient:
+def _client_of(data_dir: Path, backend: ScriptedBackend) -> TestClient:
     watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1")
@@ -122,7 +97,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
               {"field": 2, "value": "Court"}]  # fmt: skip
     app_id = _application(engine, filled=filled)
     warn = {"severity": "warning", "field": "Pourquoi Pivoine Analytics ?", "message": "Incomplet."}
-    backend, profile = _ScriptedBackend([_ok([warn])]), load_profile(data_dir)
+    backend, profile = ScriptedBackend([_ok([warn])]), load_profile(data_dir)
     problems = review_form(AgentRunner(backend), engine, data_dir, app_id, profile, lambda: NOON)
     assert [(p.severity, p.field) for p in problems] == [
         ("blocking", "CV"), ("warning", "Pourquoi Pivoine Analytics ?"),
@@ -147,7 +122,7 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
 
 def test_clean_filled_form_moves_to_reviewed_with_no_problems(engine: Engine, data_dir: Path):
     app_id = _application(engine, filled=CLEAN_FILLED)
-    runner = AgentRunner(_ScriptedBackend([_ok([])]))
+    runner = AgentRunner(ScriptedBackend([_ok([])]))
     assert review_form(runner, engine, data_dir, app_id, load_profile(data_dir), lambda: NOON) == []
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
@@ -190,7 +165,7 @@ def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
         assert client.get("/api/applications/99999/review").status_code == 404
 
 
-class _RefilledMeanwhile(_ScriptedBackend):
+class _RefilledMeanwhile(ScriptedBackend):
     """The form is filled again (applai.form.browser) while Review reads the old fields."""
 
     def __init__(self, engine: Engine, application_id: int, outcome: AgentResult | Exception):
@@ -244,7 +219,7 @@ def test_a_review_failed_after_a_refill_runs_again_on_its_filled_fields(
 ):
     app_id = _refilled(engine)
     warn = {"severity": "warning", "field": "Site web", "message": "Vide."}
-    backend = _ScriptedBackend([_ok([warn])])
+    backend = ScriptedBackend([_ok([warn])])
     with _client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
     assert "Jeanne Dupont" in backend.specs[0].input  # its filled fields are the ones reviewed
@@ -259,7 +234,7 @@ def test_a_review_asked_again_is_refused_unless_it_failed_after_a_refill(
     stale_error = _application(engine, state="reviewed", filled=CLEAN_FILLED,
                                review_problems=[], review_error="timeout")  # fmt: skip
     running = _application(engine, state="reviewed", filled=CLEAN_FILLED)
-    backend = _ScriptedBackend([])
+    backend = ScriptedBackend([])
     with _client_of(data_dir, backend) as client:
         answers = [client.post(f"/api/applications/{i}/review").status_code
                    for i in (done, stale_error, running)]  # fmt: skip
@@ -272,7 +247,7 @@ def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_sa
     engine: Engine, data_dir: Path
 ):
     app_id = _refilled(engine)
-    backend = _ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
+    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
     with _client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
         shown = client.get(f"/api/applications/{app_id}/review").json()
@@ -336,7 +311,7 @@ def _reviewed(
     engine: Engine, data_dir: Path, app_id: int, *problems: dict[str, str]
 ) -> tuple[list[tuple[str, str, str]], dict[str, Any]]:
     """Review the application, the model finding problems: what is kept, and its input."""
-    backend = _ScriptedBackend([_ok(list(problems))])
+    backend = ScriptedBackend([_ok(list(problems))])
     found = review_form(
         AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON
     )
@@ -516,7 +491,7 @@ def test_a_failed_review_call_records_its_error_and_a_second_review_writes_once(
 ):
     _with_cv_sources(data_dir)
     app_id = _sent(engine)
-    backend = _ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
+    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
 
     with pytest.raises(AgentError):
         review_form(
@@ -539,7 +514,7 @@ def test_a_cv_source_review_cannot_read_records_its_error_and_asks_no_model(
     app_id = _sent(engine)
     source = data_dir / "cv" / "cv_fr.yaml"
     source.rename(data_dir / "cv_fr.yaml")
-    backend = _ScriptedBackend([_ok([])])
+    backend = ScriptedBackend([_ok([])])
 
     with _client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202

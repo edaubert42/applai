@@ -4,12 +4,12 @@ import os
 import sys
 import threading
 import time
-import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from helpers import everything_said
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -123,13 +123,6 @@ def cli(tmp_path: Path) -> FakeCLI:
 
 def _runner(cli: FakeCLI, timeout_s: float = 10, max_parallel_agents: int = 3) -> AgentRunner:
     return AgentRunner(ClaudeCLI(str(cli.executable), timeout_s), max_parallel_agents)
-
-
-def _everything_said(error: BaseException) -> str:
-    """The message, the traceback, and every exception chained to the error."""
-    said = "".join(traceback.format_exception(error))
-    chained = error.__cause__ or error.__context__
-    return said + (_everything_said(chained) if chained else "")
 
 
 def _wait_until(condition: Callable[[], bool]) -> None:
@@ -280,7 +273,7 @@ def test_a_failed_run_names_the_agent_and_the_failure_never_the_input(
     assert caught.value.kind == FailureKind(kind)
     assert "triage" in str(caught.value)
     assert kind in str(caught.value)
-    assert SECRET not in _everything_said(caught.value)
+    assert SECRET not in everything_said(caught.value)
 
 
 @pytest.mark.parametrize(
@@ -300,7 +293,7 @@ def test_a_run_the_cli_reports_as_an_error_fails_with_the_kind_its_status_says(
         _runner(cli).run_agent(SPEC)
 
     assert caught.value.kind == FailureKind(kind)
-    assert SECRET not in _everything_said(caught.value)
+    assert SECRET not in everything_said(caught.value)
 
 
 def test_a_failed_run_records_the_kind_of_the_cli_error_in_the_trace(cli: FakeCLI, tmp_path: Path):
@@ -333,7 +326,7 @@ def test_a_missing_cli_names_the_agent(tmp_path: Path):
         runner.run_agent(SPEC)
 
     assert caught.value.kind == FailureKind.CLI_MISSING
-    assert SECRET not in _everything_said(caught.value)
+    assert SECRET not in everything_said(caught.value)
 
 
 def _offer(engine: Engine) -> int:

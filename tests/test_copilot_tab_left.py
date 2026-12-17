@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
 import test_form_filler as ff  # type: ignore[import-not-found]
@@ -15,11 +16,12 @@ import test_form_reader as fr  # type: ignore[import-not-found]
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_form_filler import engine as engine  # type: ignore[import-not-found]
-from test_form_filler import profile as profile  # type: ignore[import-not-found]
 
 from applai.chrome.settings import STATE
 from applai.form.browser import FORM_FILLER
 from applai.texts import form_reader
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 TAB, TAB2, NOON = ct.TAB, ct.TAB2, ct.NOON
 LOCKS = "/api/browser/locks"

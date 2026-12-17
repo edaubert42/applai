@@ -8,13 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.review_form import REQUIRED_EMPTY
 from applai.models import Application, Label, Offer, StateChange
 
@@ -25,11 +23,8 @@ EMPTY = {"field": "Téléphone", "severity": "blocking", "message": REQUIRED_EMP
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    eng = open_database(tmp_path)
-    yield eng
-    eng.dispose()
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
 
 
 @pytest.fixture

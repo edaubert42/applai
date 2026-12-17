@@ -19,12 +19,13 @@ import test_form_reader as fr  # type: ignore[import-not-found]
 from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]  # fixture
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
 from applai.chrome.settings import STATE
 from applai.form import form_filler
 from applai.form.review_form import SCREENSHOT
 from applai.texts import form_reader
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 BLANK, MINE = 101, 102  # the tabs fr._opens_its_tab lists: the group's blank tab, the agent's
 assert (fr.BLANK["tabId"], fr.MINE["tabId"]) == (BLANK, MINE)

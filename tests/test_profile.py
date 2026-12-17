@@ -1,5 +1,4 @@
 import os
-import traceback
 import warnings
 from pathlib import Path
 from typing import Any
@@ -9,6 +8,7 @@ import yaml
 from demo_profile import profile_without_cv_sources
 from denylist import DenylistNotConfiguredError, load_patterns
 from denylist import main as denylist_main
+from helpers import everything_said
 from pii import main as pii_main
 
 from applai.profile import (
@@ -55,13 +55,6 @@ def _refusal(data_dir: Path) -> str:
     with pytest.raises(ProfileError) as caught:
         load_profile(data_dir)
     return str(caught.value)
-
-
-def _everything_said(error: BaseException) -> str:
-    """The message, the traceback, and every exception chained to the error."""
-    said = "".join(traceback.format_exception(error))
-    chained = error.__cause__ or error.__context__
-    return said + (_everything_said(chained) if chained else "")
 
 
 def _line_of(value: str, text: str) -> int:
@@ -275,7 +268,7 @@ def test_the_error_never_contains_the_refused_value(tmp_path: Path, text: str):
     with pytest.raises(ProfileError) as caught:
         load_profile(tmp_path)
 
-    assert SECRET not in _everything_said(caught.value)
+    assert SECRET not in everything_said(caught.value)
 
 
 def _with_key(where: tuple[str | int, ...], key: str, value: object) -> str:
@@ -311,7 +304,7 @@ def test_the_error_never_contains_a_key_of_the_file(tmp_path: Path, text: str):
     with pytest.raises(ProfileError) as caught:
         load_profile(tmp_path)
 
-    assert SECRET not in _everything_said(caught.value)
+    assert SECRET not in everything_said(caught.value)
 
 
 def test_an_unknown_field_is_still_located_by_its_parent(tmp_path: Path):

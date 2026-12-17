@@ -1,7 +1,6 @@
 import ast
 import json
 import shutil
-from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
 
@@ -9,7 +8,6 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.database import open_database
 from applai.models import Offer, StateChange
 from applai.offers import screening
 from applai.offers.screening import screen_offer
@@ -18,13 +16,6 @@ from applai.watch import google
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 _urls = count()
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 @pytest.fixture(scope="module")

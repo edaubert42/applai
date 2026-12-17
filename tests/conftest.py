@@ -3,15 +3,22 @@ import os
 import shutil
 import sqlite3
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from helpers import EXTENSION_ID, git
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 import applai.database as _database
+from applai.app import create_app
+from applai.models import Scan
+from applai.watch.scan import Clock, local_now
 
 # Heaviest test files run first so xdist workers never finish with an idle tail.
 _SLOW_FIRST = (
@@ -142,6 +149,82 @@ def backup_dir(
         (directory / f"applai-{stamp}.db").write_bytes(b"")
     monkeypatch.setenv("APPLAI_BACKUP_DIR", str(directory))
     return directory
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    """The candidate's data directory: a file that needs more overrides this fixture."""
+    return tmp_path
+
+
+@pytest.fixture
+def profiled_dir(tmp_path: Path) -> Path:
+    """A data directory with the fictional candidate's profile, without CV sources."""
+    write_profile_without_cv_sources(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def candidate_dir(profiled_dir: Path) -> Path:
+    """The same, with the settings that name the browser extension."""
+    (profiled_dir / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    return profiled_dir
+
+
+@pytest.fixture
+def profile_with_cv(profiled_dir: Path) -> None:
+    """The fictional candidate's profile, with a CV to attach."""
+    with (profiled_dir / "profile.yaml").open("a") as written:
+        written.write("cv: cv.pdf\n")
+    (profiled_dir / "cv.pdf").write_bytes(b"%PDF-1.4 the fictional candidate's CV")
+
+
+@pytest.fixture
+def engine(data_dir: Path) -> Iterator[Engine]:
+    """The real database of the data directory, migrated."""
+    engine = _database.open_database(data_dir)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def scanned_engine(tmp_path: Path) -> Iterator[Engine]:
+    """The database of a data directory with the extension's settings and today's scan done."""
+    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
+    engine = _database.open_database(tmp_path)
+    with Session(engine) as session, session.begin():
+        now = datetime.now(UTC).replace(tzinfo=None)
+        session.add(Scan(user_id=1, by_hand=False, started_at=now, finished_at=now, errors=[]))
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def app_clock() -> Clock:
+    """The clock the app under test reads: the real one unless a file overrides it."""
+    return local_now
+
+
+@pytest.fixture
+def client(data_dir: Path, engine: Engine, app_clock: Clock) -> Iterator[TestClient]:
+    """The real app on the data directory's database, started as applai serve starts it."""
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=app_clock)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        yield client
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A git repository with one commit on main and a branch `work` checked out."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "ada@example.org")
+    git(tmp_path, "config", "user.name", "Ada Martin")
+    (tmp_path / "README.md").write_text("applAI\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "start")
+    git(tmp_path, "checkout", "-q", "-b", "work")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture(scope="session")

@@ -24,11 +24,12 @@ from test_form_filler import (  # type: ignore[import-not-found]
     opens_its_tab,
 )
 from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Offer
 from applai.trace import trace
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 EMPLOYERS = ["Exemple Conseil", "Exemplé Banque SAS"]
 FR = {"label": "Avez-vous déjà travaillé chez nous ?", "type": "radio", "required": True,

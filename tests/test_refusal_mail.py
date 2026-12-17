@@ -3,7 +3,6 @@
 import json
 import threading
 import time
-from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -20,7 +19,6 @@ from test_mail import (  # type: ignore[import-not-found]
     _alert,  # pyright: ignore[reportPrivateUsage]
     _signed_in,  # pyright: ignore[reportPrivateUsage]
 )
-from test_mail import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
@@ -92,13 +90,6 @@ def _changes(engine: Engine, app_id: int) -> list[tuple[str | None, str, str]]:
 def _mails_read(engine: Engine) -> list[tuple[str, str]]:
     with Session(engine) as session:
         return [(m.message_id, m.kind) for m in session.scalars(select(MailRead))]
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _row(client: TestClient, app_id: int) -> tuple[str, dict[str, Any]]:

@@ -1,5 +1,4 @@
 import threading
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal
@@ -18,7 +17,6 @@ from applai.agents import (
     FakeBackend,
     Usage,
 )
-from applai.database import open_database
 from applai.models import AgentRun, Application, Offer
 from applai.trace import trace
 
@@ -54,13 +52,6 @@ def _result(cost_usd: float = 0.0123, output: dict[str, Any] | None = None) -> A
             cost_usd=cost_usd,
         ),
     )
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
 
 
 def _offer(engine: Engine, url: str = "https://jobs.example.org/brindille/data-engineer") -> int:

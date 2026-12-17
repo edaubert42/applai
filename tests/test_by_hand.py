@@ -4,7 +4,7 @@ The real app on a real database; the network and the models are mocked."""
 
 import json
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,8 +20,7 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.apply.by_hand import BY_HAND, UNREADABLE
 from applai.control.supervisor import tick
-from applai.database import open_database
-from applai.models import AgentRun, Application, Offer, Scan, StateChange, Supervision
+from applai.models import AgentRun, Application, Offer, StateChange, Supervision
 from applai.texts.capture import JOBTEASER_WAITING
 from applai.texts.form_reader import to_read
 from applai.watch.scan import Watch
@@ -45,14 +44,8 @@ type Serve = Callable[[httpx2.Request], httpx2.Response]
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    engine = open_database(tmp_path)
-    with Session(engine) as session, session.begin():  # today's scan is done: none at startup
-        now = datetime.now(UTC).replace(tzinfo=None)
-        session.add(Scan(user_id=1, by_hand=False, started_at=now, finished_at=now, errors=[]))
-    yield engine
-    engine.dispose()
+def engine(scanned_engine: Engine) -> Engine:
+    return scanned_engine
 
 
 def _pages(pages: dict[str, str]) -> Serve:
