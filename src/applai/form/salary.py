@@ -23,7 +23,12 @@ _AMOUNT = rf"({_THOUSAND}|\d+(?:[.,]\d+)?)\s?(k\b)?"
 _TO = r"(?:[-\N{EN DASH}\N{EM DASH}]|\bà\b|\bto\b|\band\b|\bet\b)"
 # Two amounts, each with € or EUR before or after it, or neither: the range must have one.
 _ONE = rf"({_EURO}\s?)?{_AMOUNT}\s?({_EURO})?"
-_BONUS = re.compile(r"\b(?:prime|bonus|variable|intéressement|participation)", re.IGNORECASE)
+# The pay word nearest before a range in its sentence says whose it is: a bonus's or the salary's.
+_BONUS = r"prime|bonus|variable|intéressement|participation"
+_PAY = re.compile(
+    rf"\b(?:({_BONUS})|salaire|salary|rémunération|remuneration|package|fixe|compensation)",
+    re.IGNORECASE,
+)
 _RANGE = re.compile(rf"(?<![\d.,]){_ONE}\s*{_TO}\s*{_ONE}", re.IGNORECASE)
 
 
@@ -44,8 +49,9 @@ def _yearly_range(text: str) -> tuple[int, int] | None:
         before, low, low_k, after, before_high, high, high_k, end = match.groups()
         if not (before or after or before_high or end):
             continue  # no currency: maybe not euros, maybe not a salary
-        clause = re.split(r"[;\n]|\.\s", text[max(0, match.start() - 40) : match.start()])[-1]
-        if _BONUS.search(clause):
+        clause = re.split(r"[;\n]|\.\s", text[: match.start()])[-1]
+        words = _PAY.findall(clause)
+        if words and words[-1]:
             continue  # a bonus range, not the salary
         top = _euros(high, high_k)  # 40-50k: the k is both's
         bottom = _euros(low, low_k or (high_k if _euros(low, None) < 1000 else None))

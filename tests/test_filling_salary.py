@@ -113,6 +113,15 @@ def test_without_an_announced_figure_the_number_field_stays_empty_and_review_blo
             52000,
             "50000",
         ),
+        (
+            {
+                "description": "Prime annuelle sur objectifs pouvant atteindre de 10 000 à "
+                "15 000 €. Salaire 40 000 - 50 000 €."
+            },
+            52000,
+            "50000",
+        ),
+        ({"description": "Bonus annuel, salaire de 45 000 - 55 000 €"}, 60000, "55000"),
     ],
 )
 def test_a_yearly_range_in_the_offer_gives_the_minimum_inside_it_else_its_top(
