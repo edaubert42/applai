@@ -223,6 +223,7 @@ applAI runs locally, for one candidate.
 │   ├── applications.py       # the Applications dashboard
 │   ├── watch/                # finding offers: scan, mail, alerts, linkedin, wttj, google, glassdoor, notion, details
 │   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, quota...
+│   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings (ADR 0011)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...
 │   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, browser, validation, sent...
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, by_hand
@@ -235,7 +236,7 @@ applAI runs locally, for one candidate.
 ├── bench/                    # the public bench cases and results
 ├── demo/                     # the fictional candidate and the recorded agent runs
 ├── tests/                    # backend tests
-├── tools/                    # CI checks (denylist, personal data, PR description and size), the GIF recorder
+├── tools/                    # CI checks (denylist, personal data, PR description and size, `structure.py`: file and folder caps), the GIF recorder
 └── docs/adr/                 # design decisions
 ```
 
@@ -249,7 +250,7 @@ I build applAI the way applAI works: agents do the work, a human decides. Of the
 
 I write the issues and the [design decisions](docs/adr/). A pull request merges only once lint, types, tests and a scan for personal data pass; one the reviewer agent found ready on its last commit merges itself, unless it changes the checks or the rules ([ADR 0015](docs/adr/0015-a-pr-ready-on-its-head-merges-itself.md)).
 
-Each pull request is small (about 400 lines at most) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
+Each pull request is small (at most 200 lines of code and 400 lines of tests) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
 
 ## Design decisions
 

@@ -32,9 +32,9 @@ from test_form_reader import (  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
+from applai.chrome.settings import STATE
 from applai.control import supervisor
 from applai.form import form_filler
-from applai.form.chrome import STATE
 from applai.models import AgentRun, Application, Offer, StateChange, Supervision
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import Actor, move

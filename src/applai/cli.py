@@ -300,6 +300,6 @@ def server(port: int = DEFAULT_PORT) -> uvicorn.Server:
     if copy_to := os.environ.get(EXTENSION_DIR_VARIABLE):  # a failed copy never stops the server
         app.state.extension_copy_error = copy_extension(Path(copy_to))
     app.state.address = (
-        f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.form.chrome)
+        f"http://{HOST}:{port}"  # where an agent's hook reaches it (applai.chrome.settings)
     )
     return uvicorn.Server(uvicorn.Config(app, host=HOST, port=port))
