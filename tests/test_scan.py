@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -28,7 +28,6 @@ from applai.models import Application, LinkedInRead, Offer, OfferState, Scan
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
 from applai.orchestrator import Actor, move
-from applai.pipeline.scanner import Scanner
 from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.watch.scan import Watch
 
@@ -173,7 +172,7 @@ def _scans(data_dir: Path) -> list[Scan]:
     return scans
 
 
-def _scanner(client: TestClient) -> Scanner:
+def _scanner(client: TestClient) -> Any:  # applai.pipeline.scanner.Scanner
     return cast(FastAPI, client.app).state.scanner
 
 
@@ -529,7 +528,7 @@ def test_a_scan_reads_every_new_linkedin_offer_10_seconds_apart_then_triages_the
 
     def meanwhile() -> None:  # while the scan waits, the rest of the app may write
         _write_now(data_dir)
-        status = cast(Scanner, app.state.scanner).status()
+        status = app.state.scanner.status()
         assert status.linkedin_progress is not None
         progress.append((status.linkedin_progress.read, status.linkedin_progress.total))
 

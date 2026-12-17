@@ -5,7 +5,7 @@ frontend/src/applications/ApplicationsScreen.tsx 757
 frontend/src/review/ReviewScreen.test.tsx 1389
 src/applai/agents.py 606
 src/applai/apply/copilot.py 608
-src/applai/form/browser.py 1337
+src/applai/form/browser.py 1324
 src/applai/form/filling.py 845
 src/applai/form/form_filler.py 535
 src/applai/form/review_form.py 560
@@ -19,5 +19,5 @@ tests/test_correct.py 1091
 tests/test_drafting.py 1080
 tests/test_form_reader.py 1019
 tests/test_notion.py 1273
-tests/test_scan.py 1021
+tests/test_scan.py 1020
 tests/test_triage.py 1094
