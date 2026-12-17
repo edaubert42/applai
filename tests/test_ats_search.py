@@ -390,15 +390,15 @@ def test_a_result_headed_with_the_sites_words_and_the_company_keeps_the_title_on
 
     _post(running, str(_ask(running)), page)
 
-    assert _found(data_dir) == sorted([
-        (easy, "Applied AI Engineer", "Northwind"),
-        (french, "Forward Deployed Engineer", "Northwind"),
-    ])  # fmt: skip
+    assert _found(data_dir) == sorted(
+        [
+            (easy, "Applied AI Engineer", "Northwind"),
+            (french, "Forward Deployed Engineer", "Northwind"),
+        ]
+    )
 
 
-def test_a_workday_result_drops_the_logo_its_heading_ends_with(
-    running: TestClient, data_dir: Path
-):
+def test_a_workday_result_drops_the_logo_its_heading_ends_with(running: TestClient, data_dir: Path):
     workday = "https://brindille.wd3.myworkdayjobs.com/en-US/Careers/job/Paris/AI-Engineer_R1"
 
     _post(running, str(_ask(running)), _results((workday, "AI Engineer - Logo")))
@@ -419,11 +419,13 @@ def test_a_teamtailor_company_loses_career_or_careers_unless_it_is_part_of_its_n
 
     _post(running, str(_ask(running)), page)
 
-    assert _found(data_dir) == sorted([
-        (singular, "AI Engineer", "Northwind"),
-        (plural, "AI Engineer", "Brindille"),
-        (lab, "AI Engineer", "Career Lab"),
-    ])  # fmt: skip
+    assert _found(data_dir) == sorted(
+        [
+            (singular, "AI Engineer", "Northwind"),
+            (plural, "AI Engineer", "Brindille"),
+            (lab, "AI Engineer", "Career Lab"),
+        ]
+    )
 
 
 def test_a_result_title_keeps_the_site_s_words_when_they_are_part_of_the_role(
