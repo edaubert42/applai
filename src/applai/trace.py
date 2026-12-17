@@ -212,13 +212,17 @@ def application_trace(database: Engine, user_id: int, application_id: int) -> Ap
                 .order_by(Supervision.id)
             )
         ]
-        fields = application.fields_to_fill
+        labels = [str(field["label"]) for field in application.fields_to_fill]
         unfilled = [
-            UnfilledField(field=f["field"], label=fields[f["field"]]["label"],
-                          unfilled=f["unfilled"], reason=f.get("reason"))
+            UnfilledField(
+                field=f["field"],
+                label=labels[int(f["field"])],
+                unfilled=f["unfilled"],
+                reason=f.get("reason"),
+            )
             for f in application.filled_fields or []
-            if f.get("unfilled") and f["field"] < len(fields)
-        ]  # fmt: skip
+            if f.get("unfilled") and f["field"] < len(labels)
+        ]
     runs = trace(database, offer_id).runs
     steps: list[RunStep | GateStep] = [
         RunStep(

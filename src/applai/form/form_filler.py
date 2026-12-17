@@ -37,8 +37,9 @@ Its fields and the last screenshot the hook kept are stored (applai.form.browser
 from the tab the extension reported locked: the application moves to filled, then is
 reviewed. A field it reports not_found or refused keeps the words the tool or the hook gave it
 (reason), which the application's trace shows (applai.trace). A failed run moves nothing;
-fill_error says why, the supervisor marks it blocked, and only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
-agent with a fresh hook state, in a new tab: no field is entered twice in one tab.
+fill_error says why, the supervisor marks it blocked, and only « Réessayer »
+(POST /api/applications/{id}/fill) plans it again. The next ask then runs the agent with a
+fresh hook state, in a new tab: no field is entered twice in one tab.
 
 A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
 it once more with the same plan, in a new tab, whose lock replaces the first tab's, a validated
