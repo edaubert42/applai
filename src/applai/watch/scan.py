@@ -55,7 +55,7 @@ from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, describe_linkedin
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
 from applai.watch.replies import read_replies
 
-SCAN_TIMES = ("08:30", "17:30")  # the candidate's local time
+SCAN_TIMES = ("10:30", "17:30")  # the candidate's local time
 COOLDOWN = timedelta(minutes=30)
 # Held while errors are added to a scan's list (read, then written): the scan's end and the
 # extension's answers run in other threads, and each would lose the other's errors.
