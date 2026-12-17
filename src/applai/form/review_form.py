@@ -8,11 +8,11 @@ letter's field or the CV's left empty, even when optional (missing_slots), a CV 
 whose title line was not tailored, and the offer's gender marker in any text sent; the form
 gate refuses them (applai.form.validation). A required field the form_filler met on a page the
 form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
-in the tab, and the form gate takes a note saying so. An entry the site opened from the CV and
-the form_filler left in error blocks, note or not: fill again. No tools, never sends (ADR 0003). A form
-filled again is reviewed again, from reviewed (applai.form.browser). A reviewed form whose
-letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
-to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
+in the tab, and the form gate takes a note saying so; an entry the site left in error blocks,
+note or not. No tools, never sends (ADR 0003). A form filled again is reviewed again, from
+reviewed (applai.form.browser). A reviewed form whose letter's slot holds no letter drafted, on
+a page the form_filler met past those read, moves back to form_captured: Drafting writes the
+letter, the page's own answers gate plans the fill again.
 """
 
 import json
@@ -358,10 +358,9 @@ def code_problems(
     found += [ReviewProblem(severity="blocking", field=f.label, message=UNFILLED)
               for f in fields if f.unfilled not in (None, NO_PHOTO)  # no photo: nothing blocks
               and f.label not in flagged]  # fmt: skip
-    found += [ReviewProblem(severity="blocking", field=f["label"], message=SITE_ENTRY)
-              if "error" in f else
-              ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
-                            message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
+    found += [ReviewProblem(severity="blocking" if f["required"] or "error" in f else "warning",
+                            field=f["label"], message=SITE_ENTRY if "error" in f
+                            else f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
