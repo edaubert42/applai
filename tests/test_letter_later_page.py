@@ -33,7 +33,8 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.form.review_form import review_in_background
-from applai.models import DraftAnswer, StateChange
+from applai.models import Application, DraftAnswer, StateChange
+from applai.pipeline.drafting import draft_in_background
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
@@ -131,6 +132,28 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
     assert attached == [(2, "cv"), (2, "cover_letter")]
     assert first["problems"] == [{**LETTER_MISSING[0], "field": field["label"]}]
     assert (second["state"], second["problems"]) == ("reviewed", [])
+
+
+def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_the_fill(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    with Session(engine) as session, session.begin():
+        session.get_one(Application, application_id).fast_apply_at = datetime(2026, 12, 7, 9, 0)
+        for answer in session.scalars(select(DraftAnswer)):
+            answer.judge_issues = []  # step 1's answer, judged clean
+    backend = Chrome(_filled([BOTH]), NO_PROBLEM, *_drafted(), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    with Session(engine) as session:
+        query = select(StateChange).where(StateChange.application_id == application_id)
+        moves = [(c.to_state, c.actor) for c in session.scalars(query.order_by(StateChange.id))]
+    assert moves[-2:] == [("drafted", "drafting"), ("answers_checked", "fast_apply")]
+    application = _get(engine, application_id)
+    assert (application.fast_apply_stopped, application.fill_plan is not None) == (None, True)
 
 
 def test_review_blocks_the_slot_until_it_holds_the_letter_and_drafts_no_second_letter(
@@ -232,7 +255,8 @@ class _Overlapping(Chrome):
         if spec.name == "review" and not self.nested:
             self.nested = True
             review_in_background(self.engine, self.data_dir, AgentRunner(self),
-                                 self.application_id, lambda: datetime.now(UTC))  # fmt: skip
+                                 self.application_id, lambda: datetime.now(UTC),
+                                 draft_in_background)  # fmt: skip
         return super().run(spec)
 
 

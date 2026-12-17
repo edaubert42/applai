@@ -18,6 +18,7 @@ from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits
 from applai.offers.reread import RereadRefused
 from applai.offers.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
 from applai.orchestrator import TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.texts import form_reader
 from applai.texts.capture import find_form
 from applai.watch import glassdoor, notion
@@ -183,13 +184,13 @@ def decision(
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
     if body.already_applied and application_id is not None:
-        later.add_task(notion.write_sent_in_background, s.engine, s.data_dir, application_id)
+        later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
     watch: Watch | None = request.app.state.watch
     if body.accepts and application_id and watch:
         later.add_task(find_form, s.engine, application_id, watch.http)
         if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
-                           application_id, s.address, s.clock)  # fmt: skip
+                           application_id, s.address, s.clock, draft_in_background)  # fmt: skip
     return recorded
 
 

@@ -31,6 +31,7 @@ from applai.app import create_app
 from applai.control import supervisor
 from applai.database import open_database
 from applai.models import Application, Offer, Scan, Supervision
+from applai.pipeline.drafting import draft_in_background
 from applai.texts.capture import JOBTEASER_WAITING, find_form
 from applai.texts.form_reader import read_in_chrome, to_read
 from applai.trace import trace
@@ -205,7 +206,8 @@ def test_no_agent_runs_on_an_application_taken_over(tmp_path: Path, engine: Engi
         html = {"html": f"<a href='{FORM}'>Postuler</a>"}
         page = client.post(f"/api/browser/apply-links/{waiting}", json=html, headers=EXTENSION)
         find_form(engine, unlooked, client.watch.http)
-        read_in_chrome(engine, tmp_path, client.watch.runner, found, ADDRESS, lambda: NOON)
+        read_in_chrome(engine, tmp_path, client.watch.runner, found, ADDRESS, lambda: NOON,
+                       draft_in_background)  # fmt: skip
         drafted = client.post(f"/api/applications/{found}/draft")
 
     assert (links, page.status_code, drafted.status_code) == ([], 409, 409)
@@ -227,7 +229,8 @@ def test_a_form_read_in_flight_when_it_is_taken_over_writes_nothing_on_it_and_it
     backend = During(result, during=lambda: taken.append(_take_over(client).status_code))
 
     with _client(tmp_path, backend) as client:
-        read_in_chrome(engine, tmp_path, client.watch.runner, application_id, ADDRESS, lambda: NOON)
+        read_in_chrome(engine, tmp_path, client.watch.runner, application_id, ADDRESS,
+                       lambda: NOON, draft_in_background)  # fmt: skip
 
     assert taken == [201]
     application = _get(engine, application_id)
@@ -253,7 +256,8 @@ def test_a_take_over_landing_while_a_read_form_is_stored_waits_and_is_refused(
 
     threads: list[threading.Thread] = []
     with _client(tmp_path, FakeBackend([READ])) as client:
-        read_in_chrome(engine, tmp_path, client.watch.runner, application_id, ADDRESS, storing)
+        read_in_chrome(engine, tmp_path, client.watch.runner, application_id, ADDRESS, storing,
+                       draft_in_background)  # fmt: skip
         [thread] = threads
         thread.join(30)
 

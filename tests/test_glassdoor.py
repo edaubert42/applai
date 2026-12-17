@@ -10,12 +10,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_browser import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
+from test_browser import CARD, EXTENSION, NOON, PAGE
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
@@ -92,11 +91,8 @@ def now() -> list[datetime]:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    monkeypatch.delenv("APPLAI_MS_CLIENT_ID", raising=False)
-    return tmp_path
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 @pytest.fixture

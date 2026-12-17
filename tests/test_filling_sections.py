@@ -1,12 +1,12 @@
 """Filling plans the fields of add-another sections (experience, education) from the CV source:
 each block cites its entry, and code checks each value and writes descriptions."""
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from demo_profile import profile_without_cv_sources
+from helpers import edit_cv_source
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 from test_filling import (  # type: ignore[import-not-found]
@@ -21,10 +21,9 @@ from test_filling import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
     _planned,  # pyright: ignore[reportPrivateUsage]
 )
-from test_filling_cv import _edit, _sources  # type: ignore[import-not-found]
+from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.database import open_database
 from applai.form.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
 from applai.models import Application
 from applai.profile import load_profile
@@ -96,15 +95,8 @@ def data_dir(tmp_path: Path) -> Path:
                                     "degree": "Licence de mathématiques",
                                     "dates": "2013 - 2016"})  # fmt: skip
 
-    _edit(tmp_path, "fr", current_and_second_degree)
+    edit_cv_source(tmp_path, current_and_second_degree)
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _sections(jobs: list[dict[str, Any]], studies: list[dict[str, Any]]) -> AgentResult:

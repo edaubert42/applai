@@ -1,7 +1,6 @@
 """Filling: the backend plans each field and attaches the CV or a cover letter PDF; the
 form_filler agent fills the form, never sent (ADR 0003, test_form_filler)."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.form.filling import by_code, plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
@@ -59,13 +57,6 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(CV_BYTES)
     (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
     return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
 
 
 def _client(data_dir: Path, *results: AgentResult) -> TestClient:

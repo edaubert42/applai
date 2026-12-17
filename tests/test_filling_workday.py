@@ -16,7 +16,6 @@ from test_form_filler import (  # type: ignore[import-not-found]
     _plan,  # pyright: ignore[reportPrivateUsage]
     opens_its_tab,
 )
-from test_form_filler import profile as profile  # type: ignore[import-not-found]  # fixture
 from test_form_filler_options import (  # type: ignore[import-not-found]
     NO_PROBLEM,
     USAGE,
@@ -27,6 +26,8 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 
 from applai.agents import AgentResult
 from applai.form.review_form import UNFILLED
+
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 # A fictional Workday tenant's « My Experience » step, as the form_reader reads it: one block
 # of each section, and a skills list outside them.

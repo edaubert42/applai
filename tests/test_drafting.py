@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.correct import judge_warnings
@@ -71,17 +70,8 @@ SUPPORTED = _result({"verdicts": [{"supported": True, "reason": None}]})
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    return tmp_path
-
-
-@pytest.fixture
-def engine(data_dir: Path) -> Iterator[Engine]:
-    engine = open_database(data_dir)
-    yield engine
-    engine.dispose()
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
 
 
 @pytest.fixture

@@ -1004,11 +1004,11 @@ def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries
 def test_a_scan_reading_notion_never_hides_nor_replaces_a_failed_write(
     data_dir: Path, network: Network, app: FastAPI, notion_setup: FakeNotion, read_fails: bool
 ):
-    from applai.watch.notion import _set_write_status  # pyright: ignore[reportPrivateUsage]
+    from applai.watch.notion import set_write_status
 
     _seed_northwind(data_dir, network)
     write_error = "Notion write failed: upstream"
-    _set_write_status(data_dir, ok=False, error=write_error)
+    set_write_status(data_dir, ok=False, error=write_error)
     if read_fails:
         notion_setup.answer = (503, {"object": "error", "message": "upstream-secret"})
 

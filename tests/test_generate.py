@@ -5,7 +5,6 @@ import hashlib
 import io
 import json
 import threading
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +13,6 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from letters import padded
 from pypdf import PdfReader
@@ -24,7 +22,6 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.apply.by_hand import LETTER_LABEL, NOT_BY_HAND
-from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
 from applai.profile import load_profile
 from applai.texts.drafting import CHARS_PROMPT, DRAFTING_MODEL, WRITTEN_PROMPT, drafting_spec
@@ -62,11 +59,8 @@ def _judge(*supported: bool) -> AgentResult:
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    write_profile_without_cv_sources(tmp_path)
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
 
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:

@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -12,14 +11,6 @@ from sqlalchemy.orm import Session
 from applai.app import create_app
 from applai.database import open_database
 from applai.models import Label, Offer
-
-
-@pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
-    """The real app on a database in tmp_path, started as applai serve starts it."""
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _head() -> str | None:

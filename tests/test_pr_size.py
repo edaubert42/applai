@@ -3,29 +3,12 @@ from pathlib import Path
 
 import pytest
 import yaml
+from helpers import git
 from pr_size import CODE_LIMIT, TEST_LIMIT, main
 
 CI = Path(__file__).parents[1] / ".github/workflows/ci.yml"
 SKIP = "# fmt: " + "skip"  # Split so that this file has no such line of its own.
 ROOT = Path(__file__).parents[1]
-
-
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-
-@pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A git repository with one commit on main and a branch `work` checked out."""
-    _git(tmp_path, "init", "-q", "-b", "main")
-    _git(tmp_path, "config", "user.email", "ada@example.org")
-    _git(tmp_path, "config", "user.name", "Ada Martin")
-    (tmp_path / "README.md").write_text("applAI\n")
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "-q", "-m", "start")
-    _git(tmp_path, "checkout", "-q", "-b", "work")
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
 
 
 def _commit(repo: Path, files: dict[str, int | str]) -> None:
@@ -36,8 +19,8 @@ def _commit(repo: Path, files: dict[str, int | str]) -> None:
         if isinstance(content, int):
             content = "".join(f"line {i}\n" for i in range(content))
         path.write_text(content)
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-q", "-m", "work")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "work")
 
 
 def test_code_and_tests_each_have_their_own_limit(repo: Path):
@@ -84,9 +67,9 @@ def test_a_merge_checkout_counts_only_the_pr_after_main_moved(repo: Path):
         ["git", "rev-parse", "main"], check=True, capture_output=True, text=True
     ).stdout.strip()
     _commit(repo, {"src/pr.py": 100})
-    _git(repo, "checkout", "-q", "main")
+    git(repo, "checkout", "-q", "main")
     _commit(repo, {"src/merged_since.py": 600})
-    _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "work")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "work")
     assert main([stale]) == 1
     assert main(["HEAD^1"]) == 0
 
@@ -95,9 +78,9 @@ def test_a_new_fmt_skip_line_fails_and_names_its_file(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ):
     _commit(repo, {"src/old.py": f"x = 1  {SKIP}\n"})
-    _git(repo, "checkout", "-q", "main")
-    _git(repo, "merge", "-q", "work")
-    _git(repo, "checkout", "-q", "-b", "next")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "work")
+    git(repo, "checkout", "-q", "-b", "next")
     _commit(repo, {"src/old.py": f"x = 1  {SKIP}\ny = 2  {SKIP}\n", "src/ok.py": "z = 3\n"})
     assert main(["main"]) == 1
     out = capsys.readouterr().out
@@ -107,9 +90,9 @@ def test_a_new_fmt_skip_line_fails_and_names_its_file(
 
 def test_moving_or_removing_a_fmt_skip_line_never_fails(repo: Path):
     _commit(repo, {"src/a.py": f"x = 1  {SKIP}\n", "src/c.py": f"w = 4  {SKIP}\n"})
-    _git(repo, "checkout", "-q", "main")
-    _git(repo, "merge", "-q", "work")
-    _git(repo, "checkout", "-q", "-b", "next")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "work")
+    git(repo, "checkout", "-q", "-b", "next")
     _commit(repo, {"src/a.py": "x = 1\n", "src/b.py": f"x = 1  {SKIP}\n", "src/c.py": "w = 4\n"})
     assert main(["main"]) == 0
 

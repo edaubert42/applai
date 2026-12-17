@@ -23,7 +23,6 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     _text,  # pyright: ignore[reportPrivateUsage]
 )
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_cv_tailoring import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_filling_cv import _headline  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 

@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from helpers import add_offer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.database import open_database
 from applai.models import Offer, StateChange
 from applai.profile import load_profile
 from applai.watch.details import LOGOS_DIR, describe_offers, read_page, watch_client
@@ -82,21 +82,6 @@ def site() -> Iterator[Site]:
     site.server.server_close()
 
 
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-def _offer(engine: Engine, url: str, company: str = "Pivoine Analytics") -> int:
-    with Session(engine) as session:
-        offer = Offer(user_id=1, url=url, title="Data engineer", company=company)
-        session.add(offer)
-        session.commit()
-        return offer.id
-
-
 def _describe(engine: Engine, data_dir: Path, timeout: float = 5) -> list[str]:
     with Session(engine) as session, watch_client(timeout) as http:
         return describe_offers(session, data_dir, http).errors
@@ -110,7 +95,7 @@ def _get(engine: Engine, offer_id: int) -> Offer:
 def test_a_posting_gives_the_offer_its_text_details_and_logo(
     engine: Engine, tmp_path: Path, site: Site
 ):
-    offer_id = _offer(engine, site.page("/jobs/1", POSTING_PAGE), company="")
+    offer_id = add_offer(engine, site.page("/jobs/1", POSTING_PAGE), company="")
 
     assert _describe(engine, tmp_path) == []
 
@@ -133,8 +118,8 @@ def test_a_posting_with_a_street_address_gives_the_offer_its_address(
                "addressLocality": "Paris"}  # fmt: skip
     posting = {**POSTING, "jobLocation": {"address": address}}
     page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
-    with_street = _offer(engine, site.page("/jobs/6", page))
-    without = _offer(engine, site.page("/jobs/7", POSTING_PAGE))
+    with_street = add_offer(engine, site.page("/jobs/6", page))
+    without = add_offer(engine, site.page("/jobs/7", POSTING_PAGE))
 
     _describe(engine, tmp_path)
 
@@ -149,7 +134,7 @@ def test_a_page_without_a_posting_gives_its_main_text(engine: Engine, tmp_path: 
         "<nav>Accueil Offres</nav><main><h1>Data engineer</h1><p>Rejoignez Pivoine.</p>"
         "<script>track()</script></main><footer>Mentions légales</footer></body></html>"
     )
-    offer_id = _offer(engine, site.page("/jobs/2", html))
+    offer_id = add_offer(engine, site.page("/jobs/2", html))
 
     _describe(engine, tmp_path)
 
@@ -170,7 +155,7 @@ def test_without_a_posting_logo_the_page_image_or_the_site_icon_is_the_logo(
 ):
     site.pages[logo_path] = (200, "image/png", PNG)
     html = f"<html><head>{head}</head><body><main>Rejoignez Pivoine.</main></body></html>"
-    offer_id = _offer(engine, site.page("/jobs/3", html))
+    offer_id = add_offer(engine, site.page("/jobs/3", html))
 
     _describe(engine, tmp_path)
 
@@ -179,9 +164,9 @@ def test_without_a_posting_logo_the_page_image_or_the_site_icon_is_the_logo(
 
 
 def test_a_logo_is_downloaded_once_per_company(engine: Engine, tmp_path: Path, site: Site):
-    first = _offer(engine, site.page("/jobs/4", POSTING_PAGE))
+    first = add_offer(engine, site.page("/jobs/4", POSTING_PAGE))
     _describe(engine, tmp_path)
-    second = _offer(engine, site.page("/jobs/5", POSTING_PAGE))
+    second = add_offer(engine, site.page("/jobs/5", POSTING_PAGE))
     _describe(engine, tmp_path)
 
     assert _get(engine, first).logo == _get(engine, second).logo == "pivoine-analytics.png"
@@ -206,7 +191,7 @@ def test_a_page_that_fails_records_its_error_and_leaves_the_offer_new(
         url = site.page(f"/jobs/{page}", "<html><body><main> </main></body></html>")
         if page == "slow":
             site.slow.add(f"/jobs/{page}")
-    offer_id = _offer(engine, url)
+    offer_id = add_offer(engine, url)
 
     errors = _describe(engine, tmp_path, timeout=0.3)
 
@@ -218,7 +203,7 @@ def test_a_page_that_fails_records_its_error_and_leaves_the_offer_new(
 
 
 def test_http_calls_send_a_generic_user_agent(engine: Engine, tmp_path: Path, site: Site):
-    _offer(engine, site.page("/jobs/6", POSTING_PAGE))
+    add_offer(engine, site.page("/jobs/6", POSTING_PAGE))
 
     _describe(engine, tmp_path)
 
@@ -231,7 +216,7 @@ def test_http_calls_send_a_generic_user_agent(engine: Engine, tmp_path: Path, si
 
 
 def test_linkedin_offers_are_left_new_for_their_own_reader(engine: Engine, tmp_path: Path):
-    offer_id = _offer(engine, "https://www.linkedin.com/jobs/view/4000000000/")
+    offer_id = add_offer(engine, "https://www.linkedin.com/jobs/view/4000000000/")
 
     assert _describe(engine, tmp_path) == []
 
@@ -247,7 +232,7 @@ def test_a_page_with_googles_consent_text_is_not_the_offer_and_the_offer_stays_n
         "<p>Nous utilisons des cookies pour fournir et gérer les services Google.</p>"
         "<button>Tout accepter</button></main></body></html>"
     )
-    offer_id = _offer(engine, site.page("/ml", consent))
+    offer_id = add_offer(engine, site.page("/ml", consent))
 
     errors = _describe(engine, tmp_path)
 
@@ -278,7 +263,7 @@ def test_a_posting_gives_the_years_required_and_its_estimated_salary(
             "value": {"minValue": 42000, "maxValue": 46000, "unitText": "YEAR"},
         },
     )
-    offer_id = _offer(engine, site.page("/jobs/7", html))
+    offer_id = add_offer(engine, site.page("/jobs/7", html))
 
     assert _describe(engine, tmp_path) == []
 
@@ -288,7 +273,7 @@ def test_a_posting_gives_the_years_required_and_its_estimated_salary(
 
 
 def test_a_telecommute_posting_gives_remote(engine: Engine, tmp_path: Path, site: Site):
-    offer_id = _offer(engine, site.page("/jobs/8", _posting_page(jobLocationType="TELECOMMUTE")))
+    offer_id = add_offer(engine, site.page("/jobs/8", _posting_page(jobLocationType="TELECOMMUTE")))
 
     _describe(engine, tmp_path)
 
@@ -315,7 +300,7 @@ def test_the_page_text_holding_the_posting_description_and_more_is_the_descripti
         f"<h1>Data engineer</h1><p>{MISSIONS}</p><h2>Profil recherché</h2>"
         "<p>5 ans en Python</p><ul><li>Hybride</li><li>CDI</li></ul>"
     )
-    offer_id = _offer(engine, site.page("/jobs/9", _page_with_posting(main)))
+    offer_id = add_offer(engine, site.page("/jobs/9", _page_with_posting(main)))
 
     assert _describe(engine, tmp_path) == []
 
@@ -328,7 +313,7 @@ def test_the_posting_still_gives_the_location_and_contract_when_the_page_text_is
     engine: Engine, tmp_path: Path, site: Site
 ):
     main = f"<p>{MISSIONS}</p><h2>Profil recherché</h2><p>Contrat : stage</p><p>Lieu : Lyon</p>"
-    offer_id = _offer(engine, site.page("/jobs/10", _page_with_posting(main)), company="")
+    offer_id = add_offer(engine, site.page("/jobs/10", _page_with_posting(main)), company="")
 
     _describe(engine, tmp_path)
 
@@ -341,7 +326,7 @@ def test_a_page_text_without_the_posting_description_keeps_the_posting_descripti
     engine: Engine, tmp_path: Path, site: Site
 ):
     main = "<p>Chargement de l'offre…</p>"  # a page drawn by script
-    offer_id = _offer(engine, site.page("/jobs/11", _page_with_posting(main)))
+    offer_id = add_offer(engine, site.page("/jobs/11", _page_with_posting(main)))
 
     _describe(engine, tmp_path)
 

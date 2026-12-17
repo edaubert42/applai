@@ -38,6 +38,7 @@ from applai.form.chrome import STATE
 from applai.models import AgentRun, Application, Offer, StateChange, Supervision
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import Actor, move
+from applai.pipeline.drafting import draft_in_background
 from applai.profile import load_profile
 from applai.trace import trace
 
@@ -50,13 +51,7 @@ REPOSITORY = Path(__file__).parents[1]
 LOCALES = REPOSITORY / "frontend" / "src" / "locales"
 
 
-@pytest.fixture(autouse=True)
-def profile(tmp_path: Path) -> None:
-    """The fictional candidate's profile, with a CV to attach."""
-    write_profile_without_cv_sources(tmp_path)
-    with (tmp_path / "profile.yaml").open("a") as written:
-        written.write("cv: cv.pdf\n")
-    (tmp_path / "cv.pdf").write_bytes(b"%PDF-1.4 the fictional candidate's CV")
+pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 
 def _checked(engine: Engine, offer_url: str = OFFER, read: bool = True, **values: Any) -> int:
@@ -152,7 +147,7 @@ def filled_in_chrome(
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
                                runner.lock(form_filler.AGENT, application_id=application_id),
-                               lambda: datetime.now(UTC))  # fmt: skip
+                               lambda: datetime.now(UTC), draft_in_background)  # fmt: skip
     return backend
 
 

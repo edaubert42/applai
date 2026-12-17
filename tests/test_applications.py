@@ -1,5 +1,4 @@
 import threading
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,26 +19,11 @@ from applai.agents import (
     Usage,
 )
 from applai.app import create_app
-from applai.database import open_database
 from applai.models import Application, CompanyRating, DraftAnswer, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 from applai.watch.scan import Watch
 
 GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"]
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    engine = open_database(tmp_path)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def client(tmp_path: Path, engine: Engine) -> Iterator[TestClient]:
-    app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _application(

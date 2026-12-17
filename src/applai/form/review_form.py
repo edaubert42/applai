@@ -40,7 +40,7 @@ from applai.texts.drafting import (
     CV_LABEL,
     STREET,
     AnswerStatus,
-    draft_in_background,
+    Draft,
     drafted_fields,
     is_photo,
     last_page,
@@ -374,6 +374,7 @@ def review_form(
     application_id: int,
     profile: Profile,
     clock: Clock,
+    draft: Draft | None = None,
 ) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (form.browser) is reviewed in reviewed, and stays there. The problems,
@@ -382,7 +383,8 @@ def review_form(
     model's. Fast apply may then pass the form gate, in the same transaction (apply.fast_apply),
     at the time clock gives. An application copilot took stays filled, its send the candidate's
     click (ADR 0016): its problems warn in the extension's window, and are kept when they come
-    after the send."""
+    after the send. A letter left to a later page moves the application back to form_captured,
+    and draft, if handed in, drafts it."""
     from applai.apply.fast_apply import pass_form_gate  # imported here: it imports this module
 
     with Session(database) as session:
@@ -459,8 +461,8 @@ def review_form(
             else:
                 now = clock().astimezone(UTC).replace(tzinfo=None)
                 pass_form_gate(session, app, profile, now)
-    if letter_page:
-        draft_in_background(database, data_dir, runner, application_id)
+    if letter_page and draft is not None:
+        draft(database, data_dir, runner, application_id)
     return problems
 
 
@@ -497,16 +499,22 @@ def record_failure(database: Engine, application_id: int, error: str) -> None:
 
 
 def review_in_background(
-    database: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+    database: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    application_id: int,
+    clock: Clock,
+    draft: Draft,
 ) -> None:
-    """Run Review in the background; any error stays on the application for manual retry."""
+    """Run Review in the background; any error stays on the application for manual retry.
+    draft drafts a letter left to a later page (review_form)."""
     try:
         profile = load_profile(data_dir)
     except ProfileError as error:
         record_failure(database, application_id, str(error))
         return
     with suppress(Exception):
-        review_form(runner, database, data_dir, application_id, profile, clock)
+        review_form(runner, database, data_dir, application_id, profile, clock, draft)
 
 
 def screenshot_path(data_dir: Path, application_id: int) -> Path | None:
