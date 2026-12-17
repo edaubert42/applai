@@ -46,11 +46,20 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Ef
 from applai.form.filling import plan_in_background
 from applai.form.review_form import review_in_background
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
-from applai.models import Application, DraftAnswer, Offer, StateChange, Supervision
+from applai.models import (
+    BLOCKED,
+    HANDED_OVER,
+    Application,
+    DraftAnswer,
+    Offer,
+    StateChange,
+    Supervision,
+)
 from applai.orchestrator import ENDED_STATES, ApplicationState, TransitionError
+from applai.pipeline.drafting import draft_in_background
 from applai.texts.capture import WAITING
 from applai.texts.drafting import AGENT as DRAFTING
-from applai.texts.drafting import AnswerStatus, draft_in_background
+from applai.texts.drafting import AnswerStatus
 from applai.watch.scan import Clock
 
 log = logging.getLogger(__name__)
@@ -69,8 +78,8 @@ class Blocked(BaseModel):
 EVERY_S = 300.0
 MIN_AGE = timedelta(minutes=2)
 MAX_TRIES = 2  # an agent's fixes and refusals per application and stage
-RETRIED, BLOCKED = "retried", "blocked"
-FIXED, REFUSED, FAILED, HANDED_OVER = "fixed", "refused", "failed", "handed_over"
+RETRIED = "retried"  # BLOCKED and HANDED_OVER sit with Supervision: fast apply reads them
+FIXED, REFUSED, FAILED = "fixed", "refused", "failed"
 FORM_CAPTURE, DRAFTING_STAGE, FILLING, REVIEW, SEND, WATCH, ANSWERS = (
     "form_capture", "drafting", "filling", "review", "send", "watch", "answers"
 )  # fmt: skip
@@ -354,7 +363,7 @@ def _retry(
             plan_in_background(engine, data_dir, runner, application_id, clock)
     elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
                 {"review_error": None}):  # fmt: skip
-        review_in_background(engine, data_dir, runner, application_id, clock)
+        review_in_background(engine, data_dir, runner, application_id, clock, draft_in_background)
 
 
 def _take_retry(

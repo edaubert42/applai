@@ -86,12 +86,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 "src/applai/offers/screening.py" = ["PLC0415", "PLR0913"]
 "src/applai/offers/triage.py" = ["PLR0913"]
 "src/applai/orchestrator.py" = ["PLR0913"]
+"src/applai/pipeline/drafting.py" = ["PLR0913"]
 "src/applai/texts/capture.py" = ["C901"]
 "src/applai/texts/correct.py" = ["C901", "PLR0913", "PLR0915"]
 "src/applai/texts/cv.py" = ["PLR0913"]
 "src/applai/texts/cv_generate.py" = ["PLR0913"]
 "src/applai/texts/cv_tailoring.py" = ["PLR0913"]
-"src/applai/texts/drafting.py" = ["C901", "PLC0415", "PLR0913"]
+"src/applai/texts/drafting.py" = ["C901", "PLR0913"]
 "src/applai/texts/drafting_judge.py" = ["PLC0415", "PLR0913"]
 "src/applai/texts/form_reader.py" = ["PLR0913"]
 "src/applai/texts/letter.py" = ["PLR0913"]
@@ -129,8 +130,9 @@ type = "layers"
 layers = [
     "applai.app : applai.api : applai.cli : applai.demo",
     "applai.applications : applai.costs",
-    "applai.apply",
     "applai.control : applai.bench",
+    "applai.pipeline",
+    "applai.apply",
     "applai.form",
     "applai.texts",
     "applai.offers",
@@ -139,16 +141,13 @@ layers = [
 ]
 unmatched_ignore_imports_alerting = "error"
 ignored_imports = [
-    # stage to stage, against the pipeline's order (#984 removes them)
+    # stage to stage, against the pipeline's order (#995 to #998 remove them, ADR 0018)
     "applai.watch.glassdoor -> applai.offers.screening",
     "applai.watch.details -> applai.offers.screening",
     "applai.watch.scan -> applai.offers.screening",
     "applai.watch.scan -> applai.offers.closed",
     "applai.watch.scan -> applai.offers.triage",
     "applai.texts.form_reader -> applai.form.chrome",
-    "applai.texts.drafting -> applai.apply.copilot",
-    "applai.texts.drafting -> applai.apply.fast_apply",
-    "applai.texts.drafting -> applai.form.filling",
     "applai.form.browser -> applai.apply.fast_apply",
     "applai.form.review_form -> applai.apply.fast_apply",
 ]

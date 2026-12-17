@@ -28,16 +28,15 @@ each sentence against its facts (applai.texts.drafting_judge); its warnings are 
 blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
-its answers only, and CV tailoring, decided at the first gate, does not run again. Copilot or
-fast apply may pass an answers gate, then the fill is planned (applai.apply.copilot,
-applai.apply.fast_apply). Every run receives the candidate's writing rules and, as examples, their
-last edits (prompt_edits).
+its answers only, and CV tailoring, decided at the first gate, does not run again. Drafting
+names nothing that follows it (ADR 0018): its caller hands in a gate, run in the transaction
+that moves the application to drafted, and starts what comes next (applai.pipeline). Every run
+receives the candidate's writing rules and, as examples, their last edits (prompt_edits).
 """
 
 import json
 import re
 from collections.abc import Callable
-from contextlib import nullcontext, suppress
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -59,13 +58,12 @@ from applai.models import (
 )
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
-from applai.profile import Diffusion, FactStatus, Profile, ProfileError, load_profile
+from applai.profile import Diffusion, FactStatus, Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.drafting_judge import judge_answers
-from applai.watch.scan import local_now
 
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
@@ -82,6 +80,11 @@ LETTER_WORDS = (200, 250)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
 WORDS_MARGIN = 0.1  # a letter this much shorter or longer than its range still passes (owner)
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
+# A gate the caller hands Drafting: it runs with the open session, on the application just
+# moved to drafted, in that move's transaction (ADR 0018).
+Gate = Callable[[Session, Application], None]
+# Drafting started in the background, as a stage's caller hands it on (applai.pipeline).
+Draft = Callable[[Engine, Path, AgentRunner, int], None]
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
@@ -578,13 +581,14 @@ def draft_application(
     profile: Profile,
     data_dir: Path | None = None,
     lock: RunLock | None = None,
+    gate: Gate | None = None,
 ) -> list[DraftAnswer]:
     """Draft a form_captured application, store its answers and move it to drafted.
 
-    Any failure, a failed run or a fact it may not cite, is raised and kept as the
-    application's draft_error; nothing is stored. Given the data directory, CV tailoring
-    runs after the answers and is stored with them; it never fails Drafting. Copilot or fast
-    apply may then pass the answers gate, and with the data directory the fill is planned. No
+    Any failure, a failed run, a fact it may not cite or a gate that raises, is raised and
+    kept as the application's draft_error; nothing is stored. Given the data directory, CV
+    tailoring runs after the answers and is stored with them; it never fails Drafting. gate,
+    if handed in, runs in the transaction of the move to drafted; nothing else follows. No
     session is held open while the agents run: move() refuses the application if another
     session moved it meanwhile.
 
@@ -597,7 +601,7 @@ def draft_application(
     elif (lock.agent, lock.on) != (AGENT, locked_subject(application_id=application_id)):
         raise ValueError(f"the lock is not Drafting's on application {application_id}")
     with lock:
-        return _draft_application(runner, database, application_id, profile, data_dir)
+        return _draft_application(runner, database, application_id, profile, data_dir, gate)
 
 
 def _draft_application(
@@ -606,12 +610,8 @@ def _draft_application(
     application_id: int,
     profile: Profile,
     data_dir: Path | None,
+    gate: Gate | None,
 ) -> list[DraftAnswer]:
-    # Imported here: they import this module.
-    from applai.apply import copilot
-    from applai.apply.fast_apply import pass_answers_gate
-    from applai.form.filling import plan_in_background
-
     with Session(database) as session:
         application = session.get_one(Application, application_id)
         if application.state != ApplicationState.FORM_CAPTURED:
@@ -638,30 +638,37 @@ def _draft_application(
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
                            _drafted_on(fields, page, letter_taken), rules, edits,
                            language)  # fmt: skip
-    except Exception as error:  # these messages hold no candidate data
-        known = isinstance(error, AgentError | DraftingError | SettingsError)
-        record_failure(database, application_id, str(error) if known else type(error).__name__)
+    except Exception as error:
+        _record(database, application_id, error)
         raise
     judge_answers(runner, database, offer_id, application_id, rows, profile, fields,
                   sent["company"] or "")  # fmt: skip
     tailored = None
     if cv_dir:
         tailored = tailor_cv(runner, database, cv_dir, application_id, profile, reword_bullets)
-    with Session(database, expire_on_commit=False) as session, session.begin():
-        application = session.get_one(Application, application_id)
-        for row in rows:
-            row.user_id = application.user_id
-        session.add_all(rows)
-        if tailored:
-            store(session, application, tailored)
-        application.draft_error = None
-        move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
-        passed = copilot.pass_answers_gate(session, application) or pass_answers_gate(
-            session, application, profile
-        )
-    if passed and data_dir is not None:  # as the candidate's answers gate does (applai.api.texts)
-        plan_in_background(database, data_dir, runner, application_id, local_now)
+    try:
+        with Session(database, expire_on_commit=False) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            for row in rows:
+                row.user_id = application.user_id
+            session.add_all(rows)
+            if tailored:
+                store(session, application, tailored)
+            application.draft_error = None
+            move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
+            if gate is not None:
+                gate(session, application)
+    except Exception as error:  # rolled back: the application stays form_captured
+        _record(database, application_id, error)
+        raise
     return rows
+
+
+def _record(database: Engine, application_id: int, error: Exception) -> None:
+    """Keep error as the application's draft_error: its message when it holds no candidate
+    data, else its type's name."""
+    known = isinstance(error, AgentError | DraftingError | SettingsError)
+    record_failure(database, application_id, str(error) if known else type(error).__name__)
 
 
 def draft_items(
@@ -1062,25 +1069,3 @@ def record_failure(database: Engine, application_id: int, error: str) -> None:
         by_hand = application.by_hand_at is not None and drafts_open(application)
         if application.state == ApplicationState.FORM_CAPTURED or by_hand:
             application.draft_error = error
-
-
-def draft_in_background(
-    database: Engine,
-    data_dir: Path,
-    runner: AgentRunner,
-    application_id: int,
-    lock: RunLock | None = None,
-) -> None:
-    """Draft the application; a failure stays on it as its draft_error, for a retry.
-
-    lock, the caller's lock of Drafting on the application, is released at the end,
-    however it ends; without it, an application Drafting runs on already is left to it.
-    """
-    with lock or nullcontext():
-        try:
-            profile = load_profile(data_dir)
-        except ProfileError as error:  # its message holds no value of the profile
-            record_failure(database, application_id, str(error))
-            return
-        with suppress(Exception):  # recorded by draft_application, or AlreadyRunning
-            draft_application(runner, database, application_id, profile, data_dir, lock)

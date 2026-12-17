@@ -800,7 +800,7 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
         if not form_reader.to_read(session.get_one(Application, application_id)):
             return
     later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
-                   application_id, state.address, state.clock)  # fmt: skip
+                   application_id, state.address, state.clock, state.draft)  # fmt: skip
 
 
 # The states of a form filled once, which the candidate may ask to fill again.
@@ -877,7 +877,8 @@ def _fill_in_chrome(state: State) -> None:
             if room:
                 started = True  # the run holds the lock now, and releases it
                 form_filler.fill_in_chrome(state.engine, state.data_dir, runner, application_id,
-                                           state.address, lock, state.clock)  # fmt: skip
+                                           state.address, lock, state.clock,
+                                           state.draft)  # fmt: skip
         finally:
             if not started:
                 lock.release()  # whatever raised: no lock leaks, the next ask retries

@@ -229,6 +229,11 @@ class WritingRule(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
+# A supervision's actions that mark an application the candidate's: below every stage, as fast
+# apply (applai.apply.fast_apply) reads them and the supervisor writes them.
+BLOCKED, HANDED_OVER = "blocked", "handed_over"
+
+
 class Supervision(Base):
     """What the supervisor did on a failed stage of an application (applai.control.supervisor):
     action "retried", "blocked", or its agent's "fixed", "refused", "failed" or "handed_over";
