@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
 from applai.orchestrator import TransitionError
+from applai.settings import SettingsError
 from applai.watch.details import PageError
 from applai.watch.linkedin import Progress, describe_linkedin_offers
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
@@ -85,7 +86,7 @@ def read_mail(engine: Engine, data_dir: Path, watch: Watch, user_id: int, errors
     except httpx2.HTTPError:
         errors.append("Outlook could not be reached: the next scan tries again.")
     except Exception as error:
-        errors.append(f"Outlook could not be read: {plain(error)}.")
+        errors.append(f"Outlook could not be read: {plain(error, SettingsError)}.")
     return offers
 
 
