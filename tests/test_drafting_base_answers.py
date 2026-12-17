@@ -17,6 +17,7 @@ from applai.app import create_app
 from applai.models import Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, load_profile
 from applai.texts.drafting import DRAFTING_MODEL, DraftingError, draft_application
+from applai.texts.drafting_base import base_answer
 from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
@@ -32,6 +33,9 @@ SALARY_LABELS = [
 START_LABELS = [
     ("Date de disponibilité", "fr"), ("Préavis", "fr"),
     ("Potential Start Date", "en"), ("Notice period", "en"),
+    ("When would you be available to start?", "en"), ("Available from", "en"),
+    ("Earliest start", "en"), ("À partir de quand êtes-vous disponible ?", "fr"),
+    ("Quand pouvez-vous commencer ?", "fr"), ("Disponible à partir de", "fr"),
 ]  # fmt: skip
 
 
@@ -125,6 +129,16 @@ def test_a_start_date_or_notice_question_gets_the_availability_base_answer(
     engine: Engine, profile: Profile, label: str, language: str, kind: str
 ):
     _copied_from_base(engine, profile, label, kind, "availability", language)
+
+
+def test_base_answer_gives_the_availability_for_when_one_is_available_to_start(profile: Profile):
+    availability = profile.base_answers["availability"]
+
+    asked = base_answer("When would you be available to start?", profile, None)
+
+    assert asked == ("availability", availability.en)
+    assert base_answer("Are you available for travel?", profile, None) is None
+    assert base_answer("Availability for interviews", profile, None) is not None
 
 
 def test_the_base_answer_comes_in_the_language_the_candidate_chose(

@@ -11,8 +11,8 @@ else nothing is stored, the run's outcome says why, and the application stays fo
 with its draft_error. Only those facts reach the agent. A question no fact answers gets what
 the facts do not say in place of sentences: it is stored with no text, missing, for the
 candidate to write (applai.texts.correct). A question on the salary expected or the start date is
-not sent: code copies the profile's base answer, which cites no fact (BASE_QUESTIONS), when it
-has one. A short field (type text) is asked for its value
+not sent: code copies the profile's base answer, which cites no fact (applai.texts.drafting_base),
+when it has one. A short field (type text) is asked for its value
 alone; a message (a textarea labeled message) for a note to the company; any other open
 question for about 150 words, refused over 200, or over a lower limit in words its label
 states, as one over its field's max_chars is. The cover letter's
@@ -63,6 +63,7 @@ from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
+from applai.texts.drafting_base import base_answer
 from applai.texts.drafting_judge import judge_answers
 
 AGENT = "drafting"
@@ -159,20 +160,6 @@ SOURCE_QUESTION = re.compile(
     r"\b(how did you (hear|find out|learn) about|comment avez vous (connu|entendu parler"
     r"|trouve)|ou avez vous (vu|trouve|connu))\b"
 )
-# A question code answers with the base answer of this name, word for word, when the profile
-# has it: its patterns in French and in English, on folded labels. A current salary is none.
-BASE_QUESTIONS = {
-    "salary_expectation": {
-        "fr": re.compile(r"\b(pretentions? salariales?|salaire (souhaite|attendu|vise|demande)"
-                         r"|remuneration (souhaitee|attendue|demandee))\b"),
-        "en": re.compile(r"\b(salary expectations?|expected salary|desired salary"
-                         r"|salary requirements?)\b"),
-    },
-    "availability": {
-        "fr": re.compile(r"\b(disponibilites?|preavis|date de (debut|demarrage|prise de poste))\b"),
-        "en": re.compile(r"\b(start date|notice period|availability|when can you start)\b"),
-    },
-}  # fmt: skip
 _CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
 
 
@@ -427,17 +414,6 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
         .order_by(WritingRule.created_at, WritingRule.id)
     )
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
-
-
-def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, str] | None:
-    """The name and the text of the base answer a question's label asks for (BASE_QUESTIONS),
-    in the language chosen, else the label's; none when the profile has no such base answer."""
-    folded = fold(label)
-    for name, patterns in BASE_QUESTIONS.items():
-        asked = [lang for lang, pattern in patterns.items() if pattern.search(folded)]
-        if asked and (answer := profile.base_answers.get(name)):
-            return name, answer.en if (chosen or asked[0]) == "en" else answer.fr
-    return None
 
 
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
