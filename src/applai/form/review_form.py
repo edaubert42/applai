@@ -362,8 +362,8 @@ def code_problems(
     found += [ReviewProblem(severity="blocking" if f["required"] else "warning", field=f["label"],
                             message=f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
     if cv_date is not None:
-        found.append(ReviewProblem(severity="blocking", field=labels.get(CV, "CV"),
-                                   message=CV_OTHER_DAY))  # fmt: skip
+        label = labels.get(CV, "CV")
+        found.append(ReviewProblem(severity="blocking", field=label, message=CV_OTHER_DAY))
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]

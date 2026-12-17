@@ -269,8 +269,17 @@ def _fill(
                 [*sent, *mine, *_street_actions(fields, sent, street)],
                 key=lambda action: action["field"],
             )
-            spec = _spec(form_url, offer_url, fields, sent, paths, choosing, list(texts),
-                         copilot_tab, filled_before)  # fmt: skip
+            spec = _spec(
+                form_url,
+                offer_url,
+                fields,
+                sent,
+                paths,
+                choosing,
+                list(texts),
+                copilot_tab,
+                filled_before,
+            )
             called = True
             result = runner.run_in_chrome(spec, settings, cwd=workdir if uploads else None,
                                           database=engine, offer_id=offer.id,
@@ -296,8 +305,8 @@ def _fill(
             reported: str | None = result.output["error"]
             unread = _unread(result.output["unread_fields"], fields)
             cv_date = _date(result.output.get("cv_date"))
-            if (reported is None and screenshot is not None and locked and unread is not None
-                    and cv_date is not False):  # fmt: skip
+            readable = unread is not None and cv_date is not False
+            if reported is None and screenshot is not None and locked and readable:
                 if not _still(application, plan):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}

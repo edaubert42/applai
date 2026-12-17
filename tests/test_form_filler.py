@@ -971,5 +971,5 @@ def test_a_first_fill_is_told_to_upload_the_plans_cv_over_a_file_of_the_same_nam
     sent, told = json.loads(spec.input), " ".join(spec.system_prompt.split())
     assert "filled_before" not in sent  # a first fill
     assert [Path(a["value"]).name for a in sent["actions"] if a["kind"] == "attach"] == [CV_NAME]
-    assert ("Without filled_before, upload each attach action's file even when the field"
-            " already shows a file of that name") in told  # fmt: skip
+    upload = "Without filled_before, upload each attach action's file even when the field already"
+    assert f"{upload} shows a file of that name" in told

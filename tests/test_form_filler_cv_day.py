@@ -88,8 +88,8 @@ def test_a_linkedin_fill_again_uploads_the_plans_cv_once_more_and_clears_the_oth
     tmp_path: Path, engine: Engine
 ):
     application_id = _linkedin(engine)
-    backend = Chrome(_filled(_day(2)), NO_PROBLEM, _filled(_day(0)), NO_PROBLEM,
-                     during=opens_its_tab(engine))  # fmt: skip
+    fills = (_filled(_day(2)), NO_PROBLEM, _filled(_day(0)), NO_PROBLEM)
+    backend = Chrome(*fills, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
     with _client(tmp_path, backend) as client:
@@ -135,6 +135,6 @@ def test_a_failed_linkedin_fill_moves_nothing_and_a_retry_uploads_the_cv_once(
     first, second = _fillers(backend)
     assert _attached(first) == _attached(second) == [CV_NAME]  # once each run
     assert "filled_before" not in json.loads(second.input)
-    assert (retried, review["state"], review["problems"], review["fill_error"]) == (
-        202, "reviewed", [], None)  # fmt: skip
+    assert (retried, review["state"], review["problems"]) == (202, "reviewed", [])
+    assert review["fill_error"] is None
     assert sends == []  # nothing sent
