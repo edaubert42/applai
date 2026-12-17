@@ -6,11 +6,11 @@ each checked answer (accepted, or as the candidate edited it) to its field, the 
 cover letter to file fields, both to a lone field taking several files, or asking for both, the
 CV first (the form_filler gives a field taking one file a PDF of both); a letter
 asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
-letter that does not fit on one page fails Filling.
-The form's own choice fields with options (select, radio, checkbox: choice_fields) get no
-action: the form_filler agent picks them in the page (applai.form.form_filler). A select of
-the phone's country code beside a phone field is the exception: code picks the option holding
-the profile's code (+33) and enters the phone without it. On a Workday form, with workday.yaml
+letter that does not fit on one page fails Filling. The form's own choice fields with options
+(select, radio, checkbox: choice_fields) get no action: the form_filler agent picks them in the
+page (applai.form.form_filler). A select of the phone's country code beside a phone field is the
+exception: code picks the option holding the profile's code (+33) and enters the phone without
+it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with workday.yaml
 in the data directory (applai.form.workday), code picks its rows, matched by each field's
 Workday label: one block of a section of schools or of languages per row, the skills and the
 first step's choices outside sections; the form_filler picks each as written. Every text
@@ -18,10 +18,9 @@ field that is not identity was drafted as a question (applai.texts.drafting.draf
 in an add-another section: with cv_sources the filling agent plans those from the CV source, one
 block per entry of a kind, each citing its entry, or the plan fails; code checks each value
 (_checked_value). Blocks beyond those captured are inserted in fill_fields, which the plan and
-the fill index. A number field asking the salary gets a figure alone (applai.form.salary).
-A link field
-(LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of the same
-name; with none, or for a website or a portfolio, it stays empty, for the candidate. With
+the fill index. A number field asking the salary gets a figure alone (applai.form.salary). A
+link field (LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of the
+same name; with none, or for a website or a portfolio, it stays empty, for the candidate. With
 cv_sources in the profile, the CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
@@ -52,6 +51,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.form.consent import consent_boxes
 from applai.form.salary import salary_fills
 from applai.form.workday import WorkdayRows, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
@@ -225,7 +225,7 @@ def by_code(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
-    dials = _dial_options(fields, profile.identity.phone)
+    picked = _dial_options(fields, profile.identity.phone) | consent_boxes(fields)  # boxes: ticked
     dial_pages = {fields[i].get("page") for i in _dial_selects(fields)}
     split = _DIAL_PHONE.match(profile.identity.phone)
     actions: list[FillAction] = []
@@ -245,8 +245,8 @@ def by_code(
             plan(index, "attach", CV)  # first: a field holding the letter too has it next
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
-        if index in dials:
-            plan(index, "choose", [dials[index]])
+        if index in picked:  # the country code's option, or a consent box's label
+            plan(index, "choose", [picked[index]])
         elif index in answers:
             answer_kind, text = answers[index]
             if kind == "file" and answer_kind == COVER_LETTER:
