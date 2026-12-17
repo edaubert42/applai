@@ -44,13 +44,13 @@ the candidate authorizes that send. The agent fills it again in a new tab; the f
 again is reviewed again, its old problems dropped, and a form checked or validated moves back
 to reviewed: the candidate checks it again first.
 
-Send lock (ADR 0011): a filling agent's hook (form.chrome_hook) posts the tab its agent opened
+Send lock (ADR 0011): a filling agent's hook (applai.chrome.hook) posts the tab its agent opened
 for an application; the extension lists the tabs (GET /locks), locks each against sending and
 reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
 state, and the hook stops the agent. Each lock listed gives its application's allowed hosts,
 where lock.js lets a « Postuler » link open the form. While form_reader or form_filler works in
 a copilot application's tab, GET /locks says it is working (the extension frames the tab) and
-gives its hosts (applai.form.chrome.allowed_hosts); the extension
+gives its hosts (applai.chrome.settings.allowed_hosts); the extension
 reports the tab leaving them as a failure with reason left_site, which ends the lock as one
 failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
 the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
@@ -98,8 +98,8 @@ from starlette.datastructures import State
 
 from applai.agents import AgentRunner, AlreadyRunning
 from applai.apply import fast_apply
+from applai.chrome.settings import allowed_hosts
 from applai.form import filling, validation
-from applai.form.chrome import allowed_hosts
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.offers import closed, reread
 from applai.offers.screening import screen_offer, screen_read_title
@@ -1183,7 +1183,7 @@ def _hosts(session: Session, app: Application, running: Mapping[int, str]) -> li
 
 
 def _allowed_hosts(session: Session, app: Application) -> list[str] | None:
-    """The hosts the application's agents are held to (form.chrome_hook), else None."""
+    """The hosts the application's agents are held to (applai.chrome.hook), else None."""
     try:
         offer_url = session.get_one(Offer, app.offer_id).url
         return allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)
@@ -1225,7 +1225,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
 
 @router.get("/locks/{application_id}", response_model_exclude_unset=True)
 def lock_status(application_id: int, request: Request) -> LockStatus:
-    """For the filling agent's hook (form.chrome_hook): whether its tab is locked yet, its lock
+    """For the filling agent's hook (applai.chrome.hook): whether its tab is locked yet, its lock
     failed (the agent stops), or final validation lifted it (the agent may act no more). For
     the extension: once sent or dropped, the application ended, with the hosts its agents
     were held to (none when its URL is not a web page's)."""
@@ -1283,7 +1283,7 @@ def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
 @router.post("/locks/{application_id}/failure", status_code=204)
 def lock_failed(application_id: int, body: LockFailure, request: Request) -> None:
     """The extension could not lock the tab (gone, or its page not scriptable): the lock ends,
-    the failure shows on the application and its agent is stopped (applai.form.chrome_hook); the
+    the failure shows on the application and its agent is stopped (applai.chrome.hook); the
     state stays. Only the next agent's tab clears it (lock_tab). left_site: a copilot tab an
     agent works in left its hosts (409 otherwise); it ends the same, and the tab is kept."""
     running = _running(request)

@@ -37,7 +37,7 @@ from test_form_filler_again import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentResult, Usage
-from applai.form.chrome import STATE
+from applai.chrome.settings import STATE
 from applai.trace import trace
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")

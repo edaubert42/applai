@@ -1,17 +1,17 @@
 """The Claude Code hook that holds a filling agent to its one tab and its form's site (ADR 0011).
 
-applAI passes it to every `claude -p --chrome` through a settings file (applai.form.chrome). It runs
-as `python -I -m form.chrome_hook <state file>` before each Claude in Chrome call (PreToolUse)
-and after each that lists the tab group or may take a screenshot (PostToolUse). It imports only
-the standard library, so it starts fast.
+applAI passes it to every `claude -p --chrome` through a settings file (applai.chrome.settings).
+It runs as `python -I -m applai.chrome.hook <state file>` before each Claude in Chrome call
+(PreToolUse) and after each that lists the tab group or may take a screenshot (PostToolUse). It
+imports only the standard library, so it starts fast.
 
 Before a call: tabs_context_mcp passes; tabs_create_mcp passes once, after a tab context;
 tabs_close_mcp passes only for a blank tab listed before the agent opened its own (the one Claude
 in Chrome opens with a new tab group). Any other call passes only with the agent's tab as its
 tabId (browser_batch has none); a navigate's url must be on an allowed host, or back or forward.
 An upload (a tool named so, or a call with paths) passes only when its paths are all among those
-the run was given (applai.form.chrome); one without paths, as upload_image, is refused, and a run
-given none refuses every upload. After a tabs_create_mcp that failed (PostToolUseFailure), the
+the run was given (applai.chrome.settings); one without paths, as upload_image, is refused, and a
+run given none refuses every upload. After a tabs_create_mcp that failed (PostToolUseFailure), the
 agent may call it again.
 
 After a call, the tabs it lists ({"availableTabs": [...]} in a text of its answer) are recorded.
