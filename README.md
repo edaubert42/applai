@@ -248,7 +248,7 @@ I build applAI the way applAI works: agents do the work, a human decides. Of the
 
 I write the issues and the [design decisions](docs/adr/). A pull request merges only once lint, types, tests and a scan for personal data pass; one the reviewer agent found ready on its last commit merges itself, unless it changes the checks or the rules ([ADR 0015](docs/adr/0015-a-pr-ready-on-its-head-merges-itself.md)).
 
-Each pull request is small (about 400 lines at most) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
+Each pull request is small (at most 200 lines of code and 400 lines of tests) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
 
 ## Design decisions
 
