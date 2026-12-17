@@ -234,7 +234,7 @@ applAI runs locally, for one candidate.
 ├── bench/                    # the public bench cases and results
 ├── demo/                     # the fictional candidate and the recorded agent runs
 ├── tests/                    # backend tests
-├── tools/                    # CI checks (denylist, personal data, PR description and size), the GIF recorder
+├── tools/                    # CI checks (denylist, personal data, PR description and size, `structure.py`: file and folder caps), the GIF recorder
 └── docs/adr/                 # design decisions
 ```
 
