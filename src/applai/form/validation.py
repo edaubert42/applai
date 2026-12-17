@@ -10,14 +10,16 @@ outside applAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
 full-application level unless the offer closing is its only reason, which says nothing about
 the answers or the form, or until the candidate rescues the application (rescue_application).
-Functions write in the caller's session and do not commit.
+Functions write in the caller's session and do not commit, except write_sent_in_background,
+which reads the sent application in its own session and writes it to Notion.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.form.review_form import (
@@ -27,11 +29,15 @@ from applai.form.review_form import (
     NOT_TAILORED,
     REQUIRED_EMPTY,
     UNFILLED,
+    holds,
+    merged_fields,
 )
-from applai.models import Application, Label, SendCorrection, StateChange
+from applai.models import Application, Label, Offer, SendCorrection, StateChange
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+from applai.watch import notion
+from applai.watch.details import LOGOS_DIR, cached_logo
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without applAI
@@ -213,6 +219,42 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
         session, user_id, application_id, ApplicationState.SENT, APPLICATION_LEVEL, "sent",
         only_from=ApplicationState.VALIDATED,
     )  # fmt: skip
+
+
+def write_sent_in_background(
+    database: Engine, data_dir: Path, application_id: int, *, base_url: str | None = None
+) -> None:
+    """Write a sent application to Notion in the background; never raises or rolls back."""
+    try:
+        with Session(database) as session:
+            app = session.get(Application, application_id)
+            offer = session.get(Offer, app.offer_id) if app else None
+            if app is None or offer is None:
+                return
+            sent_at = session.scalar(
+                select(StateChange.changed_at)
+                .where(StateChange.application_id == application_id, StateChange.to_state == "sent")
+                .order_by(StateChange.id.desc())
+                .limit(1)
+            )
+            title, company, url = offer.title, offer.company, offer.url
+            logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
+            fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+            letter = any("cover_letter" in f.slots and holds(f, "cover_letter") for f in fields)
+        sent_on = (
+            sent_at.replace(tzinfo=UTC).astimezone().date()
+            if sent_at is not None
+            else datetime.now().astimezone().date()
+        )
+        wrote = notion.write_sent(
+            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url,
+            cover_letter=letter,
+        )  # fmt: skip
+    except Exception as err:
+        notion.write_failed(data_dir, err)
+        return
+    if wrote:
+        notion.set_write_status(data_dir, ok=True)
 
 
 def _text(value: str | list[str] | None) -> str:

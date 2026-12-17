@@ -17,9 +17,9 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.database import open_database
+from applai.form import validation
 from applai.form.browser import FORM_FILLER
 from applai.models import Application, DraftAnswer, Label, Offer, SendCorrection, StateChange
-from applai.watch import notion
 from applai.watch.scan import Watch
 
 EXT_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
@@ -52,7 +52,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     def _record_notion(_e: Engine, _d: Path, aid: int) -> None:
         written.append(aid)
 
-    monkeypatch.setattr(notion, "write_sent_in_background", _record_notion)
+    monkeypatch.setattr(validation, "write_sent_in_background", _record_notion)
     engine = open_database(tmp_path)
     with httpx2.Client() as http:
         watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
