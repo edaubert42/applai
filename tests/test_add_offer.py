@@ -133,6 +133,49 @@ def test_a_manual_offer_on_an_extension_host_waits_for_the_extension(data_dir: P
     assert pages.json() == [{"offer_id": added["id"], "url": JOBTEASER}]
 
 
+def _workday(site: str) -> str:
+    return f"https://nw.wd3.myworkdayjobs.com/en-US/{site}/job/Paris/Stage---Data_JOBREQ1"
+
+
+def _company_after_the_extension_sends(data_dir: Path, app: FastAPI, site: str, html: str) -> str:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        added = client.post("/api/offers", json={"url": _workday(site)}).json()
+        sent = client.post(
+            f"/api/browser/pages/{added['id']}", json={"html": html}, headers=EXTENSION
+        )
+    assert sent.status_code == 204
+    [offer] = stored_offers(data_dir)
+    return offer.company
+
+
+TEXT_ONLY = "<main><p>Stage data. Python et SQL.</p></main>"
+
+
+def test_a_workday_offer_whose_page_names_no_company_takes_it_from_its_site(
+    data_dir: Path, app: FastAPI
+):
+    assert (
+        _company_after_the_extension_sends(data_dir, app, "NorthwindCareers", TEXT_ONLY)
+        == "Northwind"
+    )
+
+
+def test_a_workday_page_that_names_its_hiring_organization_keeps_that_name(
+    data_dir: Path, app: FastAPI
+):
+    assert (
+        _company_after_the_extension_sends(data_dir, app, "NorthwindCareers", PAGE)
+        == "Givre Énergie"
+    )
+
+
+@pytest.mark.parametrize("site", ["External_Careers", "Search", "Careers", "Global"])
+def test_a_workday_site_that_names_no_company_leaves_it_empty(
+    data_dir: Path, app: FastAPI, site: str
+):
+    assert _company_after_the_extension_sends(data_dir, app, site, TEXT_ONLY) == ""
+
+
 WATCH_LINKEDIN = "https://www.linkedin.com/comm/jobs/view/4100000001/"
 PASTED_LINKEDIN = "https://www.linkedin.com/jobs/view/4100000001/"
 
