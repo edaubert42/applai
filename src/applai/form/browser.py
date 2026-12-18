@@ -35,9 +35,9 @@ does; a failure is recorded on the offer, which is asked for again 24 hours late
 page of an accepted offer (GET /apply-links) is checked too, and a closed offer is not listed
 again, nor its link used.
 
-Filling: the form_filler agent fills every form, whoever read it (applai.form.form_filler, ADR
-0013); the extension fills none. Its ask for the locks (GET /locks), each minute and before
-each send, starts the agent once answered. form_filled moves a form the agent filled.
+Filling: the form_filler agent fills each form (applai.form.form_filler, ADR 0013); one code read,
+only what code left (applai.apply.code_fill, ADR 0019). Its ask for the locks (GET /locks), each
+minute and before each send, starts the agent once answered; code_fill.form_filled moves a form.
 Fill again, « Reprendre la candidature »: the candidate's ask (POST /api/applications/{id}/
 fill-again) clears its send authorization and ends fast apply (fill_again, applai.apply.fast_apply):
 the candidate authorizes that send. The agent fills it again in a new tab; the form filled
@@ -814,7 +814,9 @@ FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_
 def fill_agent_waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application, whoever read its form (ADR
     0013): planned, and no failure since; answers_checked, or filled once and asked to fill
-    again (FILL_AGAIN_STATES)."""
+    again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019)."""
+    from applai.apply.code_fill import code_fills  # imported here: it imports this module
+
     return (
         (
             application.state == ApplicationState.ANSWERS_CHECKED
@@ -823,6 +825,7 @@ def fill_agent_waiting(application: Application) -> bool:
         and application.fill_plan is not None
         and application.fill_error is None
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
+        and not code_fills(application)
     )
 
 
@@ -940,23 +943,6 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
         if reached is not None:
             waits[application.id] = reached
     return waits
-
-
-def form_filled(session: Session, application: Application) -> None:
-    """Move an application whose form was just filled, in the caller's session: to filled; or,
-    filled again, a form checked or validated back to reviewed, its ask ended and its old
-    problems and send authorization dropped (ADR 0003). Counts the fill: Review keeps only the
-    latest fill's result (applai.form.review_form). Raises TransitionError."""
-    again = application.fill_again_at is not None
-    application.fill_again_at = None
-    application.fill_count += 1
-    if not again:
-        move(session, application, ApplicationState.FILLED, Actor.FILLING)
-        return
-    if application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
-        move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
-    application.review_problems = application.review_error = None
-    application.send_authorized_at = None
 
 
 @router.post("/signed-in/{application_id}", status_code=204)

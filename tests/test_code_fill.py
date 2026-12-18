@@ -18,8 +18,9 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
-from applai.agents import Backend, FakeBackend
+from applai.agents import AgentResult, Backend, FakeBackend, Usage
 from applai.models import Application, StateChange
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import MAX_FIELDS
 
 TAB, OTHER_TAB = 812, 900
@@ -58,7 +59,12 @@ NO_FORM = [_field("Recevoir les offres par e-mail", "email")]  # an offer's page
 
 @pytest.fixture
 def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
+    """The demo profile with a fixed CV, which a plan attaches."""
     write_profile_without_cv_sources(tmp_path)
+    with (tmp_path / "profile.yaml").open("a", encoding="utf-8") as profile:
+        profile.write("\ncv: cv/jeanne-dupont.pdf\n")
+    (tmp_path / "cv").mkdir()
+    (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV of Jeanne Dupont")
     return scanned_engine
 
 
@@ -394,3 +400,236 @@ def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agen
 
     assert (answer.json()["answer"], report.status_code) == ("agent", 409)
     assert _get(engine, aid).code_fill_reports is None
+
+
+# Round two: the plan, once Drafting and Filling end. Fields 5 and 6 are questions, 4 the CV.
+WHEN = _field("Quel projet vous a le plus appris ?", "textarea")
+CONTRACT = _field("Type de contrat", "select") | {"options": ["CDI", "CDD"]}
+PLANNED = [*FORM, WHEN]
+WHY_TEXT = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
+WHEN_TEXT = "La prévision des délais de livraison m'a appris à mesurer avant de construire."
+IDENTITY_HELD = {0: "held", 1: "held", 2: "held", 3: "held"}
+ALL_HELD = IDENTITY_HELD | {4: "held", 5: "held", 6: "held"}
+FILLED = ("answers_checked", "filled", "filling")
+
+
+def _drafted() -> list[AgentResult]:
+    """Drafting's run, answering both questions, then its judge's."""
+    answers = {
+        str(i): [{"text": text, "facts": ["F3"]}] for i, text in [(5, WHY_TEXT), (6, WHEN_TEXT)]
+    }
+    judged = {"verdicts": [{"supported": True, "reason": None}] * 2}
+    return [
+        AgentResult(output={"answers": answers}, usage=Usage(model="claude-opus-5-5")),
+        AgentResult(output=judged, usage=Usage(model="claude-haiku-5-5")),
+    ]
+
+
+def _planned(client: TestClient, engine: Engine, fields: list[dict[str, Any]] = PLANNED) -> int:
+    """Northwind's form read by code, drafted, its answers gate passed by copilot, planned."""
+    aid = _start(client)
+    assert _fills(_post(client, aid, fields)) == IDENTITY  # Drafting and the plan run after it
+    application = _get(engine, aid)
+    planned = (application.state, application.draft_error, application.fill_error)
+    assert planned == ("answers_checked", None, None)
+    return aid
+
+
+def _filler_inputs(backend: FakeBackend) -> list[dict[str, Any]]:
+    return [json.loads(spec.input) for spec in backend.specs if spec.name == "form_filler"]
+
+
+def _locks(client: TestClient) -> None:
+    assert client.get("/api/browser/locks", headers=EXTENSION).status_code == 200
+
+
+def test_a_planned_form_is_answered_its_answers_and_its_cv_with_the_url_that_serves_it(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome(*_drafted())) as client:
+        aid = _planned(client, engine)
+        _report(client, aid, IDENTITY_HELD)
+        answer = _post(client, aid, PLANNED)
+        url = f"/api/applications/{aid}/files/cv"
+        served = client.get(url)
+
+    assert answer.json()["answer"] == "fill"
+    assert _fills(answer) == [
+        (4, "CV", url),
+        (5, "Pourquoi Northwind ?", WHY_TEXT),
+        (6, WHEN["label"], WHEN_TEXT),
+    ]
+    assert [a["kind"] for a in answer.json()["actions"]] == ["attach", "fill", "fill"]
+    assert (served.status_code, served.content) == (200, b"%PDF-1.4 fictional CV of Jeanne Dupont")
+
+
+def test_a_report_where_every_action_holds_stores_the_fields_moves_to_filled_and_reviews_once(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())  # Review finds no result: it fails, after its one start
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        report = _report(client, aid, ALL_HELD)
+        _locks(client)
+        after = _post(client, aid, PLANNED)
+
+    application = _get(engine, aid)
+    assert report.status_code == 204
+    assert _moves(engine, aid).count(FILLED) == 1
+    assert application.fill_count == 1
+    assert application.filled_fields == [
+        {"field": i, "value": value, "file": None, "unfilled": None} for i, _, value in IDENTITY
+    ] + [
+        {"field": 4, "value": None, "file": ["CV_Jeanne_Dupont.pdf"], "unfilled": None},
+        {"field": 5, "value": WHY_TEXT, "file": None, "unfilled": None},
+        {"field": 6, "value": WHEN_TEXT, "file": None, "unfilled": None},
+    ]
+    assert not (tmp_path / "applications" / str(aid) / "filled.png").exists()
+    assert _agents(backend) == ["drafting", "drafting_judge", "review"]  # no form_filler
+    assert after.json() == {"answer": "done", "actions": []}
+
+
+def test_an_action_not_held_and_a_choice_field_are_all_the_form_filler_is_given(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())  # the form_filler finds no result: it fails, after its start
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine, [*PLANNED, CONTRACT])
+        report = _report(client, aid, ALL_HELD | {5: "not_held"})
+        state = _get(engine, aid).state
+        _locks(client)
+
+    assert (report.status_code, state) == (204, "answers_checked")
+    [sent] = _filler_inputs(backend)
+    assert sent["actions"] == [
+        {"field": 5, "label": "Pourquoi Northwind ?", "kind": "fill", "value": WHY_TEXT}
+    ]
+    assert sent["choices"] == [7]
+    assert FILLED not in _moves(engine, aid)
+
+
+def test_no_form_filler_starts_on_a_form_code_read_before_code_reported_its_plan(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        _locks(client)
+        _report(client, aid, IDENTITY_HELD)  # round one's report: the plan's is not in yet
+        _locks(client)
+        before = _filler_inputs(backend)
+        _report(client, aid, {4: "held", 5: "held", 6: "option_missing"})
+        _locks(client)
+
+    assert before == []
+    assert [sent["actions"][0]["field"] for sent in _filler_inputs(backend)] == [6]
+
+
+def test_a_report_naming_a_field_the_plan_does_not_have_is_refused_and_the_right_one_moves_once(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        refused = _report(client, aid, ALL_HELD | {7: "held"})
+        application = _get(engine, aid)
+        right = _report(client, aid, ALL_HELD)
+
+    assert refused.status_code == 422
+    assert (application.state, application.code_fill_reports) == ("answers_checked", {})
+    assert application.filled_fields is None
+    assert right.status_code == 204
+    assert _moves(engine, aid).count(FILLED) == 1
+    assert _agents(backend).count("review") == 1
+
+
+def test_two_overlapping_reports_where_every_action_holds_move_it_once_and_review_once(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        answers = _overlapping(
+            client, lambda: _report(client, aid, ALL_HELD), lambda: _report(client, aid, ALL_HELD)
+        )
+
+    application = _get(engine, aid)
+    assert [answer.status_code for answer in answers] == [204, 204]
+    assert _moves(engine, aid).count(FILLED) == 1
+    assert application.fill_count == 1
+    assert application.code_fill_reports == {str(i): "held" for i in ALL_HELD}
+    assert _agents(backend).count("review") == 1
+
+
+def test_a_profile_applai_cannot_read_at_the_last_report_answers_500_and_its_retry_moves_once(
+    tmp_path: Path, engine: Engine
+):
+    profile = (tmp_path / "profile.yaml").read_text(encoding="utf-8")
+    backend = Chrome(*_drafted())
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        (tmp_path / "profile.yaml").write_text("identity: [", encoding="utf-8")
+        broken = _report(client, aid, ALL_HELD)
+        application = _get(engine, aid)
+        (tmp_path / "profile.yaml").write_text(profile, encoding="utf-8")
+        retried = _report(client, aid, ALL_HELD)
+
+    assert broken.status_code == 500
+    assert (application.state, application.code_fill_reports) == ("answers_checked", {})
+    assert retried.status_code == 204
+    assert _moves(engine, aid).count(FILLED) == 1
+    assert _agents(backend).count("review") == 1
+
+
+JOB = _field("Intitulé du poste", "text") | {"section": "Expérience"}
+
+
+def test_a_block_the_plan_added_is_not_code_s_and_is_left_to_the_form_filler(
+    tmp_path: Path, engine: Engine
+):
+    read = [FORM[0], JOB, FORM[5], FORM[4]]  # Prénom, a job's title, the question, the CV
+    plan = [
+        (0, "fill", "Jeanne"),
+        (1, "fill", "Ingénieure data"),
+        (2, "fill", "Data analyst"),  # the second block's, which the page does not have
+        (3, "fill", WHY_TEXT),
+        (4, "attach", "cv"),
+    ]
+    backend = Chrome()  # Drafting fails: the plan is the one Filling stores with a second block
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        _post(client, aid, read)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, aid)
+            fields = application.form_fields or []
+            application.fill_fields = [*fields[:2], fields[1], *fields[2:]]
+            application.fill_plan = [
+                {"field": i, "label": application.fill_fields[i]["label"], "kind": k, "value": v}
+                for i, k, v in plan
+            ]
+            application.draft_error = None
+            move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
+            move(session, application, ApplicationState.ANSWERS_CHECKED, Actor.COPILOT)
+        answer = _post(client, aid, read)
+        report = _report(client, aid, {0: "held", 1: "held", 2: "held", 3: "held"})
+        state = _get(engine, aid).state
+        _locks(client)
+
+    assert _fills(answer) == [
+        (0, "Prénom", "Jeanne"),
+        (1, JOB["label"], "Ingénieure data"),
+        (2, "Pourquoi Northwind ?", WHY_TEXT),
+        (3, "CV", f"/api/applications/{aid}/files/cv"),
+    ]
+    assert (report.status_code, state) == (204, "answers_checked")
+    [sent] = _filler_inputs(backend)
+    assert sent["actions"] == [
+        {"field": 2, "label": JOB["label"], "kind": "fill", "value": "Data analyst"}
+    ]
