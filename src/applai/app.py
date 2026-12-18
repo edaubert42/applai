@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applai import trace
 from applai.api import applications, apply, control, form, offers, texts
 from applai.api import watch as watch_api
-from applai.apply import code_fill
+from applai.apply import code_fill, copilot_tab
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
@@ -200,6 +200,7 @@ def create_app(
     app.include_router(apply.router)
     app.include_router(browser.router)
     app.include_router(code_fill.router)
+    app.include_router(copilot_tab.router)
     if demo:
         app.include_router(demo_fill.router)
     # Mounted last: the API's routes come first.

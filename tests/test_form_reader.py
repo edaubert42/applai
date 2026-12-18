@@ -143,14 +143,15 @@ NO_LINK = "<main><h1>Data engineer</h1><a href='/about'>À propos</a></main>"
 
 
 def _accept(engine: Engine, client: TestClient, url: str) -> int:
-    """The candidate accepts the fictional Brightlake's offer at url; its application's id."""
+    """The candidate accepts the fictional Brightlake's offer at url with fast apply: « Intéressé »
+    asks for a tab instead (applai.apply.copilot_tab); its application's id."""
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=url, title="Data engineer", company="Brightlake",
                       state="later")  # fmt: skip
         session.add(offer)
         session.flush()
         offer_id = offer.id
-    decided = client.post(f"/api/offers/{offer_id}/decision", json={"decision": "interested"})
+    decided = client.post(f"/api/offers/{offer_id}/decision", json={"decision": "fast_apply"})
     assert decided.status_code == 201
     with Session(engine) as session:
         return session.scalars(select(Application.id).where(Application.offer_id == offer_id)).one()
@@ -225,7 +226,9 @@ def test_a_form_the_agent_read_is_filled_by_the_form_filler_never_by_the_extensi
 
     with TestClient(_app(tmp_path, backend, clock=lambda: NOON),
                     base_url="http://127.0.0.1") as client:  # fmt: skip
-        application_id = _accept(engine, client, ATS)
+        application_id = _application(engine, form_url=None)  # accepted, not with fast apply
+        pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": ATS})
+        assert pasted.status_code == 200
         with Session(engine) as session, session.begin():  # drafted, then the answers gate
             move(session, session.get_one(Application, application_id), "answers_checked",
                  Actor.CANDIDATE)  # fmt: skip
