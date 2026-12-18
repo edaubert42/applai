@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from playwright.sync_api import Browser, Route
 
 from applai.texts.cv import run_in_chromium
@@ -188,6 +189,33 @@ def test_a_postuler_control_that_is_no_plain_link_and_every_submit_stay_cancelle
         " click #sign-in button; enter input[name=identifiant]"
     )
     assert (done["loaded"], done["url"], done["posted"]) == ([OFFER], OFFER, [])
+
+
+SIGN_IN_PAGE = """<!doctype html><title>Exemple Banque</title>
+<form id="sign-in" action="/connexion" method="post"><input name="identifiant" value="jeanne">
+<input type="password" name="mot-de-passe">%s<button>Submit</button></form>"""
+COPILOT = "{locked: true, hosts: ['carrieres.example.org'], copilot: true}"
+
+
+CV_FIELD = "<input type='file' name='cv'>"
+
+
+@pytest.mark.parametrize(
+    ("answer", "file", "posted"),
+    [
+        (COPILOT, "", ["/connexion"]),
+        (COPILOT, CV_FIELD, []),
+        (ALLOWED, "", []),
+        (ALLOWED, CV_FIELD, []),
+    ],
+)
+def test_in_a_copilot_tab_only_a_form_with_a_password_field_and_no_file_field_submits(
+    answer: str, file: str, posted: list[str]
+):
+    html = {OFFER: SIGN_IN_PAGE % file}
+    clicked = _in_chromium(answer, "click #sign-in button", BANK, OFFER, html)
+    entered = _in_chromium(answer, "enter input[name=identifiant]", BANK, OFFER, html)
+    assert (clicked["posted"], entered["posted"]) == (posted, posted)
 
 
 def test_reads_mode_lets_send_through_reads_edited_fields_and_captures_next_page():
