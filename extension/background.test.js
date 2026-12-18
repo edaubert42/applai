@@ -441,7 +441,7 @@ test("a logo that fails or is off Glassdoor's media is never posted, and the rou
 test("the extension may read Glassdoor and its logos, and nothing else is new in its manifest", () => {
   assert.ok(manifest.host_permissions.includes("https://*.glassdoor.fr/*"));
   assert.ok(manifest.host_permissions.includes("https://media.glassdoor.com/*"));
-  assert.deepEqual(manifest.permissions, ["alarms", "scripting", "storage", "tabGroups"]);
+  assert.deepEqual(manifest.permissions, ["alarms", "scripting", "sidePanel", "storage", "tabGroups"]);
 });
 
 const ATS_SEARCH = `${APPLAI}/api/browser/ats-search`;
