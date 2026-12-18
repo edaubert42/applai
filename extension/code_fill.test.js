@@ -161,7 +161,7 @@ test("Workday: turn on a page with « Submit » and no next control clicks nothi
   assert.deepEqual([sends.of("click"), sends.filled().length, readsOf(sends).length], [[], 2, 2]);
 });
 
-test("Workday: the same page read three times in a row stops the loop, with nothing posted for its third read", async () => {
+test("Workday: the same page read three times in a row stops the loop: its third read is not posted, its fields go to the form_filler", async () => {
   const fake = onWorkday([TURN, FILL(FIRST), TURN, FILL(EMAIL)]);
   fake.state.onClick = () => {}; // Workday refuses the page: an error shown, the page stays
   await fake.run();
@@ -181,6 +181,8 @@ test("Workday: a page slow to load is waited for: no second click before it is r
   fake.state.onWait = () => { if (late && !--late) fake.state.at += 1; };
   await fake.run();
   assert.deepEqual([fake.of("click").length, fake.of("fill").length], [1, 2]);
+  const [one, two] = PAGES.map(({ fields }) => fields);
+  assert.deepEqual(readsOf(fake).map(([fields]) => fields), [one, one, two, two]); // FILL(WHY) answers page two's read
 });
 
 test("Workday: the lock cancels every send in the tab as the loop turns it; unlocked, nothing is clicked", async () => {
