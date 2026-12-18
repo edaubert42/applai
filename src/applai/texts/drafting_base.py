@@ -6,16 +6,21 @@ from typing import Any
 from applai.profile import Profile
 from applai.text import fold
 
+# Up to three words between two words of a pattern: « salaire annuel brut souhaité ».
+_WORDS = r"(\w+ ){0,3}"
 # A question code answers with the base answer of this name, word for word, when the profile
-# has it: its patterns in French and in English, on folded labels. A current salary is none.
+# has it: its patterns in French and in English, on folded labels. A current salary is none,
+# nor a question asking why (« Why do you want to leave your current company? »). A French
+# pattern matches no English label: the first language matched picks the answer's.
 BASE_QUESTIONS = {
     "salary_expectation": {
         "fr": re.compile(
-            r"\b(pretentions? salariales?|salaire (souhaite|attendu|vise|demande)"
-            r"|remuneration (souhaitee|attendue|demandee))\b"
+            rf"\b(pretentions? salariales?|salaire {_WORDS}(souhaite|attendu|vise|demande)"
+            rf"|remuneration {_WORDS}(souhaitee|attendue|demandee))\b"
         ),
         "en": re.compile(
-            r"\b(salary expectations?|expected salary|desired salary|salary requirements?)\b"
+            rf"\b(salary expectations?|expected {_WORDS}salary|desired salary"
+            r"|salary requirements?)\b"
         ),
     },
     "availability": {
@@ -27,6 +32,35 @@ BASE_QUESTIONS = {
         "en": re.compile(
             r"\b(start date|notice period|availability|when can you start"
             r"|available (to start|from)|earliest start)\b"
+        ),
+    },
+    "location": {
+        "fr": re.compile(
+            r"\b(ou (etes vous|es tu) (actuellement )?(base|situe|domicilie)e?"
+            r"|ou habitez vous|(lieu|ville|pays) de residence)\b"
+            r"|^(quelle est )?(votre )?localisation actuelle$"
+        ),
+        "en": re.compile(
+            r"\b(where are you (currently )?(located|based)|where do you (currently )?live"
+            r"|(city|country|place) of residence)\b|^(what is )?(your )?current location$"
+        ),
+    },
+    "work_authorization": {
+        "fr": re.compile(
+            r"\b(permis de travail|autorisation de travail|autorisee? a travailler"
+            r"|besoin d un visa)\b"  # not parrainage: a referral as often as a visa sponsor
+        ),
+        "en": re.compile(
+            r"\b(visa sponsorship|sponsorship|work permit|work authori[sz]ation"
+            r"|(authori[sz]ed|eligible|permitted) to work|right to work)\b"
+        ),
+    },
+    "current_company": {  # a position or a company: the base answer reads as both
+        "fr": re.compile(
+            r"^(quelle? est )?(votre )?(poste|entreprise|employeur|societe) actuel(le)?$"
+        ),
+        "en": re.compile(
+            r"^(what is )?(your )?(current|present) (company|employer|position|job title)$"
         ),
     },
 }

@@ -26,6 +26,17 @@ WHY = "Pourquoi Pivoine Analytics ?"
 SIX_YEARS = "Je suis data engineer depuis six ans."
 SALARY = BaseAnswer(fr="Entre 52 000 et 56 000 euros bruts par an.",
                     en="Between 52,000 and 56,000 euros gross a year.")  # fmt: skip
+LOCATION = BaseAnswer(fr="Lyon, France.", en="Lyon, France.")
+COMPANY = BaseAnswer(
+    fr="Data engineer chez Ventolune Énergie.", en="Data engineer at Ventolune Énergie."
+)
+VISA = "Will you now or in the future require visa sponsorship to work in this country?"
+WTTJ = [  # the four questions seen on a Welcome to the Jungle form, and their language
+    ("Where are you currently located?", "location", "en"),
+    (VISA, "work_authorization", "en"),
+    ("Poste actuel", "current_company", "fr"),
+    ("What's your expected annual gross salary for this role?", "salary_expectation", "en"),
+]
 SALARY_LABELS = [
     ("Prétentions salariales", "fr"), ("Salaire souhaité", "fr"),
     ("What are your salary expectations?", "en"), ("Expected salary", "en"),
@@ -66,9 +77,11 @@ def data_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def profile() -> Profile:
-    """The demo profile, its availability among its base answers, with a salary expected."""
+    """The demo profile, its availability and work authorization among its base answers, with a
+    salary expected, a location and a current company."""
     demo = load_profile(DEMO_DIR)
-    answers = {**demo.base_answers, "salary_expectation": SALARY}
+    added = {"salary_expectation": SALARY, "location": LOCATION, "current_company": COMPANY}
+    answers = {**demo.base_answers, **added}
     return demo.model_copy(update={"base_answers": answers})
 
 
@@ -286,3 +299,101 @@ def test_a_base_answer_over_its_fields_max_chars_is_not_copied_but_goes_to_the_a
     [answer] = _answers(engine)
     assert _asked(backend) == ["Prétentions salariales"]
     assert (answer.status, answer.base_answer, answer.text) == ("missing", None, "")
+
+
+def _gives(profile: Profile, label: str, name: str, language: str) -> None:
+    expected = getattr(profile.base_answers[name], language)
+    assert base_answer(label, profile, None) == (name, expected), label
+
+
+def test_a_salary_question_with_words_before_salary_gets_the_salary_base_answer(
+    profile: Profile,
+):
+    _gives(profile, *WTTJ[3])
+    _gives(profile, "Salaire annuel brut souhaité", "salary_expectation", "fr")
+    assert base_answer("What is your current salary?", profile, None) is None
+
+
+def test_a_question_on_where_the_candidate_lives_gets_the_location_base_answer(
+    profile: Profile,
+):
+    _gives(profile, "Where are you currently located?", "location", "en")
+    _gives(profile, "Où êtes-vous basée actuellement ?", "location", "fr")
+    assert base_answer("Are you willing to relocate?", profile, None) is None
+
+
+def test_a_work_permit_or_visa_question_gets_the_work_authorization_base_answer(
+    profile: Profile,
+):
+    permit = "Avez-vous besoin d'un permis de travail pour travailler en France ?"
+    _gives(profile, VISA, "work_authorization", "en")
+    _gives(profile, permit, "work_authorization", "fr")
+
+
+def test_a_current_company_or_position_question_gets_the_current_company_base_answer(
+    profile: Profile,
+):
+    _gives(profile, "Current company", "current_company", "en")
+    _gives(profile, "Poste actuel", "current_company", "fr")
+    _gives(profile, "Current location", "location", "en")
+    _gives(profile, "Quelle est votre localisation actuelle ?", "location", "fr")
+    _gives(profile, "Quelle est votre entreprise actuelle ?", "current_company", "fr")
+    assert base_answer("Why do you want to leave your current company?", profile, None) is None
+    for label in (
+        "Are you willing to relocate from your current location?",
+        "Years of tenure at your current company",
+        "What is your current company salary?",
+        "Ancienneté dans votre poste actuel",
+        "Êtes-vous prêt à déménager depuis votre localisation actuelle ?",
+    ):
+        assert base_answer(label, profile, None) is None, label
+
+
+def test_the_four_questions_of_a_form_are_copied_from_the_base_answers_not_sent(
+    engine: Engine, profile: Profile
+):
+    fields = [*(_field(label, "text") for label, _, _ in WTTJ), _field(WHY)]
+    application_id = _application(engine, fields)
+    backend = FakeBackend([_why(4), _supported()])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    *based, why = _answers(engine)
+    expected = [
+        (label, name, getattr(profile.base_answers[name], lang)) for label, name, lang in WTTJ
+    ]
+    assert [(a.label, a.base_answer, a.text) for a in based] == expected
+    assert [(a.agent_run_id, a.sentences, a.status) for a in based] == [(None, [], "pending")] * 4
+    assert (why.text, _asked(backend)) == (SIX_YEARS, [WHY])
+    prompt = next(spec.input for spec in backend.specs if spec.name == "drafting")
+    assert not [label for label, _, _ in WTTJ if label in prompt]
+
+
+def test_with_no_location_base_answer_where_one_lives_goes_to_the_agent(engine: Engine):
+    demo = load_profile(DEMO_DIR)  # its base answers have no location
+    label = "Where are you currently located?"
+    application_id = _application(engine, [_field(label, "text")])
+    backend = FakeBackend([_drafting({"0": [{"text": "Lyon.", "facts": ["F1"]}]}), _supported()])
+
+    draft_application(AgentRunner(backend), engine, application_id, demo)
+
+    [answer] = _answers(engine)
+    assert (_asked(backend), answer.base_answer, answer.text) == ([label], None, "Lyon.")
+
+
+@pytest.mark.parametrize("contract", ["Stage", "Alternance"])
+def test_a_salary_question_on_an_internship_offer_is_missing_with_no_copy_nor_agent(
+    engine: Engine, profile: Profile, contract: str
+):
+    label = "Prétentions salariales"
+    application_id = _application(engine, [_field(label, "text")])
+    with Session(engine) as session, session.begin():
+        application = session.get_one(Application, application_id)
+        session.get_one(Offer, application.offer_id).contract = contract
+    backend = FakeBackend([])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    [answer] = _answers(engine)
+    assert (answer.status, answer.base_answer, answer.text) == ("missing", None, "")
+    assert (bool(answer.missing), answer.agent_run_id, backend.specs) == (True, None, [])

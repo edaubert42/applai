@@ -10,9 +10,11 @@ checks every cited fact is in the profile, validated, and not of diffusion never
 else nothing is stored, the run's outcome says why, and the application stays form_captured
 with its draft_error. Only those facts reach the agent. A question no fact answers gets what
 the facts do not say in place of sentences: it is stored with no text, missing, for the
-candidate to write (applai.texts.correct). A question on the salary expected or the start date is
-not sent: code copies the profile's base answer, which cites no fact (applai.texts.drafting_base),
-when it has one; Filling answers a number field asking the salary (asks_figure). A short field
+candidate to write (applai.texts.correct). A question on the salary expected, the start date, where
+the candidate lives, a work permit, or their current company or position is not sent: code copies
+the profile's base answer, which cites no fact (applai.texts.drafting_base), when it has one; but a
+salary question on an internship or apprenticeship offer is missing, copied from nothing. Filling
+answers a number field asking the salary (asks_figure). A short field
 (type text or number) is asked for its value alone; a message (a textarea labeled message) for a
 note to the company; any other open question for about 150 words, refused over 200, or over a lower
 limit in words its label states, as one over its field's max_chars is. The cover letter's body
@@ -56,6 +58,7 @@ from applai.models import (
     StateChange,
     WritingRule,
 )
+from applai.offers.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile
@@ -63,7 +66,7 @@ from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
-from applai.texts.drafting_base import SHORT, base_answer, drafted_short
+from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, drafted_short
 from applai.texts.drafting_judge import judge_answers
 
 AGENT = "drafting"
@@ -81,6 +84,9 @@ LETTER_WORDS = (200, 250)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
 WORDS_MARGIN = 0.1  # a letter this much shorter or longer than its range still passes (owner)
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
+TRAINEESHIPS = ("internship", "apprenticeship")  # offers paying a stipend, not a salary
+# What a salary question on such an offer leaves the candidate: their salary expected is a job's.
+STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut pour un emploi."
 # A gate the caller hands Drafting: it runs with the open session, on the application just
 # moved to drafted, in that move's transaction (ADR 0018).
 Gate = Callable[[Session, Application], None]
@@ -664,18 +670,33 @@ def draft_items(
     """The answers drafted, not stored yet, of items (questions' indices, the letter's), in the
     language chosen, if any, knowing the texts written, if any (prompt_written); none, with no
     run, for none. A question a base answer answers
-    (base_answer) gets its text copied by code, citing no fact, and is not sent to the agent.
+    (base_answer) gets its text copied by code, citing no fact, and is not sent to the agent; a
+    salary question on an internship or apprenticeship offer, whose stipend the salary expected
+    contradicts, is neither: it is missing, for the candidate to write.
     Raises DraftingError when refused, and then no answer is kept, copied ones neither."""
     questions, letter = items
+    with Session(database) as session:
+        held = session.get_one(Offer, offer_id)
+        trainee = offer_contract_type(held.title, held.contract, held.description) in TRAINEESHIPS
+    stipend = {i for i in questions if trainee and asks(SALARY, fields[i]["label"])}
     copied = {i: found for i in questions
-              if (found := base_answer(fields[i]["label"], profile, language))
+              if i not in stipend and (found := base_answer(fields[i]["label"], profile, language))
               and len(found[1]) <= (fields[i].get("max_chars") or len(found[1]))}  # fmt: skip
     rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
                            label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
                            base_answer=name, missing=None, edited_text=None, judge_issues=[],
                            formal=False)
             for i, (name, text) in copied.items()}  # fmt: skip
-    asked = [i for i in questions if i not in copied]
+    for i in stipend:
+        row = DraftAnswer(
+            application_id=application_id,
+            agent_run_id=None,
+            field_index=i,
+            label=fields[i]["label"],
+            formal=False,
+        )
+        rows[i] = _missing(row, STIPEND, fields)
+    asked = [i for i in questions if i not in rows]
     if asked or letter is not None:
         drafted = _draft_by_agent(runner, database, offer_id, application_id, offer, fields,
                                   profile, (asked, letter), writing_rules, edits,
