@@ -2,8 +2,8 @@
 the form_reader agent, or the extension before it read none.
 
 Once a form is planned (applai.form.filling), one code read once code reported its plan, given
-only what code left (code_fills, left_to_agent, ADR 0019), each ask of the extension for the
-locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
+only what code left (applai.apply.code_fill.code_fills, left_to_agent, ADR 0019), each ask of
+the extension for the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
 for final validation, runs included (applai.settings, applai.form.browser). With
 the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
@@ -481,15 +481,6 @@ def code_fills_first(application: Application) -> bool:
     """Whether code fills a form it read before the agent, on its first fill, planned."""
     checked = application.state == ApplicationState.ANSWERS_CHECKED
     return checked and application.fill_plan is not None and application.code_read
-
-
-def code_fills(application: Application) -> bool:
-    """Whether code has not reported yet an action of its first fill's plan on a field the page
-    has (applai.apply.code_fill): the agent waits, as two fillers never type in one tab."""
-    at, reported = application.read_at, application.code_fill_reports or {}
-    plan = application.fill_plan or []
-    unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
-    return code_fills_first(application) and unreported
 
 
 def left_to_agent(application: Application) -> list[dict[str, Any]]:

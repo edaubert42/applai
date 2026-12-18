@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
@@ -31,7 +32,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _overlapping,  # pyright: ignore[reportPrivateUsage]
     _planned,  # pyright: ignore[reportPrivateUsage]
     _report,  # pyright: ignore[reportPrivateUsage]
-    engine,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from test_code_fill import _drafted as base_drafted  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
@@ -63,9 +63,21 @@ def _drafted() -> list[AgentResult]:
     ]
 
 
+@pytest.fixture
+def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
+    """The demo profile with a fixed CV, as test_code_fill's."""
+    write_profile_without_cv_sources(tmp_path)
+    with (tmp_path / "profile.yaml").open("a", encoding="utf-8") as profile:
+        profile.write("\ncv: cv/jeanne-dupont.pdf\n")
+    (tmp_path / "cv").mkdir()
+    (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV of Jeanne Dupont")
+    return scanned_engine
+
+
 def _start_workday(client: TestClient) -> int:
     body = {"url": JOB, "html": PAGE, "tab_id": TAB, "language": "fr", "photo": "auto"}
-    started = client.post("/api/browser/copilot", json=body | {"code_fill": True}, headers=EXTENSION)
+    body |= {"code_fill": True}
+    started = client.post("/api/browser/copilot", json=body, headers=EXTENSION)
     assert started.status_code == 202, started.text
     return started.json()["application_id"]
 
@@ -146,7 +158,7 @@ def test_a_page_whose_plan_fails_keeps_its_error_never_turns_and_its_next_post_p
         _turned(client, aid)
         _post(client, aid, QUESTION_PAGE)
         failed = _get(engine, aid)
-        broken = _post(client, aid, QUESTION_PAGE)
+        broken = _answer(_post(client, aid, QUESTION_PAGE))  # planned again: it fails again
         kept = _get(engine, aid)
         (tmp_path / "workday.yaml").unlink()  # the candidate removes it
         planned = _answer(_post(client, aid, QUESTION_PAGE))
@@ -155,7 +167,7 @@ def test_a_page_whose_plan_fails_keeps_its_error_never_turns_and_its_next_post_p
     application = _get(engine, aid)
     assert (failed.state, failed.fill_plan) == ("answers_checked", None)
     assert "workday.yaml" in (failed.fill_error or "")
-    assert broken.status_code == 500  # a workday.yaml applAI cannot read, as at the capture
+    assert broken == "done"  # no turn
     assert (kept.state, kept.fill_error, kept.form_fields) == (
         "answers_checked",
         failed.fill_error,
