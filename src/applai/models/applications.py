@@ -49,6 +49,9 @@ class Application(Base):
     fill_failed_at: Mapped[datetime | None]  # the last fill the extension failed
     fill_again_at: Mapped[datetime | None]  # the candidate's ask to fill again, until it ends
     fill_count: Mapped[int] = mapped_column(server_default="0")  # the fills stored, for Review
+    # The date of the CV card LinkedIn selected, as reported (YYYY-MM-DD), when not the last
+    # fill's day: another application's CV (applai.form.fill_files), blocking in Review.
+    fill_cv_date: Mapped[str | None]
     # Review (form.review_form): problems found on the filled form, and the run that checked it.
     review_problems: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     review_agent_run_id: Mapped[int | None] = mapped_column(
