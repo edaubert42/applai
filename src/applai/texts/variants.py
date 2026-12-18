@@ -68,6 +68,7 @@ class On:
     user_id: int
     application_id: int
     answer_id: int
+    variant: int = 0  # the one a pick takes, from 0
 
 
 def _open_answer(session: Session, on: On) -> tuple[Application, DraftAnswer]:
@@ -136,10 +137,12 @@ def _drafted(
         rules = d.prompt_writing_rules(session, on.user_id)
         edits = d.prompt_edits(session, on.user_id)
         lang, formal = application.copilot_language, answer.formal
+        by_hand = application.by_hand_at is not None  # as a rewrite's
+        written = d.prompt_written(session, application.id, index) if by_hand else None
     letter, ids = kind == d.COVER_LETTER, (offer.id, on.application_id)
     questions, letter_at = ([], index) if letter else ([index], None)
     spec = d.drafting_spec(
-        sent, fields, questions, letter_at, profile, None, None, rules, edits, lang
+        sent, fields, questions, letter_at, profile, None, None, rules, edits, lang, written
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
@@ -182,11 +185,12 @@ def _view(version: dict[str, Any], profile: Profile) -> Variant:
     return Variant(text=version["text"], sentences=sentences, warnings=warnings)
 
 
-def pick(runner: AgentRunner, database: Engine, on: On, n: int, refill: Refill) -> None:
-    """Make the answer's variant n (from 0) its text, pending, with one correction label, and
-    clear its variants; refill hands the page the new text. Raises NotFound, AlreadyRunning,
-    GateRefused when it has no variant n, and DraftingError when the page cannot get it: then
-    nothing changes."""
+def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile: Profile) -> None:
+    """Make the answer's variant on.variant (from 0) its text, rendered now as the answer's
+    formal and language are, pending, with one correction label, and clear its variants; refill
+    hands the page the new text. Raises NotFound, AlreadyRunning, GateRefused when it has no
+    such variant, and DraftingError when the page cannot get it: then nothing changes."""
+    n = on.variant
     with (
         runner.lock(d.AGENT, application_id=on.application_id),
         Session(database) as session,
@@ -197,8 +201,21 @@ def pick(runner: AgentRunner, database: Engine, on: On, n: int, refill: Refill) 
         if stored is None or not 0 <= n < len(stored["versions"]):
             raise c.GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
         version, before = stored["versions"][n], answer.edited_text or answer.text
+        offer = session.get_one(Offer, application.offer_id)  # read before the first write
+        sent = {"title": offer.title, "company": offer.company, "description": offer.description}
+        field = (application.form_fields or [])[answer.field_index]
+        text = d.answer_text(
+            answer.kind,
+            field,
+            version["sentences"],
+            sent,
+            profile,
+            application.copilot_language,
+            answer.formal,
+        )
         answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
-        answer.text, answer.judge_issues = version["text"], version["judge_issues"]
+        answer.text = text
+        answer.judge_issues = version["judge_issues"]
         answer.status, answer.edited_text = d.AnswerStatus.PENDING, None
         answer.missing = answer.base_answer = None
         refill(session, application, answer)  # first write: it may take the write lock

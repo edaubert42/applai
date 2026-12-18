@@ -346,9 +346,9 @@ def pick_variant(
     request: Request,
 ) -> correct.Draft:
     """Make an answer's variant n, from 0, its text; on copilot past drafted, the page gets it."""
-    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id)
+    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id, n)
     try:
-        variants.pick(runner, request.app.state.engine, on, n, code_fill.refill)
+        variants.pick(runner, request.app.state.engine, on, code_fill.refill, profile)
     except correct.NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (correct.GateRefused, AlreadyRunning, DraftingError) as error:

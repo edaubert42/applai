@@ -189,3 +189,21 @@ def test_two_asks_at_once_on_one_answer_one_runs_and_the_other_is_refused(
     assert (done.status_code, second.status_code) == (200, 409)
     assert _stored(engine, aid) == [V1, V2, V3]
     assert cf._agents(backend).count("drafting") == 2  # the first Drafting, and one ask
+
+
+def test_a_pick_renders_the_text_again_not_the_one_shown_when_asked(tmp_path: Path, engine: Engine):
+    backend = cf.Chrome(*cf._drafted(), LookupError("review"), *_varied(*VERSIONS))
+
+    with cf._client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        _ask(client, aid)
+        with Session(engine) as session, session.begin():  # as if its closing changed since
+            application = session.get_one(Application, aid)
+            stored = json.loads(json.dumps(application.answer_variants))
+            for one in stored.values():
+                one["versions"][1]["text"] = "stale"
+            application.answer_variants = stored
+        picked = _pick(client, aid, 1)
+
+    assert picked.status_code == 200, picked.text
+    assert _answer(engine, aid, 5).text == V2
