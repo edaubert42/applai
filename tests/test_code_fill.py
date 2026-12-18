@@ -609,9 +609,10 @@ def test_a_block_the_plan_added_is_not_code_s_and_is_left_to_the_form_filler(
         with Session(engine) as session, session.begin():
             application = session.get_one(Application, aid)
             fields = application.form_fields or []
-            application.fill_fields = [*fields[:2], fields[1], *fields[2:]]
+            to_fill = [*fields[:2], fields[1], *fields[2:]]
+            application.fill_fields = to_fill
             application.fill_plan = [
-                {"field": i, "label": application.fill_fields[i]["label"], "kind": k, "value": v}
+                {"field": i, "label": to_fill[i]["label"], "kind": k, "value": v}
                 for i, k, v in plan
             ]
             application.draft_error = None

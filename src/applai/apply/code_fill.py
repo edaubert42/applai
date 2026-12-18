@@ -30,8 +30,8 @@ that leaves no action of the plan unreported, every one held, with no choice fie
 (choice_fields) and no form_filler running, stores the fields as the form_filler stores them,
 moves the application to filled (form_filled) and runs Review; no screenshot is kept: on
 copilot the candidate sees the page. Else the form_filler fills, once code reported every
-action of the plan (code_fills), only what is left (left_to_agent): two fillers never type in
-one tab.
+action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
+fillers never type in one tab.
 
 The read's send and google_sign_in are not used yet (#1043). A profile or a workday.yaml applAI
 cannot read answers 500, and nothing is stored.
@@ -52,6 +52,7 @@ from applai.form.browser import (
     LOCK_FAILED,
     TAB_LEFT,
     fill_agent_waiting,
+    form_filled,
     record_extension_version,
 )
 from applai.form.filling import (
@@ -62,6 +63,7 @@ from applai.form.filling import (
     letter_language,
     listed_fields,
 )
+from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -126,7 +128,7 @@ def code_fill(
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer = CodeFill(answer="fill", actions=actions)
-            elif _code_read(app):
+            elif app.code_read:
                 answer = _left(session, app, profile, s.data_dir)
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
@@ -164,7 +166,7 @@ def code_filled(
         with Session(s.engine) as session, session.begin():
             hold_write_lock(session)  # an overlapping report reads what this one keeps
             app = _copilot(session, application_id, body.tab_id)
-            if not _code_read(app):
+            if not app.code_read:
                 raise HTTPException(
                     409, f"Application {application_id}'s form was not read by code."
                 )
@@ -182,12 +184,6 @@ def code_filled(
         raise HTTPException(500, str(error)) from None
     if filled:
         later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
-
-
-def _code_read(app: Application) -> bool:
-    """Whether the extension's read captured the form (code_fill_reports kept, none yet: empty),
-    and the form_reader never read it in Chrome."""
-    return app.code_fill_reports is not None and app.read_in_chrome_at is None
 
 
 def _left(session: Session, app: Application, profile: Profile, data_dir: Path) -> CodeFill:
@@ -265,7 +261,7 @@ def _code_actions(
     on the fields the page has, at their index there, an attach with its file's URL."""
     if app.fill_plan is None:
         return known_actions(session, app, profile, data_dir)
-    at = _read_at(app)
+    at = app.read_at  # a copy of a block the plan added is not in the page
     actions = [a | {"field": at[a["field"]]} for a in app.fill_plan if a["field"] in at]
     for action in actions:
         if action["kind"] == "attach":  # as copilot's status serves it (applai.apply.copilot)
@@ -273,47 +269,12 @@ def _code_actions(
     return [FillAction.model_validate(action) for action in actions]
 
 
-def _read_at(app: Application) -> dict[int, int]:
-    """Each field to fill (Application.fields_to_fill) the page has, by its index in the read:
-    a copy of a block the plan added after a section's last one is not in the page."""
-    read, at = app.form_fields or [], dict[int, int]()
-    for index, field in enumerate(app.fields_to_fill):
-        if len(at) < len(read) and field == read[len(at)]:
-            at[index] = len(at)
-    return at
-
-
-def _first_fill(app: Application) -> bool:
-    """Whether a form code read waits for its first fill, planned."""
-    planned = app.state == ApplicationState.ANSWERS_CHECKED and app.fill_plan is not None
-    return planned and _code_read(app)
-
-
-def code_fills(app: Application) -> bool:
-    """Whether code still fills a form it read on its first fill: an action of the plan on a
-    field the page has with no report yet. The form_filler waits (fill_agent_waiting)."""
-    if not _first_fill(app):
-        return False
-    at, reported = _read_at(app), app.code_fill_reports or {}
-    return any(str(at[a["field"]]) not in reported for a in app.fill_plan or [] if a["field"] in at)
-
-
-def left_to_agent(app: Application) -> list[dict[str, Any]]:
-    """The plan's actions the form_filler carries out: on the first fill of a form code read,
-    those code reported not held and those on a field the page lacks; else every one."""
-    plan, reported = app.fill_plan or [], app.code_fill_reports or {}
-    if not _first_fill(app):
-        return plan
-    at = _read_at(app)
-    return [a for a in plan if a["field"] not in at or reported.get(str(at[a["field"]])) != "held"]
-
-
 def _filled_whole(app: Application) -> bool:
     """Whether code filled the whole form on its first fill: every action of the plan held, on
     a field the page has, and no choice field is left for the form_filler to pick."""
     fields, plan = app.fields_to_fill, app.fill_plan or []
     whole = not left_to_agent(app) and not choice_fields(fields, plan)
-    return _first_fill(app) and fill_agent_waiting(app) and whole
+    return code_fills_first(app) and fill_agent_waiting(app) and whole
 
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
@@ -332,21 +293,3 @@ def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str
         else:
             entry["value"] = value
     return sorted(filled.values(), key=lambda entry: entry["field"])
-
-
-def form_filled(session: Session, application: Application) -> None:
-    """Move an application whose form was just filled, by the form_filler or by code, in the
-    caller's session: to filled; or, filled again, a form checked or validated back to reviewed,
-    its ask ended and its old problems and send authorization dropped (ADR 0003). Counts the
-    fill: Review keeps only the latest fill's result (applai.form.review_form). Raises
-    TransitionError."""
-    again = application.fill_again_at is not None
-    application.fill_again_at = None
-    application.fill_count += 1
-    if not again:
-        move(session, application, ApplicationState.FILLED, Actor.FILLING)
-        return
-    if application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
-        move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
-    application.review_problems = application.review_error = None
-    application.send_authorized_at = None

@@ -1,9 +1,9 @@
 """Filling in Chrome: the form_filler agent fills every form (ADR 0011, 0013), whoever read it:
 the form_reader agent, or the extension before it read none.
 
-Once a form is planned (applai.form.filling), one code read only once code reported its plan
-and with only what code left (applai.apply.code_fill, ADR 0019), each ask of the extension for
-the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
+Once a form is planned (applai.form.filling), one code read once code reported its plan, given
+only what code left (code_fills, left_to_agent, ADR 0019), each ask of the extension for the
+locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
 for final validation, runs included (applai.settings, applai.form.browser). With
 the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
@@ -35,7 +35,7 @@ The first of those pages joins the form when it holds the letter's slot and the 
 Review flags the slot, and that page goes through its own answers gate. An entry the site opened
 from the CV in error, which it could not cancel, is listed too (applai.form.unread_fields).
 
-Its fields and the last screenshot the hook kept are stored (applai.apply.code_fill.form_filled), only
+Its fields and the last screenshot the hook kept are stored (applai.form.browser.form_filled), only
 from the tab the extension reported locked: the application moves to filled, then is
 reviewed. A field it reports not_found or refused keeps the words the tool or the hook gave it
 (reason), which the application's trace shows (applai.trace). A failed run moves nothing;
@@ -45,7 +45,7 @@ fresh hook state, in a new tab: no field is entered twice in one tab.
 
 A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
 it once more with the same plan, in a new tab, whose lock replaces the first tab's, a validated
-form's included. Stored, it is reviewed again, as applai.apply.code_fill.form_filled says; a
+form's included. Stored, it is reviewed again, as applai.form.browser.form_filled says; a
 failed run keeps the ask and its fill_error, and runs again only at the candidate's next ask.
 """
 
@@ -60,8 +60,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
-from applai.apply.code_fill import form_filled, left_to_agent
-from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting
+from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
 from applai.form.choice_answers import CANDIDATE, base_answers
 from applai.form.fill_files import CV_DATE, both, easy_apply, filled_before, other_day, to_upload
 from applai.form.filling import (
@@ -79,6 +78,7 @@ from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
 from applai.form.unread_fields import checked, letter_page_read
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
+from applai.orchestrator import ApplicationState
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
@@ -475,6 +475,31 @@ def _shown(
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
     """Whether the application still waits for the fill of the plan the run was given."""
     return fill_agent_waiting(application) and application.fill_plan == plan
+
+
+def code_fills_first(application: Application) -> bool:
+    """Whether code fills a form it read before the agent, on its first fill, planned."""
+    checked = application.state == ApplicationState.ANSWERS_CHECKED
+    return checked and application.fill_plan is not None and application.code_read
+
+
+def code_fills(application: Application) -> bool:
+    """Whether code has not reported yet an action of its first fill's plan on a field the page
+    has (applai.apply.code_fill): the agent waits, as two fillers never type in one tab."""
+    at, reported = application.read_at, application.code_fill_reports or {}
+    plan = application.fill_plan or []
+    unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
+    return code_fills_first(application) and unreported
+
+
+def left_to_agent(application: Application) -> list[dict[str, Any]]:
+    """The plan's actions the agent carries out: every one, but on code's first fill only those
+    code reported not held, and those on a field the page lacks (a block the plan added)."""
+    plan = application.fill_plan or []
+    if not code_fills_first(application):
+        return plan
+    at, reported = application.read_at, application.code_fill_reports or {}
+    return [a for a in plan if a["field"] not in at or reported.get(str(at[a["field"]])) != "held"]
 
 
 def _record_error(

@@ -487,7 +487,7 @@ def _no_letter(session: Session, app: Application, letter_at: int | None) -> boo
 
 
 def _fill(app: Application) -> tuple[Any, ...]:
-    """The fill Review reads: its state, fields and count (applai.apply.code_fill.form_filled). A
+    """The fill Review reads: its state, fields and count (applai.form.browser.form_filled). A
     copilot application's send does not make it another fill; its drop does."""
     copilot = app.copilot_at is not None
     state = None if copilot and app.state in _COPILOT_REVIEWED else app.state
