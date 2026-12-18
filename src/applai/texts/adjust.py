@@ -1,44 +1,29 @@
 # pyright: reportPrivateUsage=false
 """A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or one passage.
 
-The rewrite opens on a drafted application, a by-hand one not sent (drafts_open), and a copilot
-one below sent (copilot_open): past drafted, its caller hands the page the new text. A remark
-with only_passage, its answer's only one, has Drafting write that passage alone again, given the
-whole text as context; code puts it in the passage's place, the rest of the text the same byte
-for byte. Its sentences take the place of those the passage holds whole, for the facts they
-cite, and pass the checks every drafted text passes: their citations (ADR 0008), the whole
-text's length, and a letter's structure unless the candidate edited it; the judge reads the
-whole text again.
+A rewrite opens where drafts_open(application, copilot=True) holds; past drafted, on copilot, its
+caller hands the page the new text. A remark with only_passage, its answer's only one, has
+Drafting write that passage alone again, given the whole text; code puts it in the passage's
+place, the rest of the text the same byte for byte. Its sentences take the place of those the
+passage holds whole, for the facts they cite, and pass the checks every drafted text passes:
+their citations (ADR 0008), the whole text's length, and a letter's structure unless the
+candidate edited it; the judge reads the whole text again.
 """
 
+import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.models import Application, DraftAnswer, Offer
 from applai.profile import Profile
-from applai.texts.drafting import (
-    COVER_LETTER,
-    LETTER_WORDS,
-    AnswerStatus,
-    DraftingError,
-    _check_citations,
-    _check_length,
-    _check_structure,
-    _run_id,
-    _sentences_or_missing,
-    drafting_spec,
-    prompt_edits,
-    prompt_writing_rules,
-    redraft_answer,
-    rendered,
-    sentence_text,
-)
-from applai.texts.drafting_base import copilot_open, drafts_open
+from applai.texts import drafting as d
 from applai.texts.drafting_judge import judge_answers
 
 PASSAGE_PROMPT = """
@@ -54,11 +39,6 @@ type OnReplace = Callable[[Session, Application, DraftAnswer, str], None]
 type Refill = Callable[[Session, Application, DraftAnswer], None]  # hands the page a new text
 
 
-def rewrite_open(application: Application) -> bool:
-    """Whether a rewrite may draft the application's texts again (this module's docstring)."""
-    return drafts_open(application) or copilot_open(application)
-
-
 @dataclass(frozen=True)
 class Asked:
     """What a rewrite asks of one text: its remarks, each a passage and what is wrong, and its
@@ -70,16 +50,22 @@ class Asked:
     only_passage: bool
 
 
+def rewrite_key(request: BaseModel) -> str:
+    """The key of a rewrite's request, which says the same rewrite is posted again."""
+    body = json.dumps(request.model_dump(), ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
 def redraft(
     runner: AgentRunner, database: Engine, asked: Asked, profile: Profile, on_replace: OnReplace
 ) -> None:
     """Draft one text of a rewrite again: its remark's passage alone (redraft_passage), else the
-    whole text (redraft_answer). on_replace runs in the transaction that replaces it. Raises
-    AgentError and DraftingError: the text then keeps its previous version."""
+    whole text (applai.texts.drafting.redraft_answer). on_replace runs in the transaction that
+    replaces it. Raises AgentError and DraftingError: the text then keeps its previous version."""
     if asked.only_passage:
         redraft_passage(runner, database, asked, profile, on_replace)
         return
-    redraft_answer(
+    d.redraft_answer(
         runner,
         database,
         asked.answer_id,
@@ -98,46 +84,45 @@ def redraft_passage(
     """Draft the passage of a text's one remark again, given the whole text, and put it in its
     place, the answer pending (this module's docstring). No session is held open while the
     agents run: the answer is replaced only if it was not changed meanwhile."""
-    aid = asked.answer_id
+    aid, passage = asked.answer_id, asked.remarks[0]["passage"]
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, aid)
         application = session.get_one(Application, answer.application_id)
         offer = session.get_one(Offer, application.offer_id)
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
-        passage, shown = asked.remarks[0]["passage"], answer.edited_text or answer.text
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
-        rejected: dict[str, Any] = {"field": index, "text": shown, "remarks": asked.remarks}
-        rejected |= {"passage": passage} | (
-            {"instruction": asked.instruction} if asked.instruction else {}
-        )
-        rules = prompt_writing_rules(session, application.user_id)
-        edits = prompt_edits(session, application.user_id)
+        shown = answer.edited_text or answer.text
+        rejected = {"field": index, "text": shown, "remarks": asked.remarks, "passage": passage}
+        if asked.instruction:
+            rejected["instruction"] = asked.instruction
+        rules = d.prompt_writing_rules(session, application.user_id)
+        edits = d.prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
-    spec = drafting_spec(sent, fields, [index], None, profile, rejected, None, rules, edits, lang)
+    spec = d.drafting_spec(sent, fields, [index], None, profile, rejected, None, rules, edits, lang)
     spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
-    run_id = _run_id(result.run_id)
-    new, missing = _sentences_or_missing(result.output["answers"][str(index)])
+    run_id = d._run_id(result.run_id)
+    new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
     if missing is not None:
-        raise DraftingError(f"Drafting found no fact to write answer {aid}'s passage.")
-    _check_citations(database, run_id, [new], profile)
+        raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage.")
+    d._check_citations(database, run_id, [new], profile)
     start, end = len(passage) - len(passage.lstrip()), len(passage.rstrip())
-    text = shown.replace(passage, passage[:start] + rendered(new) + passage[end:], 1)
+    text = shown.replace(passage, passage[:start] + d.rendered(new) + passage[end:], 1)
     sentences = _merged(old, passage, new)
-    _check_length(database, run_id, kind, fields[index], text)
-    if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        _check_structure(database, run_id, sentences, LETTER_WORDS)
+    d._check_length(database, run_id, kind, fields[index], text)
+    if kind == d.COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
+        d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
     with Session(database, expire_on_commit=False) as session, session.begin():
         answer = session.get_one(DraftAnswer, aid)
         application = session.get_one(Application, answer.application_id)
         now = answer.text, answer.edited_text, answer.status
-        if now != before or not rewrite_open(application):
-            raise DraftingError(f"Answer {aid} was changed while it was drafted again.")
+        if now != before or not d.drafts_open(application, copilot=True):
+            raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
-        answer.status, answer.edited_text, answer.base_answer = AnswerStatus.PENDING, None, None
+        answer.status, answer.edited_text, answer.base_answer = d.AnswerStatus.PENDING, None, None
         answer.judge_issues = judged.judge_issues
         on_replace(session, application, answer, shown)
 
@@ -147,7 +132,7 @@ def _merged(
 ) -> list[dict[str, Any]]:
     """The text's sentences, those the passage holds whole replaced by new, in their place and,
     in a letter, their paragraph."""
-    held = [i for i, sentence in enumerate(old) if sentence_text(sentence["text"]) in passage]
+    held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
     at = held[0] if held else len(old)
     if held and "paragraph" in old[at]:
         new = [sentence | {"paragraph": old[at]["paragraph"]} for sentence in new]

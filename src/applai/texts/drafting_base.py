@@ -1,11 +1,8 @@
-"""Drafting: the questions code answers with the profile's base answer, not the agent; and when
-an application's texts may be drafted again."""
+"""Drafting: the questions code answers with the profile's base answer, not the agent."""
 
 import re
 from typing import Any
 
-from applai.models import Application
-from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import Profile
 from applai.text import fold
 
@@ -65,18 +62,3 @@ def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, 
         if asked and (answer := profile.base_answers.get(name)):
             return name, answer.en if (chosen or asked[0]) == "en" else answer.fr
     return None
-
-
-def drafts_open(application: Application) -> bool:
-    """Whether the application's texts may be drafted again: drafted, or by hand and not yet
-    sent nor dropped, as its texts are generated in any state before (applai.apply.by_hand)."""
-    if application.by_hand_at is not None:
-        return application.state not in ENDED_STATES
-    return application.state == ApplicationState.DRAFTED
-
-
-def copilot_open(application: Application) -> bool:
-    """Whether a copilot application's texts may be adjusted on the candidate's request past
-    drafted (applai.texts.adjust): not by hand, and neither sent nor dropped."""
-    copilot = application.copilot_at is not None and application.by_hand_at is None
-    return copilot and application.state not in ENDED_STATES

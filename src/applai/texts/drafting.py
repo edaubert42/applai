@@ -57,13 +57,13 @@ from applai.models import (
     WritingRule,
 )
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import ANSWERS_REOPEN_STATES, Actor, ApplicationState, move
+from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
-from applai.texts.drafting_base import SHORT, base_answer, copilot_open, drafted_short, drafts_open
+from applai.texts.drafting_base import SHORT, base_answer, drafted_short
 from applai.texts.drafting_judge import judge_answers
 
 AGENT = "drafting"
@@ -368,6 +368,15 @@ def gate_page(session: Session, application: Application) -> range | None:
         None, ApplicationState.DRAFTED):  # fmt: skip
         return None
     return page_range(application.form_fields or [], page)
+
+
+def drafts_open(application: Application, copilot: bool = False) -> bool:
+    """Whether the application's texts may be drafted again: drafted, or by hand (its texts are
+    generated in any state before, applai.apply.by_hand) or, given copilot, a rewrite's, on
+    copilot (applai.texts.adjust), and neither sent nor dropped."""
+    if application.by_hand_at is not None or (copilot and application.copilot_at is not None):
+        return application.state not in ENDED_STATES
+    return application.state == ApplicationState.DRAFTED
 
 
 def _drafted_on(
@@ -906,8 +915,7 @@ def redraft_answer(
     whose texts are drafted one at a time (prompt_written). Citations are checked as in a
     full Drafting (ADR 0008), then the judge reads the new text; on failure the answer keeps
     its previous version. No session is held open while the agents run: the answer is replaced
-    only if it was not changed meanwhile, nor its texts closed (a rewrite's stay open on copilot,
-    drafting_base.copilot_open). on_replace runs in the same transaction as the update.
+    only if it was not changed meanwhile. on_replace runs in the same transaction as the update.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)
@@ -959,13 +967,7 @@ def redraft_answer(
             if require_rejected
             else (answer.text, answer.edited_text, answer.status) != before
         )
-        if (
-            changed
-            or answer.formal != formal
-            or not (
-                drafts_open(application) or (not require_rejected and copilot_open(application))
-            )
-        ):
+        if changed or answer.formal != formal or not drafts_open(application, not require_rejected):
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None

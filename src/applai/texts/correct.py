@@ -12,7 +12,6 @@ and refuses decisions on earlier answers and on the CV, whose labels stay. Funct
 in the caller's session and do not commit.
 """
 
-import hashlib
 import json
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -28,7 +27,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Writ
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
-from applai.texts.adjust import Asked, Refill, redraft, rewrite_open
+from applai.texts.adjust import Asked, Refill, redraft, rewrite_key
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -434,18 +433,13 @@ def close_gate(session: Session, application: Application, actor: Actor) -> None
         application.form_url_error = application.form_failed_page = None
 
 
-def _rewrite_key(req: RewriteRequest) -> str:
-    body = {"instruction": req.instruction, "remarks": [r.model_dump() for r in req.remarks]}
-    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-
-
 def _set_draft_error(
     database: Engine, application_id: int, error: str, key: str, done: set[int],
     rules_saved: bool = False,
 ) -> None:  # fmt: skip
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if rewrite_open(application):
+        if drafts_open(application, copilot=True):
             application.draft_error = error
             state = {"key": key, "done": sorted(done), "rules_saved": rules_saved}
             application.rewrite_state = state if done or rules_saved else None
@@ -469,22 +463,21 @@ def rewrite(
     refill: Refill | None = None,
 ) -> Draft:
     """Draft again each text with a remark (or every text given only an instruction, but an
-    answer copied from a base answer: no model writes it unasked), or only a remark's passage
-    (applai.texts.adjust, which says where a rewrite opens).
+    answer copied from a base answer: no model writes it unasked).
 
     Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
     its text. Kept remarks become writing rules before Drafting runs, so a failed Drafting
     run still keeps them and posting the same rewrite again creates no duplicate rule. Each
-    remark is stored as a correction label at the answers level once its text succeeds, in the
-    transaction where refill, if handed in, hands the page the new text first; on
+    remark is stored as a correction label at the answers level once its text succeeds; on
     failure, that text keeps its previous version, draft_error shows on the application, and
-    posting the same rewrite again skips texts already rewritten.
-    """
+    posting the same rewrite again skips texts already rewritten. A remark with only_passage
+    has its passage alone drafted again (applai.texts.adjust); refill, if handed in, gives the
+    page each new text in the transaction that stores it."""
     with runner.lock(DRAFTING, application_id=application_id):
-        key = _rewrite_key(request)
+        key = rewrite_key(request)
         with Session(database) as session, session.begin():
             application = _application(session, user_id, application_id)
-            if not rewrite_open(application):  # drafted, by hand, or copilot below sent
+            if not drafts_open(application, copilot=True):  # drafted, by hand, or copilot
                 raise GateRefused(
                     f"Application {application_id} is {application.state}, not drafted."
                 )
@@ -556,7 +549,7 @@ def rewrite(
             raise DraftingError(message)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
-            if rewrite_open(application):
+            if drafts_open(application, copilot=True):
                 application.draft_error = application.rewrite_state = None
             return draft(session, user_id, application_id, profile)
 
