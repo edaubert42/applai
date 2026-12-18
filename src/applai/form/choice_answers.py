@@ -72,12 +72,3 @@ def answer(
         session.add(ChoiceAnswer(user_id=user_id, label=label, folded=folded, options=options))
     else:
         kept.label, kept.options = label, options
-
-
-def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
-    """The answers kept for these labels, by the label as answered."""
-    folded = {fold(label) for label in labels}
-    kept = session.scalars(
-        select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
-    )
-    return {answer.label: answer.options for answer in kept}

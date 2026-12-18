@@ -34,6 +34,8 @@ class Application(Base):
     draft_error: Mapped[str | None]  # why the last Drafting failed (applai.texts.drafting)
     # In-progress rewrite whose last run partially failed: {"key": sha256, "done": [answer_id]}.
     rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Variants of answers drafted on request (applai.texts.variants), by answer id, until picked.
+    answer_variants: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Filling (form.filling): the actions planned, then what the extension reports it entered.
     fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # The fields the plan and filled_fields index: form_fields with the add-another blocks the

@@ -8,11 +8,12 @@ CV first (the form_filler gives a field taking one file a PDF of both); a letter
 asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts.letter), and a
 letter that does not fit on one page fails Filling. The form's own choice fields with options
 (select, radio, checkbox: choice_fields) get no action: the form_filler agent picks them in the
-page (applai.form.form_filler). A select of the phone's country code beside a phone field is the
-exception: code picks the option holding the profile's code (+33) and enters the phone without
-it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with workday.yaml
-in the data directory (applai.form.workday), code picks its rows, matched by each field's
-Workday label: one block of a section of schools, languages or certifications per row, the
+page (applai.form.form_filler), or on a form the extension read the choice_picker, as it is
+planned (applai.texts.choice_picker). A select of the phone's country code beside a phone field
+is the exception: code picks the option holding the profile's code (+33) and enters the phone
+without it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with
+workday.yaml in the data directory (applai.form.workday), code picks its rows, matched by each
+field's Workday label: one block of a section of schools, languages or certifications per row, the
 skills and the first step's choices outside sections; the form_filler picks each as written.
 Every text field that is not identity was drafted as a question
 (applai.texts.drafting.drafted_fields), but in an add-another section: with cv_sources the
@@ -64,11 +65,11 @@ from applai.form.workday import (
     workday_rows,
 )
 from applai.models import Application, DraftAnswer, Offer, StateChange
-from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
-from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
+from applai.profile import Identity, Profile, ProfileError, cv_file, load_profile
 from applai.text import fold, has_words
 from applai.texts.capture import on_workday
+from applai.texts.choice_picker import json_object, offer_known, pick_choices, picks
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
@@ -93,7 +94,6 @@ from applai.texts.drafting import (
     shared_file,
 )
 from applai.texts.letter import render_letter
-from applai.watch.alerts import SITE_NAMES
 from applai.watch.scan import Clock, local_now
 
 AGENT = "filling"
@@ -488,32 +488,6 @@ def sections_spec(
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
-def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
-    """What the form_filler agent knows of the offer: its contract type, only when the candidate
-    targets it; the site it was found on, by its name (a Google alert's board, else Google)."""
-    known: dict[str, str] = {}
-    contract = offer_contract_type(offer.title, offer.contract, offer.description)
-    if contract in targets.contracts:
-        known["contract_type"] = contract
-    board = offer.board if offer.source == "alert_google" else None
-    if site := board or SITE_NAMES.get(offer.source or ""):
-        known["source"] = site
-    return known
-
-
-def json_object(properties: dict[str, Any]) -> dict[str, Any]:
-    """The schema of an object with exactly these properties."""
-    return {"type": "object", "properties": properties, "required": list(properties),
-            "additionalProperties": False}  # fmt: skip
-
-
-def picks(field: dict[str, Any]) -> dict[str, Any]:
-    """The schema of a field's choice: none, or its own options, one unless a checkbox."""
-    one = {} if field["type"] == "checkbox" else {"maxItems": 1}
-    return {"type": ["array", "null"], "items": {"enum": field["options"]}, "uniqueItems": True,
-            **one}  # fmt: skip
-
-
 type Block = tuple[str, dict[str, Any]]  # the entry a block cites, and its values
 
 
@@ -676,6 +650,8 @@ def plan_fill(
             DraftAnswer.status == AnswerStatus.CLEARED)))  # fmt: skip
         read_at = _last_move(session, application_id)
         workday = on_workday(application.form_url or offer.url)
+        code_read = application.code_read  # its choices are picked here (ADR 0019)
+    picked: list[dict[str, Any]] | None = None
     try:
         rows = workday_rows(data_dir) if workday else None  # read first: refused, nothing moves
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
@@ -724,6 +700,15 @@ def plan_fill(
                                label=fields[s.start + k]["label"], kind=kind, value=value)
                     for s, blocks in listed.items() for number, block in enumerate(blocks)
                     for k, (kind, value) in block.items()]  # fmt: skip
+        if code_read:  # each pick is a "choose" action; a blank one, none
+            left = choice_fields(to_fill, [action.model_dump() for action in actions])
+            choices = {i: to_fill[i] for i in left}
+            picked = pick_choices(runner, database, data_dir, application_id, choices)
+            actions += [
+                FillAction(field=p["field"], label=p["label"], kind="choose", value=p["options"])
+                for p in picked
+                if p["options"]
+            ]
         actions.sort(key=lambda action: action.field)
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | FillingError | CvError | ProfileError)
@@ -739,6 +724,8 @@ def plan_fill(
             raise _Moved(f"Application {application_id} moved while it was planned.")
         application.fill_plan = [action.model_dump() for action in actions]
         application.fill_fields = to_fill
+        if picked is not None:
+            application.fill_choices = picked
         if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
             application.fill_error = None
     return actions

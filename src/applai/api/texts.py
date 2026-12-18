@@ -15,7 +15,7 @@ from applai.apply import code_fill, copilot
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
-from applai.texts import correct, form_reader
+from applai.texts import correct, form_reader, variants
 from applai.texts.capture import landed
 from applai.texts.cv import CvError, Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
@@ -246,9 +246,7 @@ def short_cover_letter(
     Refuses non-cover-letter answers and applications not in drafted (409). On Drafting failure
     (502), including a letter over 200 words, the earlier letter stays unchanged.
     """
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    watch = _watch(request)
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -302,10 +300,7 @@ def rewrite_answers(
 ) -> correct.Draft:
     """Draft again the texts that got remarks (or every text with an instruction alone), or a
     remark's passage alone; on copilot past drafted, the page gets it (code_fill.refill)."""
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    engine = request.app.state.engine
+    watch, engine = _watch(request), request.app.state.engine
     try:
         return correct.rewrite(
             watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
@@ -318,6 +313,55 @@ def rewrite_answers(
         raise HTTPException(422, str(error)) from None
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
+
+
+@router.post("/applications/{application_id}/answers/{answer_id}/variants")
+def ask_variants(
+    application_id: int,
+    answer_id: int,
+    profile: _Profile,
+    request: Request,
+    body: variants.VariantsRequest | None = None,
+) -> list[variants.Variant]:
+    """Draft three versions of an answer to pick from (applai.texts.variants): those kept."""
+    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id)
+    asked, engine = body or variants.VariantsRequest(), request.app.state.engine
+    try:
+        return variants.ask(runner, engine, on, asked, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application or answer") from None
+    except (correct.GateRefused, AlreadyRunning) as error:
+        raise HTTPException(409, str(error)) from None
+    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
+        raise HTTPException(502, str(error)) from None
+
+
+@router.post("/applications/{application_id}/answers/{answer_id}/variants/{n}")
+def pick_variant(
+    application_id: int,
+    answer_id: int,
+    n: int,
+    session: _Session,
+    profile: _Profile,
+    request: Request,
+) -> correct.Draft:
+    """Make an answer's variant n, from 0, its text; on copilot past drafted, the page gets it."""
+    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id, n)
+    try:
+        variants.pick(runner, request.app.state.engine, on, code_fill.refill, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application or answer") from None
+    except (correct.GateRefused, AlreadyRunning, DraftingError) as error:
+        raise HTTPException(409, str(error)) from None
+    with session.begin():
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+
+
+def _watch(request: Request) -> Watch:
+    watch: Watch | None = request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    return watch
 
 
 @router.post("/applications/{application_id}/cv/changes/{change_id}")
