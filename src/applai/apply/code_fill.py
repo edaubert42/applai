@@ -279,7 +279,7 @@ def _filled_whole(app: Application) -> bool:
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
     """The fields code filled, as the form_filler stores them (applai.form.form_filler): a text,
-    the option a select or radio shows (a checkbox's as a list), the names of the files."""
+    the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
     fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
     lang = letter_language(session.get_one(Offer, app.offer_id), app)
     for action in app.fill_plan or []:
@@ -289,7 +289,7 @@ def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str
             found = file_path(data_dir, app.id, value, lang)  # served, as the report says
             entry["file"] = [*(entry["file"] or []), found[1] if found else value]
         elif action["kind"] == "choose" and fields[i]["type"] in ("select", "radio"):
-            entry["value"] = value[0]
+            entry["value"] = value[0] if len(value) == 1 else value  # a list of rows: each one
         else:
             entry["value"] = value
     return sorted(filled.values(), key=lambda entry: entry["field"])
