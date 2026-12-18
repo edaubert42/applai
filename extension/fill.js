@@ -120,7 +120,7 @@ export async function fillFields(root, actions, files) {
       return section;
     };
     entries.forEach((entry, i) => {
-      const holder = holderOf((entry.node ?? entry.options[0].node)), last = runs.at(-1);
+      const holder = holderOf(entry.node ?? entry.options[0].node), last = runs.at(-1);
       if (holder && last?.holder === holder && last.start + last.length === i) last.length += 1;
       else if (holder) runs.push({ holder, start: i, length: 1 });
     });
@@ -132,7 +132,8 @@ export async function fillFields(root, actions, files) {
   };
   // How many fields each section holds in the fields to fill: applAI copies its first block after
   // its last for each block more it plans, so the actions past it, each with the label of its
-  // place in a block, name one block more; one with another label is a field after the section.
+  // place in a block, name one block more; one with another label is a field after the section,
+  // and so are actions that each have the label of the field they name on the page as it is.
   const plannedOf = (entries, runs) => {
     const planned = new Map(), top = Math.max(-1, ...actions.map((a) => a.field));
     let shift = 0;
@@ -142,6 +143,7 @@ export async function fillFields(root, actions, files) {
       for (let n = blocks; length % size === 0 && begin + n * size <= top; n += 1) {
         const inBlock = actions.filter((a) => a.field >= begin + n * size && a.field < begin + (n + 1) * size);
         if (inBlock.some((a) => a.label !== entries[start + ((a.field - begin) % size)].label)) break;
+        if (inBlock.length && inBlock.every((a) => entries[a.field - shift]?.label === a.label)) break;
         if (inBlock.length) wanted = n + 1;
       }
       planned.set(holder, length + (wanted - blocks) * size);

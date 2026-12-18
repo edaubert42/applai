@@ -167,6 +167,15 @@ test("a section with 1 block and actions for 3 ends with 3 filled blocks; run tw
   expect(site.adds).toBe(2);
 });
 
+test("a field after a section with its block's first label is that field, not a block to add", async () => {
+  const site = northwind();
+  document.querySelector('label[for="skills"]')!.textContent = "Job Title";
+  const skills: FillAction = { field: 3, label: "Job Title", kind: "choose", value: ["Python"] };
+
+  expect(await fill(null, [skills], {})).toEqual([{ field: 3, result: "held" }]);
+  expect([picked(), site.adds]).toEqual([["Python"], 0]);
+});
+
 test("two overlapping fills of a section add its blocks once", async () => {
   const site = northwind();
 
