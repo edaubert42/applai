@@ -147,6 +147,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
             with watch.runner.lock(FORM_FILLER, application_id=application.id):
                 application.fill_error = application.fill_failed_at = None
                 application.fill_plan = application.fill_fields = None
+                application.code_fill_reports = None  # the new plan is not code's first fill
                 application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
                 application.copilot_send_note = None
                 session.commit()

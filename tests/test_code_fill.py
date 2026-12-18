@@ -634,3 +634,19 @@ def test_a_block_the_plan_added_is_not_code_s_and_is_left_to_the_form_filler(
     assert sent["actions"] == [
         {"field": 2, "label": JOB["label"], "kind": "fill", "value": "Data analyst"}
     ]
+
+
+def test_a_reopened_form_is_no_code_first_fill_its_new_plan_is_all_the_form_fillers(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*_drafted())
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        _report(client, aid, ALL_HELD | {5: "not_held"})
+        reopened = client.post(f"/api/applications/{aid}/reopen-answers")
+
+    application = _get(engine, aid)
+    assert (reopened.status_code, application.state) == (204, "drafted")
+    assert application.code_fill_reports is None
+    assert not application.code_read

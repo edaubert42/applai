@@ -117,7 +117,7 @@ def reopen_answers(
 _REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
                    "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
                    "review_error", "send_authorized_at", "fast_apply_at",
-                   "fast_apply_stopped")  # fmt: skip
+                   "fast_apply_stopped", "code_fill_reports")  # fmt: skip
 
 
 @router.get("/applications/{application_id}/review")
