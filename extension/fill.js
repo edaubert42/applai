@@ -168,7 +168,8 @@ export async function fillFields(root, actions, files) {
     const wanted = wantOf(entry, action);
     if (wanted === undefined) return "not_held";
     if (same(shownOf(entry), wanted)) return "held";
-    return (await act(entry, action, wanted)) ?? (same(shownOf(entry), wanted) ? "held" : "not_held");
+    // A node the page re-rendered is detached: what it shows is not what the page shows.
+    return (await act(entry, action, wanted)) ?? ((entry.options?.[0] ?? entry).node.isConnected && same(shownOf(entry), wanted) ? "held" : "not_held");
   };
 
   // While it runs, every submit and any click on a send or next control is cancelled, before the
@@ -178,7 +179,9 @@ export async function fillFields(root, actions, files) {
     if (event.type === "submit" || (control && blocked(control))) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
   const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
-  const submit = FormProto.submit;
+  // Fills may overlap: the real submit is kept once, and put back when the last fill ends.
+  const guard = (win.__applaiFill ??= { running: 0, submit: FormProto.submit });
+  guard.running += 1;
   for (const type of ["submit", "click"]) win.addEventListener(type, cancel, true);
   FormProto.submit = () => {};
   try {
@@ -187,6 +190,6 @@ export async function fillFields(root, actions, files) {
     return results;
   } finally {
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);
-    FormProto.submit = submit;
+    if (--guard.running === 0) { FormProto.submit = guard.submit; delete win.__applaiFill; }
   }
 }

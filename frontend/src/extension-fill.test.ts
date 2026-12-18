@@ -181,3 +181,29 @@ test("no click reaches « Submit » nor « Next », even one the page's own scri
   expect(site.clicks).toEqual([]);
   expect(site.submits).toBe(0);
 });
+
+test("two overlapping fills: form.submit stays a no-op until the last ends, then is restored", async () => {
+  northwind();
+  const proto = HTMLFormElement.prototype;
+  const original = proto.submit;
+  const form = document.querySelector("form")!;
+
+  const short = fill(null, [ACTIONS[0]!], {});
+  const long = fill(null, ACTIONS, FILES);
+  await short;
+  expect(proto.submit).not.toBe(original);
+  expect(() => form.submit()).not.toThrow();
+  await long;
+
+  expect(proto.submit).toBe(original);
+});
+
+test("a field the page re-renders during the fill returns not_held", async () => {
+  northwind();
+  const name = document.querySelector<HTMLInputElement>("#name")!;
+  name.addEventListener("input", () => name.replaceWith(name.cloneNode()));
+
+  const filled = await fill(null, [ACTIONS[0]!], {});
+
+  expect(filled).toEqual([{ field: 0, result: "not_held" }]);
+});
