@@ -26,6 +26,7 @@ from test_form_reader import engine as engine  # type: ignore[import-not-found] 
 
 from applai.agents import AgentResult
 from applai.form.review_form import UNFILLED
+from applai.form.workday import workday_rows
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
@@ -210,6 +211,65 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
     assert _sent(backend)["choices"] == [4]  # the question stays the form_filler's
 
 
+CERTIFICATIONS: list[dict[str, Any]] = [
+    {
+        "label": "Certification",
+        "type": "text",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+    {
+        "label": "Issued Date",
+        "type": "month",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+    {
+        "label": "Expiration Date",
+        "type": "month",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+]
+CERTIFICATION = "certifications:\n  - {name: Example Cert, issued: '03/2026', expires: '02/2029'}\n"
+
+
+def test_workday_rows_hold_the_certifications_of_workday_yaml(tmp_path: Path):
+    (tmp_path / "workday.yaml").write_text(CERTIFICATION)
+
+    rows = workday_rows(tmp_path)
+
+    assert rows is not None
+    assert [(c.name, c.issued, c.expires) for c in rows.certifications] == [
+        ("Example Cert", "03/2026", "02/2029")
+    ]
+
+
+def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_section(
+    tmp_path: Path, engine: Engine
+):
+    (tmp_path / "workday.yaml").write_text(CERTIFICATION)
+    application_id = _application(
+        engine,
+        state="answers_checked",
+        form_url=WORKDAY,
+        read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
+        form_fields=CERTIFICATIONS,
+    )
+    with _client(tmp_path, Chrome(_shown(3), NO_PROBLEM, during=opens_its_tab(engine))) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    assert _planned(_get(engine, application_id)) == {
+        0: ("fill", "Example Cert"),
+        1: ("fill", "03/2026"),
+        2: ("fill", "02/2029"),
+    }
+
+
 @pytest.mark.parametrize(
     ("options", "picked"),
     [
@@ -244,6 +304,7 @@ def test_the_mobile_device_type_is_the_option_naming_a_mobile_phone_whatever_the
         "education:\n  - school: Institut Exemple de Gestion\n    grade: Tres bien\n",
         "skills: [Python, SQL\n",  # never closed
         "languages:\n  - language: French\n    fluent: Institut Exemple\n",
+        "certifications:\n  - {name: Example Cert, issued: '2026-03'}\n",  # not MM/YYYY
     ],
 )
 def test_a_malformed_workday_yaml_stops_the_fill_before_any_field_naming_the_file(
