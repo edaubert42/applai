@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applai import trace
 from applai.api import applications, apply, control, form, offers, texts
 from applai.api import watch as watch_api
+from applai.apply import code_fill
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
@@ -50,7 +51,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The applAI extension's routes (applai.form.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches|glassdoor|ats-search)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search)(/.*)?"
 )
 
 
@@ -198,6 +199,7 @@ def create_app(
     app.include_router(form.router)
     app.include_router(apply.router)
     app.include_router(browser.router)
+    app.include_router(code_fill.router)
     if demo:
         app.include_router(demo_fill.router)
     # Mounted last: the API's routes come first.
