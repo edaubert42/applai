@@ -18,10 +18,20 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   URL step ends, as copilot's start does (applai.texts.form_reader); and a form the form_reader
   reads, or read.
 
+Round two: once the form code read is planned (applai.form.filling), its actions are the plan's
+on the fields the page has (a block the plan added is not there), at their index in the read,
+an attach carrying the URL that serves its file, as copilot's status gives it.
+
 POST .../filled takes, per action of a form code read, held, option_missing or not_held, and
 keeps each action's last report (code_fill_reports), merged under the database's write lock with
-what an overlapping report kept: a field with no known action, 422 and nothing kept. An action
-reported is not sent again: one that does not hold is the form_filler's (ADR 0019).
+what an overlapping report kept: a field with no action, 422 and nothing kept. An action
+reported is not sent again: one that does not hold is the form_filler's (ADR 0019). The report
+that leaves no action of the plan unreported, every one held, with no choice field left to pick
+(choice_fields) and no form_filler running, stores the fields as the form_filler stores them,
+moves the application to filled (form_filled) and runs Review; no screenshot is kept: on
+copilot the candidate sees the page. Else the form_filler fills, once code reported every
+action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
+fillers never type in one tab.
 
 A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
 answered before the rest, and locks the tab, so the loop reads again at each page load: google
@@ -36,7 +46,7 @@ and nothing is stored.
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -45,8 +55,25 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
 from applai.database import hold_write_lock
-from applai.form.browser import LOCK_FAILED, TAB_LEFT, LockedTab, record_extension_version, utc
-from applai.form.filling import FillAction, by_code, listed_fields
+from applai.form.browser import (
+    FORM_FILLER,
+    LOCK_FAILED,
+    TAB_LEFT,
+    LockedTab,
+    fill_agent_waiting,
+    form_filled,
+    record_extension_version,
+    utc,
+)
+from applai.form.filling import (
+    FillAction,
+    by_code,
+    choice_fields,
+    file_path,
+    letter_language,
+    listed_fields,
+)
+from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -107,13 +134,13 @@ def code_fill(
             created = app.state == ApplicationState.CREATED
             url_step = (app.form_url, app.form_url_error)
             answer = CodeFill(answer="agent")
-            if not reading and (created or _code_read(app)) and _signs_in(body):
+            if not reading and (created or app.code_read) and _signs_in(body):
                 answer = _sign_in(app, body, utc(s.clock()))
             elif not reading and created and _holds_form(body):
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer = CodeFill(answer="fill", actions=actions)
-            elif _code_read(app):
+            elif app.code_read:
                 answer = _left(session, app, profile, s.data_dir)
             if answer.answer != "sign_in":
                 app.copilot_sign_in_at = None
@@ -138,27 +165,39 @@ def code_fill(
 
 
 @router.post("/code-fills/{application_id}/filled", status_code=204)
-def code_filled(application_id: int, body: FilledReport, request: Request) -> None:
+def code_filled(
+    application_id: int, body: FilledReport, request: Request, later: BackgroundTasks
+) -> None:
     """Keep each action's last report on a form code read, merged under the database's write
-    lock with what another report kept. A field with no known action: 422, nothing kept."""
+    lock with what another report kept, and move a form code filled whole to filled, then
+    review it (this module's docstring). A field with no action: 422, nothing kept."""
     s = request.app.state
+    if s.watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    filling = s.watch.runner.running().get(application_id) == FORM_FILLER
     try:
         profile = load_profile(s.data_dir)
         with Session(s.engine) as session, session.begin():
             hold_write_lock(session)  # an overlapping report reads what this one keeps
             app = _copilot(session, application_id, body.tab_id)
-            if not _code_read(app):
+            if not app.code_read:
                 raise HTTPException(
                     409, f"Application {application_id}'s form was not read by code."
                 )
-            known = {action.field for action in known_actions(session, app, profile, s.data_dir)}
+            known = {a.field for a in _code_actions(session, app, profile, s.data_dir)}
             unknown = sorted({report.field for report in body.actions} - known)
             if unknown:
                 raise HTTPException(422, f"No action fills field {unknown[0]}.")
             reports = {str(report.field): report.outcome for report in body.actions}
             app.code_fill_reports = (app.code_fill_reports or {}) | reports
+            filled = not filling and _filled_whole(app)
+            if filled:
+                app.filled_fields = _filled(session, app, s.data_dir)
+                form_filled(session, app)
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
+    if filled:
+        later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
 
 
 @router.post("/code-fills/{application_id}/google", status_code=204)
@@ -197,17 +236,11 @@ def _lock(app: Application, tab_id: int) -> None:
         app.fill_error = None
 
 
-def _code_read(app: Application) -> bool:
-    """Whether the extension's read captured the form (code_fill_reports kept, none yet: empty),
-    and the form_reader never read it in Chrome."""
-    return app.code_fill_reports is not None and app.read_in_chrome_at is None
-
-
 def _left(session: Session, app: Application, profile: Profile, data_dir: Path) -> CodeFill:
-    """What is left for code in a form it read: the known actions with no report yet (one that
+    """What is left for code in a form it read: its actions with no report yet (one that
     does not hold is the form_filler's, ADR 0019); none, wait while Drafting or the plan runs."""
     reported = app.code_fill_reports or {}
-    actions = known_actions(session, app, profile, data_dir)
+    actions = _code_actions(session, app, profile, data_dir)
     actions = [action for action in actions if str(action.field) not in reported]
     if actions:
         return CodeFill(answer="fill", actions=actions)
@@ -266,3 +299,44 @@ def known_actions(
         for i, value in chosen.items()
     ]
     return sorted(actions, key=lambda action: action.field)
+
+
+def _code_actions(
+    session: Session, app: Application, profile: Profile, data_dir: Path
+) -> list[FillAction]:
+    """What code fills in a form it read: the known actions until it is planned, then the plan's
+    on the fields the page has, at their index there, an attach with its file's URL."""
+    if app.fill_plan is None:
+        return known_actions(session, app, profile, data_dir)
+    at = app.read_at  # a copy of a block the plan added is not in the page
+    actions = [a | {"field": at[a["field"]]} for a in app.fill_plan if a["field"] in at]
+    for action in actions:
+        if action["kind"] == "attach":  # as copilot's status serves it (applai.apply.copilot)
+            action["value"] = f"/api/applications/{app.id}/files/{action['value']}"
+    return [FillAction.model_validate(action) for action in actions]
+
+
+def _filled_whole(app: Application) -> bool:
+    """Whether code filled the whole form on its first fill: every action of the plan held, on
+    a field the page has, and no choice field is left for the form_filler to pick."""
+    fields, plan = app.fields_to_fill, app.fill_plan or []
+    whole = not left_to_agent(app) and not choice_fields(fields, plan)
+    return code_fills_first(app) and fill_agent_waiting(app) and whole
+
+
+def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
+    """The fields code filled, as the form_filler stores them (applai.form.form_filler): a text,
+    the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
+    fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
+    lang = letter_language(session.get_one(Offer, app.offer_id), app)
+    for action in app.fill_plan or []:
+        i, value = action["field"], action["value"]
+        entry = filled.setdefault(i, {"field": i, "value": None, "file": None, "unfilled": None})
+        if action["kind"] == "attach":
+            found = file_path(data_dir, app.id, value, lang)  # served, as the report says
+            entry["file"] = [*(entry["file"] or []), found[1] if found else value]
+        elif action["kind"] == "choose" and fields[i]["type"] in ("select", "radio"):
+            entry["value"] = value[0] if len(value) == 1 else value  # a list of rows: each one
+        else:
+            entry["value"] = value
+    return sorted(filled.values(), key=lambda entry: entry["field"])

@@ -119,6 +119,22 @@ class Application(Base):
         form's."""
         return self.fill_fields if self.fill_fields is not None else self.form_fields or []
 
+    @property
+    def code_read(self) -> bool:
+        """Whether the extension's read captured the form (code_fill_reports kept, none yet:
+        empty) and the form_reader never read it in Chrome (applai.apply.code_fill)."""
+        return self.code_fill_reports is not None and self.read_in_chrome_at is None
+
+    @property
+    def read_at(self) -> dict[int, int]:
+        """Each field to fill the page has, by its index in the form's read: a copy of a block
+        the plan added after a section's last one is not in the page."""
+        read, at = self.form_fields or [], dict[int, int]()
+        for index, field in enumerate(self.fields_to_fill):
+            if len(at) < len(read) and field == read[len(at)]:
+                at[index] = len(at)
+        return at
+
 
 class CvChange(Base):
     """One change CV tailoring kept on a copy of the application's CV (applai.texts.cv_tailoring).
