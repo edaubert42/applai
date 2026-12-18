@@ -51,9 +51,9 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
   }
 }
 
-// Ask applAI for the LinkedIn and JobTeaser offer pages whose Postuler link it needs, fetch each
-// once with the browser's cookies (no click, no tab), send back its HTML, or the failure: applAI
-// never asks twice. A page redirected, to a sign-in, is a failure with no status. A board offer's
+// Ask applAI for the LinkedIn, JobTeaser and Welcome to the Jungle offer pages whose Postuler link
+// it needs, fetch each once with the browser's cookies (no click, no tab), send back its HTML, or
+// the failure: applAI never asks twice. A page redirected, to a sign-in, is a failure with no status. A board offer's
 // Google Jobs search, drawn by script, is read in an inactive tab instead, as readPages does.
 export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
@@ -189,7 +189,7 @@ export async function readAtsSearch(fetch = globalThis.fetch, browser = globalTh
 function onApplyHost(url) {
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === "https:" && [".linkedin.com", ".jobteaser.com"].some((host) => `.${hostname}`.endsWith(host));
+    return protocol === "https:" && [".linkedin.com", ".jobteaser.com", ".welcometothejungle.com"].some((host) => `.${hostname}`.endsWith(host));
   } catch {
     return false; // not a URL
   }

@@ -98,15 +98,27 @@ test("a LinkedIn page that fails, or that sends the session to its sign-in, is r
   assert.deepEqual((await readApplyWith(() => { throw new Error("offline"); })).at(-1), failure({}));
 });
 
-test("it fetches no page applAI lists outside LinkedIn and JobTeaser", async () => {
+test("it fetches no page applAI lists outside LinkedIn, JobTeaser and Welcome to the Jungle", async () => {
   const other = [
     { application_id: 3, url: "https://evil.example.org/jobs/1" },
     { application_id: 4, url: "http://www.linkedin.com/jobs/view/1" },
     { application_id: 5, url: "http://ecole-des-tilleuls.jobteaser.com/fr/job-offers/1" },
     { application_id: 6, url: "https://jobteaser.com.evil.example.org/fr/job-offers/1" },
+    { application_id: 7, url: "https://welcometothejungle.com.evil.example.org/fr/companies/a/jobs/b" },
   ];
 
   assert.deepEqual(await readApplyWith(() => new Response("x"), other), [[`${APPLAI}/api/browser/apply-links`, {}]]);
+});
+
+test("it fetches a Welcome to the Jungle job page once with the browser's session", async () => {
+  const headers = { "Content-Type": "application/json" };
+  const job = "https://www.welcometothejungle.com/fr/companies/acme-robotique/jobs/data-engineer_paris";
+
+  assert.deepEqual(await readApplyWith(() => new Response("<html>offer</html>"), [{ application_id: 3, url: job }]), [
+    [`${APPLAI}/api/browser/apply-links`, {}],
+    [job, { credentials: "include" }],
+    [`${APPLAI}/api/browser/apply-links/3`, { method: "POST", headers, body: JSON.stringify({ html: "<html>offer</html>" }) }],
+  ]);
 });
 
 test("it fetches a JobTeaser offer page once with the browser's session and reports its failure", async () => {
