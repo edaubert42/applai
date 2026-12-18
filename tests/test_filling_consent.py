@@ -83,6 +83,31 @@ def test_a_required_privacy_box_is_planned_ticked_and_final_validation_shows_it_
 @pytest.mark.parametrize(
     "label",
     [
+        "J'accepte que mes données soient traitées par Acme Sport dans le cadre de ma candidature.",
+        "I agree that my data is processed by Acme Sport for this application.",
+    ],
+)
+def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_reviewed_ticked(
+    tmp_path: Path, engine: Engine, label: str
+):
+    """#1071: a box without « personnelles », seen on a Welcome to the Jungle form."""
+    application_id = _asking(engine, {**CONSENT, "label": label})
+    backend = Chrome(_page([label]), REVIEWED, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        authorized = _authorize(client, application_id).status_code
+
+    assert _boxes(backend, 0) == [{**TICK, "label": label, "value": [label]}]
+    assert review["fields"][2]["value"] == [label]
+    assert (review["problems"], authorized) == ([], 204)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
         "J'accepte la politique de confidentialité",
         "Consentement au traitement des données personnelles",
         "I agree to the processing of my personal data",
@@ -124,10 +149,11 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
     assert _planned(engine, application_id) == []
 
 
+@pytest.mark.parametrize("label", [ADULT["label"], "J'ai plus de 18 ans"])
 def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, label: str
 ):
-    application_id = _asking(engine, ADULT)
+    application_id = _asking(engine, {**ADULT, "label": label})
     backend = Chrome(_page(None), REVIEWED, during=opens_its_tab(engine))
 
     with _client(tmp_path, backend) as client:
@@ -138,7 +164,7 @@ def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
 
     assert _boxes(backend, 0) == []
     assert review["problems"] == [
-        {"severity": "blocking", "field": ADULT["label"], "message": "required_empty"}
+        {"severity": "blocking", "field": label, "message": "required_empty"}
     ]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
     assert _get(engine, application_id).state == "reviewed"
