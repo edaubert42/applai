@@ -202,6 +202,35 @@ def test_a_report_keeps_the_actions_that_hold_from_the_next_answers_which_wait_f
     assert _agents(backend) == ["drafting"]
 
 
+def test_a_profile_applai_cannot_read_answers_500_stores_nothing_and_the_next_read_captures_once(
+    tmp_path: Path, engine: Engine
+):
+    profile = (tmp_path / "profile.yaml").read_text(encoding="utf-8")
+    backend = Chrome()
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        (tmp_path / "profile.yaml").write_text("identity: [", encoding="utf-8")
+        broken = _post(client, aid)
+        application = _get(engine, aid)
+        assert (broken.status_code, application.state, application.form_fields) == (
+            500,
+            "created",
+            None,
+        )
+        assert (application.lock_tab, application.google_sign_in, _agents(backend)) == (
+            None,
+            None,
+            [],
+        )
+        (tmp_path / "profile.yaml").write_text(profile, encoding="utf-8")
+        fixed = _post(client, aid)
+
+    assert _fills(fixed) == IDENTITY
+    assert _moves(engine, aid).count(CAPTURED) == 1
+    assert _agents(backend) == ["drafting"]
+
+
 TOO_MANY = [_field(f"Question {n}", "text") for n in range(MAX_FIELDS + 1)]
 
 
