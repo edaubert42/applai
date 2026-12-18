@@ -15,12 +15,11 @@ tab and the choices. A language the profile has no CV source for is refused. The
 form capture and Drafting, or resumes them.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
-applai.pipeline), and the click on
-an application already drafted does too: the candidate
-checks the answers in their tab, so copilot passes the gate on its own, with no label, and
-filling starts. Review runs after its fill (applai.form.review_form) and warns in the window: it
-stays filled, and the send stays the candidate's click; one sent before Review's result, or over
-a blocking problem, says so in its send's label (ADR 0016).
+applai.pipeline), and the click on an application already drafted does too: the candidate checks
+the answers in their tab, so copilot passes the gate on its own, with no label, and filling
+starts. Review runs after its fill (applai.form.review_form) and warns in the window: it stays
+filled, and the send stays the candidate's click; one sent before Review's result, or over a
+blocking problem, says so in its send's label (ADR 0016).
 
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
@@ -158,6 +157,7 @@ class Status(BaseModel):
     send_unconfirmed: bool = False
     fill_error: str | None = None
     by_hand: bool = False
+    sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
     send_read_error: str | None = None
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
@@ -305,7 +305,7 @@ def status(
                   state=application.state, files=files,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
-                  fill_error=application.fill_error,
+                  fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
                   by_hand=application.copilot_by_hand_at is not None,
                   send_read_error=application.send_read_error,
                   language=application.copilot_language, photo=application.copilot_photo,

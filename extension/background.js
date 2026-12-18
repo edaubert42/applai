@@ -619,13 +619,13 @@ export function unlockPage() {
 }
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
-// « Postuler » link may open the form on; locked on error.
+// « Postuler » link may open the form on, and copilot where code fills (ADR 0020); locked on error.
 export async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
     if (!entry || entry.lifted) return { locked: false };
     if (entry.reads) return { locked: true, reads: true };
-    return entry.allowedHosts ? { locked: true, hosts: entry.allowedHosts } : { locked: true };
+    return { locked: true, ...hostsOf(entry.allowedHosts), ...(entry.copilot && !entry.working ? { copilot: true } : {}) };
   } catch {
     return { locked: true };
   }

@@ -33,6 +33,13 @@ copilot the candidate sees the page. Else the form_filler fills, once code repor
 action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
 fillers never type in one tab.
 
+A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
+answered before the rest, and locks the tab, so the loop reads again at each page load: google
+while the read offers « Sign in with Google » and the extension never clicked it; else sign_in,
+the candidate signs in in the tab (copilot_sign_in_at, shown in the window until a read is not
+one). POST .../google keeps the click, under the database's write lock, before the extension
+makes it: a second one, 409, and the extension clicks nothing.
+
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
 held with no choice field left, the form_filler waits, and a post of a page showing no send
 control is answered turn. A read that is no page stored, with no password field, then joins the
@@ -43,10 +50,13 @@ read of an earlier page is answered wait. A plan that failed is planned again at
 answered done. A page showing a send control with nothing left is answered done, and the form
 moves to filled, then is reviewed, at that post and not at a report.
 
-The read's google_sign_in is not used yet (#1043). A profile or a workday.yaml applAI cannot
-read answers 500, and nothing is stored.
+An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
+refill, in the transaction that replaces it: the next post sends it again.
+
+A profile or a workday.yaml applAI cannot read answers 500, and nothing is stored.
 """
 
+from datetime import datetime
 from itertools import groupby
 from pathlib import Path
 from typing import Any, Literal
@@ -63,9 +73,11 @@ from applai.form.browser import (
     FORM_FILLER,
     LOCK_FAILED,
     TAB_LEFT,
+    LockedTab,
     fill_agent_waiting,
     form_filled,
     record_extension_version,
+    utc,
 )
 from applai.form.filling import (
     FillAction,
@@ -78,12 +90,12 @@ from applai.form.filling import (
 )
 from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
-from applai.models import LOCAL_USER_ID, Application, Offer
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
+from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
-from applai.texts.drafting import last_page, page_range
+from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
 
@@ -100,7 +112,7 @@ class PageRead(BaseModel):
 
 
 class CodeFill(BaseModel):
-    answer: Literal["fill", "agent", "wait", "done", "turn"]
+    answer: Literal["fill", "agent", "wait", "done", "turn", "google", "sign_in"]
     actions: list[FillAction] = []
 
 
@@ -142,22 +154,24 @@ def code_fill(
             created = app.state == ApplicationState.CREATED
             url_step = (app.form_url, app.form_url_error)
             answer = CodeFill(answer="agent")
-            if not reading and created and _holds_form(body):
+            if not reading and (created or app.code_read) and _signs_in(body):
+                answer = _sign_in(app, body, utc(s.clock()))
+            elif not reading and created and _holds_form(body):
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer, then = CodeFill(answer="fill", actions=actions), "draft"
             elif app.code_read:
                 answer, then = _next(session, app, body, profile, s)
+            signing = answer.answer == "sign_in"  # shown until a read is not a sign-in page
+            app.copilot_sign_in_at = app.copilot_sign_in_at if signing else None
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
+    after = {"plan": plan_in_background, "review": s.review}
     if then == "draft":
         later.add_task(s.draft, s.engine, s.data_dir, s.watch.runner, application_id)
-    elif then == "plan":
-        runner = s.watch.runner
-        later.add_task(plan_in_background, s.engine, s.data_dir, runner, application_id, s.clock)
-    elif then == "review":
-        later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
-    elif created and not reading and s.address is not None:
+    elif then is not None:
+        later.add_task(after[then], s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
+    elif created and answer.answer == "agent" and not reading and s.address is not None:
         if url_step == (None, None):  # the start's find_form may still run: read once it ends
             later.add_task(find_form, s.engine, application_id, s.watch.http)
         later.add_task(
@@ -209,6 +223,42 @@ def code_filled(
         raise HTTPException(500, str(error)) from None
     if filled:
         later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
+
+
+@router.post("/code-fills/{application_id}/google", status_code=204)
+def google_clicked(application_id: int, body: LockedTab, request: Request) -> None:
+    """Keep the extension's click on the page's Google control before it makes it, under the
+    database's write lock: once per application, a second one 409."""
+    s = request.app.state
+    with Session(s.engine) as session, session.begin():
+        hold_write_lock(session)  # an overlapping report reads this one's click
+        app = _copilot(session, application_id, body.tab_id)
+        if app.copilot_google_at is not None:
+            raise HTTPException(409, f"Application {application_id}'s Google sign-in was clicked.")
+        app.copilot_google_at = utc(s.clock())
+
+
+def _signs_in(read: PageRead) -> bool:
+    """Whether the read is a sign-in page: a Google control or a password field."""
+    return read.google_sign_in or any(field.type == "password" for field in read.fields)
+
+
+def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
+    """google while the page offers it and the extension never clicked it, else sign_in; the tab
+    locked either way, so the loop reads again at each of its loads."""
+    _lock(app, read.tab_id)
+    if read.google_sign_in and app.copilot_google_at is None:
+        return CodeFill(answer="google")
+    app.copilot_sign_in_at = app.copilot_sign_in_at or now
+    return CodeFill(answer="sign_in")
+
+
+def _lock(app: Application, tab_id: int) -> None:
+    """Lock the tab, clearing an earlier lock's failure, as the next agent's tab does."""
+    if app.lock_tab != tab_id:
+        app.lock_tab, app.lock_set_at = tab_id, None
+    if app.fill_error in (LOCK_FAILED, TAB_LEFT):
+        app.fill_error = None
 
 
 def _next(
@@ -334,10 +384,7 @@ def _capture(session: Session, app: Application, read: PageRead) -> None:
     app.form_url = app.form_url or read.url
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
     app.code_fill_reports = dict()  # marks the form code read
-    if app.lock_tab != read.tab_id:
-        app.lock_tab, app.lock_set_at = read.tab_id, None
-    if app.fill_error in (LOCK_FAILED, TAB_LEFT):  # as the next agent's tab clears it
-        app.fill_error = None
+    _lock(app, read.tab_id)
     move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
 
 
@@ -388,6 +435,43 @@ def _whole(app: Application) -> bool:
     fields, plan = app.fields_to_fill, app.fill_plan or []
     whole = not left_to_agent(app) and not choice_fields(fields, plan)
     return code_fills_first(app) and whole
+
+
+def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
+    """Hand the page an answer adjusted on a copilot application past drafted: accepted, as
+    copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
+    the next post sends it, and filled_fields says it, for the send's comparison. Takes the
+    database's write lock, then reads the application again: a report kept meanwhile stays.
+    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
+    keep the old text), and for a text no text field takes (none, a letter attached as a file):
+    the answer keeps its text."""
+    early = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
+    if app.by_hand_at is not None or app.state in early:
+        return
+    hold_write_lock(session)
+    session.refresh(app)
+    if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
+        raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
+    if not app.code_read:  # read by the form_reader: the page never gets the text
+        raise DraftingError(f"Application {app.id}'s form was not read by code: adjust it by hand.")
+    text, fields = answer.edited_text or answer.text, app.fields_to_fill
+    at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
+    if app.fill_plan is None and app.fill_error is None:
+        raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
+    if at is None or not text or fields[at]["type"] not in ("text", "number", "textarea"):
+        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
+    answer.status = AnswerStatus.ACCEPTED
+    action = {"field": at, "label": fields[at]["label"], "kind": "fill", "value": text}
+    if app.fill_plan is not None:
+        plan = [a for a in app.fill_plan if a["field"] != at]
+        app.fill_plan = sorted([*plan, action], key=lambda a: a["field"])
+    if app.code_fill_reports is not None:
+        reports = app.code_fill_reports.items()
+        app.code_fill_reports = {k: v for k, v in reports if k != str(answer.field_index)}
+    if app.filled_fields is not None:
+        app.filled_fields = [
+            e | {"value": text} if e["field"] == at else e for e in app.filled_fields
+        ]
 
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:

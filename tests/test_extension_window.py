@@ -7,6 +7,7 @@ import json
 import mimetypes
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -370,6 +371,23 @@ def test_a_fill_that_typed_nothing_is_said_and_the_remplissage_step_is_an_error(
     assert ("Rien n'a été rempli" in done["body"]) is said
     assert ("remplis-le à la main" in done["body"]) is said
     assert "Le remplissage a échoué" not in done["body"]
+
+
+@pytest.mark.parametrize("signing_in", [True, False])
+def test_a_tab_on_a_sign_in_page_says_to_sign_in_in_this_tab(
+    engine: Engine, data_dir: Path, signing_in: bool
+):
+    application_id = _application(engine, [], "fr", state="created")
+    _set(engine, application_id, copilot_sign_in_at=datetime(2026, 12, 18) if signing_in else None)
+
+    def act(page: Page, seen: Seen) -> str:
+        _steps(page)
+        return page.locator("body").inner_text()
+
+    with _client(data_dir) as client:
+        shown = _window(client, act)
+
+    assert ("Connecte-toi dans cet onglet" in shown) is signing_in
 
 
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])

@@ -370,10 +370,10 @@ def gate_page(session: Session, application: Application) -> range | None:
     return page_range(application.form_fields or [], page)
 
 
-def drafts_open(application: Application) -> bool:
-    """Whether the application's texts may be drafted again: drafted, or by hand and not yet
-    sent nor dropped, as its texts are generated in any state before (applai.apply.by_hand)."""
-    if application.by_hand_at is not None:
+def drafts_open(application: Application, copilot: bool = False) -> bool:
+    """Whether the application's texts may be drafted again: drafted, or by hand (made in any
+    state, applai.apply.by_hand) or on copilot for a rewrite (copilot), till sent or dropped."""
+    if application.by_hand_at is not None or (copilot and application.copilot_at is not None):
         return application.state not in ENDED_STATES
     return application.state == ApplicationState.DRAFTED
 
@@ -966,7 +966,7 @@ def redraft_answer(
             if require_rejected
             else (answer.text, answer.edited_text, answer.status) != before
         )
-        if changed or answer.formal != formal or not drafts_open(application):
+        if changed or answer.formal != formal or not drafts_open(application, not require_rejected):
             raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None

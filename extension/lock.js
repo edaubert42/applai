@@ -9,6 +9,8 @@
 // LinkedIn, a control in no form whose only send words are « Postuler » or « Apply » opens Easy
 // Apply's dialog; a plain link (a[href], no role) in no form, to another page, on the hosts the
 // worker's answer gives (the application's allowed hosts), from a page on them, navigates.
+// In a copilot tab code fills ({locked: true, copilot: true}), a form with a password field and
+// no file field, a sign-in, submits; it sends no application (ADR 0020). An agent's tab is unchanged.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
@@ -25,12 +27,14 @@
   const ask = () => {
     const asked = ++lock.asks;
     if (lock.state === "free") lock.state = "unknown";
-    lock.hosts = []; // until answered: no link passes
+    lock.hosts = []; // until answered: no link passes, no sign-in submits
+    lock.copilot = false;
     try {
       chrome.runtime.sendMessage({ type: "applai-lock" }).then((answer) => {
         if (lock.asks !== asked) return;
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
+        lock.copilot = answer?.copilot === true;
         if (lock.state === "reads") loadForms();
       }, () => { if (lock.asks === asked) lock.state = "locked"; });
     } catch { if (lock.asks === asked) lock.state = "locked"; }
@@ -66,6 +70,11 @@
       return /^https?:$/.test(to.protocol) && [to.hostname, here.hostname].every((host) => lock.hosts.includes(host))
         && page(to) !== page(here);
     } catch { return false; }
+  };
+  // A sign-in form in a copilot tab: a password field and no file field, its own or associated.
+  const signsIn = (form) => {
+    const types = lock.copilot && form?.elements ? [...form.elements].map((el) => el.type) : [];
+    return types.includes("password") && !types.includes("file");
   };
   const controlNexts = (control) =>
     Boolean(control) && !controlSends(control) && labels(control).some((label) => NEXT.test(label));
@@ -106,6 +115,7 @@
     if (lock.state !== "reads") {
       if (event.type.startsWith("key") && event.key !== "Enter") return;
       const control = event.type === "submit" ? null : controlOf(event);
+      if (signsIn(event.type === "submit" ? event.target : control?.closest("form"))) return;
       if (event.type === "submit" || (controlSends(control) && !opensForm(control))) {
         event.preventDefault();
         event.stopImmediatePropagation();

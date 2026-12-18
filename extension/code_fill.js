@@ -2,12 +2,13 @@
 // the page (readForm, its options opened), with whether it shows a send control, and posts the read
 // to applAI, which answers what code does next. fill: it fetches each file an attach names, carries
 // out the actions in the tab (fillFields, which reads each value back), posts what each gave to
-// /filled, and reads again. wait: it reads again 2 s later. turn, on Workday: it clicks the next
-// control (turnPage), never one labelled as a send, and reads the next page 2 s later, up to 4 more
-// times while it is the same; with none, or after two clicks the same page is still read, each field of the
-// page goes to /filled as not_held (the form_filler takes over) and it stops. agent, done or any error: it stops, and
-// what it did not post is read again by its next start. After its first post it asks for the locks
-// (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
+// /filled, and reads again. wait: it reads again 2 s later. google: it clicks the page's Google
+// sign-in control, once (ADR 0020). turn, on Workday: it clicks the next control (turnPage), never
+// one labelled as a send, and reads the next page 2 s later, up to 4 more times while it is the same;
+// with none, or after two clicks the same page is still read, each field of the page goes to /filled
+// as not_held (the form_filler takes over) and it stops. agent, done, sign_in or any error: it stops,
+// and what it did not post is read again by its next start; Google's own pages are never read. After
+// its first post it asks for the locks (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
 // copilot's, of its application, below the candidate's turn, no agent in it, on its allowed hosts.
 // A tab closed is reported as a lock failure; one gone off them, still open, waits for its way back. One loop per tab: it starts at the
 // click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
@@ -51,6 +52,19 @@ export function turnPage(root) {
   return "clicked";
 }
 
+// Run in the page, alone: whether it shows a Google sign-in control (Workday's, else a button or link
+// labelled to sign in or continue with Google), clicked once when click is true (ADR 0020).
+export function googleSignIn(root, click) {
+  root ??= document;
+  const GOOGLE = /^(sign in|continue|se connecter|continuer) (with|avec) google$/;
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const control = root.querySelector('button[data-automation-id="GoogleSignInButton"]')
+    ?? [...root.querySelectorAll('button, a, [role="button"]')].find((el) =>
+      [el.textContent, el.getAttribute("aria-label")].some((label) => GOOGLE.test(fold(label))));
+  if (control && click) control.click();
+  return Boolean(control);
+}
+
 const fillable = (entry) => Boolean(entry?.copilot && !entry.reads && !entry.lifted && !entry.working);
 
 // The tab's lock, when code may type under it: else lock.js lets a send through, or an agent works there.
@@ -62,6 +76,7 @@ async function lockOf(applicationId, tabId, browser, known) {
 // The tab, open and, once locked, on its lock's hosts; else null (a closed tab's lock failure reported).
 async function tabOf(applicationId, tabId, fetch, browser, known) {
   const tab = await browser.tabs.get(tabId).catch(() => null);
+  if (/^https:\/\/accounts\.google\.com\//.test(tab?.url ?? "")) return null; // Google's screens are the candidate's
   const hosts = (await lockOf(applicationId, tabId, browser, known))?.allowedHosts;
   if (tab && (!hosts || onLockHosts(tab.url, hosts))) return tab;
   if (tab) return null; // off its hosts, still open: nothing typed, the next start reads again
@@ -104,6 +119,8 @@ export async function codeFill(
       if (!tab) return;
       const [read] = await browser.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, true, false] });
       const [sends] = await browser.scripting.executeScript({ target: { tabId }, func: showsSend });
+      const google = () => browser.scripting.executeScript({ target: { tabId }, func: googleSignIn, args: [null, false] });
+      const [signIn] = await google();
       if (!Array.isArray(read?.result)) return;
       const seen = JSON.stringify(read.result); // a page is its fields, as applAI stores it
       if (turned !== null) {
@@ -118,12 +135,23 @@ export async function codeFill(
         await handOver(applicationId, tabId, read.result.length, fetch, browser);
         return;
       }
-      const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: false };
+      const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: Boolean(signIn?.result) };
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused
       const { answer, actions = [] } = await posted.json();
       if (!asked) await syncLocks(fetch, browser, known); // lock.js guards the tab before anything is typed
-      if (answer === "wait") {
+      // google, in a tab locked and on its hosts: applAI keeps the click, then it is made, once, and the
+      // tab's next load reads again; the control gone before it, the next read decides. sign_in stops.
+      if (answer === "google") {
+        if (!(await lockOf(applicationId, tabId, browser, known)) || !(await tabOf(applicationId, tabId, fetch, browser, known))) return;
+        const [shown] = await google();
+        if (shown?.result === true) {
+          const kept = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/google`, { tab_id: tabId });
+          if (kept?.ok) await browser.scripting.executeScript({ target: { tabId }, func: googleSignIn, args: [null, true] });
+          return;
+        }
+      }
+      if (answer === "wait" || answer === "google") {
         await wait(WAIT_MS);
         continue;
       }
