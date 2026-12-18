@@ -21,6 +21,7 @@ Read before working:
 - Tests go through the public interface and touch real things: a real SQLite database in a temporary directory, real migrations, the real HTTP app. A test that would still pass with the feature broken proves nothing; mocks are for the network and for model calls only.
 - For each call in a change that can fail (HTTP request, model call, validation, a step of a state machine), write a test that makes it fail through the public interface and asserts three things: the failure is recorded where the owner can see it, the state does not move as if it had succeeded, and a retry is safe (nothing is sent or submitted twice).
 - Code that reads shared state, then writes it (scan errors, saved pages, locks, send reports), must hold when two runs overlap: it re-reads or merges at write time, or serialises the runs, and never replaces what another run wrote. A test starts two overlapping runs through the public interface and asserts that neither run's data is lost.
+- A change that sets, clears or reads a state, flag, error or lock lists every other path that enters or restarts it (retry, reopen, supervisor or alarm restart, worker restart, a second run, a by-hand takeover, the lock held by another run) and writes one test per path through the public interface. Each test asserts the stale value is cleared or kept on purpose, and that the state does not read as success. The PR lists the paths it covers in its description or tests.
 - Test data is the fictional candidate's.
 
 ## Checks
