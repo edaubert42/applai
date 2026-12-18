@@ -223,6 +223,19 @@ test("the worker starts a loop on its window's message after the click, never on
   } finally { [globalThis.chrome, globalThis.fetch] = [real.chrome, real.fetch]; }
 });
 
+test("the side panel wakes the loop after a rewrite, as the window does after the click", async () => {
+  const fake = env({ answers: [DONE] }), listeners = {}, real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
+  const on = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
+  const runtime = { ...fake.chrome.runtime, id: "applai", getURL: (path) => `chrome-extension://applai/${path}`, onMessage: on("message") };
+  [globalThis.chrome, globalThis.fetch] = [{ ...fake.chrome, runtime, alarms: { onAlarm: on("alarm") }, tabs: { ...fake.chrome.tabs, onUpdated: on("updated") } }, fake.fetch];
+  try {
+    await import("./code_fill.js?panel");
+    listeners.message({ type: "applai-code-fill", applicationId: 42, tabId: 7 }, { id: "applai", url: runtime.getURL("panel.html") });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(fake.of("/api/browser/code-fills/42").map(([, { tab_id }]) => tab_id), [7]);
+  } finally { [globalThis.chrome, globalThis.fetch] = [real.chrome, real.fetch]; }
+});
+
 test("a page shows a send control when a control's own label holds one of lock.js's send words", () => {
   const control = (text, attributes = {}) => ({ tagName: "BUTTON", textContent: text, getAttribute: (name) => attributes[name] ?? null });
   const page = (...controls) => ({ querySelectorAll: () => controls });

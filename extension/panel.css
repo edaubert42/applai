@@ -1,0 +1,28 @@
+/* The side panel (panel.js): the window's look (popup.css), as wide as Chrome draws the panel. */
+body { width: auto; }
+.answers { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+button.answer {
+  width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+button.answer.picked { border-color: var(--primary); }
+.ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 4px 0; }
+.ask label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.ask label.keep { flex-direction: row; align-items: center; gap: 8px; }
+
+.ask textarea {
+  padding: 8px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.text { white-space: pre-wrap; }

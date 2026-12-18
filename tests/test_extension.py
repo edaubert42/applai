@@ -25,8 +25,8 @@ def test_the_extension_may_read_a_form_on_every_ats_the_finder_knows():
     allowed = {f"https://*.{host}/*" for host in ATS_HOSTS + BOARD_HOSTS}
     assert allowed <= set(manifest["host_permissions"])
     # No tabs, cookies or debugger. storage: a click's unreported result survives a restart.
-    # tabGroups: the tabs the extension uses are grouped as "ApplAI".
-    assert manifest["permissions"] == ["alarms", "scripting", "storage", "tabGroups"]
+    # tabGroups: the tabs the extension uses are grouped as "ApplAI". sidePanel: the answers' panel.
+    assert manifest["permissions"] == ["alarms", "scripting", "sidePanel", "storage", "tabGroups"]
 
 
 def test_the_extension_may_read_a_form_a_board_hosts_itself():
@@ -41,15 +41,16 @@ def test_the_extension_may_read_a_form_a_board_hosts_itself():
         assert any(host == board or host.endswith(f".{board}") for board in BOARD_HOSTS), form
 
 
-def test_the_extensions_window_is_declared_and_reaches_no_site_but_applai():
+def test_the_extensions_window_and_panel_are_declared_and_reach_no_site_but_applai():
     extension = Path(__file__).parents[1] / "extension"
     manifest = json.loads((extension / "manifest.json").read_text())
-    window = manifest["action"]["default_popup"]
+    window, panel = manifest["action"]["default_popup"], manifest["side_panel"]["default_path"]
 
-    sources = [
-        (extension / name).read_text() for name in (window, "popup.js", "popup.css", "figtree.css")
-    ]
-    assert window == "popup.html"
+    names = (window, "popup.js", "popup.css", "figtree.css", panel, "panel.js", "panel.css")
+    sources = [(extension / name).read_text() for name in names]
+    assert (window, panel) == ("popup.html", "panel.html")
     assert 'src="popup.js"' in sources[0] and 'href="figtree.css"' in sources[0]
+    assert 'src="panel.js"' in sources[4] and 'href="panel.css"' in sources[4]
+    assert manifest["minimum_chrome_version"] == "116"  # chrome.sidePanel.open
     urls = {url for text in sources for url in re.findall(r"https?://[^\s\"'`)<>]+", text)}
     assert urls <= {"http://127.0.0.1:8000"}, urls  # no CDN, no font from the web

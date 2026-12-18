@@ -1,9 +1,10 @@
 // The extension's window (ADR 0014). On an offer page it asks applAI what a click would do, shows the
 // offer, the language and the photo, and starts copilot; after the click it shows where the
-// application stands and the files to be sent. It only reads and starts: it sends nothing (ADR 0003).
+// application stands and the files to be sent, and opens the side panel that adjusts its answers
+// (panel.js, drawn with this module's helpers). It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
 
-const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
+export const APPLAI ="http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
 const LANGUAGES = { fr: "Français", en: "English" };
 const IN = { fr: "en français", en: "en anglais" };
@@ -28,7 +29,7 @@ const worded = (message) => {
 const view = document.getElementById("view");
 const header = document.querySelector("header .state");
 
-function h(tag, attrs = {}, ...children) {
+export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [name, value] of Object.entries(attrs)) {
     if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
@@ -39,7 +40,7 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-async function call(path, body, method = body === undefined ? "GET" : "POST") {
+export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const answer = await fetch(APPLAI + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -51,7 +52,7 @@ const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean))
 const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
 const say = (text) => show(h("p", { class: "note" }, text));
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
-const statusPath = (url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
+export const statusPath =(url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
 const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, html: tab.html, title: tab.title, company: tab.company });
 
 async function main() {
@@ -234,6 +235,8 @@ function progress(tab, card, first) {
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
+      // Chrome opens the side panel only on the click's gesture: before any await, never through the worker.
+      !sent && h("div", { class: "actions" }, button("Ajuster les réponses", () => chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}))),
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
       status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
@@ -258,7 +261,7 @@ function progress(tab, card, first) {
 const kind = ({ slot, warning, attached }) =>
   slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
 
-const file = (f) =>
+export const file = (f) =>
   h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
 
-main();
+if (location.pathname === "/popup.html") main(); // not when the panel imports its helpers
