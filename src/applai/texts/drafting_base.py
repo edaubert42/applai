@@ -47,7 +47,7 @@ BASE_QUESTIONS = {
     "work_authorization": {
         "fr": re.compile(
             r"\b(permis de travail|autorisation de travail|autorisee? a travailler"
-            r"|besoin d un visa|parrainage)\b"
+            r"|besoin d un visa)\b"  # not parrainage: a referral as often as a visa sponsor
         ),
         "en": re.compile(
             r"\b(visa sponsorship|sponsorship|work permit|work authori[sz]ation"
