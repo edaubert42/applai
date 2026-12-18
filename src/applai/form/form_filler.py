@@ -36,9 +36,11 @@ from the CV in error, which it could not cancel, is listed too (applai.form.unre
 
 Its fields and the last screenshot the hook kept are stored (applai.form.browser.form_filled), only
 from the tab the extension reported locked: the application moves to filled, then is
-reviewed. A failed run moves nothing; fill_error says why, the supervisor marks it blocked, and
-only « Réessayer » (POST /api/applications/{id}/fill) plans it again. The next ask then runs the
-agent with a fresh hook state, in a new tab: no field is entered twice in one tab.
+reviewed. A field it reports not_found or refused keeps the words the tool or the hook gave it
+(reason), which the application's trace shows (applai.trace). A failed run moves nothing;
+fill_error says why, the supervisor marks it blocked, and only « Réessayer »
+(POST /api/applications/{id}/fill) plans it again. The next ask then runs the agent with a
+fresh hook state, in a new tab: no field is entered twice in one tab.
 
 A form it filled may be filled again (POST /api/applications/{id}/fill-again): the next ask runs
 it once more with the same plan, in a new tab, whose lock replaces the first tab's, a validated
@@ -65,6 +67,7 @@ from applai.form.filling import (
     choice_fields,
     combined_pdf,
     file_path,
+    json_object,
     letter_language,
     offer_known,
     picks,
@@ -158,7 +161,8 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
 fields: for each field of fields, its number and what the page shows once you are done: value,
 the text or the option shown (the options ticked, as a list, for a checkbox); file, the names
 of the files the field holds, as a list; unfilled, a short reason when you could not fill it as
-asked ("option_missing", "not_found", "refused"). Give null for what does not apply.
+asked ("option_missing", "not_found", "refused"), and for the last two, reason, the words the tool
+or the hook gave you, as given, at most 500 characters. Give null for what does not apply.
 
 unread_fields: each field you met on a page after the last page of fields, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -372,24 +376,25 @@ def _spec(
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
     with choosing, the choice fields and what a pick may rest on, one of sources."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
-    filled = _object({  # as applai.demo.demo_fill.FieldFilled
+    filled = json_object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _FILES, "unfilled": _LABEL})  # fmt: skip
+    filled["properties"]["reason"] = _LABEL  # optional: why a file field is not_found or refused
     properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
                   "unread_fields": UNREAD_SCHEMA,
                   "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",
                                      "sign_in_needed"]}}  # fmt: skip
     if choosing:
         choices: list[int] = choosing["choices"]
-        properties["choices"] = _object({str(i): _pick(fields[i], sources) for i in choices})
+        properties["choices"] = json_object({str(i): _pick(fields[i], sources) for i in choices})
     sent: dict[str, Any] = {"form_url": form_url, "offer_url": offer_url, "actions": actions,
                             "fields": [{"field": i, **field} for i, field in enumerate(fields)],
                             "cv": paths.get(CV), **choosing}  # fmt: skip
     if tab_id is not None:
         sent["tab_id"] = tab_id
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=_object(properties),
+                     system_prompt=SYSTEM_PROMPT, json_schema=json_object(properties),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
@@ -439,15 +444,9 @@ def _pick(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
     """The schema of a choice field's pick: some of its own options resting on one of sources,
     or blank."""
     options = {**picks(field), "type": "array", "minItems": 1}
-    return {"anyOf": [_object({"options": options, "rests_on": {"enum": sources}}),
-                      _object({"options": {"type": "null"},
-                               "rests_on": {"type": "null"}})]}  # fmt: skip
-
-
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
-    """The schema of an object with exactly these properties."""
-    return {"type": "object", "properties": properties, "required": list(properties),
-            "additionalProperties": False}  # fmt: skip
+    return {"anyOf": [json_object({"options": options, "rests_on": {"enum": sources}}),
+                      json_object({"options": {"type": "null"},
+                                   "rests_on": {"type": "null"}})]}  # fmt: skip
 
 
 def _drafted(filled: dict[str, Any], overridden: dict[int, tuple[str, str]]) -> dict[str, Any]:

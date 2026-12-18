@@ -493,12 +493,12 @@ def sections_spec(
         ],
         "entries": [{"entry": path, **_entry_text(entry)} for path, entry in entries.items()],
     }  # fmt: skip
-    schema = {"sections": _object({str(n): {"type": "array", "items": _object({
+    schema = {"sections": json_object({str(n): {"type": "array", "items": json_object({
         "entry": {"type": "string"},  # checked by code (_cited), which says what failed
-        "values": _object({str(k): _value_schema(fields[s.start + k]) for k in s.sent(fields)}),
+        "values": json_object({str(k): _value_schema(fields[s.start + k]) for k in s.sent(fields)}),
     })} for n, s in enumerate(found)})}  # fmt: skip
     return AgentSpec(name=AGENT, model=FILLING_MODEL, effort=FILLING_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=_object(schema),
+                     system_prompt=SYSTEM_PROMPT, json_schema=json_object(schema),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
@@ -515,7 +515,7 @@ def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
     return known
 
 
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
+def json_object(properties: dict[str, Any]) -> dict[str, Any]:
     """The schema of an object with exactly these properties."""
     return {"type": "object", "properties": properties, "required": list(properties),
             "additionalProperties": False}  # fmt: skip
