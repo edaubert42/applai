@@ -358,7 +358,7 @@ def _retry(
             return
         draft_in_background(engine, data_dir, runner, application_id, lock)
     elif failure.stage == FILLING:
-        clear = {"fill_error": None, "fill_failed_at": None}  # as Retry does
+        clear = {"fill_error": None, "fill_failed_at": None, "code_fill_reports": None}  # as Retry
         if _take_retry(engine, application_id, failure, now, (_S.ANSWERS_CHECKED,), clear):
             plan_in_background(engine, data_dir, runner, application_id, clock)
     elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),

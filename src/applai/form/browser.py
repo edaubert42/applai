@@ -35,9 +35,9 @@ does; a failure is recorded on the offer, which is asked for again 24 hours late
 page of an accepted offer (GET /apply-links) is checked too, and a closed offer is not listed
 again, nor its link used.
 
-Filling: the form_filler agent fills every form, whoever read it (applai.form.form_filler, ADR
-0013); the extension fills none. Its ask for the locks (GET /locks), each minute and before
-each send, starts the agent once answered. form_filled moves a form the agent filled.
+Filling: the form_filler agent fills each form (applai.form.form_filler, ADR 0013); one code read,
+only what code left (applai.apply.code_fill, ADR 0019). Its ask for the locks (GET /locks), each
+minute and before each send, starts the agent once answered. form_filled moves a form filled.
 Fill again, « Reprendre la candidature »: the candidate's ask (POST /api/applications/{id}/
 fill-again) clears its send authorization and ends fast apply (fill_again, applai.apply.fast_apply):
 the candidate authorizes that send. The agent fills it again in a new tab; the form filled
@@ -184,9 +184,8 @@ def record_extension_version(request: Request, response: Response) -> None:
     with the shipped version: an older extension reloads itself from its folder."""
     if request.url.path != f"{router.prefix}/status":
         request.app.state.extension_version = request.headers.get(EXTENSION_HEADER)
-    with suppress(
-        OSError, ValueError
-    ):  # a broken manifest is the services' to say, not a failed ask
+    # A broken manifest is the services' to say, not a failed ask.
+    with suppress(OSError, ValueError):
         response.headers[SHIPPED_HEADER] = ".".join(map(str, shipped_extension_version()))
 
 
@@ -814,15 +813,16 @@ FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_
 def fill_agent_waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application, whoever read its form (ADR
     0013): planned, and no failure since; answers_checked, or filled once and asked to fill
-    again (FILL_AGAIN_STATES)."""
+    again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019)."""
+    from applai.form import form_filler  # imported here: it imports this module
+
+    again = application.state in FILL_AGAIN_STATES and application.fill_again_at is not None
     return (
-        (
-            application.state == ApplicationState.ANSWERS_CHECKED
-            or (application.state in FILL_AGAIN_STATES and application.fill_again_at is not None)
-        )
+        (application.state == ApplicationState.ANSWERS_CHECKED or again)
         and application.fill_plan is not None
         and application.fill_error is None
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
+        and not form_filler.code_fills(application)
     )
 
 

@@ -46,6 +46,7 @@ def plan_again(
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
     application.fill_error = application.fill_failed_at = None
+    application.code_fill_reports = None  # the new plan is not code's first fill
     application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
     application.copilot_send_note = None
@@ -117,7 +118,7 @@ def reopen_answers(
 _REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
                    "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
                    "review_error", "send_authorized_at", "fast_apply_at",
-                   "fast_apply_stopped")  # fmt: skip
+                   "fast_apply_stopped", "code_fill_reports")  # fmt: skip
 
 
 @router.get("/applications/{application_id}/review")

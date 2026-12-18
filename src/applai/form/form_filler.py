@@ -1,8 +1,9 @@
 """Filling in Chrome: the form_filler agent fills every form (ADR 0011, 0013), whoever read it:
 the form_reader agent, or the extension before it read none.
 
-The extension fills no form: once one is planned (applai.form.filling), each ask of the extension
-for the locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
+Once a form is planned (applai.form.filling), one code read once code reported its plan, given
+only what code left (code_fills, left_to_agent, ADR 0019), each ask of the extension for the
+locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
 for final validation, runs included (applai.settings, applai.form.browser). With
 the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
@@ -77,6 +78,7 @@ from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
 from applai.form.unread_fields import checked, letter_page_read
 from applai.models import AgentRun, Application, Offer
 from applai.offers.triage import prompt_facts
+from applai.orchestrator import ApplicationState
 from applai.profile import load_profile
 from applai.text import fold, same_company
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
@@ -239,6 +241,7 @@ def _fill(
         if application.copilot_at is not None and application.copilot_tab_id is None:
             return False  # copilot tab closed: never open a new tab
         plan, fields = application.fill_plan or [], application.fields_to_fill
+        left = left_to_agent(application)  # on a form code read, what code left (ADR 0019)
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
@@ -257,7 +260,7 @@ def _fill(
         try:
             choosing, texts = _choosing(data_dir, offer, choices, kept)
             uploads = to_upload(data_dir, application_id, plan, letter_lang)
-            to_send = _one_file(fields, plan)
+            to_send = _one_file(fields, left)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
             settings = hook_settings(
@@ -472,6 +475,31 @@ def _shown(
 def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
     """Whether the application still waits for the fill of the plan the run was given."""
     return fill_agent_waiting(application) and application.fill_plan == plan
+
+
+def code_fills_first(application: Application) -> bool:
+    """Whether code fills a form it read before the agent, on its first fill, planned."""
+    checked = application.state == ApplicationState.ANSWERS_CHECKED
+    return checked and application.fill_plan is not None and application.code_read
+
+
+def code_fills(application: Application) -> bool:
+    """Whether code has not reported yet an action of its first fill's plan on a field the page
+    has (applai.apply.code_fill): the agent waits, as two fillers never type in one tab."""
+    at, reported = application.read_at, application.code_fill_reports or {}
+    plan = application.fill_plan or []
+    unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
+    return code_fills_first(application) and unreported
+
+
+def left_to_agent(application: Application) -> list[dict[str, Any]]:
+    """The plan's actions the agent carries out: every one, but on code's first fill only those
+    code reported not held, and those on a field the page lacks (a block the plan added)."""
+    plan = application.fill_plan or []
+    if not code_fills_first(application):
+        return plan
+    at, reported = application.read_at, application.code_fill_reports or {}
+    return [a for a in plan if a["field"] not in at or reported.get(str(at[a["field"]])) != "held"]
 
 
 def _record_error(
