@@ -138,7 +138,7 @@ def test_a_read_with_no_form_is_answered_agent_and_the_form_reader_reads_that_ta
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)
-        answer = _post(client, aid, NO_FORM, google_sign_in=True)
+        answer = _post(client, aid, NO_FORM)
 
     application = _get(engine, aid)
     assert (answer.status_code, answer.json()) == (200, {"answer": "agent", "actions": []})
@@ -406,3 +406,85 @@ def test_a_code_fill_retry_after_a_failed_form_reader_clears_its_error(
         _start(client, code_fill=True)
 
     assert _get(engine, aid).form_agent_error is None
+
+
+SIGN_IN = "https://northwind.wd3.myworkdayjobs.com/fr-FR/Careers/job/Data-Engineer_R1/apply"
+BY_EMAIL = [_field("Adresse e-mail", "email"), _field("Mot de passe", "password")]
+
+
+def _google(client: TestClient, aid: int, tab: int = TAB) -> Any:
+    body = {"tab_id": tab}
+    return client.post(f"/api/browser/code-fills/{aid}/google", json=body, headers=EXTENSION)
+
+
+def _signing_in(client: TestClient) -> bool:
+    status = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION)
+    return status.json()["sign_in"]
+
+
+def test_a_google_sign_in_is_answered_google_once_then_sign_in_and_the_form_after_it_filled(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome()
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        google = _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
+        clicked = _google(client, aid)
+        still = _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+        signing_in = _signing_in(client)
+        twice = _google(client, aid)
+        by_email = _post(client, aid, BY_EMAIL, url=SIGN_IN)
+        form = _post(client, aid)
+        signed_in = _signing_in(client)
+
+    assert google.json() == {"answer": "google", "actions": []}
+    assert [(lock["tab_id"], lock.get("copilot")) for lock in locks] == [(TAB, True)]
+    assert (clicked.status_code, twice.status_code) == (204, 409)
+    assert (still.json()["answer"], by_email.json()["answer"], signing_in) == (
+        "sign_in",
+        "sign_in",
+        True,
+    )
+    assert (_fills(form), signed_in) == (IDENTITY, False)  # no click from the candidate
+    assert _agents(backend) == ["drafting"]  # no form_reader on a sign-in page
+    assert _moves(engine, aid).count(CAPTURED) == 1
+
+
+def test_a_google_control_gone_before_the_click_moves_nothing_and_the_next_read_decides_again(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome()) as client:
+        aid = _start(client)
+        first = _post(client, aid, [], url=SIGN_IN, google_sign_in=True)  # gone: no /google
+        again = _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+
+    application = _get(engine, aid)
+    assert [first.json()["answer"], again.json()["answer"]] == ["google", "google"]
+    assert (application.state, application.copilot_google_at) == ("created", None)
+
+
+def test_a_google_click_reported_from_another_tab_is_refused_409_and_nothing_is_kept(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome()) as client:
+        aid = _start(client)
+        _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+        other = _google(client, aid, tab=OTHER_TAB)
+        kept = _get(engine, aid).copilot_google_at
+        again = _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+
+    assert (other.status_code, kept, again.json()["answer"]) == (409, None, "google")
+
+
+def test_two_overlapping_google_clicks_are_kept_once_and_the_second_is_refused(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome()) as client:
+        aid = _start(client)
+        _post(client, aid, [], url=SIGN_IN, google_sign_in=True)
+        answers = _overlapping(client, lambda: _google(client, aid), lambda: _google(client, aid))
+
+    assert sorted(answer.status_code for answer in answers) == [204, 409]
+    assert _get(engine, aid).copilot_google_at is not None

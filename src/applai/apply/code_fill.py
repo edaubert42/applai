@@ -23,10 +23,18 @@ keeps each action's last report (code_fill_reports), merged under the database's
 what an overlapping report kept: a field with no known action, 422 and nothing kept. An action
 reported is not sent again: one that does not hold is the form_filler's (ADR 0019).
 
-The read's send and google_sign_in are not used yet (#1043). A profile or a workday.yaml applAI
-cannot read answers 500, and nothing is stored.
+A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
+answered before the rest, and locks the tab, so the loop reads again at each page load: google
+while the read offers « Sign in with Google » and the extension never clicked it; else sign_in,
+the candidate signs in in the tab (copilot_sign_in_at, shown in the window until a read is not
+one). POST .../google keeps the click, under the database's write lock, before the extension
+makes it: a second one, 409, and the extension clicks nothing.
+
+The read's send is not used yet. A profile or a workday.yaml applAI cannot read answers 500,
+and nothing is stored.
 """
 
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -37,7 +45,7 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
 from applai.database import hold_write_lock
-from applai.form.browser import LOCK_FAILED, TAB_LEFT, record_extension_version
+from applai.form.browser import LOCK_FAILED, TAB_LEFT, LockedTab, record_extension_version, utc
 from applai.form.filling import FillAction, by_code, listed_fields
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, Offer
@@ -61,7 +69,7 @@ class PageRead(BaseModel):
 
 
 class CodeFill(BaseModel):
-    answer: Literal["fill", "agent", "wait", "done"]
+    answer: Literal["fill", "agent", "wait", "done", "google", "sign_in"]
     actions: list[FillAction] = []
 
 
@@ -99,17 +107,21 @@ def code_fill(
             created = app.state == ApplicationState.CREATED
             url_step = (app.form_url, app.form_url_error)
             answer = CodeFill(answer="agent")
-            if not reading and created and _holds_form(body):
+            if not reading and (created or _code_read(app)) and _signs_in(body):
+                answer = _sign_in(app, body, utc(s.clock()))
+            elif not reading and created and _holds_form(body):
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer = CodeFill(answer="fill", actions=actions)
             elif _code_read(app):
                 answer = _left(session, app, profile, s.data_dir)
+            if answer.answer != "sign_in":
+                app.copilot_sign_in_at = None
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
     if created and answer.answer == "fill":
         later.add_task(s.draft, s.engine, s.data_dir, s.watch.runner, application_id)
-    elif created and not reading and s.address is not None:
+    elif created and answer.answer == "agent" and not reading and s.address is not None:
         if url_step == (None, None):  # the start's find_form may still run: read once it ends
             later.add_task(find_form, s.engine, application_id, s.watch.http)
         later.add_task(
@@ -147,6 +159,42 @@ def code_filled(application_id: int, body: FilledReport, request: Request) -> No
             app.code_fill_reports = (app.code_fill_reports or {}) | reports
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
+
+
+@router.post("/code-fills/{application_id}/google", status_code=204)
+def google_clicked(application_id: int, body: LockedTab, request: Request) -> None:
+    """Keep the extension's click on the page's Google control before it makes it, under the
+    database's write lock: once per application, a second one 409."""
+    s = request.app.state
+    with Session(s.engine) as session, session.begin():
+        hold_write_lock(session)  # an overlapping report reads this one's click
+        app = _copilot(session, application_id, body.tab_id)
+        if app.copilot_google_at is not None:
+            raise HTTPException(409, f"Application {application_id}'s Google sign-in was clicked.")
+        app.copilot_google_at = utc(s.clock())
+
+
+def _signs_in(read: PageRead) -> bool:
+    """Whether the read is a sign-in page: a Google control or a password field."""
+    return read.google_sign_in or any(field.type == "password" for field in read.fields)
+
+
+def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
+    """google while the page offers it and the extension never clicked it, else sign_in; the tab
+    locked either way, so the loop reads again at each of its loads."""
+    _lock(app, read.tab_id)
+    if read.google_sign_in and app.copilot_google_at is None:
+        return CodeFill(answer="google")
+    app.copilot_sign_in_at = app.copilot_sign_in_at or now
+    return CodeFill(answer="sign_in")
+
+
+def _lock(app: Application, tab_id: int) -> None:
+    """Lock the tab, clearing an earlier lock's failure, as the next agent's tab does."""
+    if app.lock_tab != tab_id:
+        app.lock_tab, app.lock_set_at = tab_id, None
+    if app.fill_error in (LOCK_FAILED, TAB_LEFT):
+        app.fill_error = None
 
 
 def _code_read(app: Application) -> bool:
@@ -196,10 +244,7 @@ def _capture(session: Session, app: Application, read: PageRead) -> None:
     app.form_url = app.form_url or read.url
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
     app.code_fill_reports = dict()  # marks the form code read
-    if app.lock_tab != read.tab_id:
-        app.lock_tab, app.lock_set_at = read.tab_id, None
-    if app.fill_error in (LOCK_FAILED, TAB_LEFT):  # as the next agent's tab clears it
-        app.fill_error = None
+    _lock(app, read.tab_id)
     move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
 
 
