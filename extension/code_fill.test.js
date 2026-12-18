@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, lockAnswer } from "./background.js";
-import { codeFill, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
+import { APPLAI, lockAnswer, READ } from "./background.js";
+import { codeFill, openAskedTabs, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -27,15 +27,23 @@ const PDF = new Uint8Array([37, 80, 68, 70]); // "%PDF"
 
 // applAI answers each read in turn (a Promise: once it settles) and is unreachable while down;
 // Chrome has tab 7 on the form, whose fields show values; fillFields types only what differs.
-function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null } } = {}) {
+// applAI lists the applications in asked until their tab is posted (#1045), answered state.tabStatus
+// (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
+function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [] } = {}) {
   const calls = [], typed = [], values = {}, tab = { id: 7, url: FORM, status: "complete", open: true };
-  const state = { down: false, onWait: () => {}, onFill: () => {}, onLock: () => {} };
+  const state = { down: false, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202 };
+  const opened = new Map(), groups = [{ id: 5, title: "ApplAI" }];
   const fetch = async (url, options = {}) => {
     if (state.down) throw new TypeError("Failed to fetch");
     const path = url.replace(APPLAI, "");
     calls.push(options.body ? [path, JSON.parse(options.body)] : [path]);
     if (path === "/api/browser/locks") return Response.json(locks);
-    if (path === "/api/browser/code-fills/42") return Response.json(await answers.shift());
+    if (path === "/api/browser/code-fills") return Response.json(asked);
+    const tabOf = Number(path.match(/^\/api\/browser\/code-fills\/(\d+)\/tab$/)?.[1]);
+    if (!state.tabStatus && tabOf) throw new TypeError("Failed to fetch"); // applAI stopped once it listed
+    if (state.tabStatus === 202 && tabOf) asked = asked.filter(({ application_id }) => application_id !== tabOf);
+    if (tabOf) return Response.json({}, { status: state.tabStatus });
+    if (/^\/api\/browser\/code-fills\/\d+$/.test(path)) return Response.json(await answers.shift());
     if (path === "/api/applications/42/files/cv") {
       return new Response(PDF, { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="Camille_Martin_CV.pdf"' } });
     }
@@ -44,7 +52,19 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null } } 
   const stored = {};
   const chrome = {
     runtime: { getManifest: () => manifest },
-    tabs: { get: async (id) => (id === tab.id && tab.open ? { ...tab } : Promise.reject(new Error(`No tab with id: ${id}.`))) },
+    tabs: {
+      get: async (id) => {
+        const found = id === tab.id ? tab : opened.get(id);
+        return found?.open ? { ...found } : Promise.reject(new Error(`No tab with id: ${id}.`));
+      },
+      create: async ({ url, active }) => {
+        const made = { id: 100 + opened.size, url, active, status: "complete", groupId: -1, open: true };
+        return (opened.set(made.id, made), { ...made });
+      },
+      remove: async (id) => { calls.push(["remove", id]); opened.get(id).open = false; },
+      group: async ({ groupId, tabIds }) => { for (const id of tabIds) opened.get(id).groupId = groupId; return groupId; },
+    },
+    tabGroups: { query: async ({ title }) => groups.filter((g) => g.title === title), update: async () => {} },
     storage: { local: { get: async (key) => (key in stored ? { [key]: stored[key] } : {}), set: async (items) => { Object.assign(stored, items); }, remove: async () => {} } },
     scripting: {
       executeScript: async ({ target, func, files, args }) => {
@@ -65,11 +85,18 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null } } 
   const wait = async (ms) => { calls.push(["wait", ms]); state.onWait(); };
   const of = (kind) => calls.filter(([k]) => k === kind);
   return {
-    calls, typed, tab, state, known, fetch, chrome, wait, of, answers,
+    calls, typed, tab, state, known, fetch, chrome, wait, of, answers, opened,
     run: () => codeFill(42, 7, fetch, chrome, wait, known),
     filled: () => of("/api/browser/code-fills/42/filled").map(([, body]) => body),
+    open: () => openAskedTabs(fetch, chrome, wait, known),
+    // [path, tab_id] of each tab posted, then of each read a loop posted
+    tabsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+\/tab$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]),
+    readsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]).sort(),
   };
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+const ASKED = [{ application_id: 42, url: FORM }, { application_id: 43, url: "https://jobs.lever.co/northwind/51-analyst/apply" }];
 
 test("fill, wait, fill, done: two fills run in the tab, each reported to /filled with what it read back", async () => {
   const fake = env({ answers: [FILL(FIRST, EMAIL), WAIT, FILL(CV), DONE], outcomes: { 1: "not_held" } });
@@ -183,4 +210,57 @@ test("a page shows a send control when a control's own label holds one of lock.j
 
   assert.equal(showsSend(page(control("Suivant"), control("", { "aria-label": "Soumettre ma candidature" }))), true);
   assert.equal(showsSend(page(control("Suivant"), control("Enregistrer"))), false);
+});
+
+test("two applications ask for a tab: each opens, not active, in the ApplAI group, is posted, and its loop starts", async () => {
+  const fake = env({ answers: [DONE, DONE], locks: [], asked: ASKED });
+  await fake.open();
+  await settle();
+
+  const tabs = [...fake.opened.values()].map(({ url, active, groupId, open }) => ({ url, active, groupId, open }));
+  assert.deepEqual(tabs, ASKED.map(({ url }) => ({ url, active: false, groupId: 5, open: true })));
+  assert.deepEqual(fake.tabsPosted(), [["/api/browser/code-fills/42/tab", 100], ["/api/browser/code-fills/43/tab", 101]]);
+  assert.deepEqual(fake.readsPosted(), [["/api/browser/code-fills/42", 100], ["/api/browser/code-fills/43", 101]]);
+});
+
+test("a tab post answered 409, or lost as applAI stops: the tab just opened is closed, no loop starts; the next round opens one", async () => {
+  for (const status of [409, 0]) {
+    const fake = env({ answers: [DONE], locks: [], asked: [ASKED[0]] });
+    fake.state.tabStatus = status;
+    await fake.open();
+    await settle();
+    assert.deepEqual([fake.of("remove"), fake.opened.get(100).open, fake.readsPosted()], [[["remove", 100]], false, []]);
+
+    fake.state.tabStatus = 202; // applAI still lists it: the next round opens one tab, posted once
+    await fake.open();
+    await settle();
+    assert.deepEqual([fake.tabsPosted().at(-1), [...fake.opened.values()].filter((tab) => tab.open).length], [["/api/browser/code-fills/42/tab", 101], 1]);
+    assert.deepEqual(fake.readsPosted(), [["/api/browser/code-fills/42", 101]]);
+  }
+});
+
+test("applAI unreachable: no tab opens", async () => {
+  const fake = env({ answers: [], locks: [], asked: ASKED });
+  fake.state.down = true;
+  await fake.open();
+  assert.equal(fake.opened.size, 0);
+});
+
+test("the minute's alarm and a wake from applAI's page at once: one tab per application; a wake from another page opens none", async () => {
+  const fake = env({ answers: [DONE, DONE], locks: [], asked: ASKED }), listeners = {}, real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
+  const on = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
+  const runtime = { ...fake.chrome.runtime, id: "applai", getURL: (path) => `chrome-extension://applai/${path}`, onMessage: on("message") };
+  [globalThis.chrome, globalThis.fetch] = [{ ...fake.chrome, runtime, alarms: { onAlarm: on("alarm") }, tabs: { ...fake.chrome.tabs, onUpdated: on("updated") } }, fake.fetch];
+  try {
+    await import("./code_fill.js?wake");
+    listeners.message({ type: "applai-wake" }, { id: "applai", url: "https://www.example.org/" });
+    await settle();
+    assert.equal(fake.opened.size, 0);
+
+    listeners.alarm({ name: READ });
+    listeners.message({ type: "applai-wake" }, { id: "applai", url: `${APPLAI}/review` });
+    await settle();
+    assert.deepEqual(fake.tabsPosted(), [["/api/browser/code-fills/42/tab", 100], ["/api/browser/code-fills/43/tab", 101]]);
+    assert.equal(fake.opened.size, 2);
+  } finally { [globalThis.chrome, globalThis.fetch] = [real.chrome, real.fetch]; }
 });
