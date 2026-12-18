@@ -27,8 +27,9 @@ keeps each action's last report (code_fill_reports), merged under the database's
 what an overlapping report kept: a field with no action, 422 and nothing kept. An action
 reported is not sent again: one that does not hold is the form_filler's (ADR 0019). The report
 that leaves no action of the plan unreported, every one held, with no choice field left to pick
-(choice_fields) and no form_filler running, stores the fields as the form_filler stores them,
-moves the application to filled (form_filled) and runs Review; no screenshot is kept: on
+(choices_left: the choice_picker picks them as the form is planned, applai.texts.choice_picker)
+and no form_filler running, stores the fields as the form_filler stores them, moves the
+application to filled (form_filled) and runs Review; no screenshot is kept: on
 copilot the candidate sees the page. Else the form_filler fills, once code reported every
 action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
 fillers never type in one tab.
@@ -82,13 +83,12 @@ from applai.form.browser import (
 from applai.form.filling import (
     FillAction,
     by_code,
-    choice_fields,
     file_path,
     letter_language,
     listed_fields,
     plan_in_background,
 )
-from applai.form.form_filler import code_fills_first, left_to_agent
+from applai.form.form_filler import choices_left, code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
@@ -432,8 +432,7 @@ def _filled_whole(app: Application) -> bool:
 def _whole(app: Application) -> bool:
     """Whether code filled the whole form on its first fill: every action of the plan held, on
     a field the page has, and no choice field is left for the form_filler to pick."""
-    fields, plan = app.fields_to_fill, app.fill_plan or []
-    whole = not left_to_agent(app) and not choice_fields(fields, plan)
+    whole = not left_to_agent(app) and not choices_left(app)
     return code_fills_first(app) and whole
 
 
