@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning
 from applai.api.deps import _for_agents, _Profile, _Session
-from applai.apply import copilot
+from applai.apply import code_fill, copilot
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
@@ -300,13 +300,15 @@ def rewrite_answers(
     profile: _Profile,
     request: Request,
 ) -> correct.Draft:
-    """Draft again the texts that got remarks (or every text with an instruction alone)."""
+    """Draft again the texts that got remarks (or every text with an instruction alone), or a
+    remark's passage alone; on copilot past drafted, the page gets it (code_fill.refill)."""
     watch: Watch | None = request.app.state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
+    engine = request.app.state.engine
     try:
         return correct.rewrite(
-            watch.runner, request.app.state.engine, LOCAL_USER_ID, application_id, body, profile
+            watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
         )
     except correct.NotFound:
         raise HTTPException(404, "no such application or answer") from None

@@ -28,6 +28,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Writ
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
+from applai.texts.adjust import Asked, Refill, redraft, rewrite_open
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -41,7 +42,6 @@ from applai.texts.drafting import (
     gate_page,
     letter_closing,
     optional,
-    redraft_answer,
     sentence_text,
 )
 
@@ -163,6 +163,7 @@ class Remark(BaseModel):
     passage: str = Field(min_length=1, max_length=20000)
     text: str = Field(min_length=1, max_length=2000)
     keep: bool = True
+    only_passage: bool = False  # the passage alone is written again (applai.texts.adjust)
 
     @model_validator(mode="after")
     def _not_blank(self) -> "Remark":
@@ -187,6 +188,9 @@ class RewriteRequest(BaseModel):
         self.instruction = self.instruction.strip() or None if self.instruction else None
         if not self.remarks and not self.instruction:
             raise ValueError("give at least one remark or an instruction")
+        ids = [remark.answer_id for remark in self.remarks]
+        if any(r.only_passage and ids.count(r.answer_id) > 1 for r in self.remarks):
+            raise ValueError("a remark with only_passage is its answer's only remark")
         return self
 
 
@@ -441,7 +445,7 @@ def _set_draft_error(
 ) -> None:  # fmt: skip
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if drafts_open(application):
+        if rewrite_open(application):
             application.draft_error = error
             state = {"key": key, "done": sorted(done), "rules_saved": rules_saved}
             application.rewrite_state = state if done or rules_saved else None
@@ -462,14 +466,17 @@ def rewrite(
     application_id: int,
     request: RewriteRequest,
     profile: Profile,
+    refill: Refill | None = None,
 ) -> Draft:
     """Draft again each text with a remark (or every text given only an instruction, but an
-    answer copied from a base answer: no model writes it unasked).
+    answer copied from a base answer: no model writes it unasked), or only a remark's passage
+    (applai.texts.adjust, which says where a rewrite opens).
 
     Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
     its text. Kept remarks become writing rules before Drafting runs, so a failed Drafting
     run still keeps them and posting the same rewrite again creates no duplicate rule. Each
-    remark is stored as a correction label at the answers level once its text succeeds; on
+    remark is stored as a correction label at the answers level once its text succeeds, in the
+    transaction where refill, if handed in, hands the page the new text first; on
     failure, that text keeps its previous version, draft_error shows on the application, and
     posting the same rewrite again skips texts already rewritten.
     """
@@ -477,7 +484,7 @@ def rewrite(
         key = _rewrite_key(request)
         with Session(database) as session, session.begin():
             application = _application(session, user_id, application_id)
-            if not drafts_open(application):  # drafted, or by hand (applai.apply.by_hand)
+            if not rewrite_open(application):  # drafted, by hand, or copilot below sent
                 raise GateRefused(
                     f"Application {application_id} is {application.state}, not drafted."
                 )
@@ -512,12 +519,15 @@ def rewrite(
         errors: list[str] = []
         for aid in remaining:
             items = by_answer.get(aid, [])
-            prompt_remarks = [{"passage": r.passage, "text": r.text} for r in items] or None
+            said = [{"passage": r.passage, "text": r.text} for r in items]
+            asked = Asked(aid, said, request.instruction, any(r.only_passage for r in items))
 
             def _record(
                 session: Session, app: Application, answer: DraftAnswer, before: str,
                 *, remarks: list[Remark] = items,
             ) -> None:  # fmt: skip
+                if refill is not None:  # first: it may take the database's write lock
+                    refill(session, app, answer)
                 labels = (
                     [_answer_label(app, answer.id, before, REMARK_DECISION, r.text,
                                    passage=r.passage, keep=r.keep) for r in remarks]
@@ -531,10 +541,7 @@ def rewrite(
                 }  # fmt: skip
 
             try:
-                redraft_answer(
-                    runner, database, aid, "", profile, remarks=prompt_remarks,
-                    instruction=request.instruction, require_rejected=False, on_replace=_record,
-                )  # fmt: skip
+                redraft(runner, database, asked, profile, _record)
                 done.add(aid)
             except (AgentError, DraftingError) as error:
                 errors.append(str(error))
@@ -549,7 +556,7 @@ def rewrite(
             raise DraftingError(message)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
-            if drafts_open(application):
+            if rewrite_open(application):
                 application.draft_error = application.rewrite_state = None
             return draft(session, user_id, application_id, profile)
 

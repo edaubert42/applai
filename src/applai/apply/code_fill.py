@@ -33,6 +33,9 @@ copilot the candidate sees the page. Else the form_filler fills, once code repor
 action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
 fillers never type in one tab.
 
+An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
+refill, in the transaction that replaces it: the next post sends it again.
+
 The read's send and google_sign_in are not used yet (#1043). A profile or a workday.yaml applAI
 cannot read answers 500, and nothing is stored.
 """
@@ -65,11 +68,12 @@ from applai.form.filling import (
 )
 from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
-from applai.models import LOCAL_USER_ID, Application, Offer
+from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
+from applai.texts.drafting import AnswerStatus, DraftingError
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
 
@@ -275,6 +279,38 @@ def _filled_whole(app: Application) -> bool:
     fields, plan = app.fields_to_fill, app.fill_plan or []
     whole = not left_to_agent(app) and not choice_fields(fields, plan)
     return code_fills_first(app) and fill_agent_waiting(app) and whole
+
+
+def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
+    """Hand the page an answer adjusted on a copilot application past drafted: accepted, as
+    copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
+    the next post sends it, and filled_fields says it, for the send's comparison. Takes the
+    database's write lock, then reads the application again: a report kept meanwhile stays.
+    Raises DraftingError while the fill is planned (the plan would keep the old text) and for a
+    text no text field takes (none, a letter attached as a file): the answer keeps its text."""
+    early = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
+    if app.by_hand_at is not None or app.state in early:
+        return
+    hold_write_lock(session)
+    session.refresh(app)
+    text, fields = answer.edited_text or answer.text, app.fields_to_fill
+    at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
+    if app.fill_plan is None and app.fill_error is None:
+        raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
+    if at is None or not text or fields[at]["type"] not in ("text", "number", "textarea"):
+        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
+    answer.status = AnswerStatus.ACCEPTED
+    action = {"field": at, "label": fields[at]["label"], "kind": "fill", "value": text}
+    if app.fill_plan is not None:
+        plan = [a for a in app.fill_plan if a["field"] != at]
+        app.fill_plan = sorted([*plan, action], key=lambda a: a["field"])
+    if app.code_fill_reports is not None:
+        reports = app.code_fill_reports.items()
+        app.code_fill_reports = {k: v for k, v in reports if k != str(answer.field_index)}
+    if app.filled_fields is not None:
+        app.filled_fields = [
+            e | {"value": text} if e["field"] == at else e for e in app.filled_fields
+        ]
 
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
