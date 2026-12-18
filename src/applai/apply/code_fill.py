@@ -30,7 +30,7 @@ that leaves no action of the plan unreported, every one held, with no choice fie
 (choice_fields) and no form_filler running, stores the fields as the form_filler stores them,
 moves the application to filled (form_filled) and runs Review; no screenshot is kept: on
 copilot the candidate sees the page. Else the form_filler fills, once code reported every
-action of the plan, only what is left (code_fills, applai.form.form_filler.left_to_agent): two
+action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
 fillers never type in one tab.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
@@ -256,19 +256,9 @@ def _left(
     return CodeFill(answer="turn" if code_turns(app) and not read.send else "done")
 
 
-def code_fills(application: Application) -> bool:
-    """Whether code has not reported yet an action of its first fill's plan on a field the page
-    has, or turns a Workday form's pages: the form_filler waits, as two fillers never type in one
-    tab (applai.form.browser.fill_agent_waiting)."""
-    at, reported = application.read_at, application.code_fill_reports or {}
-    plan = application.fill_plan or []
-    unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
-    return code_fills_first(application) and (unreported or code_turns(application))
-
-
 def code_turns(app: Application) -> bool:
     """Whether code turns the pages of a Workday form it read: every action of its first fill's
-    plan held, and no choice field left."""
+    plan held, and no choice field left; the form_filler waits (applai.form.form_filler)."""
     return on_workday(app.form_url or "") and _whole(app)
 
 

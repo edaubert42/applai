@@ -814,7 +814,7 @@ def fill_agent_waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application, whoever read its form (ADR
     0013): planned, and no failure since; answers_checked, or filled once and asked to fill
     again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019)."""
-    from applai.apply.code_fill import code_fills  # imported here: it imports this module
+    from applai.form import form_filler  # imported here: it imports this module
 
     again = application.state in FILL_AGAIN_STATES and application.fill_again_at is not None
     return (
@@ -822,7 +822,7 @@ def fill_agent_waiting(application: Application) -> bool:
         and application.fill_plan is not None
         and application.fill_error is None
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
-        and not code_fills(application)
+        and not form_filler.code_fills(application)
     )
 
 

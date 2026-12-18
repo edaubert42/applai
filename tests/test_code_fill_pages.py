@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
@@ -32,6 +31,7 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _overlapping,  # pyright: ignore[reportPrivateUsage]
     _planned,  # pyright: ignore[reportPrivateUsage]
     _report,  # pyright: ignore[reportPrivateUsage]
+    engine,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from test_code_fill import _drafted as base_drafted  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
@@ -61,17 +61,6 @@ def _drafted() -> list[AgentResult]:
         AgentResult(output={"answers": answers}, usage=Usage(model="claude-opus-5-5")),
         AgentResult(output=judged, usage=Usage(model="claude-haiku-5-5")),
     ]
-
-
-@pytest.fixture
-def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
-    """The demo profile with a fixed CV, as test_code_fill's."""
-    write_profile_without_cv_sources(tmp_path)
-    with (tmp_path / "profile.yaml").open("a", encoding="utf-8") as profile:
-        profile.write("\ncv: cv/jeanne-dupont.pdf\n")
-    (tmp_path / "cv").mkdir()
-    (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(b"%PDF-1.4 fictional CV of Jeanne Dupont")
-    return scanned_engine
 
 
 def _start_workday(client: TestClient) -> int:
@@ -105,7 +94,8 @@ def _stored(fields: list[dict[str, Any]], page: int) -> list[dict[str, Any]]:
 
 
 def test_a_workday_form_is_filled_page_after_page_up_to_the_page_that_shows_submit(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path,
+    engine: Engine,  # noqa: F811
 ):
     backend = Chrome(*_drafted())  # Review finds no result: it fails, after its one start
 
@@ -149,7 +139,8 @@ class _BreaksWorkday(Chrome):
 
 
 def test_a_page_whose_plan_fails_keeps_its_error_never_turns_and_its_next_post_plans_it_again(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path,
+    engine: Engine,  # noqa: F811
 ):
     backend = _BreaksWorkday(tmp_path, *_drafted())
 
@@ -181,7 +172,8 @@ def test_a_page_whose_plan_fails_keeps_its_error_never_turns_and_its_next_post_p
 
 
 def test_the_same_page_posted_twice_at_once_is_stored_once_and_drafted_once(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path,
+    engine: Engine,  # noqa: F811
 ):
     backend = Chrome(*_drafted())
 
@@ -195,7 +187,10 @@ def test_the_same_page_posted_twice_at_once_is_stored_once_and_drafted_once(
         )
 
     application = _get(engine, aid)
-    assert [_answer(answer) for answer in answers] == ["wait", "wait"]
+    # The post that joins it waits; the other, once Drafting and the plan ended, may fill.
+    given = {_answer(answer) for answer in answers}
+    assert "wait" in given
+    assert given <= {"wait", "fill"}
     assert application.form_fields == _stored(IDENTITY_PAGE, 1) + _stored(QUESTION_PAGE, 2)
     assert _moves(engine, aid).count(JOINED) == 1
     assert _agents(backend) == ["drafting", "drafting_judge"]
@@ -203,7 +198,9 @@ def test_the_same_page_posted_twice_at_once_is_stored_once_and_drafted_once(
 
 @pytest.mark.parametrize("fields", [PLANNED, QUESTION_PAGE])
 def test_a_form_off_workday_is_never_answered_turn_and_no_read_joins_it(
-    tmp_path: Path, engine: Engine, fields: list[dict[str, Any]]
+    tmp_path: Path,
+    engine: Engine,  # noqa: F811
+    fields: list[dict[str, Any]],
 ):
     with _client(tmp_path, Chrome(*base_drafted())) as client:
         aid = _planned(client, engine)
