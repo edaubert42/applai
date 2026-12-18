@@ -1499,7 +1499,7 @@ test("once filled (send: candidate), the candidate's tab leaves the agent's grou
   const later = locksWith(filled, tabs, { known });
   await later.sync();
   assert.deepEqual([filling.moved, done.moved, later.moved], [[["group", 300, [7]]], [["ungroup", 7]], []]);
-  assert.deepEqual(later.stored["send-locks"], { 7: { ...LOCKED(3, true), group: 300, blanks: [50] }, 8: LOCKED(4, true) });
+  assert.deepEqual(later.stored["send-locks"], { 7: { ...LOCKED(3, true), group: 300, blanks: [50], copilot: true }, 8: { ...LOCKED(4, true), copilot: true } });
   assert.deepEqual(done.ran.filter(([, script]) => script !== "hideOverlay"), [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]]);
   assert.equal(tabs[1].groupId, 400);
 });

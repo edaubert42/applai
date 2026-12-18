@@ -135,10 +135,11 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     replan = False
     if application.form_agent_error is not None and form_reader.to_read(application):
         # As a retry: a fresh hook state, in the candidate's tab.
-        if s.address is not None and not body.code_fill:
+        if s.address is not None or body.code_fill:
             application.form_agent_error = application.form_agent_reason = None
             if application.fill_error in (browser.LOCK_FAILED, browser.TAB_LEFT):
                 application.fill_error = application.fill_failed_at = None
+        if s.address is not None and not body.code_fill:
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)

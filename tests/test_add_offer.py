@@ -55,18 +55,9 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("APPLAI_MS_CLIENT_ID", raising=False)
     engine = open_database(tmp_path)
     with Session(engine) as session, session.begin():
-        # the 10:30 slot (09:30 UTC) is done: none runs at startup
-        done = datetime(2026, 11, 20, 9, 45)
-        session.add(
-            Scan(
-                user_id=1,
-                by_hand=False,
-                started_at=done,
-                finished_at=done,
-                new_offers=0,
-                errors=[],
-            )
-        )
+        done = datetime(2026, 11, 20, 10, 0)  # UTC, after the 10:30 Paris slot: none at startup
+        session.add(Scan(user_id=1, by_hand=False, started_at=done, finished_at=done,
+                         new_offers=0, errors=[]))  # fmt: skip
     engine.dispose()
     return tmp_path
 

@@ -684,3 +684,15 @@ def test_a_form_planned_again_after_a_fill_error_is_no_code_first_fill_the_form_
     assert (application.fill_plan is not None, application.code_fill_reports) == (True, None)
     [sent] = _filler_inputs(backend)
     assert [action["field"] for action in sent["actions"]] == list(range(7))
+
+
+def test_a_code_fill_retry_after_a_failed_form_reader_clears_its_error(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome(_read(error="chrome_not_connected"))) as client:
+        aid = _start(client, code_fill=None)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).form_agent_error = "form_agent_failed"
+        _start(client, code_fill=True)
+
+    assert _get(engine, aid).form_agent_error is None

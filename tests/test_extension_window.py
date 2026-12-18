@@ -50,7 +50,8 @@ FORM_PAGE = "https://jobs.lever.co/brightlake/4f2a-data-engineer/apply"
 STUB = """
 const kept = (key) => sessionStorage.getItem("s:" + key);
 globalThis.chrome = {
-  runtime: {getManifest: () => ({version: "9.9.9"})},
+  runtime: {getManifest: () => ({version: "9.9.9"}), sendMessage: async (message) =>
+    sessionStorage.setItem("worker", JSON.stringify(message))},
   tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}]},
   scripting: {executeScript: async () => [{result: sessionStorage.getItem("tabHtml") || %(html)s}]},
   storage: {session: {
@@ -156,7 +157,8 @@ def test_french_detected_english_chosen_the_click_sends_the_choices_the_tab_and_
         page.get_by_label("Avec").check()
         _start(page)
         page.locator("ol.steps").wait_for()
-        return {"before": before, "previewed": calls_before, "seen": seen}
+        worker = page.evaluate("JSON.parse(sessionStorage.getItem('worker'))")
+        return {"before": before, "previewed": calls_before, "seen": seen, "worker": worker}
 
     with _client(data_dir) as client:
         done = _window(client, act)
@@ -171,11 +173,15 @@ def test_french_detected_english_chosen_the_click_sends_the_choices_the_tab_and_
     ]
     assert seen.posts("/api/browser/copilot/preview")[0] == {"url": URL, "html": PAGE}
     assert seen.posts("/api/browser/copilot") == [
-        {"url": URL, "html": PAGE, "tab_id": TAB, "language": "en", "photo": "with"}]  # fmt: skip
+        {"url": URL, "html": PAGE, "tab_id": TAB, "language": "en", "photo": "with",
+         "code_fill": True}]  # fmt: skip
     with Session(engine) as session:
         application = session.scalars(select(Application)).one()
     chosen = (application.copilot_language, application.copilot_photo, application.copilot_tab_id)
     assert chosen == ("en", "with", TAB)
+    # The worker reads and fills the tab by code (code_fill.js): the start ran no form_reader.
+    started = {"type": "applai-code-fill", "applicationId": application.id, "tabId": TAB}
+    assert done["worker"] == started
 
 
 @pytest.mark.parametrize(
