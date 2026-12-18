@@ -4,8 +4,8 @@
 // out the actions in the tab (fillFields, which reads each value back), posts what each gave to
 // /filled, and reads again. wait: it reads again 2 s later. google: it clicks the page's Google
 // sign-in control, once (ADR 0020). agent, done, sign_in or any error: it stops, and what it did
-// not post is read again by its next start; Google's own pages are never read. After its first post it asks for the locks
-// (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
+// not post is read again by its next start; Google's own pages are never read. After its first
+// post it asks for the locks (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
 // copilot's, of its application, below the candidate's turn, no agent in it, on its allowed hosts.
 // A tab closed is reported as a lock failure; one gone off them, still open, waits for its way back. One loop per tab: it starts at the
 // click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
