@@ -9,14 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
-from starlette.datastructures import State
 from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import Backend, FakeBackend
@@ -67,15 +66,11 @@ def _client(tmp_path: Path, backend: Backend) -> TestClient:
     return TestClient(_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1")
 
 
-def _start(client: TestClient, reader: bool = False) -> int:
-    """Start copilot on Northwind; with no form_reader (no address meanwhile), as the start's
-    code_fill will (#1053)."""
-    state = cast(State, client.app.state)  # type: ignore[attr-defined]
-    address: str | None = state.address
-    state.address = address if reader else None
+def _start(client: TestClient, code_fill: bool | None = True) -> int:
+    """Start copilot on Northwind, with the start's code_fill, or without it when None."""
     body = {"url": URL, "html": PAGE, "tab_id": TAB, "language": "fr", "photo": "auto"}
-    started = client.post("/api/browser/copilot", json=body, headers=EXTENSION)
-    state.address = address
+    flag = {} if code_fill is None else {"code_fill": code_fill}
+    started = client.post("/api/browser/copilot", json=body | flag, headers=EXTENSION)
     assert started.status_code == 202, started.text
     return started.json()["application_id"]
 
@@ -159,12 +154,15 @@ def test_a_form_the_form_reader_read_is_answered_agent_and_never_captured_again(
     backend = Chrome(_read(*read))  # the start's form_reader reads the form; Drafting fails
 
     with _client(tmp_path, backend) as client:
-        aid = _start(client, reader=True)
+        aid = _start(client, code_fill=None)
         answer = _post(client, aid)
+        report = _report(client, aid, {0: "held"})  # its fill is the form_filler's
 
     assert (answer.status_code, answer.json()) == (200, {"answer": "agent", "actions": []})
+    assert report.status_code == 409
     assert _moves(engine, aid).count(CAPTURED) == 1
     assert _get(engine, aid).read_in_chrome_at is not None
+    assert _get(engine, aid).code_fill_reports is None
     assert _agents(backend) == ["form_reader", "drafting"]
 
 
@@ -216,7 +214,8 @@ def test_a_read_applai_refuses_stores_nothing_and_the_right_read_after_captures_
         again = _post(client, aid)
 
     assert _fills(right) == IDENTITY
-    assert again.json() == {"answer": "wait", "actions": []}  # read by code: #1053's to say
+    assert _fills(again) == IDENTITY  # nothing reported yet: all of it is left
+    assert again.json()["answer"] == "fill"
     assert _moves(engine, aid).count(CAPTURED) == 1
     assert _agents(backend) == ["drafting"]
 
@@ -284,9 +283,114 @@ def test_two_overlapping_reads_store_the_form_once_and_start_drafting_once(
         aid = _start(client)
         answers = _overlapping(client, lambda: _post(client, aid), lambda: _post(client, aid))
 
-    assert sorted((a.json()["answer"], _fills(a)) for a in answers) == [
-        ("fill", IDENTITY),
-        ("wait", []),
-    ]
+    assert [(a.json()["answer"], _fills(a)) for a in answers] == [("fill", IDENTITY)] * 2
     assert _moves(engine, aid).count(CAPTURED) == 1
     assert _agents(backend) == ["drafting"]
+
+
+def _report(client: TestClient, aid: int, outcomes: dict[int, str], tab: int = TAB) -> Any:
+    actions = [{"field": field, "outcome": outcome} for field, outcome in outcomes.items()]
+    body = {"tab_id": tab, "actions": actions}
+    return client.post(f"/api/browser/code-fills/{aid}/filled", json=body, headers=EXTENSION)
+
+
+def test_after_a_report_the_next_post_sends_none_of_the_actions_that_hold_and_waits_while_drafting(
+    tmp_path: Path, engine: Engine
+):
+    hold = threading.Event()
+    backend = FakeBackend([], hold)  # Drafting runs until hold is set, then fails
+
+    with _client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = _start(client)
+        first = pool.submit(_post, client, aid)  # answered once Drafting ends
+        try:
+            assert backend.started.wait(10)
+            held = _report(client, aid, {0: "held", 1: "held"})
+            rest = _post(client, aid)
+            _report(client, aid, {2: "held", 3: "not_held"})
+            waiting = _post(client, aid)
+        finally:
+            hold.set()
+        captured = first.result(30)
+        done = _post(client, aid)
+
+    assert (held.status_code, _fills(captured)) == (204, IDENTITY)
+    assert (rest.json()["answer"], _fills(rest)) == ("fill", IDENTITY[2:])
+    assert waiting.json() == {"answer": "wait", "actions": []}  # not_held: the form_filler's
+    assert done.json() == {"answer": "done", "actions": []}  # Drafting failed: nothing is left
+    reports = {"0": "held", "1": "held", "2": "held", "3": "not_held"}
+    assert _get(engine, aid).code_fill_reports == reports
+    assert _agents(backend) == ["drafting"]
+
+
+def test_a_report_naming_a_field_with_no_known_action_is_refused_422_and_nothing_is_kept(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, FakeBackend([])) as client:
+        aid = _start(client)
+        _post(client, aid)
+        refused = _report(client, aid, {0: "held", 4: "held"})  # the CV: round two's
+        kept = _get(engine, aid).code_fill_reports
+        right = _report(client, aid, {0: "held"})
+        left = _post(client, aid)
+
+    assert (refused.status_code, kept) == (422, dict())
+    assert right.status_code == 204
+    assert _fills(left) == IDENTITY[1:]
+
+
+def test_two_overlapping_reports_on_different_fields_are_both_kept(tmp_path: Path, engine: Engine):
+    with _client(tmp_path, FakeBackend([])) as client:
+        aid = _start(client)
+        _post(client, aid)
+        answers = _overlapping(
+            client,
+            lambda: _report(client, aid, {0: "held", 1: "option_missing"}),
+            lambda: _report(client, aid, {2: "held", 3: "not_held"}),
+        )
+
+    assert [answer.status_code for answer in answers] == [204, 204]
+    reports = {"0": "held", "1": "option_missing", "2": "held", "3": "not_held"}
+    assert _get(engine, aid).code_fill_reports == reports
+
+
+@pytest.mark.parametrize(("code_fill", "agents"), [(True, []), (False, ["form_reader"])])
+def test_a_start_with_code_fill_starts_no_form_reader_and_one_without_it_does(
+    tmp_path: Path, engine: Engine, code_fill: bool, agents: list[str]
+):
+    backend = Chrome(_read(error="chrome_not_connected"))
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client, code_fill)
+
+    assert _agents(backend) == agents
+    assert _get(engine, aid).state == "created"
+
+
+def test_a_report_from_another_tab_than_the_copilot_one_is_refused_409_and_nothing_is_kept(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, FakeBackend([])) as client:
+        aid = _start(client)
+        _post(client, aid)
+        other = _report(client, aid, {0: "held"}, tab=OTHER_TAB)
+        kept = _get(engine, aid).code_fill_reports
+        right = _report(client, aid, {0: "held"})
+
+    assert (other.status_code, kept, right.status_code) == (409, dict(), 204)
+    assert _get(engine, aid).code_fill_reports == {"0": "held"}
+
+
+def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agent(
+    tmp_path: Path, engine: Engine
+):
+    read = [{k: v for k, v in field.items() if k != "section"} for field in FORM]
+    with _client(tmp_path, Chrome(_read(*read))) as client:
+        aid = _start(client, code_fill=None)  # the form_reader stored the form
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = None
+        answer = _post(client, aid)
+        report = _report(client, aid, {0: "held"})
+
+    assert (answer.json()["answer"], report.status_code) == ("agent", 409)
+    assert _get(engine, aid).code_fill_reports is None
