@@ -87,14 +87,13 @@ def test_each_pick_is_a_choose_action_of_the_plan_and_kept_with_what_it_rests_on
     chosen = [(a["field"], a["value"]) for a in planned.fill_plan or [] if a["kind"] == "choose"]
     assert chosen == [(7, CONSENT["options"]), (8, ["Oui"]), (9, ["Femme"])]
     base = json.dumps(sent["base_answers"], ensure_ascii=False)
-    assert planned.fill_choices == [
-        {"field": 7, "label": CONSENT["label"], "options": CONSENT["options"],
-         "rests_on": "base_answers", "text": base},
-        {"field": 8, "label": WORK["label"], "options": ["Oui"], "rests_on": "base_answers",
-         "text": base},
-        {"field": 9, "label": "Genre", "options": ["Femme"], "rests_on": fact.id,
-         "text": fact.text},
-    ]  # fmt: skip
+    kept = [
+        (7, CONSENT["label"], CONSENT["options"], "base_answers", base),
+        (8, WORK["label"], ["Oui"], "base_answers", base),
+        (9, "Genre", ["Femme"], fact.id, fact.text),
+    ]
+    keys = ("field", "label", "options", "rests_on", "text")
+    assert planned.fill_choices == [dict(zip(keys, row, strict=True)) for row in kept]
     assert backend.settings == []  # no run in Chrome: neither the picker's nor a form_filler's
     assert report.status_code == 204
     assert _moves(engine, aid).count(FILLED) == 1
@@ -172,8 +171,8 @@ def test_a_pick_that_did_not_hold_is_all_the_form_filler_gets_and_every_pick_is_
         _locks(client)
 
     [sent] = _filler_inputs(backend)
-    assert sent["actions"] == [{"field": 8, "label": WORK["label"], "kind": "choose",
-                                "value": ["Oui"]}]  # fmt: skip
+    choose = {"field": 8, "label": WORK["label"], "kind": "choose", "value": ["Oui"]}
+    assert sent["actions"] == [choose]
     assert "choices" not in sent  # the fields left blank are not picked again
     application = _get(engine, aid)
     assert application.state == "filled"
@@ -190,8 +189,8 @@ def test_a_form_the_form_reader_read_is_planned_as_today_with_no_choice_picker(
     read = [_as_read(field) for field in [*FORM, GENDER]]
     drafted = {"answers": {"5": [{"text": WHY_TEXT, "facts": ["F3"]}]}}  # the one question
     judged = {"verdicts": [{"supported": True, "reason": None}]}
-    backend = Chrome(_read(*read), *(AgentResult(output=output, usage=Usage(model="claude"))
-                                     for output in (drafted, judged)))  # fmt: skip
+    results = [AgentResult(output=out, usage=Usage(model="claude")) for out in (drafted, judged)]
+    backend = Chrome(_read(*read), *results)
 
     with _client(tmp_path, backend) as client:
         aid = _start(client, code_fill=None)
