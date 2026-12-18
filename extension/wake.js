@@ -1,6 +1,6 @@
 // A content script on applAI's own page (manifest: http://127.0.0.1/*). When the candidate asks for a
-// fill, the page posts a wake to its own window and this relays it to the background, which then runs
-// a round of fills at once instead of at its next alarm. When the candidate presses Relancer, the page
+// fill, or a tab with « Intéressé », the page posts a wake to its own window and this relays it to the
+// worker, which runs a round of fills, and opens the tabs asked for, at once instead of at its next alarm. When the candidate presses Relancer, the page
 // posts a reload, relayed the same way, and the background reloads the extension. Neither message
 // carries data nor can do anything else; nothing is sent (ADR 0003). Classic script: no import, no export.
 window.addEventListener("message", (event) => {

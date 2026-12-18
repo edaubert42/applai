@@ -93,6 +93,9 @@ class Application(Base):
     copilot_by_hand_at: Mapped[datetime | None]
     # Saved from the candidate's tab, for « Réessayer ». Never a correction.
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # When « Intéressé » asked the extension for a tab to fill it as copilot in
+    # (applai.apply.copilot_tab); none for any other accept, and before #1045.
+    tab_asked_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a

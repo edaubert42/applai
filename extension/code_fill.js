@@ -9,7 +9,11 @@
 // A tab closed is reported as a lock failure; one gone off them, still open, waits for its way back. One loop per tab: it starts at the
 // click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
 // loading and at the minute's alarm: a worker Chrome stopped loses nothing. It never sends (ADR 0003).
-import { applaiFetch, lastLocks, lockedTabs, lockEntry, onLockHosts, READ, send, syncLocks } from "./background.js";
+// It also starts on the tab it opens for an application that asks for one (openAskedTabs), at the
+// minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
+import {
+  APPLAI, applaiFetch, groupTab, lastLocks, loaded, lockedTabs, lockEntry, onLockHosts, READ, send, syncLocks, WAKE,
+} from "./background.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 
@@ -109,15 +113,79 @@ export async function resumeCodeFills(only, fetch = globalThis.fetch, browser = 
     .map(([tabId, entry]) => startCodeFill(entry.applicationId, tabId, fetch, browser, wait, known)));
 }
 
+// A web page's URL, the only kind a tab opens on.
+function onWeb(url) {
+  try {
+    return ["http:", "https:"].includes(new URL(url).protocol);
+  } catch {
+    return false; // not a URL
+  }
+}
+
+// Each tab applAI asks for (« Intéressé », #1045) opens in the background, in the « ApplAI » group;
+// once loaded, it is posted as its application's copilot tab and its loop starts. A tab not loaded,
+// or applAI refused or did not take, is closed: applAI lists its application again.
+async function openTabs(fetch, browser, wait, known) {
+  let asked;
+  try {
+    const answer = await applaiFetch(fetch, browser, "/api/browser/code-fills");
+    if (!answer.ok) return;
+    asked = await answer.json();
+  } catch {
+    return; // applAI unreachable: no tab opens
+  }
+  for (const { application_id: applicationId, url } of Array.isArray(asked) ? asked : []) {
+    if (!Number.isInteger(applicationId) || !onWeb(url)) continue;
+    let tab = null;
+    try {
+      tab = await browser.tabs.create({ url, active: false });
+      await groupTab(tab, browser);
+      await loaded(tab, browser, wait); // a read of a page still loading would find no form
+      const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tab.id });
+      if (posted?.ok) {
+        startCodeFill(applicationId, tab.id, fetch, browser, wait, known);
+        continue;
+      }
+    } catch { /* not opened, closed meanwhile, or not loaded */ }
+    if (tab) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
+  }
+}
+
+// One round of openings at a time: an alarm and a wake together open one tab per application, and
+// a call while a round runs runs one more once it ends, so an application listed meanwhile opens.
+let opening = null, again = false;
+export function openAskedTabs(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks) {
+  if (opening) {
+    again = true;
+    return opening;
+  }
+  opening = (async () => {
+    do {
+      again = false;
+      await openTabs(fetch, browser, wait, known);
+    } while (again);
+  })().finally(() => { opening = null; });
+  return opening;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 if (globalThis.chrome?.alarms) {
-  chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === READ) resumeCodeFills(null); });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== READ) return;
+    resumeCodeFills(null);
+    openAskedTabs();
+  });
   chrome.tabs.onUpdated.addListener((tabId, info) => { if (info?.status === "complete") resumeCodeFills(tabId); });
   // popup.js's message after the click: from this extension's window, never from a tab's script.
+  // The wake of applAI's page (wake.js), a message with that type and nothing else, from its origin.
   chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type === WAKE && Object.keys(message).join() === "type" && sender?.url) {
+      if (new URL(sender.url).origin === new URL(APPLAI).origin) openAskedTabs();
+      return;
+    }
     if (message?.type !== START || sender?.id !== chrome.runtime.id || sender.tab) return;
     if (sender.url !== chrome.runtime.getURL("popup.html")) return;
     const { applicationId, tabId } = message;
