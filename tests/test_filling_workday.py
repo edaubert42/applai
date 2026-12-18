@@ -212,13 +212,28 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
 
 
 CERTIFICATIONS: list[dict[str, Any]] = [
-    {"label": "Certification", "type": "text", "required": False, "options": [],
-     "section": "Certifications"},
-    {"label": "Issued Date", "type": "month", "required": False, "options": [],
-     "section": "Certifications"},
-    {"label": "Expiration Date", "type": "month", "required": False, "options": [],
-     "section": "Certifications"},
-]  # fmt: skip
+    {
+        "label": "Certification",
+        "type": "text",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+    {
+        "label": "Issued Date",
+        "type": "month",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+    {
+        "label": "Expiration Date",
+        "type": "month",
+        "required": False,
+        "options": [],
+        "section": "Certifications",
+    },
+]
 CERTIFICATION = "certifications:\n  - {name: Example Cert, issued: '03/2026', expires: '02/2029'}\n"
 
 
@@ -237,16 +252,22 @@ def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_se
     tmp_path: Path, engine: Engine
 ):
     (tmp_path / "workday.yaml").write_text(CERTIFICATION)
-    application_id = _application(engine, state="answers_checked", form_url=WORKDAY,
-                                  read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
-                                  form_fields=CERTIFICATIONS)  # fmt: skip
+    application_id = _application(
+        engine,
+        state="answers_checked",
+        form_url=WORKDAY,
+        read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
+        form_fields=CERTIFICATIONS,
+    )
     with _client(tmp_path, Chrome(_shown(3), NO_PROBLEM, during=opens_its_tab(engine))) as client:
         _plan(client, application_id)
         _fills(client)
 
     assert _planned(_get(engine, application_id)) == {
-        0: ("fill", "Example Cert"), 1: ("fill", "03/2026"), 2: ("fill", "02/2029"),
-    }  # fmt: skip
+        0: ("fill", "Example Cert"),
+        1: ("fill", "03/2026"),
+        2: ("fill", "02/2029"),
+    }
 
 
 @pytest.mark.parametrize(

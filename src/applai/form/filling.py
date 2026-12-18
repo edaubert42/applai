@@ -20,7 +20,8 @@ filling agent plans those from the CV source, one block per entry of a kind, eac
 entry, or the plan fails; code checks each value (_checked_value). Blocks beyond those captured
 are inserted in fill_fields, which the plan and the fill index. A link field (LinkedIn, GitHub)
 Drafting leaves to identity is filled from the base answers of the same name; with none, or for
-a website or a portfolio, it stays empty, for the candidate. With cv_sources in the profile, the CV is rendered for the offer
+a website or a portfolio, it stays empty, for the candidate. With cv_sources in the profile, the
+CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
