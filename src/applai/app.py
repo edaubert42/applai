@@ -26,7 +26,7 @@ from applai.api import watch as watch_api
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
-from applai.form import browser
+from applai.form import browser, code_fill
 from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting
@@ -50,7 +50,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The applAI extension's routes (applai.form.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|wttj-matches|glassdoor|ats-search)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search)(/.*)?"
 )
 
 
@@ -198,6 +198,7 @@ def create_app(
     app.include_router(form.router)
     app.include_router(apply.router)
     app.include_router(browser.router)
+    app.include_router(code_fill.router)
     if demo:
         app.include_router(demo_fill.router)
     # Mounted last: the API's routes come first.

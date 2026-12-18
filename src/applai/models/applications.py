@@ -90,6 +90,12 @@ class Application(Base):
     copilot_by_hand_at: Mapped[datetime | None]
     # Saved from the candidate's tab, for « Réessayer ». Never a correction.
     copilot_saved: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # Code fill (ADR 0019, applai.form.code_fill): when the form was captured from the extension's
+    # read of the copilot tab, each known action's last report by its field (held, option_missing,
+    # not_held), and whether the last read offered « Sign in with Google ».
+    code_read_at: Mapped[datetime | None]
+    code_reports: Mapped[dict[str, str] | None] = mapped_column(JSON)
+    google_sign_in: Mapped[bool | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a

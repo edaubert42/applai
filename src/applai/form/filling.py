@@ -411,7 +411,7 @@ def _block_plan(block: list[dict[str, Any]], values: Values) -> dict[int, _Plann
     return planned
 
 
-def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
+def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
     """The rows of workday.yaml each choice field outside a section gets, by its Workday label:
     the skills, and the first step's choices."""
     mine = rows.my_information
@@ -688,7 +688,7 @@ def plan_fill(
         has_photo = (data_dir / CV_DIR / PHOTO_FILE).is_file()
         actions = by_code(fields, answers, profile, has_cv, known.get("source"), cleared,
                           has_photo)  # fmt: skip
-        listed, chosen = (_listed_sections(fields, rows), _listed_fields(fields, rows)) if rows \
+        listed, chosen = (_listed_sections(fields, rows), listed_fields(fields, rows)) if rows \
             else ({}, {})  # fmt: skip
         actions = [a for a in actions if a.field not in chosen] + [
             FillAction(field=i, label=fields[i]["label"], kind="choose", value=rows_chosen)

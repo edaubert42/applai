@@ -179,7 +179,7 @@ def extension_outdated(version: str | None, manifest: Path | None = None) -> boo
     return (*parsed, *(0,) * (width - len(parsed))) < (*shipped, *(0,) * (width - len(shipped)))
 
 
-def _record_extension_version(request: Request, response: Response) -> None:
+def record_extension_version(request: Request, response: Response) -> None:
     """Remember X-ApplAI-Extension on extension routes, never on /api/browser/status, and answer
     with the shipped version: an older extension reloads itself from its folder."""
     if request.url.path != f"{router.prefix}/status":
@@ -190,7 +190,7 @@ def _record_extension_version(request: Request, response: Response) -> None:
         response.headers[SHIPPED_HEADER] = ".".join(map(str, shipped_extension_version()))
 
 
-router = APIRouter(prefix="/api/browser", dependencies=[Depends(_record_extension_version)])
+router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
 
 
 class PageToRead(BaseModel):
