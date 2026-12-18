@@ -12,15 +12,15 @@ page (applai.form.form_filler). A select of the phone's country code beside a ph
 exception: code picks the option holding the profile's code (+33) and enters the phone without
 it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with workday.yaml
 in the data directory (applai.form.workday), code picks its rows, matched by each field's
-Workday label: one block of a section of schools or of languages per row, the skills and the
-first step's choices outside sections; the form_filler picks each as written. Every text
-field that is not identity was drafted as a question (applai.texts.drafting.drafted_fields), but
-in an add-another section: with cv_sources the filling agent plans those from the CV source, one
-block per entry of a kind, each citing its entry, or the plan fails; code checks each value
-(_checked_value). Blocks beyond those captured are inserted in fill_fields, which the plan and
-the fill index. A link field (LinkedIn, GitHub) Drafting leaves to identity is filled from the
-base answers of the same name; with none, or for a website or a portfolio, it stays empty, for
-the candidate. With cv_sources in the profile, the CV is rendered for the offer
+Workday label: one block of a section of schools, languages or certifications per row, the
+skills and the first step's choices outside sections; the form_filler picks each as written.
+Every text field that is not identity was drafted as a question
+(applai.texts.drafting.drafted_fields), but in an add-another section: with cv_sources the
+filling agent plans those from the CV source, one block per entry of a kind, each citing its
+entry, or the plan fails; code checks each value (_checked_value). Blocks beyond those captured
+are inserted in fill_fields, which the plan and the fill index. A link field (LinkedIn, GitHub)
+Drafting leaves to identity is filled from the base answers of the same name; with none, or for
+a website or a portfolio, it stays empty, for the candidate. With cv_sources in the profile, the CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
 fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.consent import consent_boxes
-from applai.form.workday import WorkdayRows, workday_rows
+from applai.form.workday import MONTH, Values, WorkdayRows, section_values, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
@@ -127,18 +127,8 @@ _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 # A link field and the base answer that holds its link, the same in both languages (fr is read).
 _LINKS = (("linkedin", re.compile(r"\blinkedin\b")), ("github", re.compile(r"\bgithub\b")))
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
-_MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 _YEAR = re.compile(r"\b[0-9]{4}\b")
 _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a current job
-# The Workday labels of the fields workday.yaml fills, folded, without a hint in brackets.
-_SCHOOL = re.compile(r"\b(school|university|ecole|universite|etablissement)\b")
-_DEGREE = re.compile(r"\b(degree|diplome)\b")
-_STUDY = re.compile(r"\b(field of study|domaine d etudes?|discipline)\b")
-_FROM = re.compile(r"^(from|de|du|debut)$")
-_TO = re.compile(r"^(to|a|au|jusqu a|fin)$")
-_LANGUAGE = re.compile(r"^(language|langue)$")
-_FLUENT = re.compile(r"\b(fluent|couramment)\b")
-_OVERALL = re.compile(r"\b(overall|global|globale)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
 _DEVICE = re.compile(r"\b(device type|type d appareil)\b")
 
@@ -377,7 +367,6 @@ def _sections(fields: list[dict[str, Any]]) -> list[_Section]:
 
 
 type _Planned = tuple[Literal["fill", "choose"], str | list[str]]
-type _Values = list[tuple[re.Pattern[str], str | bool | None]]
 
 
 def _workday_label(field: dict[str, Any]) -> str:
@@ -387,33 +376,20 @@ def _workday_label(field: dict[str, Any]) -> str:
 def _listed_sections(
     fields: list[dict[str, Any]], rows: WorkdayRows
 ) -> dict[_Section, list[dict[int, _Planned]]]:
-    """Each section of schools or of languages, known by its first block's Workday labels, with
-    one block per row of workday.yaml: what each field gets, by its place in the block."""
+    """Each section of schools, languages or certifications, known by its first block's Workday
+    labels, with one block per row of workday.yaml: what each field gets, by its place in it."""
     listed: dict[_Section, list[dict[int, _Planned]]] = {}
     for section in _runs(fields):
         block = fields[section.start : section.start + section.size]
         labels = [_workday_label(field) for field in block]
-        if any(_SCHOOL.search(label) for label in labels):
-            if not rows.education:  # none in workday.yaml: the CV plan keeps the section
-                continue
-            listed[section] = [_block_plan(block, [
-                (_SCHOOL, s.school), (_DEGREE, s.degree), (_STUDY, s.field_of_study),
-                (_FROM, None if s.start is None else str(s.start)),
-                (_TO, None if s.end is None else str(s.end)),
-            ]) for s in rows.education]  # fmt: skip
-        elif any(_LANGUAGE.search(label) for label in labels):
-            if not rows.languages:
-                continue
-            listed[section] = [_block_plan(block, [
-                (_FLUENT, language.fluent or None), (_LANGUAGE, language.language),
-                (_OVERALL, language.overall),
-            ]) for language in rows.languages]  # fmt: skip
+        if values := section_values(labels, rows):  # none: the CV plan keeps the section
+            listed[section] = [_block_plan(block, value) for value in values]
     return listed
 
 
-def _block_plan(block: list[dict[str, Any]], values: _Values) -> dict[int, _Planned]:
+def _block_plan(block: list[dict[str, Any]], values: Values) -> dict[int, _Planned]:
     """What each field of a block gets: the value of the first pattern its label matches, a row
-    to pick on a choice field, a text to type on a text field; True ticks a box."""
+    to pick on a choice field, a text to type on a text or month field; True ticks a box."""
     planned: dict[int, _Planned] = {}
     for k, field in enumerate(block):
         label = _workday_label(field)
@@ -422,7 +398,7 @@ def _block_plan(block: list[dict[str, Any]], values: _Values) -> dict[int, _Plan
             planned[k] = ("choose", [field["label"]])
         elif isinstance(value, str) and field["type"] in _CHOICES:
             planned[k] = ("choose", [value])
-        elif isinstance(value, str) and field["type"] == "text":
+        elif isinstance(value, str) and field["type"] in ("text", "month"):
             planned[k] = ("fill", value)
     return planned
 
@@ -451,7 +427,7 @@ def _value_schema(field: dict[str, Any]) -> dict[str, Any] | None:
     if kind == "text":
         return {"type": ["string", "null"]}
     if kind == "month":
-        return {"type": ["string", "null"], "pattern": _MONTH}
+        return {"type": ["string", "null"], "pattern": MONTH}
     if kind == "textarea" or (kind == "checkbox" and not field["options"]):
         return {"enum": [True, None]}  # code writes the description, or ticks the box
     return picks(field) if kind in _CHOICES and field["options"] else None
