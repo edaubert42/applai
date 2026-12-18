@@ -371,9 +371,8 @@ def gate_page(session: Session, application: Application) -> range | None:
 
 
 def drafts_open(application: Application, copilot: bool = False) -> bool:
-    """Whether the application's texts may be drafted again: drafted, or by hand (its texts are
-    generated in any state before, applai.apply.by_hand) or, given copilot, a rewrite's, on
-    copilot (applai.texts.adjust), and neither sent nor dropped."""
+    """Whether the application's texts may be drafted again: drafted, or by hand (made in any
+    state, applai.apply.by_hand) or on copilot for a rewrite (copilot), till sent or dropped."""
     if application.by_hand_at is not None or (copilot and application.copilot_at is not None):
         return application.state not in ENDED_STATES
     return application.state == ApplicationState.DRAFTED

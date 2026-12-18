@@ -157,19 +157,27 @@ MISSING = AgentResult(
 )
 
 
-@pytest.mark.parametrize("failure", [AgentError("drafting", FailureKind.OVERLOADED), MISSING])
+NEW_PASSAGE = "les 120 entrepôts de Northwind"
+
+
+@pytest.mark.parametrize(
+    ("failure", "only_passage"),
+    [(AgentError("drafting", FailureKind.OVERLOADED), False), (MISSING, False), (MISSING, True)],
+)
 def test_a_failed_drafting_keeps_the_text_shows_the_error_sends_nothing_and_its_retry_labels_once(
-    tmp_path: Path, engine: Engine, failure: AgentResult | Exception
+    tmp_path: Path, engine: Engine, failure: AgentResult | Exception, only_passage: bool
 ):
-    backend = Chrome(*cf._drafted(), LookupError("review"), failure, *_redrafted(5, NEW_WHY))
+    new = cf.WHY_TEXT.replace(PASSAGE, NEW_PASSAGE) if only_passage else NEW_WHY
+    written = NEW_PASSAGE if only_passage else NEW_WHY
+    backend = Chrome(*cf._drafted(), LookupError("review"), failure, *_redrafted(5, written))
 
     with cf._client(tmp_path, backend) as client:
         aid = _filled(client, engine)
-        failed = _rewrite(client, aid, 5, PASSAGE, REMARK)
+        failed = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=only_passage)
         kept = (_answer(engine, aid, 5).text, cf._get(engine, aid).draft_error)
         draft = client.get(f"/api/applications/{aid}/draft").json()
         nothing = cf._post(client, aid, cf.PLANNED)
-        again = _rewrite(client, aid, 5, PASSAGE, REMARK)
+        again = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=only_passage)
         fill = cf._post(client, aid, cf.PLANNED)
 
     assert failed.status_code == 502
@@ -178,7 +186,7 @@ def test_a_failed_drafting_keeps_the_text_shows_the_error_sends_nothing_and_its_
     assert again.status_code == 200, again.text
     assert (_labels(engine, aid), _rules(engine)) == ([("remark", True, PASSAGE, REMARK)], 1)
     assert cf._get(engine, aid).draft_error is None
-    assert cf._fills(fill) == [(*WHY, NEW_WHY)]
+    assert cf._fills(fill) == [(*WHY, new)]
 
 
 class _Held(Chrome):

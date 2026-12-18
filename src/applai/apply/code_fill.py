@@ -69,7 +69,7 @@ from applai.form.filling import (
 from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
@@ -286,13 +286,16 @@ def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
     copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
     the next post sends it, and filled_fields says it, for the send's comparison. Takes the
     database's write lock, then reads the application again: a report kept meanwhile stays.
-    Raises DraftingError while the fill is planned (the plan would keep the old text) and for a
-    text no text field takes (none, a letter attached as a file): the answer keeps its text."""
+    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
+    keep the old text), and for a text no text field takes (none, a letter attached as a file):
+    the answer keeps its text."""
     early = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
     if app.by_hand_at is not None or app.state in early:
         return
     hold_write_lock(session)
     session.refresh(app)
+    if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
+        raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
     text, fields = answer.edited_text or answer.text, app.fields_to_fill
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
     if app.fill_plan is None and app.fill_error is None:
