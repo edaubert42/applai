@@ -24,11 +24,10 @@ _TO = r"(?:[-\N{EN DASH}\N{EM DASH}]|\bà\b|\bto\b|\band\b|\bet\b)"
 # Two amounts, each with € or EUR before or after it, or neither: the range must have one.
 _ONE = rf"({_EURO}\s?)?{_AMOUNT}\s?({_EURO})?"
 # The pay word nearest before a range in its sentence says whose it is: a bonus's or the salary's.
+# A salary word right after a bonus word is the bonus's (Variable compensation, Bonus package).
 _BONUS = r"prime|bonus|variable|intéressement|participation"
-_PAY = re.compile(
-    rf"\b(?:({_BONUS})|salaire|salary|rémunération|remuneration|package|fixe|compensation)",
-    re.IGNORECASE,
-)
+_SALARY = r"salaire|salary|rémunération|remuneration|package|fixe|compensation"
+_PAY = re.compile(rf"\b(?:((?:{_BONUS})(?:\s+(?:{_SALARY}))?)|{_SALARY})", re.IGNORECASE)
 _RANGE = re.compile(rf"(?<![\d.,]){_ONE}\s*{_TO}\s*{_ONE}", re.IGNORECASE)
 
 

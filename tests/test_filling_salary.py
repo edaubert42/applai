@@ -122,6 +122,10 @@ def test_without_an_announced_figure_the_number_field_stays_empty_and_review_blo
             "50000",
         ),
         ({"description": "Bonus annuel, salaire de 45 000 - 55 000 €"}, 60000, "55000"),
+        # A bonus range alone: no salary range, so the announced figure.
+        ({"description": "Variable compensation: 10,000 to 15,000 EUR"}, 52000, "60000"),
+        ({"description": "Bonus package de 10 000 - 15 000 €"}, 52000, "60000"),
+        ({"description": "Bonus de 10 % et salaire de 45 000 à 50 000 €"}, 52000, "50000"),
     ],
 )
 def test_a_yearly_range_in_the_offer_gives_the_minimum_inside_it_else_its_top(
