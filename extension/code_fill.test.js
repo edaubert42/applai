@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, lockAnswer, READ } from "./background.js";
-import { codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
+import { codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -25,12 +25,20 @@ const LOCK = { application_id: 42, tab_id: 7, set: true, allowed_hosts: HOSTS, c
 const ENTRY = { applicationId: 42, reads: false, allowedHosts: HOSTS, copilot: true }; // LOCK, as the worker keeps it
 const PDF = new Uint8Array([37, 80, 68, 70]); // "%PDF"
 
+// A page's controls, as showsSend and turnPage query them: a button, its Workday id given; a click
+// on one is counted, and on Workday's next control turns the page state.onClick says.
+const control = (text, id = null, onClick = () => {}) =>
+  ({ tagName: "BUTTON", textContent: text, getAttribute: (name) => (name === "data-automation-id" ? id : null), click: onClick });
+const pageOf = (controls) => ({
+  querySelectorAll: () => controls,
+  querySelector: (selector) => controls.find((c) => selector === `[data-automation-id="${c.getAttribute("data-automation-id")}"]`) ?? null,
+});
 // A page as googleSignIn reads it: Workday's « Sign in with Google » (its clicks counted) and
 // « Sign in with email », or only its controls labelled; gone: the Google control is no more.
-const control = (text, attributes = {}) =>
+const labelled = (text, attributes = {}) =>
   ({ tagName: "BUTTON", textContent: text, clicks: 0, getAttribute: (name) => attributes[name] ?? null, click() { this.clicks += 1; } });
-function signInPage(google = control("Sign in with Google"), workday = true) {
-  const page = { google, gone: false, querySelectorAll: () => [control("Sign in with email"), ...(page.gone ? [] : [google])] };
+function signInPage(google = labelled("Sign in with Google"), workday = true) {
+  const page = { google, gone: false, querySelectorAll: () => [labelled("Sign in with email"), ...(page.gone ? [] : [google])] };
   page.querySelector = (selector) =>
     (workday && !page.gone && selector === 'button[data-automation-id="GoogleSignInButton"]' ? google : null);
   return page;
@@ -40,11 +48,18 @@ const GOOGLE = { answer: "google", actions: [] }, SIGN_IN = { answer: "sign_in",
 
 // applAI answers each read in turn (a Promise: once it settles) and is unreachable while down;
 // Chrome has tab 7 on the form, whose fields show values; fillFields types only what differs.
+// Given pages ({fields, controls: [[text, id]]}), the tab shows state.at's, and a click turns it.
 // applAI lists the applications in asked until their tab is posted (#1045), answered state.tabStatus
 // (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
-function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], page = NO_SIGN_IN } = {}) {
-  const calls = [], typed = [], values = {}, tab = { id: 7, url: FORM, status: "complete", open: true };
-  const state = { down: false, google: 204, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202 };
+function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], url = FORM, pages = null, signIn = NO_SIGN_IN } = {}) {
+  const calls = [], typed = [], values = {}, tab = { id: 7, url, status: "complete", open: true };
+  const state = { down: false, google: 204, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202, at: 0 };
+  state.onClick = () => { state.at += 1; }; // Workday turns the page
+  const shown = () => pages?.[state.at] ?? { fields: FIELDS, controls: [["Soumettre"]] };
+  const page = (lock = null) => pageOf(shown().controls.map(([text, id]) => control(text, id, () => {
+    calls.push(["click", text, lock]); // with lock.js's answer as it is clicked
+    if (id) state.onClick();
+  })));
   const opened = new Map(), groups = [{ id: 5, title: "ApplAI" }];
   const fetch = async (url, options = {}) => {
     if (state.down) throw new TypeError("Failed to fetch");
@@ -83,9 +98,10 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     scripting: {
       executeScript: async ({ target, func, files, args }) => {
         if (files) return (calls.push([files[0], target]), state.onLock(), [{}]);
-        if (func === readForm) return calls.push(["read", args]) && [{ result: FIELDS }];
-        if (func === showsSend) return [{ result: true }];
-        if (func === googleSignIn) return calls.push(["google", args[1]]) && [{ result: googleSignIn(page, args[1]) }];
+        if (func === readForm) return calls.push(["read", args]) && [{ result: shown().fields }];
+        if (func === showsSend) return [{ result: func(page()) }];
+        if (func === turnPage) return [{ result: func(page(await lockAnswer(target.tabId, chrome, known))) }];
+        if (func === googleSignIn) return calls.push(["google", args[1]]) && [{ result: googleSignIn(signIn, args[1]) }];
         if (func !== fillFields) return [{}];
         const [, actions, given] = args;
         calls.push(["fill", actions.map(({ field }) => field), given, await lockAnswer(target.tabId, chrome, known)]);
@@ -100,7 +116,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
   const wait = async (ms) => { calls.push(["wait", ms]); state.onWait(); };
   const of = (kind) => calls.filter(([k]) => k === kind);
   return {
-    calls, typed, tab, state, known, fetch, chrome, wait, of, answers, page, opened,
+    calls, typed, tab, state, known, fetch, chrome, wait, of, answers, signIn, opened,
     run: () => codeFill(42, 7, fetch, chrome, wait, known),
     filled: () => of("/api/browser/code-fills/42/filled").map(([, body]) => body),
     open: () => openAskedTabs(fetch, chrome, wait, known),
@@ -109,6 +125,105 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     readsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]).sort(),
   };
 }
+
+// A fictional Workday form, Northwind's: its pages, each read with its next control, up to « Review ».
+const WORKDAY = "https://northwind.wd3.myworkdayjobs.com/fr-FR/Northwind_Careers/job/Lyon/Data-Engineer_R-1042/apply";
+const WORKDAY_HOSTS = ["northwind.wd3.myworkdayjobs.com"];
+const TURN = { answer: "turn", actions: [] };
+const NEXT = ["Enregistrer et continuer", "pageFooterNextButton"];
+const WHY = { field: 0, label: "Pourquoi Northwind ?", kind: "fill", value: "Les pipelines de données de Northwind." };
+const PAGES = [
+  { fields: [FIELDS[0]], controls: [NEXT] },
+  { fields: [{ label: WHY.label, type: "textarea", required: true, options: [] }], controls: [["Suivant", "bottom-navigation-next-button"]] },
+  { fields: [], controls: [["Soumettre", "pageFooterNextButton"]] }, // « Review »
+];
+const onWorkday = (answers, pages = PAGES, locks = [{ ...LOCK, allowed_hosts: WORKDAY_HOSTS }]) =>
+  env({ answers, url: WORKDAY, pages, locks });
+const readsOf = (fake) => fake.of("/api/browser/code-fills/42").map(([, { fields, send }]) => [fields, send]);
+
+test("Workday: fill, turn, fill, turn, done: 2 pages filled, the next control clicked twice, then it stops", async () => {
+  const fake = onWorkday([FILL(FIRST), TURN, FILL(WHY), TURN, DONE]);
+  await fake.run();
+
+  const [one, two, review] = PAGES.map(({ fields }) => fields);
+  assert.deepEqual(readsOf(fake), [[one, false], [one, false], [two, false], [two, false], [review, true]]);
+  assert.deepEqual(fake.of("click").map(([, text]) => text), ["Enregistrer et continuer", "Suivant"]);
+  assert.deepEqual(fake.of("fill").map(([, fields]) => fields), [[0], [0]]);
+  assert.deepEqual(fake.filled(), Array(2).fill({ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }));
+  assert.deepEqual(fake.of("wait"), [["wait", 2000], ["wait", 2000]]); // the next page, after each click
+});
+
+test("Workday: wait and agent click nothing", async () => {
+  const fake = onWorkday([WAIT, AGENT]);
+  await fake.run();
+  assert.deepEqual([fake.of("click"), readsOf(fake).length], [[], 2]);
+});
+
+test("Workday: turn on a page with « Submit » and no next control clicks nothing; what it filled there goes to the form_filler", async () => {
+  for (const controls of [[["Submit"]], [["Submit", "pageFooterNextButton"]], []]) {
+    const fake = onWorkday([TURN], [{ fields: [FIELDS[0]], controls }]);
+    await fake.run();
+    assert.deepEqual([fake.of("click"), fake.filled()], [[], [{ tab_id: 7, actions: [{ field: 0, outcome: "not_held" }] }]]); // after a restart too
+  }
+  const missing = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit"]] }]);
+  await missing.run();
+  assert.deepEqual([missing.of("click"), missing.filled().map(({ actions }) => actions)], [[], [
+    [{ field: 0, outcome: "held" }], [{ field: 0, outcome: "not_held" }], // the page never saved: its values are not held
+  ]]);
+  const sends = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit", "pageFooterNextButton"]] }]);
+  await sends.run();
+  assert.deepEqual([sends.of("click"), sends.filled().length, readsOf(sends).length], [[], 2, 2]);
+});
+
+test("Workday: the same page read three times in a row stops the loop: its third read is not posted, its fields go to the form_filler", async () => {
+  const fake = onWorkday([TURN, FILL(FIRST), TURN, FILL(EMAIL)]);
+  fake.state.onClick = () => {}; // Workday refuses the page: an error shown, the page stays
+  await fake.run();
+
+  assert.equal(fake.of("click").length, 2);
+  assert.deepEqual([fake.of("read").length, readsOf(fake).length], [12, 3]); // each refusal read after 4 waits for the page
+  assert.deepEqual(fake.filled(), [ // what was still empty, once; then the form_filler takes over
+    { tab_id: 7, actions: [{ field: 0, outcome: "held" }] }, { tab_id: 7, actions: [{ field: 0, outcome: "not_held" }] },
+  ]);
+  assert.deepEqual(fake.answers, [FILL(EMAIL)]);
+});
+
+test("Workday: a page slow to load is waited for: no second click before it is read and filled", async () => {
+  const fake = onWorkday([FILL(FIRST), TURN, FILL(WHY), DONE]);
+  let late = 0;
+  fake.state.onClick = () => { late = 3; }; // the next page shows 3 waits after the click
+  fake.state.onWait = () => { if (late && !--late) fake.state.at += 1; };
+  await fake.run();
+  assert.deepEqual([fake.of("click").length, fake.of("fill").length], [1, 2]);
+  const [one, two] = PAGES.map(({ fields }) => fields);
+  assert.deepEqual(readsOf(fake).map(([fields]) => fields), [one, one, two, two]); // FILL(WHY) answers page two's read
+});
+
+test("Workday: the lock cancels every send in the tab as the loop turns it; unlocked, nothing is clicked", async () => {
+  const fake = onWorkday([FILL(FIRST), TURN, TURN, DONE]);
+  await fake.run();
+  const order = fake.calls.map(([kind]) => kind);
+  assert.ok(order.indexOf("lock.js") < order.indexOf("fill"));
+  assert.deepEqual(fake.of("click").map(([, , lock]) => lock), Array(2).fill({ locked: true, hosts: WORKDAY_HOSTS, copilot: true }));
+
+  const lock = { ...LOCK, allowed_hosts: WORKDAY_HOSTS };
+  for (const locks of [[{ ...lock, send: "candidate" }], [], [{ ...lock, copilot: undefined }], [{ ...lock, working: true }]]) {
+    const unlocked = onWorkday([TURN, DONE], PAGES, locks);
+    await unlocked.run();
+    assert.deepEqual(unlocked.of("click"), []);
+  }
+});
+
+test("Workday: a tab closed after a turn is reported as a lock failure, one gone off Workday, still open, is not; nothing is posted as filled", async () => {
+  const failure = ["/api/browser/locks/42/failure", { tab_id: 7 }];
+  const cases = [[(tab) => { tab.open = false; }, [failure]], [(tab) => { tab.url = "https://www.example.org/connexion"; }, []]];
+  for (const [leave, reported] of cases) {
+    const fake = onWorkday([TURN, FILL(WHY)]);
+    fake.state.onClick = () => leave(fake.tab);
+    await fake.run();
+    assert.deepEqual([fake.of(failure[0]), fake.of("click").length, fake.of("fill"), fake.filled()], [reported, 1, [], []]);
+  }
+});
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 const ASKED = [{ application_id: 42, url: FORM }, { application_id: 43, url: "https://jobs.lever.co/northwind/51-analyst/apply" }];
@@ -233,23 +348,23 @@ test("a page shows a send control when a control's own label holds one of lock.j
 
 test("a Workday-like sign-in page: google clicks its control once, sign_in clicks nothing, and the tab's next load fills the form", async () => {
   const known = { tabs: null };
-  const fake = env({ answers: [GOOGLE, SIGN_IN, FILL(FIRST), DONE], page: signInPage(), known });
+  const fake = env({ answers: [GOOGLE, SIGN_IN, FILL(FIRST), DONE], signIn: signInPage(), known });
   await fake.run();
   assert.equal(fake.of("/api/browser/code-fills/42")[0][1].google_sign_in, true);
-  assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42/google")], [1, [["/api/browser/code-fills/42/google", { tab_id: 7 }]]]);
+  assert.deepEqual([fake.signIn.google.clicks, fake.of("/api/browser/code-fills/42/google")], [1, [["/api/browser/code-fills/42/google", { tab_id: 7 }]]]);
 
   await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known); // back from Google, still on the sign-in page
-  assert.deepEqual([fake.page.google.clicks, fake.of("fill")], [1, []]);
+  assert.deepEqual([fake.signIn.google.clicks, fake.of("fill")], [1, []]);
 
-  fake.page.gone = true; // signed in: the form shows
+  fake.signIn.gone = true; // signed in: the form shows
   await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known);
   assert.equal(fake.of("/api/browser/code-fills/42").at(-2)[1].google_sign_in, false);
-  assert.deepEqual([fake.page.google.clicks, fake.filled()], [1, [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]]);
+  assert.deepEqual([fake.signIn.google.clicks, fake.filled()], [1, [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]]);
 });
 
 test("a tab on accounts.google.com: the loop runs no script in it", async () => {
   const known = { tabs: { 7: { ...ENTRY, allowedHosts: undefined } } }; // even with no hosts to hold it
-  const fake = env({ answers: [FILL(FIRST)], page: signInPage(), known });
+  const fake = env({ answers: [FILL(FIRST)], signIn: signInPage(), known });
   fake.tab.url = "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn";
   await fake.run();
   await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known);
@@ -257,32 +372,32 @@ test("a tab on accounts.google.com: the loop runs no script in it", async () => 
 });
 
 test("a Google control gone before the click: nothing is clicked nor posted, and the next read decides again", async () => {
-  const fake = env({ answers: [GOOGLE, DONE], page: signInPage() });
-  fake.state.onLock = () => { fake.page.gone = true; }; // as the lock is set, after applAI answered
+  const fake = env({ answers: [GOOGLE, DONE], signIn: signInPage() });
+  fake.state.onLock = () => { fake.signIn.gone = true; }; // as the lock is set, after applAI answered
   await fake.run();
-  assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42/google")], [0, []]);
+  assert.deepEqual([fake.signIn.google.clicks, fake.of("/api/browser/code-fills/42/google")], [0, []]);
   assert.deepEqual(fake.of("/api/browser/code-fills/42").map(([, read]) => read.google_sign_in), [true, false]);
 });
 
 test("a click applAI refuses, or cannot keep, is never made", async () => {
   for (const refuse of [(fake) => { fake.state.google = 409; }, (fake) => { fake.state.onLock = () => { fake.state.down = true; }; }]) {
-    const fake = env({ answers: [GOOGLE, GOOGLE], page: signInPage() });
+    const fake = env({ answers: [GOOGLE, GOOGLE], signIn: signInPage() });
     refuse(fake);
     await fake.run();
-    assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42").length], [0, 1]);
+    assert.deepEqual([fake.signIn.google.clicks, fake.of("/api/browser/code-fills/42").length], [0, 1]);
   }
 });
 
 test("a Google control is Workday's, else a button or link labelled to sign in or continue with Google", () => {
   for (const label of ["Sign in with Google", "Continue with Google", "Se connecter avec Google", "Continuer avec Google"]) {
-    const page = signInPage(control(label), false);
+    const page = signInPage(labelled(label), false);
     assert.equal(googleSignIn(page, true), true, label);
     assert.equal(page.google.clicks, 1, label);
   }
-  const aria = signInPage(control("", { "aria-label": "Continuer avec Google" }), false);
+  const aria = signInPage(labelled("", { "aria-label": "Continuer avec Google" }), false);
   assert.equal(googleSignIn(aria, false), true);
   assert.equal(aria.google.clicks, 0); // read only
-  assert.equal(googleSignIn(signInPage(control("Google Workspace"), false), true), false);
+  assert.equal(googleSignIn(signInPage(labelled("Google Workspace"), false), true), false);
 });
 
 test("two applications ask for a tab: each opens, not active, in the ApplAI group, is posted, and its loop starts", async () => {
