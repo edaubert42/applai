@@ -258,6 +258,27 @@ def test_a_read_applai_refuses_stores_nothing_and_the_right_read_after_captures_
     assert _agents(backend) == ["drafting"]
 
 
+def test_an_application_taken_over_by_hand_is_refused_409_and_nothing_is_captured(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome()
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).by_hand_at = NOON
+        answer = _post(client, aid)
+        report = _report(client, aid, {0: "held"})
+
+    application = _get(engine, aid)
+    assert (answer.status_code, report.status_code) == (409, 409)
+    assert (application.state, application.form_fields, application.lock_tab) == (
+        "created",
+        None,
+        None,
+    )
+    assert _agents(backend) == []
+
+
 def test_a_post_or_a_report_from_another_tab_than_the_copilot_one_is_refused_409(
     tmp_path: Path, engine: Engine
 ):
