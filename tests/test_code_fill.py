@@ -491,23 +491,26 @@ def test_a_report_where_every_action_holds_stores_the_fields_moves_to_filled_and
     assert after.json() == {"answer": "done", "actions": []}
 
 
-def test_an_action_not_held_and_a_choice_field_are_all_the_form_filler_is_given(
+def test_an_action_not_held_and_a_pick_not_held_are_all_the_form_filler_is_given(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(*_drafted())  # the form_filler finds no result: it fails, after its start
+    pick = {"7": {"options": ["CDI"], "rests_on": "targets"}}  # the choice_picker's
+    picked = AgentResult(output={"choices": pick}, usage=Usage(model="claude-sonnet-5-5"))
+    backend = Chrome(*_drafted(), picked)  # the form_filler finds no result: it fails
 
     with _client(tmp_path, backend) as client:
         aid = _planned(client, engine, [*PLANNED, CONTRACT])
-        report = _report(client, aid, ALL_HELD | {5: "not_held"})
+        report = _report(client, aid, ALL_HELD | {5: "not_held", 7: "option_missing"})
         state = _get(engine, aid).state
         _locks(client)
 
     assert (report.status_code, state) == (204, "answers_checked")
     [sent] = _filler_inputs(backend)
     assert sent["actions"] == [
-        {"field": 5, "label": "Pourquoi Northwind ?", "kind": "fill", "value": WHY_TEXT}
+        {"field": 5, "label": "Pourquoi Northwind ?", "kind": "fill", "value": WHY_TEXT},
+        {"field": 7, "label": CONTRACT["label"], "kind": "choose", "value": ["CDI"]},
     ]
-    assert sent["choices"] == [7]
+    assert "choices" not in sent  # picked as it was planned
     assert FILLED not in _moves(engine, aid)
 
 
