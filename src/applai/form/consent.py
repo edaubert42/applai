@@ -3,10 +3,11 @@
 A checkbox with no options, required, whose label consents to the privacy policy or to the use
 of personal data (privacy, confidentialité, données personnelles, personal data, RGPD, GDPR), or
 to the candidate's data being processed for the application (mes données, traitées, processed;
-#1071, a box without « personnelles »): the plan ticks it with its own label (applai.form.filling.by_code), and final validation shows it
-among the filled fields, where the candidate's validation covers it. An optional box (a talent
-pool, a newsletter) is never ticked, nor any other required lone box: Review blocks that one
-while the page shows it empty, as it blocks a consent box the page would not tick.
+#1071, a box without « personnelles »): the plan ticks it with its own label
+(applai.form.filling.by_code), and final validation shows it among the filled fields, where the
+candidate's validation covers it. An optional box (a talent pool, a newsletter) is never ticked,
+nor any other required lone box: Review blocks that one while the page shows it empty, as it
+blocks a consent box the page would not tick.
 """
 
 import re
