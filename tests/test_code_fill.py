@@ -156,10 +156,13 @@ def test_a_form_the_form_reader_read_is_answered_agent_and_never_captured_again(
     with _client(tmp_path, backend) as client:
         aid = _start(client, code_fill=None)
         answer = _post(client, aid)
+        report = _report(client, aid, {0: "held"})  # its fill is the form_filler's
 
     assert (answer.status_code, answer.json()) == (200, {"answer": "agent", "actions": []})
+    assert report.status_code == 409
     assert _moves(engine, aid).count(CAPTURED) == 1
     assert _get(engine, aid).read_in_chrome_at is not None
+    assert _get(engine, aid).code_fill_reports is None
     assert _agents(backend) == ["form_reader", "drafting"]
 
 

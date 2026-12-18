@@ -108,7 +108,6 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     that agent runs on it. Refused in the demo, and to any page but the extension's. With
     code_fill, no form_reader starts here: the extension's first read decides.
     """
-    reader = request.app.state.address is not None and not body.code_fill
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
@@ -135,7 +134,8 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
     replan = False
     if application.form_agent_error is not None and form_reader.to_read(application):
-        if reader:  # as a retry: a fresh hook state, in the candidate's tab
+        # As a retry: a fresh hook state, in the candidate's tab.
+        if s.address is not None and not body.code_fill:
             application.form_agent_error = application.form_agent_reason = None
             if application.fill_error in (browser.LOCK_FAILED, browser.TAB_LEFT):
                 application.fill_error = application.fill_failed_at = None
@@ -162,7 +162,8 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
                        s.clock)  # fmt: skip
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
-        if reader:  # once found, or not, the form_reader reads it (ADR 0013)
+        # Once found, or not, the form_reader reads it (ADR 0013).
+        if s.address is not None and not body.code_fill:
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
                            started.application_id, s.address, s.clock,
                            draft_in_background)  # fmt: skip
