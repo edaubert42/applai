@@ -76,9 +76,16 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
     return added
 
 
+class CopilotStart(copilot.CopilotRequest):
+    """The click; code_fill: the extension reads the tab, and its first read decides whether the
+    form_reader runs (applai.apply.code_fill), so the start runs none."""
+
+    code_fill: bool = False
+
+
 @router.post("/browser/copilot", status_code=202)
 def copilot_start(
-    body: copilot.CopilotRequest,
+    body: CopilotStart,
     session: _Session,
     min_score: _MinScore,
     request: Request,
@@ -91,15 +98,17 @@ def copilot_start(
         return _copilot_start(body, session, min_score, request, later)
 
 
-def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: int,
+def _copilot_start(body: CopilotStart, session: Session, min_score: int,
                    request: Request, later: BackgroundTasks) -> copilot.Started:  # fmt: skip
     """The click's start, under copilot.CLICKS.
 
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
-    that agent runs on it. Refused in the demo, and to any page but the extension's.
+    that agent runs on it. Refused in the demo, and to any page but the extension's. With
+    code_fill, no form_reader starts here: the extension's first read decides.
     """
+    reader = request.app.state.address is not None and not body.code_fill
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
@@ -126,7 +135,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
     replan = False
     if application.form_agent_error is not None and form_reader.to_read(application):
-        if s.address is not None:  # as a retry: a fresh hook state, in the candidate's tab
+        if reader:  # as a retry: a fresh hook state, in the candidate's tab
             application.form_agent_error = application.form_agent_reason = None
             if application.fill_error in (browser.LOCK_FAILED, browser.TAB_LEFT):
                 application.fill_error = application.fill_failed_at = None
@@ -153,7 +162,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
                        s.clock)  # fmt: skip
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
-        if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
+        if reader:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
                            started.application_id, s.address, s.clock,
                            draft_in_background)  # fmt: skip

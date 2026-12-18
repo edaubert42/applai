@@ -1,5 +1,5 @@
-"""Code fill, round one (ADR 0019): the form the extension reads in a copilot tab is captured, and
-the fields code knows without a model are planned.
+"""Code fill, round one (ADR 0019): the form the extension reads in a copilot tab is captured,
+the fields code knows without a model are planned, and what holds of them is kept.
 
 POST /api/browser/code-fills/{id} takes the page the extension read in the application's copilot
 tab (another tab, or one taken over by hand: 409), its fields as readForm gives them within
@@ -10,12 +10,18 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   stores its read, under the database's write lock (two posts capture once); Drafting starts in
   the background and the tab becomes the application's lock. The actions are those code knows
   with no answer and no file (known_actions).
-- wait: a form code read (captured, and never read in Chrome: read_in_chrome_at null), until
-  #1053 says what is left of it.
+- fill, wait or done: a form code read (captured, and never read in Chrome: read_in_chrome_at
+  null): fill with the known actions no report names yet; else wait while Drafting or the plan
+  runs, and done when nothing is left for code.
 - agent: a created application whose read holds no form (no file field and no Workday apply
   page, or a sign-in page's password field), and the form_reader reads that tab once the form's
   URL step ends, as copilot's start does (applai.texts.form_reader); and a form the form_reader
   reads, or read.
+
+POST .../filled takes, per action of a form code read, held, option_missing or not_held, and
+keeps each action's last report (code_fill_reports), merged under the database's write lock with
+what an overlapping report kept: a field with no known action, 422 and nothing kept. An action
+reported is not sent again: one that does not hold is the form_filler's (ADR 0019).
 
 The read's send and google_sign_in are not used yet (#1043). A profile or a workday.yaml applAI
 cannot read answers 500, and nothing is stored.
@@ -55,8 +61,25 @@ class PageRead(BaseModel):
 
 
 class CodeFill(BaseModel):
-    answer: Literal["fill", "agent", "wait"]
+    answer: Literal["fill", "agent", "wait", "done"]
     actions: list[FillAction] = []
+
+
+class ActionReport(BaseModel):
+    """What the extension read back of one action: its value holds, the choice field offers
+    none of its options, or another value is there."""
+
+    model_config = ConfigDict(extra="forbid")
+    field: int = Field(ge=0)
+    outcome: Literal["held", "option_missing", "not_held"]
+
+
+class FilledReport(BaseModel):
+    """What the extension read back after carrying out a fill's actions in a copilot tab."""
+
+    model_config = ConfigDict(extra="forbid")
+    tab_id: int = Field(ge=0)
+    actions: list[ActionReport] = Field(max_length=MAX_FIELDS)
 
 
 @router.post("/code-fills/{application_id}")
@@ -80,8 +103,8 @@ def code_fill(
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer = CodeFill(answer="fill", actions=actions)
-            elif app.form_fields is not None and app.read_in_chrome_at is None:  # code read it
-                answer = CodeFill(answer="wait")
+            elif _code_read(app):
+                answer = _left(session, app, profile, s.data_dir)
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
     if created and answer.answer == "fill":
@@ -100,6 +123,48 @@ def code_fill(
             s.draft,
         )
     return answer
+
+
+@router.post("/code-fills/{application_id}/filled", status_code=204)
+def code_filled(application_id: int, body: FilledReport, request: Request) -> None:
+    """Keep each action's last report on a form code read, merged under the database's write
+    lock with what another report kept. A field with no known action: 422, nothing kept."""
+    s = request.app.state
+    try:
+        profile = load_profile(s.data_dir)
+        with Session(s.engine) as session, session.begin():
+            hold_write_lock(session)  # an overlapping report reads what this one keeps
+            app = _copilot(session, application_id, body.tab_id)
+            if not _code_read(app):
+                raise HTTPException(
+                    409, f"Application {application_id}'s form was not read by code."
+                )
+            known = {action.field for action in known_actions(session, app, profile, s.data_dir)}
+            unknown = sorted({report.field for report in body.actions} - known)
+            if unknown:
+                raise HTTPException(422, f"No action fills field {unknown[0]}.")
+            reports = {str(report.field): report.outcome for report in body.actions}
+            app.code_fill_reports = (app.code_fill_reports or {}) | reports
+    except ProfileError as error:  # its message quotes no value of the profile
+        raise HTTPException(500, str(error)) from None
+
+
+def _code_read(app: Application) -> bool:
+    """Whether the extension's read captured the form: never read in Chrome by the form_reader."""
+    return app.form_fields is not None and app.read_in_chrome_at is None
+
+
+def _left(session: Session, app: Application, profile: Profile, data_dir: Path) -> CodeFill:
+    """What is left for code in a form it read: the known actions with no report yet (one that
+    does not hold is the form_filler's, ADR 0019); none, wait while Drafting or the plan runs."""
+    reported = app.code_fill_reports or {}
+    actions = known_actions(session, app, profile, data_dir)
+    actions = [action for action in actions if str(action.field) not in reported]
+    if actions:
+        return CodeFill(answer="fill", actions=actions)
+    drafting = app.state == ApplicationState.FORM_CAPTURED and app.draft_error is None
+    planning = app.state == ApplicationState.ANSWERS_CHECKED and app.fill_plan is None
+    return CodeFill(answer="wait" if drafting or (planning and app.fill_error is None) else "done")
 
 
 def _copilot(session: Session, application_id: int, tab_id: int) -> Application:
