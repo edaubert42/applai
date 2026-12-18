@@ -44,8 +44,10 @@ export function markField(root, label, mark) {
 }
 
 // The active tab's copilot application, its answers and files; else why there are none.
+let latest = 0; // the last opening: a reply to an earlier one draws nothing
 export async function openPanel(view) {
-  const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
+  const mine = ++latest;
+  const show = (...nodes) => mine === latest && view.replaceChildren(...nodes.flat().filter(Boolean));
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

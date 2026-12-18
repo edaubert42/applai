@@ -150,6 +150,22 @@ test("a rewrite refused, failed or unreached shows applAI's message, the page un
   expect(tab.woken()).toHaveLength(1);
 });
 
+test("a rewrite answered after the window changed tab draws nothing over the new tab's panel", async () => {
+  let answered: (reply: { status: number; body: unknown }) => void = () => undefined;
+  const tab = setup({ rewrites: [new Promise((resolve) => { answered = resolve; })] });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  tab.remark("Parle de l'entrepôt de Lyon.");
+  tab.buttons("Ajuster")[0]?.click();
+  await settle();
+  tab.chrome.tabs.query = async () => [{ id: 8, url: "chrome://newtab/" }];
+  await openPanel(tab.view);
+  answered({ status: 200, body: DRAFT });
+  await settle();
+  expect(tab.view.textContent).toContain("n'est pas un onglet copilot");
+  expect(tab.view.textContent).not.toContain("Pourquoi Northwind ?");
+});
+
 test("a field typed in by hand: both texts shown, nothing posted; the page changes only after « Remplacer »", async () => {
   const tab = setup();
   await openPanel(tab.view);
