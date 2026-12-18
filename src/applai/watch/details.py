@@ -46,7 +46,7 @@ from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
 from applai.text import fold, slugify
 from applai.watch.aside import CLOSED, REMOTE, set_aside
-from applai.watch.ats import ats_offer
+from applai.watch.ats import ats_offer, workday_company
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
@@ -59,9 +59,7 @@ EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "goo
                    "myworkdayjobs.com", "workable.com")  # fmt: skip
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
 _BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
-MAX_PAGE_FAILURES = (
-    2  # then the extension's offer is described from its alert (applai.form.browser)
-)
+MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (applai.form.browser)
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 # Raster images only: an SVG can hold scripts.
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
@@ -222,6 +220,7 @@ def describe_offer(
         # is not None: 0 years is a value; in (None, ""): an alert may give an empty company.
         if getattr(details, name) is not None and getattr(offer, name) in (None, ""):
             setattr(offer, name, getattr(details, name))
+    offer.company = offer.company or workday_company(target)  # when the page names none
     # A job board's og:image and icons are the board's, not the company's.
     site = () if on_board(base) else (*details.page_logos, "/favicon.ico")
     candidates = [urljoin(base, url) for url in (*details.logos, *site)]
