@@ -183,7 +183,7 @@ export async function fillFields(root, actions, files) {
   FormProto.submit = () => {};
   try {
     const results = [];
-    for (const action of actions) results.push({ field: action.field, result: await carry(action) });
+    for (const action of actions) results.push({ field: action.field, result: await carry(action).catch(() => "not_held") });
     return results;
   } finally {
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);

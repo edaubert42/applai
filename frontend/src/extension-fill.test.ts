@@ -160,6 +160,15 @@ test("a file action whose file was not given attaches nothing and returns not_he
   expect((await readForm(document, false, true))[9]?.file).toBeNull();
 });
 
+test("a file that cannot be decoded returns not_held, and the next actions still run", async () => {
+  northwind();
+  const broken = { cv: { ...FILES.cv, base64: "%%%" } };
+
+  expect(await fill(null, [ACTIONS[9]!, ACTIONS[0]!], broken)).toEqual(
+    [{ field: 9, result: "not_held" }, { field: 0, result: "held" }]);
+  expect((await readForm(document, false, true))[9]?.file).toBeNull();
+});
+
 test("no click reaches « Submit » nor « Next », even one the page's own script makes", async () => {
   const site = northwind();
   const submit = document.querySelector<HTMLButtonElement>("#submit")!;
