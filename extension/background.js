@@ -10,7 +10,7 @@ const VERSION_HEADER = "X-ApplAI-Extension";
 const SHIPPED_HEADER = "X-ApplAI-Shipped-Extension"; // the version in applAI's extension/manifest.json
 const RELOADED_FOR = "reloaded-for"; // chrome.storage.local: the shipped version it last reloaded for
 export const READ = "read-pages";
-const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
+export const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
@@ -224,7 +224,7 @@ async function inTab(url, browser, wait, work) {
   }
 }
 
-async function loaded(tab, browser, wait) {
+export async function loaded(tab, browser, wait) {
   for (let waited = 0; (await browser.tabs.get(tab.id)).status !== "complete"; waited += 500) {
     if (waited >= LOADED_WITHIN_MS) throw new Error("not_loaded");
     await wait(500);
@@ -619,13 +619,13 @@ export function unlockPage() {
 }
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
-// « Postuler » link may open the form on; locked on error.
+// « Postuler » link may open the form on, and copilot where code fills (ADR 0020); locked on error.
 export async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
     if (!entry || entry.lifted) return { locked: false };
     if (entry.reads) return { locked: true, reads: true };
-    return entry.allowedHosts ? { locked: true, hosts: entry.allowedHosts } : { locked: true };
+    return { locked: true, ...hostsOf(entry.allowedHosts), ...(entry.copilot && !entry.working ? { copilot: true } : {}) };
   } catch {
     return { locked: true };
   }
@@ -716,7 +716,7 @@ async function groupedTabs(browser) {
 // Put a tab the extension uses in its window's applAI tab group, made when missing, so the candidate
 // sees which tabs it uses. A tab already in the group is left there. Never fatal: a tab that is not
 // grouped is still read, filled or submitted.
-async function groupTab(tab, browser) {
+export async function groupTab(tab, browser) {
   try {
     const where = tab.windowId === undefined ? {} : { windowId: tab.windowId };
     const [group] = await browser.tabGroups.query({ ...where, title: GROUP.title });

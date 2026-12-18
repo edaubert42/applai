@@ -149,6 +149,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
     try {
       await api.decide(card.id, decision);
+      // « Intéressé » asks the extension for the offer's form in a tab: it opens now (extension/wake.js).
+      if (decision.decision === "interested") window.postMessage({ type: "applai-wake" }, window.location.origin);
       if (selected?.id === card.id) {
         const at = shown.indexOf(card);
         select((shown[at + 1] ?? shown[at - 1])?.id ?? null); // the next offer, or the one above the last

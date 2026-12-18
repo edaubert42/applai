@@ -160,11 +160,13 @@ these rules), you only list fields. You have no tool that sends an application.
 
 def to_read(application: Application) -> bool:
     """Whether the form's URL step ended, with a URL or none, and its form waits to be read;
-    never by hand (applai.apply.by_hand)."""
+    never by hand (applai.apply.by_hand), nor while it asks for a tab copilot has not taken yet
+    (applai.apply.copilot_tab): that tab's first read decides."""
     error = application.form_url_error
     return (
         application.state == ApplicationState.CREATED
         and application.by_hand_at is None
+        and (application.tab_asked_at is None or application.copilot_at is not None)
         and application.form_fields is None
         and (application.form_url is not None or (error is not None and error not in WAITING))
     )
