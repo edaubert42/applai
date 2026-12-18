@@ -37,7 +37,8 @@ BASE_QUESTIONS = {
     "location": {
         "fr": re.compile(
             r"\b(ou (etes vous|es tu) (actuellement )?(base|situe|domicilie)e?"
-            r"|ou habitez vous|(lieu|ville|pays) de residence|localisation actuelle)\b"
+            r"|ou habitez vous|(lieu|ville|pays) de residence)\b"
+            r"|^(quelle est )?(votre )?localisation actuelle$"
         ),
         "en": re.compile(
             r"\b(where are you (currently )?(located|based)|where do you (currently )?live"
@@ -56,7 +57,7 @@ BASE_QUESTIONS = {
     },
     "current_company": {  # a position or a company: the base answer reads as both
         "fr": re.compile(
-            r"^(quel est )?(votre )?(poste|entreprise|employeur|societe) actuel(le)?$"
+            r"^(quelle? est )?(votre )?(poste|entreprise|employeur|societe) actuel(le)?$"
         ),
         "en": re.compile(
             r"^(what is )?(your )?(current|present) (company|employer|position|job title)$"

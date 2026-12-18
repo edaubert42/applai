@@ -336,12 +336,15 @@ def test_a_current_company_or_position_question_gets_the_current_company_base_an
     _gives(profile, "Current company", "current_company", "en")
     _gives(profile, "Poste actuel", "current_company", "fr")
     _gives(profile, "Current location", "location", "en")
+    _gives(profile, "Quelle est votre localisation actuelle ?", "location", "fr")
+    _gives(profile, "Quelle est votre entreprise actuelle ?", "current_company", "fr")
     assert base_answer("Why do you want to leave your current company?", profile, None) is None
     for label in (
         "Are you willing to relocate from your current location?",
         "Years of tenure at your current company",
         "What is your current company salary?",
         "Ancienneté dans votre poste actuel",
+        "Êtes-vous prêt à déménager depuis votre localisation actuelle ?",
     ):
         assert base_answer(label, profile, None) is None, label
 
