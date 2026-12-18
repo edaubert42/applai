@@ -24,11 +24,6 @@ const FORM = `
       <label><input type="checkbox" name="lang" value="fr"> Français</label>
       <label><input type="checkbox" name="lang" value="en"> Anglais</label>
     </fieldset>
-    <label for="start-month">Date de début</label>
-    <div data-automation-id="dateInputWrapper" role="group">
-      <input id="start-month" type="text" data-automation-id="dateSectionMonth-input" aria-label="Mois">
-      <input type="text" data-automation-id="dateSectionYear-input" aria-label="Année">
-    </div>
     <label for="cv">CV</label><input id="cv" type="file" name="cv">
     <label><input type="checkbox" name="consent"> J'accepte la politique de confidentialité</label>
     <button id="next" type="button">Next</button>
@@ -45,13 +40,12 @@ const ACTIONS: FillAction[] = [
   { field: 5, label: "Pays", kind: "choose", value: ["France"] },
   { field: 6, label: "Contrat souhaité", kind: "choose", value: ["CDI"] },
   { field: 7, label: "Langues", kind: "choose", value: ["Français", "Anglais"] },
-  { field: 8, label: "Date de début", kind: "fill", value: "03/2021" },
-  { field: 9, label: "CV", kind: "attach", value: "cv" },
-  { field: 10, label: CONSENT, kind: "choose", value: [CONSENT] },
+  { field: 8, label: "CV", kind: "attach", value: "cv" },
+  { field: 9, label: CONSENT, kind: "choose", value: [CONSENT] },
 ];
 const FILES = { cv: { name: "CV_Camille_Martin.pdf", type: "application/pdf", base64: btoa("%PDF-1.4\n") } };
 const READ = ["Camille Martin", "camille.martin@example.org", "+33 6 00 00 00 00",
-  "Vos outils de logistique m'intéressent.", "Immédiate", "France", "CDI", ["Français", "Anglais"], "03/2021",
+  "Vos outils de logistique m'intéressent.", "Immédiate", "France", "CDI", ["Français", "Anglais"],
   "CV_Camille_Martin.pdf", CONSENT];
 
 // Northwind's page: the dropdown draws its list 30 ms after a click, and a pick sets the button's
@@ -156,17 +150,17 @@ test("an action whose field no longer has its label at that index types nothing 
 test("a file action whose file was not given attaches nothing and returns not_held", async () => {
   northwind();
 
-  expect(await fill(null, [ACTIONS[9]!], {})).toEqual([{ field: 9, result: "not_held" }]);
-  expect((await readForm(document, false, true))[9]?.file).toBeNull();
+  expect(await fill(null, [ACTIONS[8]!], {})).toEqual([{ field: 8, result: "not_held" }]);
+  expect((await readForm(document, false, true))[8]?.file).toBeNull();
 });
 
 test("a file that cannot be decoded returns not_held, and the next actions still run", async () => {
   northwind();
   const broken = { cv: { ...FILES.cv, base64: "%%%" } };
 
-  expect(await fill(null, [ACTIONS[9]!, ACTIONS[0]!], broken)).toEqual(
-    [{ field: 9, result: "not_held" }, { field: 0, result: "held" }]);
-  expect((await readForm(document, false, true))[9]?.file).toBeNull();
+  expect(await fill(null, [ACTIONS[8]!, ACTIONS[0]!], broken)).toEqual(
+    [{ field: 8, result: "not_held" }, { field: 0, result: "held" }]);
+  expect((await readForm(document, false, true))[8]?.file).toBeNull();
 });
 
 test("no click reaches « Submit » nor « Next », even one the page's own script makes", async () => {

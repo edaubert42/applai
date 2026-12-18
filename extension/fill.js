@@ -40,11 +40,6 @@ export async function fillFields(root, actions, files) {
     return (alone && (words(group.querySelector("legend")) || named(group) ||
       words(group.querySelector("h1, h2, h3, h4, h5, h6")))) || labelOf(control);
   };
-  const yearOf = (control) => control.getAttribute("data-automation-id") === "dateSectionMonth-input"
-    ? control.closest('[data-automation-id="dateInputWrapper"]')
-      ?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null : null;
-  const monthLabelOf = (control) => [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
-    words(control.closest("fieldset")?.querySelector("legend")) || labelOf(control);
   const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
   const shown = (el) => !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
   const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown);
@@ -64,14 +59,12 @@ export async function fillFields(root, actions, files) {
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
   const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
     !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
-  const years = new Set(usable.map(yearOf));
   const formOf = (control) => control.form ?? control.closest("form");
-  const visible = usable.filter((control) => !years.has(control));
-  const forms = new Set(visible.map(formOf).filter(Boolean));
-  const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
-  const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
+  const forms = new Set(usable.map(formOf).filter(Boolean));
+  const withFile = [...forms].filter((f) => usable.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
+  const controls = forms.size > 1 && withFile.length === 1 ? usable.filter((c) => formOf(c) === withFile[0]) : usable;
   const kindOf = (control) => widgets.has(control) ? "select"
-    : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
+    : control.tagName === "INPUT" ? TYPES[control.type] ?? "text" : control.tagName.toLowerCase();
   const keyOf = (control) => `${kindOf(control)} ${control.name}`;
   const sharing = new Map();
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
@@ -79,8 +72,7 @@ export async function fillFields(root, actions, files) {
   for (const control of controls) {
     const type = kindOf(control), widget = widgets.get(control);
     if (!(["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1)) {
-      const label = widget ? widgetLabelOf(widget)
-        : type === "month" ? monthLabelOf(control) : type === "file" ? fileLabelOf(control) : labelOf(control);
+      const label = widget ? widgetLabelOf(widget) : type === "file" ? fileLabelOf(control) : labelOf(control);
       entries.push({ label: clean(label, control), type, node: control, widget, options: null });
       continue;
     }
@@ -98,14 +90,14 @@ export async function fillFields(root, actions, files) {
     if (type === "file") return [...(node.files ?? [])].map((f) => f.name).join(", ");
     if (type === "select") return node.selectedOptions?.[0]?.value ? words(node.selectedOptions[0]) : null;
     if (type === "checkbox") return node.checked;
-    return type === "month" ? `${node.value}/${yearOf(node).value}` : node.value;
+    return node.value;
   };
   // A field's files: those of its every attach action, a CV then a letter in one input.
   const attached = (field) => actions.filter((a) => a.field === field && a.kind === "attach").map((a) => files[String(a.value)]);
   const wantOf = ({ type, options }, { field, kind, value }) => {
     const list = Array.isArray(value) ? value.map(String) : [String(value)];
     if (kind === "attach") return attached(field).every((f) => f?.name) ? attached(field).map((f) => f.name).join(", ") : undefined;
-    if (kind === "fill") return typeof value !== "string" || (type === "month" && !/^(0[1-9]|1[0-2])\/\d{4}$/.test(value)) ? undefined : value;
+    if (kind === "fill") return typeof value === "string" ? value : undefined;
     if (options) return [...list].sort();
     return type === "checkbox" ? list.length > 0 : (list[0] ?? null);
   };
@@ -148,7 +140,6 @@ export async function fillFields(root, actions, files) {
   const act = async ({ node, widget, options, type }, action, wanted) => {
     if (widget) return pick(widget, wanted);
     if (action.kind === "attach") attach(node, attached(action.field));
-    else if (type === "month") [node, yearOf(node)].forEach((el, i) => typeIn(el, wanted.split("/")[i]));
     else if (action.kind === "fill") typeIn(node, wanted);
     else if (type === "select") {
       const option = [...node.options].find((o) => o.value && words(o) === wanted);
@@ -161,7 +152,7 @@ export async function fillFields(root, actions, files) {
       .forEach((o) => click(o.node));
     return null;
   };
-  const KINDS = { fill: ["text", "email", "phone", "textarea", "month"], choose: ["select", "radio", "checkbox"], attach: ["file"] };
+  const KINDS = { fill: ["text", "email", "phone", "textarea"], choose: ["select", "radio", "checkbox"], attach: ["file"] };
   const carry = async (action) => {
     const entry = entries[action.field]; // a search-select (an input in its widget) is not code's
     if (!entry || entry.label !== action.label || !KINDS[action.kind]?.includes(entry.type) || entry.widget?.input) return "not_held";
