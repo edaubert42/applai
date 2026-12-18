@@ -51,6 +51,16 @@ VISA: Unread = {"label": "Avez-vous besoin d'un visa ?", "type": "radio", "requi
                 "options": ["Oui", "Non"], "page": 3}  # fmt: skip
 REFERRAL: Unread = {"label": "Parrainage", "type": "text", "required": False, "options": [],
                     "page": 2}  # fmt: skip
+# An « Experience » entry SmartRecruiters opened from the CV on the page read, left in error.
+ENTRY: Unread = {
+    "label": "Title",
+    "type": "text",
+    "required": True,
+    "options": [],
+    "page": 1,
+    "error": "This field is required",
+}
+SITE_ENTRY = {"severity": "blocking", "field": "Title", "message": "site_entry_error"}
 
 
 def _with_unread(*unread: dict[str, Any]) -> AgentResult:
@@ -160,9 +170,56 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
     assert sends == [{"application_id": application_id, "url": FORM}]
 
 
+def test_an_entry_the_site_left_in_error_blocks_the_review_and_the_form_gate_even_with_a_note(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)
+    unread = [ENTRY, REFERRAL]  # on the page read, then on a page past it
+    backend = Chrome(_with_unread(*unread), REVIEWED, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+        note = {"note": "Supprimée dans l'onglet."}
+        checked = client.post(f"/api/applications/{application_id}/form-checked", json=note)
+
+    application = _get(engine, application_id)
+    assert (application.state, application.unread_fields) == ("reviewed", unread)
+    assert review["problems"] == [
+        SITE_ENTRY,
+        {"severity": "warning", "field": "Parrainage", "message": "unread_field:2"},
+    ]
+    assert checked.status_code == 409  # never form_checked: no send authorization
+    assert application.send_authorized_at is None
+    worded = json.loads((LOCALES / "fr.json").read_text())["message.site_entry_error"]
+    assert worded == "Une entrée ouverte par le site est en erreur."
+    assert "message.site_entry_error" in json.loads((LOCALES / "en.json").read_text())
+
+
+def test_fast_apply_never_sends_an_application_with_an_entry_the_site_left_in_error(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _fast_applying(engine)
+    optional = _with_unread({**ENTRY, "required": False})
+    backend = Chrome(optional, REVIEWED, during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+        sends = client.get("/api/browser/sends", headers=EXTENSION).json()
+
+    application = _get(engine, application_id)
+    assert (application.state, application.send_authorized_at) == ("reviewed", None)
+    assert application.fast_apply_stopped == "review_problem"
+    assert application.review_problems == [{**SITE_ENTRY}]
+    assert sends == []
+
+
 UNREADABLE = {
     "on a page read": _with_unread({**YEARS, "page": 1}),  # the form of one page read: page 1
     "out of order": _with_unread(YEARS, REFERRAL),  # page 3, then page 2
+    "an empty error": _with_unread({**ENTRY, "error": ""}),
     "not a field": AgentResult(output={"fields": FILLED, "error": None,
                                        "unread_fields": [{"label": "Visa"}]}, usage=USAGE),
 }  # fmt: skip
@@ -194,6 +251,7 @@ def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_a
     application = _get(engine, application_id)
     assert (application.state, application.unread_fields) == ("reviewed", [YEARS])
     runs = trace(engine, application.offer_id).runs
-    expected = "schema_mismatch" if result == "not a field" else "unreadable_output"
+    mismatch = result in ("not a field", "an empty error")
+    expected = "schema_mismatch" if mismatch else "unreadable_output"
     assert [(run.agent, run.outcome) for run in runs[:2]] == [
         ("form_filler", expected), ("form_filler", "ok")]  # fmt: skip

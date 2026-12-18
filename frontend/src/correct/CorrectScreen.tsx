@@ -110,7 +110,7 @@ export default function CorrectScreen({
               </ul>
             </>
           )}
-          {draft.cv_photo !== null && <CvBlock draft={draft} onDraft={setDraft} />}
+          {(draft.cv_photo !== null || draft.cv_warning !== null) && <CvBlock draft={draft} onDraft={setDraft} />}
           {refused && <p role="alert" className="text-minus">{t("correct.validate_failed")}</p>}
           <button type="button" disabled={!ready || validating || rewriting} onClick={validate} className={button}>
             {t("correct.validate")}

@@ -315,6 +315,21 @@ def test_the_filler_clicks_postuler_once_on_an_offer_page_at_form_url_or_without
     assert "(LinkedIn)" not in prompt
 
 
+def test_the_filler_cancels_an_entry_the_site_opened_from_the_cv_or_reports_it_in_error():
+    prompt = " ".join(form_filler.SYSTEM_PROMPT.split())
+
+    assert (
+        "After each upload, look for an entry the site opened itself, still in edit mode" in prompt
+    )
+    assert "with a required field in error" in prompt
+    assert "cancel it (« Cancel », « Annuler »)" in prompt
+    assert "when it stays listed without its required field, delete it" in prompt
+    assert "its bin button, then « Yes » (« Oui »)" in prompt
+    assert "Leave an entry the site saved as it is" in prompt
+    assert "When you cannot cancel or delete it, list its field in error in unread_fields" in prompt
+    assert "error, only for such an entry's field: the page's error, as written" in prompt
+
+
 def test_a_run_that_attaches_no_file_for_a_candidate_without_a_cv_may_read_no_file(
     tmp_path: Path, engine: Engine
 ):

@@ -15,7 +15,6 @@ in the caller's session and do not commit.
 import hashlib
 import json
 from datetime import UTC, datetime
-from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +27,7 @@ from applai.agents import AgentError, AgentRunner
 from applai.models import Application, CvChange, DraftAnswer, Label, Offer, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
+from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -137,6 +137,7 @@ class Draft(BaseModel):
     cv_headline: str | None  # none: the CV source's
     cv_photo: str | None  # with, without, unknown; none: no tailoring
     cv_photo_reason: str | None
+    cv_warning: str | None  # of the CV the last fill rendered (applai.texts.cv_tailoring)
     cv_changes: list[CvChangeView]
     resolved: bool  # every answer accepted or edited and every CV change decided
 
@@ -289,23 +290,9 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
                  cv_headline=application.cv_headline if cv else None,
                  cv_photo=application.cv_photo if cv else None,
                  cv_photo_reason=application.cv_photo_reason if cv else None, cv_changes=changes,
+                 cv_warning=application.cv_warning if cv else None,
                  resolved=resolved and all(c.status != AnswerStatus.PENDING for c in changes),
                  )  # fmt: skip
-
-
-def word_diff(before: str, after: str) -> list[dict[str, str]]:
-    """after against before, word by word: equal, delete and insert runs, in order."""
-    old, new = before.split(), after.split()
-    diff: list[dict[str, str]] = []
-    for tag, i1, i2, j1, j2 in SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
-        if tag == "equal":
-            diff.append({"op": "equal", "text": " ".join(old[i1:i2])})
-            continue
-        if i2 > i1:
-            diff.append({"op": "delete", "text": " ".join(old[i1:i2])})
-        if j2 > j1:
-            diff.append({"op": "insert", "text": " ".join(new[j1:j2])})
-    return diff
 
 
 def decide(
@@ -667,13 +654,19 @@ class PhotoRequest(BaseModel):
     photo: Literal["with", "without"]
 
 
-def _tailored_draft(session: Session, user_id: int, application_id: int) -> Application:
-    """The application, drafted and with a CV tailoring, for a decision on its CV."""
+def _cv_draft(session: Session, user_id: int, application_id: int) -> Application:
+    """The application, drafted, its CV decided at this gate, for a decision on its CV."""
     application = _application(session, user_id, application_id)
     if application.state != ApplicationState.DRAFTED:
         raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
     if gate_page(session, application) is not None:
         raise GateRefused(f"Application {application_id}'s CV was checked at an earlier gate.")
+    return application
+
+
+def _tailored_draft(session: Session, user_id: int, application_id: int) -> Application:
+    """The application, drafted and with a CV tailoring, for a decision on its CV."""
+    application = _cv_draft(session, user_id, application_id)
     if application.cv_photo is None:
         raise GateRefused(f"Application {application_id} has no CV tailoring.")
     return application
@@ -717,8 +710,10 @@ def edit_cv_headline(
     data_dir: Path, profile: Profile,
 ) -> Application:  # fmt: skip
     """Replace the CV's title line with the candidate's, a correction. The rules the agent's
-    headline obeys hold, one line on the CV among them: GateRefused says which one it breaks."""
-    application = _tailored_draft(session, user_id, application_id)
+    headline obeys hold, one line on the CV among them: GateRefused says which one it breaks.
+    An application without a CV tailoring gets one holding only this title line, no photo, as
+    the untailored CV: a right title never needs the agent."""
+    application = _cv_draft(session, user_id, application_id)
     text = request.text.strip()
     offer = session.get_one(Offer, application.offer_id)
     if problem := headline_problem(text, offer.company) or title_line_problem(
@@ -726,6 +721,8 @@ def edit_cv_headline(
     ):
         raise GateRefused(f"The headline {problem}.")
     before = application.cv_headline or ""
+    if application.cv_photo is None:
+        application.cv_photo, application.cv_warning = "without", None
     application.cv_headline = text
     session.add(_cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
     session.flush()
