@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, lockAnswer, READ } from "./background.js";
-import { codeFill, openAskedTabs, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
+import { codeFill, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -25,13 +25,29 @@ const LOCK = { application_id: 42, tab_id: 7, set: true, allowed_hosts: HOSTS, c
 const ENTRY = { applicationId: 42, reads: false, allowedHosts: HOSTS, copilot: true }; // LOCK, as the worker keeps it
 const PDF = new Uint8Array([37, 80, 68, 70]); // "%PDF"
 
+// A page's controls, as showsSend and turnPage query them: a button, its Workday id given; a click
+// on one is counted, and on Workday's next control turns the page state.onClick says.
+const control = (text, id = null, onClick = () => {}) =>
+  ({ tagName: "BUTTON", textContent: text, getAttribute: (name) => (name === "data-automation-id" ? id : null), click: onClick });
+const pageOf = (controls) => ({
+  querySelectorAll: () => controls,
+  querySelector: (selector) => controls.find((c) => selector === `[data-automation-id="${c.getAttribute("data-automation-id")}"]`) ?? null,
+});
+
 // applAI answers each read in turn (a Promise: once it settles) and is unreachable while down;
 // Chrome has tab 7 on the form, whose fields show values; fillFields types only what differs.
+// Given pages ({fields, controls: [[text, id]]}), the tab shows state.at's, and a click turns it.
 // applAI lists the applications in asked until their tab is posted (#1045), answered state.tabStatus
 // (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
-function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [] } = {}) {
-  const calls = [], typed = [], values = {}, tab = { id: 7, url: FORM, status: "complete", open: true };
-  const state = { down: false, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202 };
+function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], url = FORM, pages = null } = {}) {
+  const calls = [], typed = [], values = {}, tab = { id: 7, url, status: "complete", open: true };
+  const state = { down: false, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202, at: 0 };
+  state.onClick = () => { state.at += 1; }; // Workday turns the page
+  const shown = () => pages?.[state.at] ?? { fields: FIELDS, controls: [["Soumettre"]] };
+  const page = (lock = null) => pageOf(shown().controls.map(([text, id]) => control(text, id, () => {
+    calls.push(["click", text, lock]); // with lock.js's answer as it is clicked
+    if (id) state.onClick();
+  })));
   const opened = new Map(), groups = [{ id: 5, title: "ApplAI" }];
   const fetch = async (url, options = {}) => {
     if (state.down) throw new TypeError("Failed to fetch");
@@ -69,8 +85,9 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     scripting: {
       executeScript: async ({ target, func, files, args }) => {
         if (files) return (calls.push([files[0], target]), state.onLock(), [{}]);
-        if (func === readForm) return calls.push(["read", args]) && [{ result: FIELDS }];
-        if (func === showsSend) return [{ result: true }];
+        if (func === readForm) return calls.push(["read", args]) && [{ result: shown().fields }];
+        if (func === showsSend) return [{ result: func(page()) }];
+        if (func === turnPage) return [{ result: func(page(await lockAnswer(target.tabId, chrome, known))) }];
         if (func !== fillFields) return [{}];
         const [, actions, given] = args;
         calls.push(["fill", actions.map(({ field }) => field), given, await lockAnswer(target.tabId, chrome, known)]);
@@ -94,6 +111,92 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     readsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]).sort(),
   };
 }
+
+// A fictional Workday form, Northwind's: its pages, each read with its next control, up to « Review ».
+const WORKDAY = "https://northwind.wd3.myworkdayjobs.com/fr-FR/Northwind_Careers/job/Lyon/Data-Engineer_R-1042/apply";
+const WORKDAY_HOSTS = ["northwind.wd3.myworkdayjobs.com"];
+const TURN = { answer: "turn", actions: [] };
+const NEXT = ["Enregistrer et continuer", "pageFooterNextButton"];
+const WHY = { field: 0, label: "Pourquoi Northwind ?", kind: "fill", value: "Les pipelines de données de Northwind." };
+const PAGES = [
+  { fields: [FIELDS[0]], controls: [NEXT] },
+  { fields: [{ label: WHY.label, type: "textarea", required: true, options: [] }], controls: [["Suivant", "bottom-navigation-next-button"]] },
+  { fields: [], controls: [["Soumettre", "pageFooterNextButton"]] }, // « Review »
+];
+const onWorkday = (answers, pages = PAGES, locks = [{ ...LOCK, allowed_hosts: WORKDAY_HOSTS }]) =>
+  env({ answers, url: WORKDAY, pages, locks });
+const readsOf = (fake) => fake.of("/api/browser/code-fills/42").map(([, { fields, send }]) => [fields, send]);
+
+test("Workday: fill, turn, fill, turn, done: 2 pages filled, the next control clicked twice, then it stops", async () => {
+  const fake = onWorkday([FILL(FIRST), TURN, FILL(WHY), TURN, DONE]);
+  await fake.run();
+
+  const [one, two, review] = PAGES.map(({ fields }) => fields);
+  assert.deepEqual(readsOf(fake), [[one, false], [one, false], [two, false], [two, false], [review, true]]);
+  assert.deepEqual(fake.of("click").map(([, text]) => text), ["Enregistrer et continuer", "Suivant"]);
+  assert.deepEqual(fake.of("fill").map(([, fields]) => fields), [[0], [0]]);
+  assert.deepEqual(fake.filled(), Array(2).fill({ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }));
+  assert.deepEqual(fake.of("wait"), [["wait", 2000], ["wait", 2000]]); // the next page, after each click
+});
+
+test("Workday: wait and agent click nothing", async () => {
+  const fake = onWorkday([WAIT, AGENT]);
+  await fake.run();
+  assert.deepEqual([fake.of("click"), readsOf(fake).length], [[], 2]);
+});
+
+test("Workday: turn on a page with « Submit » and no next control clicks nothing; what it filled there goes to the form_filler", async () => {
+  for (const controls of [[["Submit"]], [["Submit", "pageFooterNextButton"]], []]) {
+    const fake = onWorkday([TURN], [{ fields: [FIELDS[0]], controls }]);
+    await fake.run();
+    assert.deepEqual([fake.of("click"), fake.filled()], [[], []]);
+  }
+  const missing = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit"]] }]);
+  await missing.run();
+  assert.deepEqual([missing.of("click"), missing.filled().map(({ actions }) => actions)], [[], [
+    [{ field: 0, outcome: "held" }], [{ field: 0, outcome: "not_held" }], // the page never saved: its values are not held
+  ]]);
+  const sends = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit", "pageFooterNextButton"]] }]);
+  await sends.run();
+  assert.deepEqual([sends.of("click"), sends.filled().length, readsOf(sends).length], [[], 1, 2]);
+});
+
+test("Workday: the same page read three times in a row stops the loop, with nothing posted for its third read", async () => {
+  const fake = onWorkday([TURN, FILL(FIRST), TURN, FILL(EMAIL)]);
+  fake.state.onClick = () => {}; // Workday refuses the page: an error shown, the page stays
+  await fake.run();
+
+  assert.equal(fake.of("click").length, 2);
+  assert.deepEqual([fake.of("read").length, readsOf(fake).length], [4, 3]); // read after the fill, then twice refused
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]); // what was still empty, once
+  assert.deepEqual(fake.answers, [FILL(EMAIL)]);
+});
+
+test("Workday: the lock cancels every send in the tab as the loop turns it; unlocked, nothing is clicked", async () => {
+  const fake = onWorkday([FILL(FIRST), TURN, TURN, DONE]);
+  await fake.run();
+  const order = fake.calls.map(([kind]) => kind);
+  assert.ok(order.indexOf("lock.js") < order.indexOf("fill"));
+  assert.deepEqual(fake.of("click").map(([, , lock]) => lock), Array(2).fill({ locked: true, hosts: WORKDAY_HOSTS }));
+
+  const lock = { ...LOCK, allowed_hosts: WORKDAY_HOSTS };
+  for (const locks of [[{ ...lock, send: "candidate" }], [], [{ ...lock, copilot: undefined }], [{ ...lock, working: true }]]) {
+    const unlocked = onWorkday([TURN, DONE], PAGES, locks);
+    await unlocked.run();
+    assert.deepEqual(unlocked.of("click"), []);
+  }
+});
+
+test("Workday: a tab closed after a turn is reported as a lock failure, one gone off Workday, still open, is not; nothing is posted as filled", async () => {
+  const failure = ["/api/browser/locks/42/failure", { tab_id: 7 }];
+  const cases = [[(tab) => { tab.open = false; }, [failure]], [(tab) => { tab.url = "https://www.example.org/connexion"; }, []]];
+  for (const [leave, reported] of cases) {
+    const fake = onWorkday([TURN, FILL(WHY)]);
+    fake.state.onClick = () => leave(fake.tab);
+    await fake.run();
+    assert.deepEqual([fake.of(failure[0]), fake.of("click").length, fake.of("fill"), fake.filled()], [reported, 1, [], []]);
+  }
+});
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 const ASKED = [{ application_id: 42, url: FORM }, { application_id: 43, url: "https://jobs.lever.co/northwind/51-analyst/apply" }];

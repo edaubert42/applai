@@ -2,7 +2,10 @@
 // the page (readForm, its options opened), with whether it shows a send control, and posts the read
 // to applAI, which answers what code does next. fill: it fetches each file an attach names, carries
 // out the actions in the tab (fillFields, which reads each value back), posts what each gave to
-// /filled, and reads again. wait: it reads again 2 s later. agent, done or any error: it stops, and
+// /filled, and reads again. wait: it reads again 2 s later. turn, on Workday: it clicks the next
+// control (turnPage), never one labelled as a send, and reads the next page 2 s later; with none,
+// what it filled on the page goes to /filled as not_held (the form_filler takes over), and the
+// same page read after two clicks stops it. agent, done or any error: it stops, and
 // what it did not post is read again by its next start. After its first post it asks for the locks
 // (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
 // copilot's, of its application, below the candidate's turn, no agent in it, on its allowed hosts.
@@ -30,6 +33,21 @@ export function showsSend(root) {
   return [...root.querySelectorAll(CONTROL)].some((el) =>
     [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
       .some((label) => SEND.test(fold(label))));
+}
+
+// Run in the page, alone: click Workday's next control, unless its own label holds one of lock.js's
+// send words. Neither id was checked on a real site. Gives "clicked", "send" or "missing".
+export function turnPage(root) {
+  root ??= document;
+  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/;
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const next = root.querySelector('[data-automation-id="pageFooterNextButton"]') ??
+    root.querySelector('[data-automation-id="bottom-navigation-next-button"]');
+  if (!next) return "missing";
+  const labels = [next.tagName === "INPUT" ? next.value : next.textContent, next.getAttribute("aria-label"), next.getAttribute("title")];
+  if (labels.some((label) => SEND.test(fold(label)))) return "send";
+  next.click();
+  return "clicked";
 }
 
 const fillable = (entry) => Boolean(entry?.copilot && !entry.reads && !entry.lifted && !entry.working);
@@ -70,6 +88,9 @@ async function filesOf(applicationId, actions, fetch, browser) {
 export async function codeFill(
   applicationId, tabId, fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks,
 ) {
+  // The read of the page the last click turned, how often Workday kept it since, the fields reported on the page.
+  let turned = null, refused = 0;
+  const reported = new Set();
   for (let asked = false; ; asked = true) {
     try {
       const tab = await tabOf(applicationId, tabId, fetch, browser, known);
@@ -77,6 +98,9 @@ export async function codeFill(
       const [read] = await browser.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, true, false] });
       const [sends] = await browser.scripting.executeScript({ target: { tabId }, func: showsSend });
       if (!Array.isArray(read?.result)) return;
+      const seen = JSON.stringify(read.result); // a page is its fields, as applAI stores it
+      if (turned !== null) [refused, turned] = [seen === turned ? refused + 1 : 0, null];
+      if (refused === 2) return; // the same page a third time: Workday refuses to turn it
       const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: false };
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused
@@ -86,13 +110,26 @@ export async function codeFill(
         await wait(WAIT_MS);
         continue;
       }
-      if (answer !== "fill" || !(await lockOf(applicationId, tabId, browser, known))?.allowedHosts) return;
+      if (!["fill", "turn"].includes(answer) || !(await lockOf(applicationId, tabId, browser, known))?.allowedHosts) return;
       if (!(await tabOf(applicationId, tabId, fetch, browser, known))) return;
+      if (answer === "turn") {
+        const [turn] = await browser.scripting.executeScript({ target: { tabId }, func: turnPage });
+        if (turn?.result === "missing" && reported.size) { // the page never saved: the form_filler takes over
+          const actions = [...reported].map((field) => ({ field, outcome: "not_held" }));
+          await send(fetch, browser, `/api/browser/code-fills/${applicationId}/filled`, { tab_id: tabId, actions });
+        }
+        if (turn?.result !== "clicked") return; // never a send control
+        turned = seen;
+        reported.clear();
+        await wait(WAIT_MS); // the next page loads
+        continue;
+      }
       const files = await filesOf(applicationId, actions, fetch, browser);
       const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, actions, files] });
       if (!Array.isArray(filled?.result)) return;
       const report = { tab_id: tabId, actions: filled.result.map(({ field, result }) => ({ field, outcome: result })) };
       if (!(await send(fetch, browser, `/api/browser/code-fills/${applicationId}/filled`, report))?.ok) return;
+      for (const { field } of report.actions) reported.add(field);
     } catch {
       return; // a page Chrome does not script, a file not served: the next start reads again
     }
