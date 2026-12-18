@@ -8,10 +8,9 @@
 // (files[slot]: {name, type, base64}). It never clicks a control whose label holds a send or next
 // word (lock.js's); while it runs, such a click and every submit are cancelled (ADR 0003, 0011).
 // Chrome sends its source alone, so everything it uses is inside it. Tested: extension-fill.test.ts.
-export async function fillFields(root, actions, files = {}) {
+export async function fillFields(root, actions, files) {
   root ??= document; // Chrome passes null for a root it cannot send
-  actions ??= [];
-  files ??= {};
+  [actions, files] = [actions ?? [], files ?? {}];
   // The fields readForm lists, in its order: its constants and helpers, as forms.js has them.
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
@@ -176,10 +175,7 @@ export async function fillFields(root, actions, files = {}) {
   // page's own handlers (ADR 0003): a page's script reacting to a fill clicks none.
   const cancel = (event) => {
     const control = event.type === "submit" ? null : event.target?.closest?.(CONTROL);
-    if (event.type === "submit" || (control && blocked(control))) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+    if (event.type === "submit" || (control && blocked(control))) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
   const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
   const submit = FormProto.submit;
