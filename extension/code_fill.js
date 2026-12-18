@@ -6,7 +6,7 @@
 // what it did not post is read again by its next start. After its first post it asks for the locks
 // (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
 // copilot's, of its application, below the candidate's turn, no agent in it, on its allowed hosts.
-// A tab closed or gone off them is reported as a lock failure. One loop per tab: it starts at the
+// A tab closed is reported as a lock failure; one gone off them, still open, waits for its way back. One loop per tab: it starts at the
 // click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
 // loading and at the minute's alarm: a worker Chrome stopped loses nothing. It never sends (ADR 0003).
 import { applaiFetch, lastLocks, lockedTabs, lockEntry, onLockHosts, READ, send, syncLocks } from "./background.js";
@@ -36,11 +36,12 @@ async function lockOf(applicationId, tabId, browser, known) {
   return entry?.applicationId === applicationId && fillable(entry) ? entry : null;
 }
 
-// The tab, open and, once locked, on its lock's hosts; else null, its lock failure reported.
+// The tab, open and, once locked, on its lock's hosts; else null (a closed tab's lock failure reported).
 async function tabOf(applicationId, tabId, fetch, browser, known) {
   const tab = await browser.tabs.get(tabId).catch(() => null);
   const hosts = (await lockOf(applicationId, tabId, browser, known))?.allowedHosts;
   if (tab && (!hosts || onLockHosts(tab.url, hosts))) return tab;
+  if (tab) return null; // off its hosts, still open: nothing typed, the next start reads again
   await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
   return null;
 }

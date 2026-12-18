@@ -125,18 +125,19 @@ test("applAI unreachable mid-loop: it stops, posts nothing as filled; the next a
   assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }, { field: 1, outcome: "held" }] }]);
 });
 
-test("a tab closed, or gone off the application's hosts, mid-loop is reported as a lock failure; nothing is posted as filled", async () => {
+test("a tab closed mid-loop is reported as a lock failure, one gone off the hosts, still open, is not; nothing is posted as filled", async () => {
   const failure = ["/api/browser/locks/42/failure", { tab_id: 7 }];
-  for (const leave of [(tab) => { tab.open = false; }, (tab) => { tab.url = "https://www.example.org/actualites"; }]) {
+  const cases = [[(tab) => { tab.open = false; }, [failure]], [(tab) => { tab.url = "https://www.example.org/actualites"; }, []]];
+  for (const [leave, reported] of cases) {
     const waiting = env({ answers: [WAIT, FILL(FIRST)] });
     waiting.state.onWait = () => leave(waiting.tab);
     await waiting.run();
-    assert.deepEqual([waiting.of(failure[0]), waiting.of("read").length], [[failure], 1]);
+    assert.deepEqual([waiting.of(failure[0]), waiting.of("read").length], [reported, 1]);
 
     const filling = env({ answers: [FILL(FIRST)] });
     filling.state.onLock = () => leave(filling.tab); // once applAI answered fill, as the lock is set
     await filling.run();
-    assert.deepEqual([filling.of(failure[0]), filling.of("fill"), filling.filled()], [[failure], [], []]);
+    assert.deepEqual([filling.of(failure[0]), filling.of("fill"), filling.filled()], [reported, [], []]);
   }
 });
 

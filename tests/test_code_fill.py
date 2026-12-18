@@ -394,3 +394,15 @@ def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agen
 
     assert (answer.json()["answer"], report.status_code) == ("agent", 409)
     assert _get(engine, aid).code_fill_reports is None
+
+
+def test_a_code_fill_retry_after_a_failed_form_reader_clears_its_error(
+    tmp_path: Path, engine: Engine
+):
+    with _client(tmp_path, Chrome(_read(error="chrome_not_connected"))) as client:
+        aid = _start(client, code_fill=None)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).form_agent_error = "form_agent_failed"
+        _start(client, code_fill=True)
+
+    assert _get(engine, aid).form_agent_error is None
