@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from alembic import command
+from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import alembic_config
 from sqlalchemy import Engine
@@ -24,7 +25,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
     _overlapping,  # pyright: ignore[reportPrivateUsage]
     _post,  # pyright: ignore[reportPrivateUsage]
-    engine,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import EXTENSION, LINKEDIN, Chrome, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
@@ -38,6 +38,13 @@ FRENCH = "<p>Northwind relie les entrepôts de ses clients et cherche un ingéni
 ENGLISH = "<p>Northwind links its customers' warehouses and is hiring a data engineer.</p>"
 BOARD = "https://jobs.example.org/offres/northwind-42"  # its form is looked for on its page: a 404
 PASTED = "https://jobs.lever.co/northwind/9d3f-data-engineer/apply"
+
+
+@pytest.fixture
+def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
+    """The demo profile without CV sources: a CV in either language."""
+    write_profile_without_cv_sources(tmp_path)
+    return scanned_engine
 
 
 def _offer(engine: Engine, url: str = URL, description: str = FRENCH) -> int:
@@ -66,7 +73,9 @@ def _asked(client: TestClient) -> list[tuple[int, str]]:
 
 
 def _tab(client: TestClient, aid: int, tab: int = TAB) -> Any:
-    return client.post(f"/api/browser/code-fills/{aid}/tab", json={"tab_id": tab}, headers=EXTENSION)
+    return client.post(
+        f"/api/browser/code-fills/{aid}/tab", json={"tab_id": tab}, headers=EXTENSION
+    )
 
 
 def _copilot(engine: Engine, aid: int) -> tuple[Any, ...]:
