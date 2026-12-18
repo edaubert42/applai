@@ -52,7 +52,15 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.consent import consent_boxes
-from applai.form.workday import MONTH, Values, WorkdayRows, section_values, workday_rows
+from applai.form.workday import (
+    DEVICE,
+    MONTH,
+    Values,
+    WorkdayRows,
+    section_values,
+    site_device_type,
+    workday_rows,
+)
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
@@ -131,7 +139,6 @@ _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _YEAR = re.compile(r"\b[0-9]{4}\b")
 _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a current job
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
-_DEVICE = re.compile(r"\b(device type|type d appareil)\b")
 
 SYSTEM_PROMPT = """\
 You plan the add-another sections of one job application form, for one candidate, from the
@@ -409,7 +416,7 @@ def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int,
     the skills, and the first step's choices."""
     mine = rows.my_information
     values: list[tuple[re.Pattern[str], list[str | None]]] = [
-              (_SKILLS, list(rows.skills)), (_DEVICE, [mine.phone_device_type]),
+              (_SKILLS, list(rows.skills)), (DEVICE, [mine.phone_device_type]),
               (SOURCE_QUESTION, [mine.how_did_you_hear]),
               (_DIAL_SELECT, [mine.phone_country_code])]  # fmt: skip
     listed: dict[int, list[str]] = {}
@@ -418,7 +425,7 @@ def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int,
             label = _workday_label(field)
             found = next((found for pattern, found in values if pattern.search(label)), None)
             if chosen := [row for row in found or [] if row]:
-                listed[index] = chosen
+                listed[index] = site_device_type(label, chosen, field["options"])
     return listed
 
 

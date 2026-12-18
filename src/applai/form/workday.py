@@ -15,9 +15,12 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from applai.profile import load_data_file
+from applai.text import fold
 
 WORKDAY_FILE = "workday.yaml"
 MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
+DEVICE = re.compile(r"\b(device type|type d appareil)\b")  # a folded label
+_MOBILE = re.compile(r"\b(mobile|portable|cell)\b")  # a folded option naming a mobile phone
 
 
 class _Rows(BaseModel):
@@ -110,3 +113,13 @@ def section_values(labels: list[str], rows: WorkdayRows) -> list[Values]:
             for c in rows.certifications
         ]
     return []
+
+
+def site_device_type(label: str, chosen: list[str], options: list[str]) -> list[str]:
+    """The rows to pick on a field. On the phone device type, when the stored mobile row is not
+    among the options, the one option of the site that names a mobile phone; else the stored
+    rows, which the form_filler reports missing."""
+    if not DEVICE.search(label) or chosen[0] in options or not _MOBILE.search(fold(chosen[0])):
+        return chosen
+    named = [option for option in options if _MOBILE.search(fold(option))]
+    return named if len(named) == 1 else chosen

@@ -271,6 +271,34 @@ def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_se
 
 
 @pytest.mark.parametrize(
+    ("options", "picked"),
+    [
+        (["Mobile", "Home", "Work"], "Mobile"),  # the site's name for it
+        (["Mobile Phone", "Landline"], "Mobile Phone"),  # the stored label
+        (["Home", "Work"], "Mobile Phone"),  # none names a mobile: the form_filler reports it
+    ],
+)
+def test_the_mobile_device_type_is_the_option_naming_a_mobile_phone_whatever_the_site_calls_it(
+    tmp_path: Path, engine: Engine, options: list[str], picked: str
+):
+    (tmp_path / "workday.yaml").write_text(LABELS)
+    device = {**MY_INFORMATION[1], "options": options}
+    application_id = _application(
+        engine,
+        state="answers_checked",
+        form_url=WORKDAY,
+        read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
+        form_fields=[device],
+    )
+    backend = Chrome(_shown(1), NO_PROBLEM, during=opens_its_tab(engine))
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    assert _planned(_get(engine, application_id)) == {0: ("choose", [picked])}
+
+
+@pytest.mark.parametrize(
     "malformed",
     [
         "education:\n  - school: Institut Exemple de Gestion\n    grade: Tres bien\n",
