@@ -15,7 +15,8 @@ tab and the choices. A language the profile has no CV source for is refused. The
 form capture and Drafting, or resumes them.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
-applai.pipeline), and the click on an application already drafted does too: the candidate
+applai.pipeline), and the click on
+an application already drafted does too: the candidate
 checks the answers in their tab, so copilot passes the gate on its own, with no label, and
 filling starts. Review runs after its fill (applai.form.review_form) and warns in the window: it
 stays filled, and the send stays the candidate's click; one sent before Review's result, or over
@@ -107,7 +108,6 @@ class CopilotRequest(PageRequest):
     tab_id: int = Field(ge=0)
     language: Literal["fr", "en"]
     photo: Literal["auto", "with", "without"]
-    code_fill: bool = False  # the extension reads the form: no form_reader (applai.apply.code_fill)
 
 
 class Started(BaseModel):

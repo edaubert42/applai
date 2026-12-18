@@ -98,8 +98,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
-    that agent runs on it. Refused in the demo, and to any page but the extension's. With
-    code_fill, no form_reader starts: the extension's first read decides (applai.apply.code_fill).
+    that agent runs on it. Refused in the demo, and to any page but the extension's.
     """
     s = request.app.state
     if s.demo:
@@ -131,8 +130,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
             application.form_agent_error = application.form_agent_reason = None
             if application.fill_error in (browser.LOCK_FAILED, browser.TAB_LEFT):
                 application.fill_error = application.fill_failed_at = None
-            if not body.code_fill:
-                _start_reader(started.application_id, session, request, later, in_kept_tab=False)
+            _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)
     elif application.state == ApplicationState.ANSWERS_CHECKED and application.fill_error:
@@ -155,7 +153,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
                        s.clock)  # fmt: skip
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
-        if s.address is not None and not body.code_fill:  # once found, or not, it reads it
+        if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
                            started.application_id, s.address, s.clock,
                            draft_in_background)  # fmt: skip
