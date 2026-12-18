@@ -100,12 +100,15 @@ function answers(show, tabId, status, first) {
     inPage(answer, true);
   };
   const adjust = async (answer) => {
+    if (running) return; // a second click while the page is read posts nothing
     [message, hand] = ["", null];
     if (!box.value.trim()) {
       message = "Écris ce que tu veux changer";
       return draw();
     }
+    running = true;
     const read = await inPage(answer, false);
+    running = false;
     if (read?.value && !same(read.value, shownOf(answer))) {
       hand = read.value; // typed in by hand: the rewrite starts from applAI's text and replaces it
       return draw();

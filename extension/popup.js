@@ -4,7 +4,7 @@
 // (panel.js, drawn with this module's helpers). It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
 
-export const APPLAI ="http://127.0.0.1:8000"; // applai serve's address
+const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
 const LANGUAGES = { fr: "Français", en: "English" };
 const IN = { fr: "en français", en: "en anglais" };
@@ -52,7 +52,7 @@ const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean))
 const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
 const say = (text) => show(h("p", { class: "note" }, text));
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
-export const statusPath =(url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
+export const statusPath = (url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
 const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, html: tab.html, title: tab.title, company: tab.company });
 
 async function main() {

@@ -113,7 +113,9 @@ test("« Ajuster » posts one remark on the answer picked, keep as ticked, shows
   tab.pick("Une réussite en équipe ?");
   tab.remark("Plus court, et cite le délai.");
   (tab.view.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
-  tab.buttons("Ajuster")[0]?.click();
+  const ajuster = tab.buttons("Ajuster")[0];
+  ajuster?.click();
+  ajuster?.click(); // a double click posts once
   await settle();
 
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 1, passage: TEAM, text: "Plus court, et cite le délai.", keep: true }] }]);
