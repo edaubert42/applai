@@ -23,10 +23,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from applai import trace
 from applai.api import applications, apply, control, form, offers, texts
 from applai.api import watch as watch_api
+from applai.apply import code_fill
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
-from applai.form import browser, code_fill
+from applai.form import browser
 from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting

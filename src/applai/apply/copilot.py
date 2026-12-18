@@ -107,7 +107,7 @@ class CopilotRequest(PageRequest):
     tab_id: int = Field(ge=0)
     language: Literal["fr", "en"]
     photo: Literal["auto", "with", "without"]
-    code_fill: bool = False  # the extension reads the form: no form_reader (applai.form.code_fill)
+    code_fill: bool = False  # the extension reads the form: no form_reader (applai.apply.code_fill)
 
 
 class Started(BaseModel):

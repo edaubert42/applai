@@ -99,7 +99,7 @@ def _copilot_start(body: copilot.CopilotRequest, session: Session, min_score: in
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
     that agent runs on it. Refused in the demo, and to any page but the extension's. With
-    code_fill, no form_reader starts: the extension's first read decides (applai.form.code_fill).
+    code_fill, no form_reader starts: the extension's first read decides (applai.apply.code_fill).
     """
     s = request.app.state
     if s.demo:
