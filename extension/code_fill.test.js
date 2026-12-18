@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, lockAnswer, READ } from "./background.js";
-import { codeFill, openAskedTabs, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
+import { codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -25,19 +25,33 @@ const LOCK = { application_id: 42, tab_id: 7, set: true, allowed_hosts: HOSTS, c
 const ENTRY = { applicationId: 42, reads: false, allowedHosts: HOSTS, copilot: true }; // LOCK, as the worker keeps it
 const PDF = new Uint8Array([37, 80, 68, 70]); // "%PDF"
 
+// A page as googleSignIn reads it: Workday's « Sign in with Google » (its clicks counted) and
+// « Sign in with email », or only its controls labelled; gone: the Google control is no more.
+const control = (text, attributes = {}) =>
+  ({ tagName: "BUTTON", textContent: text, clicks: 0, getAttribute: (name) => attributes[name] ?? null, click() { this.clicks += 1; } });
+function signInPage(google = control("Sign in with Google"), workday = true) {
+  const page = { google, gone: false, querySelectorAll: () => [control("Sign in with email"), ...(page.gone ? [] : [google])] };
+  page.querySelector = (selector) =>
+    (workday && !page.gone && selector === 'button[data-automation-id="GoogleSignInButton"]' ? google : null);
+  return page;
+}
+const NO_SIGN_IN = { querySelector: () => null, querySelectorAll: () => [] };
+const GOOGLE = { answer: "google", actions: [] }, SIGN_IN = { answer: "sign_in", actions: [] };
+
 // applAI answers each read in turn (a Promise: once it settles) and is unreachable while down;
 // Chrome has tab 7 on the form, whose fields show values; fillFields types only what differs.
 // applAI lists the applications in asked until their tab is posted (#1045), answered state.tabStatus
 // (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
-function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [] } = {}) {
+function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], page = NO_SIGN_IN } = {}) {
   const calls = [], typed = [], values = {}, tab = { id: 7, url: FORM, status: "complete", open: true };
-  const state = { down: false, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202 };
+  const state = { down: false, google: 204, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202 };
   const opened = new Map(), groups = [{ id: 5, title: "ApplAI" }];
   const fetch = async (url, options = {}) => {
     if (state.down) throw new TypeError("Failed to fetch");
     const path = url.replace(APPLAI, "");
     calls.push(options.body ? [path, JSON.parse(options.body)] : [path]);
     if (path === "/api/browser/locks") return Response.json(locks);
+    if (path === "/api/browser/code-fills/42/google") return new Response(null, { status: state.google });
     if (path === "/api/browser/code-fills") return Response.json(asked);
     const tabOf = Number(path.match(/^\/api\/browser\/code-fills\/(\d+)\/tab$/)?.[1]);
     if (!state.tabStatus && tabOf) throw new TypeError("Failed to fetch"); // applAI stopped once it listed
@@ -71,6 +85,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
         if (files) return (calls.push([files[0], target]), state.onLock(), [{}]);
         if (func === readForm) return calls.push(["read", args]) && [{ result: FIELDS }];
         if (func === showsSend) return [{ result: true }];
+        if (func === googleSignIn) return calls.push(["google", args[1]]) && [{ result: googleSignIn(page, args[1]) }];
         if (func !== fillFields) return [{}];
         const [, actions, given] = args;
         calls.push(["fill", actions.map(({ field }) => field), given, await lockAnswer(target.tabId, chrome, known)]);
@@ -85,7 +100,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
   const wait = async (ms) => { calls.push(["wait", ms]); state.onWait(); };
   const of = (kind) => calls.filter(([k]) => k === kind);
   return {
-    calls, typed, tab, state, known, fetch, chrome, wait, of, answers, opened,
+    calls, typed, tab, state, known, fetch, chrome, wait, of, answers, page, opened,
     run: () => codeFill(42, 7, fetch, chrome, wait, known),
     filled: () => of("/api/browser/code-fills/42/filled").map(([, body]) => body),
     open: () => openAskedTabs(fetch, chrome, wait, known),
@@ -174,7 +189,11 @@ test("the lock cancels every send in a tab the loop fills, set before anything i
   const order = fake.calls.map(([kind]) => kind);
   assert.ok(order.indexOf("lock.js") < order.indexOf("fill"));
   assert.deepEqual(fake.of("lock.js"), [["lock.js", { tabId: 7, allFrames: true }]]);
-  assert.deepEqual(fake.of("fill")[0][3], { locked: true, hosts: HOSTS }); // lock.js's answer while it fills
+  assert.deepEqual(fake.of("fill")[0][3], { locked: true, hosts: HOSTS, copilot: true }); // lock.js's answer while it fills
+  // An agent's tab, or one an agent works in: no sign-in form submits there.
+  for (const entry of [{ ...ENTRY, copilot: undefined }, { ...ENTRY, working: true }]) {
+    assert.deepEqual(await lockAnswer(7, fake.chrome, { tabs: { 7: entry } }), { locked: true, hosts: HOSTS });
+  }
 
   const ready = { ...LOCK, send: "candidate" }; // the candidate's to send: lock.js lets sends through
   for (const locks of [[ready], [], [{ ...LOCK, copilot: undefined }], [{ ...LOCK, working: true }]]) {
@@ -210,6 +229,60 @@ test("a page shows a send control when a control's own label holds one of lock.j
 
   assert.equal(showsSend(page(control("Suivant"), control("", { "aria-label": "Soumettre ma candidature" }))), true);
   assert.equal(showsSend(page(control("Suivant"), control("Enregistrer"))), false);
+});
+
+test("a Workday-like sign-in page: google clicks its control once, sign_in clicks nothing, and the tab's next load fills the form", async () => {
+  const known = { tabs: null };
+  const fake = env({ answers: [GOOGLE, SIGN_IN, FILL(FIRST), DONE], page: signInPage(), known });
+  await fake.run();
+  assert.equal(fake.of("/api/browser/code-fills/42")[0][1].google_sign_in, true);
+  assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42/google")], [1, [["/api/browser/code-fills/42/google", { tab_id: 7 }]]]);
+
+  await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known); // back from Google, still on the sign-in page
+  assert.deepEqual([fake.page.google.clicks, fake.of("fill")], [1, []]);
+
+  fake.page.gone = true; // signed in: the form shows
+  await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known);
+  assert.equal(fake.of("/api/browser/code-fills/42").at(-2)[1].google_sign_in, false);
+  assert.deepEqual([fake.page.google.clicks, fake.filled()], [1, [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]]);
+});
+
+test("a tab on accounts.google.com: the loop runs no script in it", async () => {
+  const known = { tabs: { 7: { ...ENTRY, allowedHosts: undefined } } }; // even with no hosts to hold it
+  const fake = env({ answers: [FILL(FIRST)], page: signInPage(), known });
+  fake.tab.url = "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn";
+  await fake.run();
+  await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known);
+  assert.deepEqual([fake.of("read"), fake.of("google"), fake.of("fill"), fake.calls.length], [[], [], [], 0]);
+});
+
+test("a Google control gone before the click: nothing is clicked nor posted, and the next read decides again", async () => {
+  const fake = env({ answers: [GOOGLE, DONE], page: signInPage() });
+  fake.state.onLock = () => { fake.page.gone = true; }; // as the lock is set, after applAI answered
+  await fake.run();
+  assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42/google")], [0, []]);
+  assert.deepEqual(fake.of("/api/browser/code-fills/42").map(([, read]) => read.google_sign_in), [true, false]);
+});
+
+test("a click applAI refuses, or cannot keep, is never made", async () => {
+  for (const refuse of [(fake) => { fake.state.google = 409; }, (fake) => { fake.state.onLock = () => { fake.state.down = true; }; }]) {
+    const fake = env({ answers: [GOOGLE, GOOGLE], page: signInPage() });
+    refuse(fake);
+    await fake.run();
+    assert.deepEqual([fake.page.google.clicks, fake.of("/api/browser/code-fills/42").length], [0, 1]);
+  }
+});
+
+test("a Google control is Workday's, else a button or link labelled to sign in or continue with Google", () => {
+  for (const label of ["Sign in with Google", "Continue with Google", "Se connecter avec Google", "Continuer avec Google"]) {
+    const page = signInPage(control(label), false);
+    assert.equal(googleSignIn(page, true), true, label);
+    assert.equal(page.google.clicks, 1, label);
+  }
+  const aria = signInPage(control("", { "aria-label": "Continuer avec Google" }), false);
+  assert.equal(googleSignIn(aria, false), true);
+  assert.equal(aria.google.clicks, 0); // read only
+  assert.equal(googleSignIn(signInPage(control("Google Workspace"), false), true), false);
 });
 
 test("two applications ask for a tab: each opens, not active, in the ApplAI group, is posted, and its loop starts", async () => {
