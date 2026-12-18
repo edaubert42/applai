@@ -8,7 +8,7 @@ ADR 0011 kept the extension's hand-written form capture and filling first, becau
 - The hook still holds each agent to its one tab and its form's site (ADR 0011).
 - Sending stays a human decision (ADR 0003): no agent has a tool that sends, and the send authorization, fast apply and autosend are unchanged (ADR 0004, 0012).
 - Amended by [ADR 0014](0014-copilot-fills-the-candidates-tab.md): with copilot, the extension's lock lets the candidate's send through once the agent has filled the form, and applAI does not send.
-- Amended by [ADR 0019](0019-workday-steps-are-filled-by-code.md): on a Workday form, the extension fills the steps by code, by `data-automation-id`, up to « Review », and the form_filler fills only what the code leaves.
+- Amended by [ADR 0019](0019-code-fills-what-it-read.md): on copilot, the extension reads the form and fills what it read by code, Workday's pages up to « Review »; the form_reader runs only on a page with no form, and the form_filler fills only what code leaves.
 
 ## Considered options
 
