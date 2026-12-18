@@ -46,6 +46,7 @@ def plan_again(
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
     application.fill_error = application.fill_failed_at = None
+    application.code_fill_reports = None  # the new plan is not code's first fill
     application.form_url_error = application.form_failed_page = None  # a page read before the gate
     application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
     application.copilot_send_note = None

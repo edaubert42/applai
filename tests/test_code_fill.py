@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentResult, Backend, FakeBackend, Usage
+from applai.control import supervisor
 from applai.models import Application, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import MAX_FIELDS
@@ -650,3 +651,36 @@ def test_a_reopened_form_is_no_code_first_fill_its_new_plan_is_all_the_form_fill
     assert (reopened.status_code, application.state) == (204, "drafted")
     assert application.code_fill_reports is None
     assert not application.code_read
+
+
+RETRIES: dict[str, Callable[[TestClient, int], Any]] = {
+    "retry": lambda client, aid: client.post(f"/api/applications/{aid}/fill"),
+    "supervisor": lambda client, _: supervisor.tick(
+        client.app.state.engine,  # type: ignore[attr-defined]
+        client.app.state.data_dir,  # type: ignore[attr-defined]
+        client.app.state.watch.runner,  # type: ignore[attr-defined]
+        lambda: datetime.now(UTC) + timedelta(minutes=3),
+    ),
+    "copilot": lambda client, _: _start(client),
+}
+
+
+@pytest.mark.parametrize("retry", RETRIES)
+def test_a_form_planned_again_after_a_fill_error_is_no_code_first_fill_the_form_filler_fills_all(
+    tmp_path: Path, engine: Engine, retry: str
+):
+    backend = Chrome(*_drafted())  # the form_filler finds no result: it fails, after its start
+
+    with _client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        _report(client, aid, ALL_HELD | {5: "not_held"})
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).fill_error = "fill_not_filled"  # a retried one
+        RETRIES[retry](client, aid)
+        application = _get(engine, aid)
+        _locks(client)
+
+    assert (application.state, application.fill_error) == ("answers_checked", None)
+    assert (application.fill_plan is not None, application.code_fill_reports) == (True, None)
+    [sent] = _filler_inputs(backend)
+    assert [action["field"] for action in sent["actions"]] == list(range(7))
