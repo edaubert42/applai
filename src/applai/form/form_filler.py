@@ -81,7 +81,7 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import ApplicationState
 from applai.profile import load_profile
 from applai.text import fold, same_company
-from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+from applai.texts.capture import MAX_FIELDS, MAX_LABEL, on_workday
 from applai.texts.drafting import COVER_LETTER, STREET
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.trace import UNEXPECTED
@@ -485,11 +485,14 @@ def code_fills_first(application: Application) -> bool:
 
 def code_fills(application: Application) -> bool:
     """Whether code has not reported yet an action of its first fill's plan on a field the page
-    has (applai.apply.code_fill): the agent waits, as two fillers never type in one tab."""
+    has, or turns a Workday form's pages, every action held and no choice field left
+    (applai.apply.code_fill.code_turns): the agent waits, as two fillers never type in one tab."""
     at, reported = application.read_at, application.code_fill_reports or {}
     plan = application.fill_plan or []
     unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
-    return code_fills_first(application) and unreported
+    whole = not left_to_agent(application) and not choice_fields(application.fields_to_fill, plan)
+    turns = whole and on_workday(application.form_url or "")
+    return code_fills_first(application) and (unreported or turns)
 
 
 def left_to_agent(application: Application) -> list[dict[str, Any]]:

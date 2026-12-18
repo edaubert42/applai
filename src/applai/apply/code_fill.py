@@ -33,10 +33,21 @@ copilot the candidate sees the page. Else the form_filler fills, once code repor
 action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
 fillers never type in one tab.
 
-The read's send and google_sign_in are not used yet (#1043). A profile or a workday.yaml applAI
-cannot read answers 500, and nothing is stored.
+On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
+held with no choice field left, the form_filler waits, and a post of a page showing no send
+control is answered turn. A read that is no page stored, with no password field, then joins the
+form as its next page (each field's page) and goes back to form_captured: Drafting drafts it
+behind its own answers gate (applai.texts.drafting.gate_page), and the whole form is planned
+again. The actions and reports are those of the form's last page, at their index in its read; a
+read of an earlier page is answered wait. A plan that failed is planned again at the next post,
+answered done. A page showing a send control with nothing left is answered done, and the form
+moves to filled, then is reviewed, at that post and not at a report.
+
+The read's google_sign_in is not used yet (#1043). A profile or a workday.yaml applAI cannot
+read answers 500, and nothing is stored.
 """
 
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -44,6 +55,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from applai.apply.by_hand import BY_HAND
 from applai.database import hold_write_lock
@@ -62,6 +74,7 @@ from applai.form.filling import (
     file_path,
     letter_language,
     listed_fields,
+    plan_in_background,
 )
 from applai.form.form_filler import code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
@@ -70,6 +83,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
+from applai.texts.drafting import last_page, page_range
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
 
@@ -86,8 +100,11 @@ class PageRead(BaseModel):
 
 
 class CodeFill(BaseModel):
-    answer: Literal["fill", "agent", "wait", "done"]
+    answer: Literal["fill", "agent", "wait", "done", "turn"]
     actions: list[FillAction] = []
+
+
+type Then = Literal["draft", "plan", "review"] | None  # what runs after a post
 
 
 class ActionReport(BaseModel):
@@ -116,10 +133,11 @@ def code_fill(
     if s.watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
     reading = s.watch.runner.running().get(application_id) == form_reader.AGENT
+    then: Then = None
     try:
         profile = load_profile(s.data_dir)
         with Session(s.engine) as session, session.begin():
-            hold_write_lock(session)  # a second post reads what the first captured
+            hold_write_lock(session)  # a second post reads what the first captured, or joined
             app = _copilot(session, application_id, body.tab_id)
             created = app.state == ApplicationState.CREATED
             url_step = (app.form_url, app.form_url_error)
@@ -127,13 +145,18 @@ def code_fill(
             if not reading and created and _holds_form(body):
                 _capture(session, app, body)
                 actions = known_actions(session, app, profile, s.data_dir)
-                answer = CodeFill(answer="fill", actions=actions)
+                answer, then = CodeFill(answer="fill", actions=actions), "draft"
             elif app.code_read:
-                answer = _left(session, app, profile, s.data_dir)
+                answer, then = _next(session, app, body, profile, s)
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
-    if created and answer.answer == "fill":
+    if then == "draft":
         later.add_task(s.draft, s.engine, s.data_dir, s.watch.runner, application_id)
+    elif then == "plan":
+        runner = s.watch.runner
+        later.add_task(plan_in_background, s.engine, s.data_dir, runner, application_id, s.clock)
+    elif then == "review":
+        later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
     elif created and not reading and s.address is not None:
         if url_step == (None, None):  # the start's find_form may still run: read once it ends
             later.add_task(find_form, s.engine, application_id, s.watch.http)
@@ -170,11 +193,13 @@ def code_filled(
                 raise HTTPException(
                     409, f"Application {application_id}'s form was not read by code."
                 )
-            known = {a.field for a in _code_actions(session, app, profile, s.data_dir)}
+            page = _last_page(app)  # the page code fills: each report's field is in its read
+            actions = _code_actions(session, app, profile, s.data_dir)
+            known = {a.field - page.start for a in actions if a.field in page}
             unknown = sorted({report.field for report in body.actions} - known)
             if unknown:
                 raise HTTPException(422, f"No action fills field {unknown[0]}.")
-            reports = {str(report.field): report.outcome for report in body.actions}
+            reports = {str(page.start + report.field): report.outcome for report in body.actions}
             app.code_fill_reports = (app.code_fill_reports or {}) | reports
             filled = not filling and _filled_whole(app)
             if filled:
@@ -186,17 +211,99 @@ def code_filled(
         later.add_task(s.review, s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
 
 
-def _left(session: Session, app: Application, profile: Profile, data_dir: Path) -> CodeFill:
-    """What is left for code in a form it read: its actions with no report yet (one that
-    does not hold is the form_filler's, ADR 0019); none, wait while Drafting or the plan runs."""
-    reported = app.code_fill_reports or {}
-    actions = _code_actions(session, app, profile, data_dir)
-    actions = [action for action in actions if str(action.field) not in reported]
+def _next(
+    session: Session, app: Application, read: PageRead, profile: Profile, state: State
+) -> tuple[CodeFill, Then]:
+    """What code does next on a form it read, and what runs after: Drafting on a page joined,
+    the plan again after it failed, Review once a Workday form is filled at its last page."""
+    if joined := _joins(app, read):
+        _join(session, app, read)
+    if _plan_failed(app):
+        app.fill_error = None  # an overlapping post waits for this plan
+        return CodeFill(answer="done"), "plan"
+    answer = _left(session, app, profile, state.data_dir, read)
+    done = answer.answer == "done" and read.send and app.fill_error is None
+    filling = state.watch.runner.running().get(app.id) == FORM_FILLER
+    if done and not filling and code_turns(app):
+        app.filled_fields = _filled(session, app, state.data_dir)
+        form_filled(session, app)
+        return answer, "review"
+    return answer, "draft" if joined else None
+
+
+def _left(
+    session: Session, app: Application, profile: Profile, data_dir: Path, read: PageRead
+) -> CodeFill:
+    """What is left for code on the page it fills: its actions with no report yet, at their
+    index in the page's read (one that does not hold is the form_filler's, ADR 0019); none, wait
+    while Drafting or the plan runs, turn a Workday page code_turns that shows no send control.
+    A read of an earlier page waits: the candidate turned back to it."""
+    reported, page = app.code_fill_reports or {}, _last_page(app)
+    fields = app.form_fields or []
+    if _stored_page(fields, read) not in (None, last_page(fields) or 1):
+        return CodeFill(answer="wait")
+    actions = [
+        action.model_copy(update={"field": action.field - page.start})
+        for action in _code_actions(session, app, profile, data_dir)
+        if action.field in page and str(action.field) not in reported
+    ]
     if actions:
         return CodeFill(answer="fill", actions=actions)
     drafting = app.state == ApplicationState.FORM_CAPTURED and app.draft_error is None
     planning = app.state == ApplicationState.ANSWERS_CHECKED and app.fill_plan is None
-    return CodeFill(answer="wait" if drafting or (planning and app.fill_error is None) else "done")
+    if drafting or (planning and app.fill_error is None):
+        return CodeFill(answer="wait")
+    return CodeFill(answer="turn" if code_turns(app) and not read.send else "done")
+
+
+def code_turns(app: Application) -> bool:
+    """Whether code turns the pages of a Workday form it read: every action of its first fill's
+    plan held, and no choice field left; the form_filler waits (applai.form.form_filler)."""
+    return on_workday(app.form_url or "") and _whole(app)
+
+
+def _joins(app: Application, read: PageRead) -> bool:
+    """Whether a read joins a Workday form code turns as its next page: it holds a form, and its
+    fields are no page stored."""
+    fields = app.form_fields or []
+    return code_turns(app) and _holds_form(read) and _stored_page(fields, read) is None
+
+
+def _join(session: Session, app: Application, read: PageRead) -> None:
+    """Store the read as the form's next page, each field with its page, in the caller's session,
+    and move the application back to form_captured: Drafting drafts that page behind its own
+    answers gate (applai.texts.drafting.gate_page), then the whole form is planned again."""
+    fields = app.form_fields or []
+    page = (last_page(fields) or 1) + 1
+    stored = [field | {"page": field.get("page", 1)} for field in fields]
+    read_fields = [field.model_dump(exclude_none=True) | {"page": page} for field in read.fields]
+    app.form_fields = stored + read_fields
+    app.fill_plan = app.fill_fields = None  # planned again after the page's gate
+    move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
+
+
+def _plan_failed(app: Application) -> bool:
+    """Whether a Workday form code read waits for a plan that failed: it is planned again."""
+    failed = app.fill_error not in (None, LOCK_FAILED, TAB_LEFT) and app.fill_plan is None
+    checked = app.state == ApplicationState.ANSWERS_CHECKED
+    return checked and failed and on_workday(app.form_url or "")
+
+
+def _stored_page(fields: list[dict[str, Any]], read: PageRead) -> int | None:
+    """The page stored whose fields are the read's (1 for a form read at once), if any."""
+    dumped = [field.model_dump(exclude_none=True) for field in read.fields]
+    for page, on in groupby(fields, key=lambda field: field.get("page", 1)):
+        if [{k: v for k, v in field.items() if k != "page"} for field in on] == dumped:
+            return page
+    return None
+
+
+def _last_page(app: Application) -> range:
+    """The indices in the form of the page code fills: its last, as pages join in order once
+    code turns them; the whole form, read at once."""
+    fields = app.form_fields or []
+    last = last_page(fields)
+    return range(len(fields)) if last is None else page_range(fields, last)
 
 
 def _copilot(session: Session, application_id: int, tab_id: int) -> Application:
@@ -270,11 +377,17 @@ def _code_actions(
 
 
 def _filled_whole(app: Application) -> bool:
+    """Whether a report leaves the form filled whole by code, for the form_filler to wait for
+    (never on Workday, filled at its last page's post: code_turns)."""
+    return fill_agent_waiting(app) and _whole(app)
+
+
+def _whole(app: Application) -> bool:
     """Whether code filled the whole form on its first fill: every action of the plan held, on
     a field the page has, and no choice field is left for the form_filler to pick."""
     fields, plan = app.fields_to_fill, app.fill_plan or []
     whole = not left_to_agent(app) and not choice_fields(fields, plan)
-    return code_fills_first(app) and fill_agent_waiting(app) and whole
+    return code_fills_first(app) and whole
 
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
