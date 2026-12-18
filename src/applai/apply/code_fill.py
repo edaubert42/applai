@@ -150,8 +150,9 @@ def code_filled(application_id: int, body: FilledReport, request: Request) -> No
 
 
 def _code_read(app: Application) -> bool:
-    """Whether the extension's read captured the form: never read in Chrome by the form_reader."""
-    return app.form_fields is not None and app.read_in_chrome_at is None
+    """Whether the extension's read captured the form (code_fill_reports kept, none yet: empty),
+    and the form_reader never read it in Chrome."""
+    return app.code_fill_reports is not None and app.read_in_chrome_at is None
 
 
 def _left(session: Session, app: Application, profile: Profile, data_dir: Path) -> CodeFill:
@@ -194,6 +195,7 @@ def _capture(session: Session, app: Application, read: PageRead) -> None:
     app.form_fields = [field.model_dump(exclude_none=True) for field in read.fields]
     app.form_url = app.form_url or read.url
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
+    app.code_fill_reports = dict()  # marks the form code read
     if app.lock_tab != read.tab_id:
         app.lock_tab, app.lock_set_at = read.tab_id, None
     if app.fill_error in (LOCK_FAILED, TAB_LEFT):  # as the next agent's tab clears it

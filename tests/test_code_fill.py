@@ -334,7 +334,7 @@ def test_a_report_naming_a_field_with_no_known_action_is_refused_422_and_nothing
         right = _report(client, aid, {0: "held"})
         left = _post(client, aid)
 
-    assert (refused.status_code, kept) == (422, None)
+    assert (refused.status_code, kept) == (422, dict())
     assert right.status_code == 204
     assert _fills(left) == IDENTITY[1:]
 
@@ -377,5 +377,20 @@ def test_a_report_from_another_tab_than_the_copilot_one_is_refused_409_and_nothi
         kept = _get(engine, aid).code_fill_reports
         right = _report(client, aid, {0: "held"})
 
-    assert (other.status_code, kept, right.status_code) == (409, None, 204)
+    assert (other.status_code, kept, right.status_code) == (409, dict(), 204)
     assert _get(engine, aid).code_fill_reports == {"0": "held"}
+
+
+def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agent(
+    tmp_path: Path, engine: Engine
+):
+    read = [{k: v for k, v in field.items() if k != "section"} for field in FORM]
+    with _client(tmp_path, Chrome(_read(*read))) as client:
+        aid = _start(client, code_fill=None)  # the form_reader stored the form
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = None
+        answer = _post(client, aid)
+        report = _report(client, aid, {0: "held"})
+
+    assert (answer.json()["answer"], report.status_code) == ("agent", 409)
+    assert _get(engine, aid).code_fill_reports is None
