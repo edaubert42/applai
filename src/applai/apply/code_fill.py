@@ -30,6 +30,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from applai.apply.by_hand import BY_HAND
 from applai.database import hold_write_lock
 from applai.form.browser import LOCK_FAILED, TAB_LEFT, record_extension_version, utc
 from applai.form.filling import FillAction, by_code, listed_fields
@@ -148,6 +149,8 @@ def _copilot(session: Session, application_id: int, tab_id: int) -> Application:
         raise HTTPException(404, "no such application")
     if app.copilot_at is None or app.copilot_tab_id != tab_id:
         raise HTTPException(409, f"Tab {tab_id} is not application {application_id}'s copilot tab.")
+    if app.by_hand_at is not None:
+        raise HTTPException(409, BY_HAND)  # the candidate applies to it themselves
     return app
 
 
