@@ -128,7 +128,8 @@ null; offer_url, the offer's page; tab_id, your tab when one is already open, el
 
 For each field, in the page's order:
 - label: its question or name as the page writes it, without its required mark (*);
-- type: "text"; "email"; "phone"; "file" for an upload; "select" for a dropdown; "radio" for one
+- type: "text"; "email"; "phone"; "number" for a text input that only takes a number
+  (<input type="number">); "file" for an upload; "select" for a dropdown; "radio" for one
   choice among several; "checkbox" for several choices or a single box; "textarea" for a long
   answer;
 - required: true when the page marks it required ("*", "obligatoire", "required"), else false;

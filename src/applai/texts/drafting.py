@@ -1,6 +1,6 @@
 """The Drafting agent: Opus writes the answers to a form's open questions and its cover letter.
 
-Code picks the fields (drafted_fields): open questions are the textareas and the text fields
+Code picks the fields (drafted_fields): open questions are the textareas and the short fields
 that are not identity or contact; the cover letter fills the field that asks for one, else a
 message asking no question, else a lone file field taking several files, beside the CV, else a
 free file field: not a CV nor another named document.
@@ -12,13 +12,13 @@ with its draft_error. Only those facts reach the agent. A question no fact answe
 the facts do not say in place of sentences: it is stored with no text, missing, for the
 candidate to write (applai.texts.correct). A question on the salary expected or the start date is
 not sent: code copies the profile's base answer, which cites no fact (applai.texts.drafting_base),
-when it has one. A short field (type text) is asked for its value
-alone; a message (a textarea labeled message) for a note to the company; any other open
-question for about 150 words, refused over 200, or over a lower limit in words its label
-states, as one over its field's max_chars is. The cover letter's
-body comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words give or take
-10 %, or is refused the same way; it follows the candidate's base letter in its language, when
-the profile has one. Opus also says whether the company is very formal (a draft without that
+when it has one; Filling answers a number field asking the salary (asks_figure). A short field
+(type text or number) is asked for its value alone; a message (a textarea labeled message) for a
+note to the company; any other open question for about 150 words, refused over 200, or over a lower
+limit in words its label states, as one over its field's max_chars is. The cover letter's body
+comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words give or take 10 %, or
+is refused the same way; it follows the candidate's base letter in its language, when the profile
+has one. Opus also says whether the company is very formal (a draft without that
 answer is refused as malformed): the letter then gets the formal closing, which the candidate may
 switch in Review (applai.texts.correct.set_formal) without drafting it again; a redraft keeps it.
 Code adds its greeting and sign-off, and a message's, which cite no fact,
@@ -63,7 +63,7 @@ from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
-from applai.texts.drafting_base import base_answer
+from applai.texts.drafting_base import SHORT, base_answer, drafted_short
 from applai.texts.drafting_judge import judge_answers
 
 AGENT = "drafting"
@@ -289,7 +289,7 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
             continue
         if kind in ("text", "textarea", "file") and _LETTER.search(label):
             asked.append(index)
-        elif kind == "textarea" or (kind == "text" and not _is_identity(label)):
+        elif kind == "textarea" or (drafted_short(field) and not _is_identity(label)):
             questions.append(index)
         elif kind == "file" and not is_photo(field):
             files.append(index)
@@ -420,7 +420,7 @@ def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
     """A question as Drafting receives it, marked when its field is short or a message, or has
     max_chars. An other textarea's is unmarked: its input, the demo's recordings' key, stays."""
     question: dict[str, Any] = {"field": index, "label": field["label"]}
-    if field["type"] == "text":
+    if field["type"] in SHORT:
         question["type"] = "text"
     elif is_message(field):
         question["message"] = True
@@ -795,7 +795,7 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
     """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
     limit its label states. None for a short field, a message and the letter: their own
     rules hold."""
-    if kind == COVER_LETTER or field["type"] == "text" or is_message(field):
+    if kind == COVER_LETTER or field["type"] in SHORT or is_message(field):
         return None
     clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
     stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]

@@ -1,6 +1,7 @@
 """Drafting: the questions code answers with the profile's base answer, not the agent."""
 
 import re
+from typing import Any
 
 from applai.profile import Profile
 from applai.text import fold
@@ -29,6 +30,27 @@ BASE_QUESTIONS = {
         ),
     },
 }
+
+
+SALARY = "salary_expectation"
+SHORT = ("text", "number")  # the types of a short field: its answer is a value alone
+
+
+def asks(name: str, label: str) -> bool:
+    """Whether a question's label asks for the base answer of this name, in either language."""
+    return any(pattern.search(fold(label)) for pattern in BASE_QUESTIONS[name].values())
+
+
+def asks_figure(field: dict[str, Any]) -> bool:
+    """Whether a field taking only a number asks the salary expected, outside an add-another
+    section: Filling gives it a figure (applai.form.salary), Drafting no answer."""
+    return field["type"] == "number" and not field.get("section") and asks(SALARY, field["label"])
+
+
+def drafted_short(field: dict[str, Any]) -> bool:
+    """Whether Drafting asks a field's value alone: a text or number field, but a number field
+    asking the salary (asks_figure)."""
+    return field["type"] in SHORT and not asks_figure(field)
 
 
 def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, str] | None:
