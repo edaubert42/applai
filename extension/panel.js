@@ -2,9 +2,11 @@
 // lists the application's drafted answers and its letter by their question, read from the route the
 // Correct screen reads, and the files the form gets, from copilot's status. A click on one outlines
 // its field in the page; « Ajuster » posts the rewrite with one remark on it (applai.texts.correct),
-// then wakes the code-fill loop (code_fill.js), which puts the new text in the page. applAI hands the
-// new text to the loop's next read, so a field the candidate typed in by hand keeps their text:
-// both texts are shown and nothing is posted before « Remplacer ». It sends nothing (ADR 0003).
+// on the passage selected in the answer's text when there is one (only_passage), else on the whole
+// text; « 3 variantes » asks for three versions (applai.texts.variants) and « Choisir » posts the one
+// picked. Either wakes the code-fill loop (code_fill.js), which puts the new text in the page. applAI
+// hands the new text to the loop's next read, so a field the candidate typed in by hand keeps their
+// text: both texts are shown and nothing is posted before « Remplacer ». It sends nothing (ADR 0003).
 import { call, file, h, statusPath } from "./popup.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -71,21 +73,41 @@ export async function openPanel(view) {
 const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
 const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
+let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
+
 // The answers, one picked at a time with its remark's box, and the files.
 function answers(show, tabId, status, first) {
   const id = status.application_id, box = h("textarea", { rows: 3 }), keep = h("input", { type: "checkbox" });
-  let draft = first, picked = null, message = "", hand = null, running = false;
+  const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
+  let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
   const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label);
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
+  // What the mouse selected in the text shown, kept: a click in the box takes the selection away.
+  const look = () => {
+    const chosen = getSelection(), text = chosen?.rangeCount && !chosen.isCollapsed && chosen.toString().trim();
+    if (!text || !current?.contains(chosen.getRangeAt(0).commonAncestorContainer)) return;
+    [passage, only.checked] = [text, true];
+    scope.replaceChildren(only, "Seulement ce passage");
+  };
+  const forget = () => { passage = null; scope.replaceChildren(); };
+  if (watching) document.removeEventListener("selectionchange", watching);
+  document.addEventListener("selectionchange", (watching = look));
   const asking = (answer) => h("div", { class: "ask" },
+    (current = h("p", { class: "text current" }, shownOf(answer))),
+    scope,
     h("label", {}, "Ce que tu veux changer", box),
     h("label", { class: "keep" }, keep, "Retenir pour la suite"),
     hand !== null && h("div", { class: "block warn" }, h("strong", {}, "Tu as modifié ce champ dans la page"),
       h("p", {}, "Dans la page :"), h("p", { class: "text" }, hand), h("p", {}, "Rédigé par applAI :"), h("p", { class: "text" }, shownOf(answer)),
-      h("p", {}, "« Remplacer » ajuste le texte d'applAI et le met à la place du tien."),
-      h("div", { class: "actions" }, button("Remplacer", () => rewrite(answer)))),
-    running ? h("p", { class: "note" }, "Rédaction en cours…") : button("Ajuster", () => adjust(answer), "start"),
+      h("p", {}, "« Remplacer » remplace le texte de la page par celui d'applAI, ajusté ou choisi."),
+      h("div", { class: "actions" }, button("Remplacer", () => again()))),
+    running ? h("p", { class: "note" }, "Rédaction en cours…")
+      : h("div", { class: "actions" }, button("Ajuster", () => adjust(answer), "start"), button("3 variantes", () => ask(answer))),
+    versions && h("div", { class: "variants" }, versions.map((version, n) => h("div", { class: "block" },
+      h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
+      h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
+      h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; draw(); }))),
     message && h("p", { class: "note" }, message));
   const draw = () => show(
     h("h2", {}, "Réponses"),
@@ -97,42 +119,63 @@ function answers(show, tabId, status, first) {
     status.files.length ? h("ul", { class: "files" }, status.files.map(file)) : h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
   );
   const pick = (answer) => {
-    [picked, message, hand] = [answer.id, "", null];
+    [picked, message, hand, versions] = [answer.id, "", null, null];
+    forget();
     draw();
     inPage(answer, true);
   };
-  const adjust = async (answer) => {
+  // What changes the page's field: a field typed in by hand is shown beside applAI's text first.
+  const guarded = async (answer, act) => {
     if (running) return; // a second click while the page is read posts nothing
     [message, hand] = ["", null];
-    if (!box.value.trim()) {
-      message = "Écris ce que tu veux changer";
-      return draw();
-    }
     running = true;
     const read = await inPage(answer, false);
     running = false;
     if (read?.value && !same(read.value, shownOf(answer))) {
-      hand = read.value; // typed in by hand: the rewrite starts from applAI's text and replaces it
+      [hand, again] = [read.value, act]; // « Remplacer » goes on, and the page's text goes
       return draw();
     }
-    await rewrite(answer);
+    await act();
   };
-  const rewrite = async (answer) => {
+  const adjust = (answer) => {
+    if (box.value.trim()) return guarded(answer, () => rewrite(answer));
+    message = "Écris ce que tu veux changer";
+    draw();
+  };
+  // One call to applAI: its reply to done, else its message; the loop (code_fill.js) is woken when the page gets a text.
+  const post = async (path, body, done, wake, down) => {
     [running, hand, message] = [true, null, ""];
     draw();
-    const remark = { answer_id: answer.id, passage: shownOf(answer), text: box.value.trim(), keep: keep.checked };
     try {
-      const answered = await call(`/api/applications/${id}/rewrite`, { remarks: [remark] });
+      const answered = await call(path, body, "POST");
       if (answered.ok) {
-        [draft, box.value, message] = [answered.data, "", "Réponse ajustée : applAI la met dans la page."];
-        chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
+        done(answered.data);
+        if (wake) chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
       } else message = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
     } catch {
-      message = "applAI ne répond pas : rien n'a changé dans la page.";
+      message = down;
     }
     running = false;
     draw();
   };
+  const unchanged = "applAI ne répond pas : rien n'a changé dans la page.";
+  const rewrite = (answer) => {
+    const part = only.checked && passage !== null && shownOf(answer).includes(passage);
+    const remark = { answer_id: answer.id, passage: part ? passage : shownOf(answer), text: box.value.trim(), keep: keep.checked, only_passage: part };
+    return post(`/api/applications/${id}/rewrite`, { remarks: [remark] }, (data) => {
+      [draft, box.value, message] = [data, "", "Réponse ajustée : applAI la met dans la page."];
+      forget();
+    }, true, unchanged);
+  };
+  const ask = (answer) => {
+    const instruction = box.value.trim();
+    versions = null; // a failed ask leaves no earlier ones to pick
+    return post(`/api/applications/${id}/answers/${answer.id}/variants`, instruction ? { instruction } : {}, (data) => { versions = data; }, false, unchanged);
+  };
+  const choose = (answer, n) => guarded(answer, () => post(`/api/applications/${id}/answers/${answer.id}/variants/${n}`, {}, (data) => {
+    [draft, versions, box.value, message] = [data, null, "", "Variante choisie : applAI la met dans la page."];
+    forget();
+  }, true, unchanged));
   draw();
 }
 

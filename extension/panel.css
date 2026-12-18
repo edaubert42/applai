@@ -26,3 +26,4 @@ button.answer.picked { border-color: var(--primary); }
   resize: vertical;
 }
 .text { white-space: pre-wrap; }
+.variants { display: flex; flex-direction: column; gap: 8px; }
