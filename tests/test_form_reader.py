@@ -227,8 +227,8 @@ def test_a_form_the_agent_read_is_filled_by_the_form_filler_never_by_the_extensi
     with TestClient(_app(tmp_path, backend, clock=lambda: NOON),
                     base_url="http://127.0.0.1") as client:  # fmt: skip
         application_id = _application(engine, form_url=None)  # accepted, not with fast apply
-        assert client.put(f"/api/applications/{application_id}/form-url",
-                          json={"url": ATS}).status_code == 200  # fmt: skip
+        pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": ATS})
+        assert pasted.status_code == 200
         with Session(engine) as session, session.begin():  # drafted, then the answers gate
             move(session, session.get_one(Application, application_id), "answers_checked",
                  Actor.CANDIDATE)  # fmt: skip

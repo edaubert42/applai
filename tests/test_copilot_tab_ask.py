@@ -49,8 +49,14 @@ def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
 
 def _offer(engine: Engine, url: str = URL, description: str = FRENCH) -> int:
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url, title="Data engineer", company="Northwind",
-                      description=description, state="later")  # fmt: skip
+        offer = Offer(
+            user_id=1,
+            url=url,
+            title="Data engineer",
+            company="Northwind",
+            description=description,
+            state="later",
+        )
         session.add(offer)
         session.flush()
         return offer.id
@@ -80,8 +86,12 @@ def _tab(client: TestClient, aid: int, tab: int = TAB) -> Any:
 
 def _copilot(engine: Engine, aid: int) -> tuple[Any, ...]:
     application = _get(engine, aid)
-    return (application.copilot_at, application.copilot_tab_id, application.copilot_language,
-            application.copilot_photo)  # fmt: skip
+    return (
+        application.copilot_at,
+        application.copilot_tab_id,
+        application.copilot_language,
+        application.copilot_photo,
+    )
 
 
 def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_apply_is_not(
@@ -93,8 +103,11 @@ def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_appl
         interested = _accept(client, engine)
         fast = _accept(client, engine, "fast_apply", url=f"{URL}-2")
         linkedin = _accept(client, engine, url=LINKEDIN)  # Easy Apply: no link in its page
-        page = client.post(f"/api/browser/apply-links/{linkedin}", headers=EXTENSION,
-                           json={"html": "<a href='/jobs'>Emplois</a>"})  # fmt: skip
+        page = client.post(
+            f"/api/browser/apply-links/{linkedin}",
+            headers=EXTENSION,
+            json={"html": "<a href='/jobs'>Emplois</a>"},
+        )
         listed = _asked(client)
     demo_app = create_app(tmp_path, frontend_dir=tmp_path / "none", demo=True)
     with TestClient(demo_app, base_url="http://127.0.0.1") as demo:
@@ -195,8 +208,9 @@ def test_an_offer_whose_form_url_is_not_found_is_listed_once_a_url_is_pasted(
 
     with _client(tmp_path, backend) as client:
         aid = _accept(client, engine, url=BOARD)  # its Google Jobs search first, then its page
-        searched = client.post(f"/api/browser/apply-links/{aid}/failure", json={},
-                               headers=EXTENSION)  # fmt: skip
+        searched = client.post(
+            f"/api/browser/apply-links/{aid}/failure", json={}, headers=EXTENSION
+        )
         error, before = _get(engine, aid).form_url_error, _asked(client)
         pasted = client.put(f"/api/applications/{aid}/form-url", json={"url": PASTED})
         after = _asked(client)
