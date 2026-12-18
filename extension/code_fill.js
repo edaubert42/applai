@@ -258,7 +258,8 @@ if (globalThis.chrome?.alarms) {
     openAskedTabs();
   });
   chrome.tabs.onUpdated.addListener((tabId, info) => { if (info?.status === "complete") resumeCodeFills(tabId); });
-  // popup.js's message after the click: from this extension's window, never from a tab's script.
+  // popup.js's message after the click, or panel.js's after a rewrite: from this extension's window
+  // or side panel, never from a tab's script.
   // The wake of applAI's page (wake.js), a message with that type and nothing else, from its origin.
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (message?.type === WAKE && Object.keys(message).join() === "type" && sender?.url) {
@@ -266,7 +267,7 @@ if (globalThis.chrome?.alarms) {
       return;
     }
     if (message?.type !== START || sender?.id !== chrome.runtime.id || sender.tab) return;
-    if (sender.url !== chrome.runtime.getURL("popup.html")) return;
+    if (!["popup.html", "panel.html"].some((page) => sender.url === chrome.runtime.getURL(page))) return;
     const { applicationId, tabId } = message;
     if (Number.isInteger(applicationId) && Number.isInteger(tabId)) startCodeFill(applicationId, tabId);
   });
