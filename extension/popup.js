@@ -235,8 +235,8 @@ function progress(tab, card, first) {
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
-      // Chrome opens the side panel only on the click's gesture: before any await, never through the worker.
-      !sent && h("div", { class: "actions" }, button("Ajuster les réponses", () => chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}))),
+      // Once drafted. Chrome opens the side panel only on the click's gesture: before any await, never through the worker.
+      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}))),
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
       status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
@@ -264,4 +264,4 @@ const kind = ({ slot, warning, attached }) =>
 export const file = (f) =>
   h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
 
-if (location.pathname === "/popup.html") main(); // not when the panel imports its helpers
+if (location.pathname.endsWith("/popup.html")) main(); // not when the panel imports its helpers

@@ -46,6 +46,7 @@ EXTENSION = Path(__file__).parents[1] / "extension"
 APPLAI = "http://127.0.0.1:8000"
 TAB = 812
 START = "Remplir avec applAI"
+ADJUST = "Ajuster les réponses"  # opens the side panel (panel.js)
 FORM_PAGE = "https://jobs.lever.co/brightlake/4f2a-data-engineer/apply"
 # chrome.* as the window uses it: the active tab (the test may move it), its page, session storage.
 STUB = """
@@ -54,6 +55,7 @@ globalThis.chrome = {
   runtime: {getManifest: () => ({version: "9.9.9"}), sendMessage: async (message) =>
     sessionStorage.setItem("worker", JSON.stringify(message))},
   tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}]},
+  sidePanel: {open: async (options) => sessionStorage.setItem("panel", JSON.stringify(options))},
   scripting: {executeScript: async () => [{result: sessionStorage.getItem("tabHtml") || %(html)s}]},
   storage: {session: {
     get: async (key) => (kept(key) === null ? {} : {[key]: JSON.parse(kept(key))}),
@@ -313,14 +315,14 @@ def test_a_language_with_no_cv_source_is_greyed_with_the_reason_and_cannot_be_ch
     [
         ("created", {}, ["running", "waiting", "waiting", "waiting"], []),
         ("form_captured", {}, ["done", "running", "waiting", "waiting"], []),
-        ("answers_checked", {}, ["done", "done", "running", "waiting"], []),
-        ("filled", {}, ["done", "done", "done", "done"], []),
+        ("answers_checked", {}, ["done", "done", "running", "waiting"], [ADJUST]),
+        ("filled", {}, ["done", "done", "done", "done"], [ADJUST]),
         ("created", {"form_agent_error": "timeout"}, ["error", "waiting", "waiting", "waiting"],
          ["Réessayer"]),
         ("form_captured", {"draft_error": "no profile"}, ["done", "error", "waiting", "waiting"],
          ["Réessayer"]),
         ("answers_checked", {"fill_error": "timeout"}, ["done", "done", "error", "waiting"],
-         ["Réessayer", "Je finis à la main"]),
+         [ADJUST, "Réessayer", "Je finis à la main"]),
     ],
 )  # fmt: skip
 def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_buttons(
@@ -456,8 +458,23 @@ def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishe
     with _client(data_dir) as client:
         buttons = _window(client, act)
 
-    assert buttons == ["Réessayer"]
+    assert buttons == [ADJUST, "Réessayer"]
     assert _get(engine, application_id).copilot_by_hand_at is not None
+
+
+def test_ajuster_les_reponses_opens_the_side_panel_on_the_copilot_tab(
+    engine: Engine, data_dir: Path
+):
+    _application(engine, FIELDS, "fr", "auto", state="filled")
+
+    def act(page: Page, seen: Seen) -> Any:
+        _steps(page)
+        page.get_by_role("button", name=ADJUST).click()
+        page.wait_for_function("sessionStorage.getItem('panel') !== null")
+        return page.evaluate("JSON.parse(sessionStorage.getItem('panel'))")
+
+    with _client(data_dir) as client:
+        assert _window(client, act) == {"tabId": TAB}
 
 
 def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
@@ -515,7 +532,7 @@ def test_the_window_shows_review_running_clean_each_problem_blocking_first_or_fa
         page.locator(".review").wait_for()
         shown = {"said": page.locator(".review strong, .review li").all_inner_texts(),
                  "blocking": page.locator(".review li.blocking").count(),
-                 "buttons": page.locator("button").all_inner_texts()}  # fmt: skip
+                 "buttons": page.locator(".review button").all_inner_texts()}  # fmt: skip
         if buttons:
             page.get_by_role("button", name=buttons[0]).click()
             page.wait_for_function("!document.querySelector('.review button')")

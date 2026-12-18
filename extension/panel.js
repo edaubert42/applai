@@ -131,7 +131,7 @@ function answers(show, tabId, status, first) {
   draw();
 }
 
-if (location.pathname === "/panel.html") {
+if (location.pathname.endsWith("/panel.html")) {
   const view = document.getElementById("view");
   openPanel(view);
   chrome.tabs.onActivated.addListener(() => openPanel(view)); // the panel follows its window's tab
