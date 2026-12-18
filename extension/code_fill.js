@@ -1,0 +1,125 @@
+// The code fill of a copilot tab (ADR 0019), run by the service worker (worker.js). Its loop reads
+// the page (readForm, its options opened), with whether it shows a send control, and posts the read
+// to applAI, which answers what code does next. fill: it fetches each file an attach names, carries
+// out the actions in the tab (fillFields, which reads each value back), posts what each gave to
+// /filled, and reads again. wait: it reads again 2 s later. agent, done or any error: it stops, and
+// what it did not post is read again by its next start. After its first post it asks for the locks
+// (syncLocks), so lock.js guards the tab, and it types only in a tab whose lock cancels every send:
+// copilot's, of its application, below the candidate's turn, no agent in it, on its allowed hosts.
+// A tab closed or gone off them is reported as a lock failure. One loop per tab: it starts at the
+// click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
+// loading and at the minute's alarm: a worker Chrome stopped loses nothing. It never sends (ADR 0003).
+import { applaiFetch, lastLocks, lockedTabs, lockEntry, onLockHosts, READ, send, syncLocks } from "./background.js";
+import { fillFields } from "./fill.js";
+import { readForm } from "./forms.js";
+
+const WAIT_MS = 2000; // while applAI drafts or plans
+const START = "applai-code-fill"; // the type of popup.js's message after the click
+const running = new Map(); // tabId: its loop
+
+// Run in the page, alone: whether a control's own label holds one of lock.js's send words.
+export function showsSend(root) {
+  root ??= document;
+  const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/;
+  const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  return [...root.querySelectorAll(CONTROL)].some((el) =>
+    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+      .some((label) => SEND.test(fold(label))));
+}
+
+const fillable = (entry) => Boolean(entry?.copilot && !entry.reads && !entry.lifted && !entry.working);
+
+// The tab's lock, when code may type under it: else lock.js lets a send through, or an agent works there.
+async function lockOf(applicationId, tabId, browser, known) {
+  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+  return entry?.applicationId === applicationId && fillable(entry) ? entry : null;
+}
+
+// The tab, open and, once locked, on its lock's hosts; else null, its lock failure reported.
+async function tabOf(applicationId, tabId, fetch, browser, known) {
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  const hosts = (await lockOf(applicationId, tabId, browser, known))?.allowedHosts;
+  if (tab && (!hosts || onLockHosts(tab.url, hosts))) return tab;
+  await send(fetch, browser, `/api/browser/locks/${applicationId}/failure`, { tab_id: tabId });
+  return null;
+}
+
+// The files the attach actions name, by slot, as fillFields takes them; throws when one is not served.
+async function filesOf(applicationId, actions, fetch, browser) {
+  const files = {};
+  for (const slot of new Set(actions.filter((a) => a.kind === "attach").map((a) => String(a.value)))) {
+    const answer = await applaiFetch(fetch, browser, `/api/applications/${applicationId}/files/${encodeURIComponent(slot)}`);
+    if (!answer.ok) throw new Error("file_not_served");
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    let binary = "";
+    for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    const disposition = answer.headers.get("Content-Disposition") ?? "";
+    const encoded = disposition.match(/filename\*=utf-8''([^;]+)/i)?.[1];
+    const name = encoded ? decodeURIComponent(encoded) : disposition.match(/filename="([^"]+)"/)?.[1] ?? `${slot}.pdf`;
+    files[slot] = { name, type: (answer.headers.get("Content-Type") ?? "").split(";")[0].trim(), base64: btoa(binary) };
+  }
+  return files;
+}
+
+export async function codeFill(
+  applicationId, tabId, fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks,
+) {
+  for (let asked = false; ; asked = true) {
+    try {
+      const tab = await tabOf(applicationId, tabId, fetch, browser, known);
+      if (!tab) return;
+      const [read] = await browser.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, true, false] });
+      const [sends] = await browser.scripting.executeScript({ target: { tabId }, func: showsSend });
+      if (!Array.isArray(read?.result)) return;
+      const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: false };
+      const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
+      if (!posted?.ok) return; // unreachable or refused
+      const { answer, actions = [] } = await posted.json();
+      if (!asked) await syncLocks(fetch, browser, known); // lock.js guards the tab before anything is typed
+      if (answer === "wait") {
+        await wait(WAIT_MS);
+        continue;
+      }
+      if (answer !== "fill" || !(await lockOf(applicationId, tabId, browser, known))?.allowedHosts) return;
+      if (!(await tabOf(applicationId, tabId, fetch, browser, known))) return;
+      const files = await filesOf(applicationId, actions, fetch, browser);
+      const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, actions, files] });
+      if (!Array.isArray(filled?.result)) return;
+      const report = { tab_id: tabId, actions: filled.result.map(({ field, result }) => ({ field, outcome: result })) };
+      if (!(await send(fetch, browser, `/api/browser/code-fills/${applicationId}/filled`, report))?.ok) return;
+    } catch {
+      return; // a page Chrome does not script, a file not served: the next start reads again
+    }
+  }
+}
+
+// One loop per tab: a start while one runs is that loop.
+export function startCodeFill(applicationId, tabId, ...env) {
+  if (!running.has(tabId)) running.set(tabId, codeFill(applicationId, tabId, ...env).finally(() => running.delete(tabId)));
+  return running.get(tabId);
+}
+
+// The loops of the copilot locks code may fill: the tab's (only) when it loads, else all of them.
+export async function resumeCodeFills(only, fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep, known = lastLocks) {
+  const tabs = await lockedTabs(browser, known).catch(() => ({}));
+  return Promise.all(Object.entries(tabs).map(([id, raw]) => [Number(id), lockEntry(raw)])
+    .filter(([tabId, entry]) => (only === null || tabId === only) && fillable(entry))
+    .map(([tabId, entry]) => startCodeFill(entry.applicationId, tabId, fetch, browser, wait, known)));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+if (globalThis.chrome?.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === READ) resumeCodeFills(null); });
+  chrome.tabs.onUpdated.addListener((tabId, info) => { if (info?.status === "complete") resumeCodeFills(tabId); });
+  // popup.js's message after the click: from this extension's window, never from a tab's script.
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type !== START || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (sender.url !== chrome.runtime.getURL("popup.html")) return;
+    const { applicationId, tabId } = message;
+    if (Number.isInteger(applicationId) && Number.isInteger(tabId)) startCodeFill(applicationId, tabId);
+  });
+}
