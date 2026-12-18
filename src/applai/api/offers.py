@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from applai.api.deps import _company_logos, _MinScore, _Session
+from applai.apply import copilot_tab
 from applai.form import browser, validation
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Triage
 from applai.offers import reread
@@ -150,6 +151,8 @@ def decision(
     An accepted offer's application then gets its form's URL in the background, with the
     watch's HTTP client (texts.capture), then the form_reader agent reads its form, unless the
     URL waits for the extension (texts.form_reader); without the watch, the candidate pastes it.
+    « Intéressé » asks the extension for a tab instead, where copilot fills it
+    (applai.apply.copilot_tab): no form_reader reads it before that tab's first read.
     A decline as already_applied also records its application sent outside applAI, in the same
     transaction, and writes back to Notion: nothing is looked for or sent (ADR 0003).
     fast_apply accepts the offer and records fast apply on its new application (ADR 0012).
@@ -175,6 +178,8 @@ def decision(
                 validation.mark_sent_outside(session, LOCAL_USER_ID, application_id)
             if body.decision == Decision.FAST_APPLY and application is not None:
                 application.fast_apply_at = browser.utc(s.clock())
+            if body.decision == Decision.INTERESTED and application is not None:
+                copilot_tab.ask(session, application, s.data_dir, browser.utc(s.clock()))
     except OfferNotFound:
         raise HTTPException(status_code=404, detail="no such offer") from None
     except QuotaFull as full:

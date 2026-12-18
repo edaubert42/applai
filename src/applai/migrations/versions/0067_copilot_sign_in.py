@@ -1,15 +1,15 @@
 """Applications: when the extension clicked a sign-in page's Google control, and since when the
 copilot tab shows a sign-in page the candidate passes (applai.apply.code_fill, ADR 0020).
 
-Revision ID: 0066
-Revises: 0065
+Revision ID: 0067
+Revises: 0066
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0066"
-down_revision: str | None = "0065"
+revision = "0067"
+down_revision: str | None = "0066"
 branch_labels: str | None = None
 depends_on: str | None = None
 
