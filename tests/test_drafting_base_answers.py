@@ -337,6 +337,13 @@ def test_a_current_company_or_position_question_gets_the_current_company_base_an
     _gives(profile, "Poste actuel", "current_company", "fr")
     _gives(profile, "Current location", "location", "en")
     assert base_answer("Why do you want to leave your current company?", profile, None) is None
+    for label in (
+        "Are you willing to relocate from your current location?",
+        "Years of tenure at your current company",
+        "What is your current company salary?",
+        "Ancienneté dans votre poste actuel",
+    ):
+        assert base_answer(label, profile, None) is None, label
 
 
 def test_the_four_questions_of_a_form_are_copied_from_the_base_answers_not_sent(

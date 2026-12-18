@@ -41,7 +41,7 @@ BASE_QUESTIONS = {
         ),
         "en": re.compile(
             r"\b(where are you (currently )?(located|based)|where do you (currently )?live"
-            r"|current location|(city|country|place) of residence)\b"
+            r"|(city|country|place) of residence)\b|^(what is )?(your )?current location$"
         ),
     },
     "work_authorization": {
@@ -56,10 +56,10 @@ BASE_QUESTIONS = {
     },
     "current_company": {  # a position or a company: the base answer reads as both
         "fr": re.compile(
-            r"^(?!.*\bpourquoi\b).*\b(poste|entreprise|employeur|societe) actuel(le)?\b"
+            r"^(quel est )?(votre )?(poste|entreprise|employeur|societe) actuel(le)?$"
         ),
         "en": re.compile(
-            r"^(?!.*\bwhy\b).*\b(current|present) (company|employer|position|job title)\b"
+            r"^(what is )?(your )?(current|present) (company|employer|position|job title)$"
         ),
     },
 }
