@@ -8,13 +8,17 @@ reports it missing, never a near one. Without the file nothing changes; a file a
 read stops the plan, its message naming the file, never a value (ADR 0001).
 """
 
+import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from applai.profile import load_data_file
+from applai.text import fold
 
 WORKDAY_FILE = "workday.yaml"
+DEVICE = re.compile(r"\b(device type|type d appareil)\b")  # a folded label
+_MOBILE = re.compile(r"\b(mobile|portable|cell)\b")  # a folded option naming a mobile phone
 
 
 class _Rows(BaseModel):
@@ -55,3 +59,13 @@ def workday_rows(data_dir: Path) -> WorkdayRows | None:
     if not path.exists():
         return None
     return load_data_file(path, WorkdayRows, "Workday rows")
+
+
+def site_device_type(label: str, chosen: list[str], options: list[str]) -> list[str]:
+    """The rows to pick on a field. On the phone device type, when the stored mobile row is not
+    among the options, the one option of the site that names a mobile phone; else the stored
+    rows, which the form_filler reports missing."""
+    if not DEVICE.search(label) or chosen[0] in options or not _MOBILE.search(fold(chosen[0])):
+        return chosen
+    named = [option for option in options if _MOBILE.search(fold(option))]
+    return named if len(named) == 1 else chosen

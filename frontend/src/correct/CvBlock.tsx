@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type CvChange, type Draft } from "../api";
+import { serverMessage } from "../shared/lib/server-message";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
@@ -7,12 +8,12 @@ const field = "min-h-11 w-full rounded-block border border-outline bg-raised px-
 const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
 
 /**
- * The CV block of the Correct screen: the title line, one row per CV change (accepted, edited or
- * rejected like an answer) and the photo choice. Each call returns what changed; the screen's
- * draft is updated with it.
+ * The CV block of the Correct screen: the last fill's CV warning, the title line, one row per CV
+ * change (accepted, edited or rejected like an answer) and the photo choice. Without a tailoring,
+ * the title line alone. Each call returns what changed; the screen's draft is updated with it.
  */
 export default function CvBlock({ draft, onDraft }: { draft: Draft; onDraft: (draft: Draft) => void }) {
-  const { t } = useSettings();
+  const { t, lookup } = useSettings();
   const id = draft.application_id;
   const [editing, setEditing] = useState(false);
   const [headline, setHeadline] = useState("");
@@ -32,6 +33,9 @@ export default function CvBlock({ draft, onDraft }: { draft: Draft; onDraft: (dr
   return (
     <section aria-labelledby="cv-title" className="space-y-4 rounded-block bg-surface p-4">
       <h3 id="cv-title" className="font-semibold">{t("cv.title")}</h3>
+      {draft.cv_warning && (
+        <p className="text-sm text-minus">{t("validation.cv_warning", { warning: serverMessage(draft.cv_warning, lookup) })}</p>
+      )}
       {editing ? (
         <form
           onSubmit={(event) => {
@@ -77,17 +81,19 @@ export default function CvBlock({ draft, onDraft }: { draft: Draft; onDraft: (dr
         ))}
       </ul>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <span className={pill}>{t(`cv.photo.${draft.cv_photo ?? "unknown"}`)}</span>
-        {draft.cv_photo_reason && <span className="text-sm text-muted [overflow-wrap:anywhere]">{draft.cv_photo_reason}</span>}
-        <button
-          type="button"
-          onClick={() => run(api.switchCvPhoto(id, photo), onDraft)}
-          className={button}
-        >
-          {t(`cv.photo_${photo}`)}
-        </button>
-      </div>
+      {draft.cv_photo !== null && ( // no tailoring: the title line alone can be set
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={pill}>{t(`cv.photo.${draft.cv_photo}`)}</span>
+          {draft.cv_photo_reason && <span className="text-sm text-muted [overflow-wrap:anywhere]">{draft.cv_photo_reason}</span>}
+          <button
+            type="button"
+            onClick={() => run(api.switchCvPhoto(id, photo), onDraft)}
+            className={button}
+          >
+            {t(`cv.photo_${photo}`)}
+          </button>
+        </div>
+      )}
       {failed && <p role="alert" className="text-sm text-minus">{t("correct.decision_failed")}</p>}
     </section>
   );

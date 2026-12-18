@@ -53,7 +53,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.consent import consent_boxes
 from applai.form.salary import salary_fills
-from applai.form.workday import WorkdayRows, workday_rows
+from applai.form.workday import DEVICE, WorkdayRows, site_device_type, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
@@ -142,7 +142,6 @@ _LANGUAGE = re.compile(r"^(language|langue)$")
 _FLUENT = re.compile(r"\b(fluent|couramment)\b")
 _OVERALL = re.compile(r"\b(overall|global|globale)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
-_DEVICE = re.compile(r"\b(device type|type d appareil)\b")
 
 SYSTEM_PROMPT = """\
 You plan the add-another sections of one job application form, for one candidate, from the
@@ -434,7 +433,7 @@ def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int,
     the skills, and the first step's choices."""
     mine = rows.my_information
     values: list[tuple[re.Pattern[str], list[str | None]]] = [
-              (_SKILLS, list(rows.skills)), (_DEVICE, [mine.phone_device_type]),
+              (_SKILLS, list(rows.skills)), (DEVICE, [mine.phone_device_type]),
               (SOURCE_QUESTION, [mine.how_did_you_hear]),
               (_DIAL_SELECT, [mine.phone_country_code])]  # fmt: skip
     listed: dict[int, list[str]] = {}
@@ -443,7 +442,7 @@ def _listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int,
             label = _workday_label(field)
             found = next((found for pattern, found in values if pattern.search(label)), None)
             if chosen := [row for row in found or [] if row]:
-                listed[index] = chosen
+                listed[index] = site_device_type(label, chosen, field["options"])
     return listed
 
 
@@ -495,12 +494,12 @@ def sections_spec(
         ],
         "entries": [{"entry": path, **_entry_text(entry)} for path, entry in entries.items()],
     }  # fmt: skip
-    schema = {"sections": _object({str(n): {"type": "array", "items": _object({
+    schema = {"sections": json_object({str(n): {"type": "array", "items": json_object({
         "entry": {"type": "string"},  # checked by code (_cited), which says what failed
-        "values": _object({str(k): _value_schema(fields[s.start + k]) for k in s.sent(fields)}),
+        "values": json_object({str(k): _value_schema(fields[s.start + k]) for k in s.sent(fields)}),
     })} for n, s in enumerate(found)})}  # fmt: skip
     return AgentSpec(name=AGENT, model=FILLING_MODEL, effort=FILLING_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=_object(schema),
+                     system_prompt=SYSTEM_PROMPT, json_schema=json_object(schema),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 
@@ -517,7 +516,7 @@ def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
     return known
 
 
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
+def json_object(properties: dict[str, Any]) -> dict[str, Any]:
     """The schema of an object with exactly these properties."""
     return {"type": "object", "properties": properties, "required": list(properties),
             "additionalProperties": False}  # fmt: skip

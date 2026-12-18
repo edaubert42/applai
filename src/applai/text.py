@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from difflib import SequenceMatcher
 
 _NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
@@ -103,3 +104,18 @@ def slugify(title: str) -> str:
     decomposed = unicodedata.normalize("NFKD", title)
     ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
     return _NOT_ALPHANUMERIC.sub("-", ascii_only.lower()).strip("-")
+
+
+def word_diff(before: str, after: str) -> list[dict[str, str]]:
+    """after against before, word by word: equal, delete and insert runs, in order."""
+    old, new = before.split(), after.split()
+    diff: list[dict[str, str]] = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            diff.append({"op": "equal", "text": " ".join(old[i1:i2])})
+            continue
+        if i2 > i1:
+            diff.append({"op": "delete", "text": " ".join(old[i1:i2])})
+        if j2 > j1:
+            diff.append({"op": "insert", "text": " ".join(new[j1:j2])})
+    return diff

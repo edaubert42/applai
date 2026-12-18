@@ -3,16 +3,16 @@ a copilot application's before the candidate's send, which it never holds back (
 
 review_form() compares what is sent against the offer, validated facts (ADR 0008), and checked
 answers: the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
-an empty required field (a required choice the form_filler left blank too), the cover
-letter's field or the CV's left empty, even when optional (missing_slots), a CV attached
-whose title line was not tailored, and the offer's gender marker in any text sent; the form
-gate refuses them (applai.form.validation). A required field the form_filler met on a page the
-form_reader did not reach is blocking too, an optional one a warning: the candidate fills them
-in the tab, and the form gate takes a note saying so; an entry the site left in error blocks,
-note or not. No tools, never sends (ADR 0003). A form filled again is reviewed again, from
-reviewed (applai.form.browser). A reviewed form whose letter's slot holds no letter drafted, on
-a page the form_filler met past those read, moves back to form_captured: Drafting writes the
-letter, the page's own answers gate plans the fill again.
+an empty required field (a required choice the form_filler left blank too), the cover letter's
+field or the CV's left empty, even when optional (missing_slots), a CV attached whose title line
+was not tailored, LinkedIn's CV card of another day than the fill (another application's), and
+the offer's gender marker in any text sent; the form gate refuses them (applai.form.validation).
+A required field the form_filler met on a page the form_reader did not reach is blocking too, an
+optional one a warning: the candidate fills them in the tab, and the form gate takes a note saying
+so; an entry the site left in error blocks, note or not. No tools, never sends (ADR 0003). A form
+filled again is reviewed again, from reviewed (applai.form.browser). A reviewed form whose
+letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
+to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
 """
 
 import json
@@ -56,6 +56,7 @@ REVIEW_EFFORT: Effort = "medium"
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
 LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optional, left empty
 UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
+CV_OTHER_DAY = "cv_not_this_application"  # LinkedIn's CV card is of another day (fill_cv_date)
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 SITE_ENTRY = "site_entry_error"  # an entry the site opened from the CV, left in error
@@ -172,9 +173,7 @@ class FormReview(BaseModel):
     send_error: str | None = None
     send_corrections: list[SentCorrection] = []
     send_read_error: str | None = None  # the tab was not read before the send
-    offer_closed: bool = (
-        False  # the site closed the offer after it was accepted (applai.offers.closed)
-    )
+    offer_closed: bool = False  # the site closed it after it was accepted (applai.offers.closed)
     fill_error: str | None = None  # why the last fill, or fill again, failed (applai.form.browser)
     fill_again: bool = False  # asked, and the extension has not reported it yet
     filled_in_chrome: bool = False  # by the agent in Chrome (applai.form.form_filler)
@@ -339,18 +338,17 @@ def attachments(
 
 def code_problems(
     fields: list[ReviewedField], answers: list[dict[str, Any]], attached: dict[str, Any],
-    tailoring: bool, choices: list[dict[str, Any]] | None = None,
+    tailoring: bool, choices: list[dict[str, Any]] | None = None, cv_date: str | None = None,
     unread: list[dict[str, Any]] | None = None, letter_at: int | None = None,
 ) -> list[ReviewProblem]:  # fmt: skip
-    """Deterministic code checks, each blocking: an empty required field, a required choice
-    left blank among choices (missing_required); the letter's field, at letter_at, or the CV's
-    left empty (missing_slots); any other field the
-    form_filler left unfilled, a missing photo apart; with tailoring
-    (cv_sources), a CV attached with its title line not tailored; the offer's gender marker in
-    a filled text field, a checked answer, the CV's title line, the letter's subject or text.
-    Each field of unread, on a page the form_reader did not reach, is one too, with its page:
-    blocking when required, else a warning; one of an entry the site left in error (its error)
-    is blocking. Each names its field, never the value."""
+    """Deterministic code checks, each blocking: an empty required field, a required choice left
+    blank among choices (missing_required); the letter's field, at letter_at, or the CV's left empty
+    (missing_slots); any other field the form_filler left unfilled, a missing photo apart; a CV card
+    of another day, cv_date (LinkedIn); with tailoring (cv_sources), a CV attached with its title
+    line not tailored; the offer's gender marker in a filled text field, a checked answer, the CV's
+    title line, the letter's subject or text. Each field of unread, on a page the form_reader did
+    not reach, is one too, with its page: blocking when required, else a warning; one of an entry
+    the site left in error (its error) is blocking. Each names its field, never the value."""
     labels = {slot: f.label for f in fields for slot in f.slots}
     cv, letter = attached.get(CV), attached.get(COVER_LETTER)
     found = missing_required(fields, choices) + missing_slots(fields, letter_at)
@@ -361,6 +359,8 @@ def code_problems(
     found += [ReviewProblem(severity="blocking" if f["required"] or "error" in f else "warning",
                             field=f["label"], message=SITE_ENTRY if "error" in f
                             else f"{UNREAD}:{f['page']}") for f in unread or []]  # fmt: skip
+    other = [ReviewProblem(severity="blocking", field=labels.get(CV, "CV"), message=CV_OTHER_DAY)]
+    found += other if cv_date is not None else []  # another application's CV
     if cv and tailoring and not cv["tailored"]:
         found.append(ReviewProblem(severity="blocking", field=labels[CV], message=NOT_TAILORED))
     texts = [(f.label, f.value) for f in fields if f.type in ("text", "textarea")]
@@ -424,7 +424,7 @@ def review_form(
         unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
         sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
-        language = app.copilot_language
+        language, cv_date = app.copilot_language, app.fill_cv_date
 
     try:
         attached = attachments(data_dir, profile, fields, sent_offer, cv_headline, letter,
@@ -444,7 +444,7 @@ def review_form(
 
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
-    found = code_problems(fields, answers, attached, tailoring, choices, unread, letter_at)
+    found = code_problems(fields, answers, attached, tailoring, choices, cv_date, unread, letter_at)
     for p in [*found, *agent_problems]:
         if p not in problems:  # once each, the code's first
             problems.append(p)

@@ -380,6 +380,11 @@ def answers_checked(
     """Close the answers gate: 409 until every answer is accepted or edited. The fill is
     then planned in the background with the watch's runner (applai.form.filling), and in the demo
     its recorded fill replayed (applai.demo.demo_fill)."""
+    watch: Watch | None = request.app.state.watch
+    try:  # refused while Drafting runs: a closed gate would drop a CV tailored again
+        lock = watch.runner.lock(DRAFTING, application_id=application_id) if watch else None
+    except AlreadyRunning:
+        raise HTTPException(409, f"Application {application_id} is being drafted.") from None
     try:
         with session.begin():
             correct.check_answers(session, LOCAL_USER_ID, application_id)
@@ -387,7 +392,9 @@ def answers_checked(
         raise HTTPException(404, "no such application") from None
     except (correct.GateRefused, TransitionError) as error:
         raise HTTPException(409, str(error)) from None
-    watch: Watch | None = request.app.state.watch
+    finally:
+        if lock:
+            lock.release()
     if watch is not None:
         s = request.app.state
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)

@@ -675,6 +675,22 @@ describe("the CV block", () => {
 
     expect(screen.queryByRole("region", { name: fr["cv.title"] })).toBeNull();
   });
+
+  it("says which check dropped the tailoring and sets a title line without one", async () => {
+    const untailored = aDraft([anAnswer({ status: "accepted" })], { cv_warning: "cv_untailored: 1 em or en dash found" });
+    const headlined = { ...untailored, cv_headline: "Data lead", cv_photo: "without" as const, cv_warning: null };
+    const { calls } = await openCorrect({ "POST /api/applications/1/cv/headline": headlined }, "fr", untailored);
+    const why = fr["message.cv_untailored"].replace("{detail}", " 1 em or en dash found");
+
+    expect(block().getByText(fr["validation.cv_warning"].replace("{warning}", why))).toBeTruthy();
+    expect(block().queryByRole("button", { name: fr["cv.photo_with"] })).toBeNull();
+    fireEvent.click(block().getByRole("button", { name: fr["cv.headline_edit"] }));
+    fireEvent.change(block().getByLabelText(fr["cv.headline"]), { target: { value: "Data lead" } });
+    fireEvent.click(block().getByRole("button", { name: fr["correct.save"] }));
+
+    expect(await block().findByText("Data lead")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ text: "Data lead" }]);
+  });
 });
 
 describe("highlight remarks and rewrite", () => {

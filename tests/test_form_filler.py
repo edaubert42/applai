@@ -970,3 +970,21 @@ def test_a_pick_off_its_options_or_its_sources_fails_the_run_and_a_retry_fills_a
     assert [c["options"] for c in application.fill_choices or []] == [["CDI"], ["JobTeaser"], None]
     assert [run.outcome for run in trace(engine, application.offer_id).runs[:2]] == [
         "schema_mismatch", "ok"]  # fmt: skip
+
+
+def test_a_first_fill_is_told_to_upload_the_plans_cv_over_a_file_of_the_same_name(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _checked(engine)  # its CV field may show a CV_Jeanne_Dupont.pdf already
+    backend = Chrome(_filled(), during=opens_its_tab(engine))
+
+    with _client(tmp_path, backend) as client:
+        _plan(client, application_id)
+        _fills(client)
+
+    [spec] = [spec for spec in backend.specs if spec.name == "form_filler"]
+    sent, told = json.loads(spec.input), " ".join(spec.system_prompt.split())
+    assert "filled_before" not in sent  # a first fill
+    assert [Path(a["value"]).name for a in sent["actions"] if a["kind"] == "attach"] == [CV_NAME]
+    upload = "Without filled_before, upload each attach action's file even when the field already"
+    assert f"{upload} shows a file of that name" in told
