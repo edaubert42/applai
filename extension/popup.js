@@ -146,13 +146,15 @@ function form(tab, card, preview, key) {
   const start = h("button", { class: "start", type: "button" }, "Remplir avec applAI");
   start.addEventListener("click", async () => {
     start.disabled = true;
-    const body = { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language, photo };
+    // code_fill: the worker reads and fills the tab by code (code_fill.js), and its first read decides.
+    const body = { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language, photo, code_fill: true };
     const started = await call("/api/browser/copilot", body).catch(() => null);
     if (!started) {
       start.disabled = false; // applAI unreachable: nothing started, the click can be tried again
       return lamp(false);
     }
     if (!started.ok) return refusal(card, started.data?.detail);
+    chrome.runtime.sendMessage({ type: "applai-code-fill", applicationId: started.data.application_id, tabId: tab.id }).catch(() => {});
     await chrome.storage.session.set({ [key]: { url: tab.url, card, title: tab.title, company: tab.company } });
     const status = await call(statusPath(tab.url, card));
     if (status.ok) progress(tab, card, status.data);

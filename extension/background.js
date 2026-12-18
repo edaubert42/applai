@@ -1,6 +1,6 @@
 // The applAI extension's service worker: it reads offer pages with this Chrome's session, locks the
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
-// authorized (ADR 0003). The form_filler agent fills every form. Setup: docs/extension.md.
+// authorized (ADR 0003). The form_filler agent, and on copilot code_fill.js, fill the forms. Setup: docs/extension.md.
 import { matchesDrawn, readForm, readHtml } from "./forms.js";
 import { hideOverlay, showOverlay } from "./overlay.js";
 import { isConfirmed, submitForm } from "./send.js";
@@ -9,7 +9,7 @@ export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const VERSION_HEADER = "X-ApplAI-Extension";
 const SHIPPED_HEADER = "X-ApplAI-Shipped-Extension"; // the version in applAI's extension/manifest.json
 const RELOADED_FOR = "reloaded-for"; // chrome.storage.local: the shipped version it last reloaded for
-const READ = "read-pages";
+export const READ = "read-pages";
 const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
@@ -326,20 +326,20 @@ const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome sessio
 const LOCK = "applai-lock"; // the type of lock.js's question
 const COPILOT_FIELDS = "applai-copilot-fields", COPILOT_SEND = "applai-copilot-send", COPILOT_SEND_PREFIX = "copilot-send:";
 const COPILOT_SAVED = "applai-copilot-saved"; // lock.js: the page is left
-const lastLocks = { tabs: null }; // {tabId: {applicationId, reads}}, none until listed
+export const lastLocks = { tabs: null }; // {tabId: {applicationId, reads, ...}}, none until listed
 const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
 // A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them. Its
 // allowedHosts, given for every lock: a « Postuler » link to them opens the form (lock.js).
 const hostsOf = (hosts, key = "hosts") =>
   (Array.isArray(hosts) && hosts.every((h) => typeof h === "string") ? { [key]: hosts } : {});
-// Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame.
-// group: the agent's tab group, where a copilot tab is until it is filled, and a filling agent's
-// tab while locked; its blank tab is closed with the agent's tab.
-const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
+// Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame;
+// code_fill.js fills only the candidate's tab (copilot). group: the agent's tab group, where a copilot
+// tab is until it is filled, and a filling agent's tab while locked; its blank tab is closed with it.
+export const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number"
     ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
-      ...hostsOf(raw.allowedHosts, "allowedHosts"),
+      ...hostsOf(raw.allowedHosts, "allowedHosts"), ...(raw.copilot === true ? { copilot: true } : {}),
       ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}),
       ...(raw.lifted === true ? { lifted: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
     : null);
@@ -363,7 +363,7 @@ async function agentGroup(tabId, browser) {
   return tab?.groupId >= 0 ? tab.groupId : undefined;
 }
 
-async function lockedTabs(browser, known) {
+export async function lockedTabs(browser, known) {
   return known.tabs ?? (await browser.storage.local.get(LOCKS_KEY))[LOCKS_KEY] ?? {};
 }
 
@@ -524,7 +524,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
         : was?.applicationId === application_id ? was.blanks : own === undefined ? [] : await groupBlanks(own, tab_id, browser);
       locked[tab_id] = { applicationId: application_id, reads: sendMode === "candidate", ...hostsOf(hosts),
         ...hostsOf(allowed_hosts, "allowedHosts"), ...(working === true ? { working: true } : {}), ...(group === undefined ? {} : { group }),
-        ...(blanksOf(blanks) ? { blanks } : {}) };
+        ...(blanksOf(blanks) ? { blanks } : {}), ...(copilot === true ? { copilot: true } : {}) };
       shown.push([tab, application_id, set, into, Boolean(was?.working)]);
     }
   }
@@ -620,7 +620,7 @@ export function unlockPage() {
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
 // « Postuler » link may open the form on; locked on error.
-async function lockAnswer(tabId, browser, known = lastLocks) {
+export async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
     if (!entry || entry.lifted) return { locked: false };
@@ -648,7 +648,7 @@ export async function tabLeft(tabId, url, fetch = globalThis.fetch, browser = gl
   }
 }
 
-function onLockHosts(url, hosts) {
+export function onLockHosts(url, hosts) {
   try {
     const { protocol, hostname } = new URL(url);
     return /^https?:$/.test(protocol) && Array.isArray(hosts) && hosts.includes(hostname);
@@ -770,7 +770,7 @@ function sameFormUrl(a, b) {
   } catch { return a === b; }
 }
 
-async function applaiFetch(fetch, browser, path, options = {}) {
+export async function applaiFetch(fetch, browser, path, options = {}) {
   const version = browser?.runtime?.getManifest?.()?.version;
   const headers = { ...options.headers, ...(version ? { [VERSION_HEADER]: version } : {}) };
   const answer = await fetch(`${APPLAI}${path}`, Object.keys(headers).length ? { ...options, headers } : options);
@@ -809,7 +809,7 @@ async function reloadIfOutdated(answer, version, browser) {
   }
 }
 
-async function send(fetch, browser, path, body) {
+export async function send(fetch, browser, path, body) {
   try {
     return await applaiFetch(fetch, browser, path, {
       method: "POST",
