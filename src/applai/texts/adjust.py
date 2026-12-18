@@ -109,8 +109,9 @@ def redraft_passage(
         raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage.")
     d._check_citations(database, run_id, [new], profile)
     start, end = len(passage) - len(passage.lstrip()), len(passage.rstrip())
-    text = shown.replace(passage, passage[:start] + d.rendered(new) + passage[end:], 1)
-    sentences = _merged(old, passage, new)
+    words = passage[:start] + d.rendered(new) + passage[end:]  # the passage's spaces kept
+    text = shown.replace(passage, words, 1)
+    sentences = _merged(old, passage, new, words)
     d._check_length(database, run_id, kind, fields[index], text)
     if kind == d.COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
         d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
@@ -136,19 +137,19 @@ def kept_error(application: Application) -> str | None:
 
 
 def _merged(
-    old: list[dict[str, Any]], passage: str, new: list[dict[str, Any]]
+    old: list[dict[str, Any]], passage: str, new: list[dict[str, Any]], words: str
 ) -> list[dict[str, Any]]:
     """The text's sentences, those the passage holds whole replaced by new, in their place and,
-    in a letter, their paragraph."""
+    in a letter, their paragraph; a passage inside one sentence takes words there."""
     held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
     if not held:  # inside one sentence: that sentence takes the new words, and their facts
         inside = [i for i, x in enumerate(old) if passage in d.sentence_text(x["text"])]
         if not inside:
             raise d.DraftingError("The passage is in no sentence of the answer.")
         sentence = old[inside[0]]
-        words = d.sentence_text(sentence["text"]).replace(passage, d.rendered(new), 1)
+        changed = d.sentence_text(sentence["text"]).replace(passage, words, 1)
         facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
-        merged = sentence | {"text": words, "facts": list(dict.fromkeys(facts))}
+        merged = sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}
         return [merged if i == inside[0] else x for i, x in enumerate(old)]
     at = held[0]
     if "paragraph" in old[at]:

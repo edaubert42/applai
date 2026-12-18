@@ -278,15 +278,32 @@ def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
     assert cf._get(engine, aid).draft_error
 
 
+@pytest.mark.parametrize("passage", [PASSAGE, "délais ", " de livraison"])
 def test_a_passage_inside_a_sentence_keeps_the_sentences_matching_the_text(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, passage: str
 ):
     backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_PASSAGE))
 
     with cf._client(tmp_path, backend) as client:
         aid = _filled(client, engine)
-        done = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=True)
+        done = _rewrite(client, aid, 5, passage, REMARK, only_passage=True)
 
     answer = _answer(engine, aid, 5)
     assert done.status_code == 200, done.text
     assert " ".join(s["text"] for s in answer.sentences) == answer.text
+
+
+def test_an_instruction_after_a_failed_first_drafting_keeps_its_error_for_the_page(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(AgentError("drafting", FailureKind.OVERLOADED))
+
+    with cf._client(tmp_path, backend) as client:
+        aid = cf._start(client)
+        cf._post(client, aid, cf.PLANNED)
+        failed = cf._get(engine, aid)
+        rewrite = client.post(f"/api/applications/{aid}/rewrite", json={"instruction": "court"})
+
+    assert failed.state in ("created", "form_captured") and failed.draft_error
+    assert rewrite.status_code == 200, rewrite.text
+    assert cf._get(engine, aid).draft_error == failed.draft_error
