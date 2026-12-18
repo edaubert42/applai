@@ -63,7 +63,7 @@ from applai.form.workday import (
     site_device_type,
     workday_rows,
 )
-from applai.models import Application, DraftAnswer, Offer, StateChange
+from applai.models import Application, DraftAnswer, Offer, StateChange, Triage
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, Targets, cv_file, load_profile
@@ -667,6 +667,9 @@ def plan_fill(
         language = application.copilot_language  # chosen in the extension, if any
         letter_offer = (offer.company, *offer_text[:2], language, offer.address, offer.url)
         known = offer_known(offer, profile.targets)
+        tags = session.scalar(select(Triage.tags).where(Triage.offer_id == offer_id)) or {}
+        tag: dict[str, Any] = tags.get("salary") or {}  # null: the offer gives none
+        salary_tag: str | None = tag.get("text")
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED])))  # fmt: skip
@@ -685,7 +688,9 @@ def plan_fill(
                           has_photo)  # fmt: skip
         actions += [
             FillAction(field=i, label=fields[i]["label"], kind="fill", value=figure)
-            for i, figure in salary_fills(fields, profile.targets.salary, offer).items()
+            for i, figure in salary_fills(
+                fields, profile.targets.salary, offer.salary, salary_tag
+            ).items()
         ]
         listed, chosen = (_listed_sections(fields, rows), listed_fields(fields, rows)) if rows \
             else ({}, {})  # fmt: skip

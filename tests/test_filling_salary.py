@@ -18,6 +18,7 @@ from test_filling import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
     _planned,  # pyright: ignore[reportPrivateUsage]
 )
+from test_review import CARD  # type: ignore[import-not-found]
 from test_review_form import (  # type: ignore[import-not-found]
     CLEAN_FILLED,
     FIELDS,
@@ -30,7 +31,7 @@ from test_review_form import (  # type: ignore[import-not-found]
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.form.filling import plan_fill
 from applai.form.review_form import review_form
-from applai.models import DraftAnswer
+from applai.models import AgentRun, Application, DraftAnswer, Triage
 from applai.profile import load_profile
 from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.texts.drafting import draft_application
@@ -57,9 +58,22 @@ def data_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _plan(data_dir: Path, engine: Engine, offer: dict[str, Any]) -> dict[int, tuple[str, Any]]:
-    """The fill plan of a checked form asking the first name and the salary as a number."""
+def _plan(
+    data_dir: Path, engine: Engine, offer: dict[str, Any], card: bool = False, tag: Any = None
+) -> dict[int, tuple[str, Any]]:
+    """The fill plan of a checked form asking the first name and the salary as a number; with
+    card, the offer has a Triage card whose salary tag is tag."""
     application_id = _application(engine, [FIRST_NAME, SALARY], offer_values=offer)
+    if card:
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, application_id)
+            run = session.scalars(
+                select(AgentRun).where(AgentRun.application_id == application_id)
+            ).one()
+            values = {**CARD, "tags": {**CARD["tags"], "salary": tag}, "score": 80}
+            session.add(
+                Triage(user_id=1, offer_id=application.offer_id, agent_run_id=run.id, **values)
+            )
     with _client(data_dir) as client:
         assert client.post(f"/api/applications/{application_id}/fill").status_code == 202
     assert _get(engine, application_id).fill_error is None
@@ -67,17 +81,57 @@ def _plan(data_dir: Path, engine: Engine, offer: dict[str, Any]) -> dict[int, tu
 
 
 @pytest.mark.parametrize(
-    "description",
-    [None, "Pipelines Python à Lyon.", "Salaire : 3 000 - 4 000 € brut par mois."],
+    ("offer", "card", "tag"),
+    [
+        ({"description": None}, False, None),  # no card
+        ({"description": "Pipelines Python à Lyon."}, True, None),  # a null tag
+        (
+            {"salary": "3 000 - 4 000 € brut par mois"},
+            True,
+            {"text": "Non précisé", "verdict": "?"},
+        ),
+    ],
 )
 def test_a_number_field_asking_the_salary_gets_the_announced_figure_with_no_range_in_the_offer(
-    data_dir: Path, engine: Engine, description: str | None
+    data_dir: Path, engine: Engine, offer: dict[str, Any], card: bool, tag: Any
 ):
     _profile(data_dir)
 
-    assert _plan(data_dir, engine, {"description": description}) == {
+    assert _plan(data_dir, engine, offer, card, tag) == {
         0: ("fill", "Jeanne"),
         1: ("fill", "55000"),
+    }
+
+
+def test_a_range_written_only_in_the_description_is_not_read(data_dir: Path, engine: Engine):
+    _profile(data_dir, minimum=52000, announced=60000)
+    offer = {
+        "description": "Salaire : 40 000 € - 50 000 € brut annuel. Prime de 10 000 à 15 000 €."
+    }
+
+    assert _plan(data_dir, engine, offer, card=True) == {
+        0: ("fill", "Jeanne"),
+        1: ("fill", "60000"),  # announced: not 50000, nor the bonus's 15000
+    }
+
+
+@pytest.mark.parametrize(
+    ("offer", "figure"),
+    [
+        ({"description": "Pipelines Python à Lyon."}, "50000"),  # a range in the tag only
+        ({"salary": "Selon profil"}, "50000"),  # the offer's salary gives no range
+        ({"salary": "45 000 - 48 000 €"}, "48000"),  # the offer's salary wins
+    ],
+)
+def test_the_triage_card_s_salary_tag_gives_the_range_when_the_offer_s_salary_does_not(
+    data_dir: Path, engine: Engine, offer: dict[str, Any], figure: str
+):
+    _profile(data_dir, minimum=52000, announced=60000)
+    tag = {"text": "40 000 - 50 000 € brut annuel", "verdict": "-"}
+
+    assert _plan(data_dir, engine, offer, card=True, tag=tag) == {
+        0: ("fill", "Jeanne"),
+        1: ("fill", figure),
     }
 
 
@@ -102,30 +156,12 @@ def test_without_an_announced_figure_the_number_field_stays_empty_and_review_blo
 @pytest.mark.parametrize(
     ("offer", "minimum", "figure"),
     [
-        ({"description": "Salaire : 40 000 € - 50 000 € brut annuel."}, 52000, "50000"),
-        ({"description": "Salary: 40,000\N{EN DASH}50,000 € per year."}, 45000, "45000"),
-        ({"description": "Rémunération : entre 40 et 50 K€ selon profil."}, 35000, "50000"),
-        ({"description": "Package 40k-50k€ + RTT"}, 52000, "50000"),
-        ({"description": "€40,000 - €50,000 a year"}, 45000, "45000"),
+        ({"salary": "Salaire : 40 000 € - 50 000 € brut annuel."}, 52000, "50000"),
+        ({"salary": "Salary: 40,000\N{EN DASH}50,000 € per year."}, 45000, "45000"),
+        ({"salary": "Rémunération : entre 40 et 50 K€ selon profil."}, 35000, "50000"),
+        ({"salary": "Package 40k-50k€ + RTT"}, 52000, "50000"),
+        ({"salary": "€40,000 - €50,000 a year"}, 45000, "45000"),
         ({"salary": "40 000 - 50 000 EUR", "description": "Pipelines."}, 40000, "40000"),
-        (
-            {"description": "Prime de 10 000 à 15 000 € ; salaire 40 000 - 50 000 €."},
-            52000,
-            "50000",
-        ),
-        (
-            {
-                "description": "Prime annuelle sur objectifs pouvant atteindre de 10 000 à "
-                "15 000 €. Salaire 40 000 - 50 000 €."
-            },
-            52000,
-            "50000",
-        ),
-        ({"description": "Bonus annuel, salaire de 45 000 - 55 000 €"}, 60000, "55000"),
-        # A bonus range alone: no salary range, so the announced figure.
-        ({"description": "Variable compensation: 10,000 to 15,000 EUR"}, 52000, "60000"),
-        ({"description": "Bonus package de 10 000 - 15 000 €"}, 52000, "60000"),
-        ({"description": "Bonus de 10 % et salaire de 45 000 à 50 000 €"}, 52000, "50000"),
     ],
 )
 def test_a_yearly_range_in_the_offer_gives_the_minimum_inside_it_else_its_top(
@@ -142,10 +178,8 @@ def test_a_text_field_asking_the_salary_keeps_the_base_answer_s_sentence(
     _profile(data_dir)
     profile = load_profile(data_dir)
     text = _field("What are your salary expectations?", "text")
-    description = {"description": "Salaire : 40 000 € - 50 000 € brut annuel."}
-    application_id = _application(
-        engine, [text, SALARY], state="form_captured", offer_values=description
-    )
+    offer = {"salary": "Salaire : 40 000 € - 50 000 € brut annuel."}
+    application_id = _application(engine, [text, SALARY], state="form_captured", offer_values=offer)
     draft_application(AgentRunner(FakeBackend([])), engine, application_id, profile)
     with Session(engine) as session, session.begin():
         [answer] = session.scalars(select(DraftAnswer))  # none for the number field

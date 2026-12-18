@@ -2,9 +2,10 @@
 
 A number field the salary base question asks (applai.texts.drafting_base.asks_figure), outside
 an add-another section, gets a yearly figure in digits alone; any other number field is a short
-field, as a text one. When the offer's salary or its
-description gives a yearly range in euros, the figure is the profile's targets.salary.minimum
-when it is inside, else the range's top; with no range, it is targets.salary.announced. Without
+field, as a text one. When the offer's salary, else the text of its Triage card's salary tag,
+gives a yearly range in euros, the figure is the profile's targets.salary.minimum when it is
+inside, else the range's top. The description is never read: Triage tells a salary from a bonus
+there (#1016). With no range, the figure is targets.salary.announced. Without
 that key the field gets no action: it stays empty, and Review blocks it when it is required
 (applai.form.review_form). A text field keeps the base answer's sentence (applai.texts.drafting).
 """
@@ -12,7 +13,6 @@ that key the field gets no action: it stays empty, and Review blocks it when it 
 import re
 from typing import Any
 
-from applai.models import Offer
 from applai.profile import Salary
 from applai.texts.drafting_base import asks_figure
 
@@ -23,18 +23,18 @@ _AMOUNT = rf"({_THOUSAND}|\d+(?:[.,]\d+)?)\s?(k\b)?"
 _TO = r"(?:[-\N{EN DASH}\N{EM DASH}]|\bà\b|\bto\b|\band\b|\bet\b)"
 # Two amounts, each with € or EUR before or after it, or neither: the range must have one.
 _ONE = rf"({_EURO}\s?)?{_AMOUNT}\s?({_EURO})?"
-# The pay word nearest before a range in its sentence says whose it is: a bonus's or the salary's.
-# A salary word right after a bonus word is the bonus's (Variable compensation, Bonus package).
-_BONUS = r"prime|bonus|variable|intéressement|participation"
-_SALARY = r"salaire|salary|rémunération|remuneration|package|fixe|compensation"
-_PAY = re.compile(rf"\b(?:((?:{_BONUS})(?:\s+(?:{_SALARY}))?)|{_SALARY})", re.IGNORECASE)
 _RANGE = re.compile(rf"(?<![\d.,]){_ONE}\s*{_TO}\s*{_ONE}", re.IGNORECASE)
 
 
-def salary_fills(fields: list[dict[str, Any]], salary: Salary, offer: Offer) -> dict[int, str]:
-    """The figure each number field asking the salary gets, by its index; none without one."""
+def salary_fills(
+    fields: list[dict[str, Any]], salary: Salary, offer_salary: str | None, tag: str | None
+) -> dict[int, str]:
+    """The figure each number field asking the salary gets, by its index; none without one.
+
+    offer_salary is the offer's salary; tag, the text of its Triage card's salary tag, if any.
+    """
     asked = [i for i, field in enumerate(fields) if asks_figure(field)]
-    found = _yearly_range(f"{offer.salary or ''}\n{offer.description or ''}") if asked else None
+    found = (_yearly_range(offer_salary or "") or _yearly_range(tag or "")) if asked else None
     if found is None:
         figure = salary.announced
     else:  # the minimum when inside the range, else its top
@@ -48,10 +48,6 @@ def _yearly_range(text: str) -> tuple[int, int] | None:
         before, low, low_k, after, before_high, high, high_k, end = match.groups()
         if not (before or after or before_high or end):
             continue  # no currency: maybe not euros, maybe not a salary
-        clause = re.split(r"[;\n]|\.\s", text[: match.start()])[-1]
-        words = _PAY.findall(clause)
-        if words and words[-1]:
-            continue  # a bonus range, not the salary
         top = _euros(high, high_k)  # 40-50k: the k is both's
         bottom = _euros(low, low_k or (high_k if _euros(low, None) < 1000 else None))
         if YEARLY <= bottom <= top:
