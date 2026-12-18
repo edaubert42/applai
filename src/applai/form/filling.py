@@ -9,7 +9,7 @@ asked as a file is rendered as a one-page PDF laid out as a letter (applai.texts
 letter that does not fit on one page fails Filling. The form's own choice fields with options
 (select, radio, checkbox: choice_fields) get no action: the form_filler agent picks them in the
 page (applai.form.form_filler), or on a form the extension read the choice_picker, as it is
-planned (applai.apply.choice_picker). A select of the phone's country code beside a phone field
+planned (applai.texts.choice_picker). A select of the phone's country code beside a phone field
 is the exception: code picks the option holding the profile's code (+33) and enters the phone
 without it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with
 workday.yaml in the data directory (applai.form.workday), code picks its rows, matched by each
@@ -53,7 +53,6 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
-from applai.apply.choice_picker import json_object, offer_known, pick_choices, picks
 from applai.form.consent import consent_boxes
 from applai.form.salary import salary_fills
 from applai.form.workday import (
@@ -70,6 +69,7 @@ from applai.orchestrator import ApplicationState
 from applai.profile import Identity, Profile, ProfileError, cv_file, load_profile
 from applai.text import fold, has_words
 from applai.texts.capture import on_workday
+from applai.texts.choice_picker import json_object, offer_known, pick_choices, picks
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,

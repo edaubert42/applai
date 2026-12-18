@@ -15,7 +15,7 @@ final validation; the send path is unchanged. Its last browser call closes its t
 tab, so the run leaves no group behind; a close refused or failed changes nothing of its result.
 
 It picks the form's choice fields (applai.form.filling.choice_fields) from the offer it knows
-(applai.apply.choice_picker.offer_known) and the candidate's city, targets, base answers and
+(applai.texts.choice_picker.offer_known) and the candidate's city, targets, base answers and
 facts, and their employers, with whether the offer's company is one, as code compares names: each
 pick names what it rests on, or is blank, and is stored with the fill (fill_choices), beside the
 choice_picker's on a form code read, whose picks it never makes again there (choices_left). Its
@@ -59,11 +59,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
-from applai.apply.choice_picker import RULES, choosing, json_object, pick_schema
 from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.browser import FORM_FILLER, MAX_TEXT, fill_agent_waiting, form_filled
-from applai.form.choice_answers import CANDIDATE, base_answers
+from applai.form.choice_answers import CANDIDATE
 from applai.form.fill_files import CV_DATE, both, easy_apply, filled_before, other_day, to_upload
 from applai.form.filling import CV, choice_fields, letter_language, with_saved
 from applai.form.review_form import SCREENSHOT, Review
@@ -74,6 +73,7 @@ from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import ApplicationState
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+from applai.texts.choice_picker import RULES, base_answers, choosing, json_object, pick_schema
 from applai.texts.drafting import COVER_LETTER, STREET
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.trace import UNEXPECTED
@@ -443,7 +443,7 @@ def code_fills(application: Application) -> bool:
 
 def choices_left(application: Application) -> list[int]:
     """The choice fields the agent picks: those with no action of the plan, but on code's first
-    fill none the choice_picker picked or left blank (applai.apply.choice_picker)."""
+    fill none the choice_picker picked or left blank (applai.texts.choice_picker)."""
     fields, plan = application.fields_to_fill, application.fill_plan or []
     first = code_fills_first(application)
     picked = {c["field"] for c in application.fill_choices or []} if first else set[int]()

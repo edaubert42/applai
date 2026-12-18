@@ -27,7 +27,7 @@ keeps each action's last report (code_fill_reports), merged under the database's
 what an overlapping report kept: a field with no action, 422 and nothing kept. An action
 reported is not sent again: one that does not hold is the form_filler's (ADR 0019). The report
 that leaves no action of the plan unreported, every one held, with no choice field left to pick
-(choices_left: the choice_picker picks them as the form is planned, applai.apply.choice_picker)
+(choices_left: the choice_picker picks them as the form is planned, applai.texts.choice_picker)
 and no form_filler running, stores the fields as the form_filler stores them, moves the
 application to filled (form_filled) and runs Review; no screenshot is kept: on
 copilot the candidate sees the page. Else the form_filler fills, once code reported every

@@ -20,12 +20,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
-from applai.form.choice_answers import base_answers
-from applai.models import Application, Offer
+from applai.models import Application, ChoiceAnswer, Offer
 from applai.offers.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.profile import Targets, load_profile
@@ -148,6 +147,16 @@ def pick_schema(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
     return {"anyOf": [json_object({"options": options, "rests_on": {"enum": sources}}),
                       json_object({"options": {"type": "null"},
                                    "rests_on": {"type": "null"}})]}  # fmt: skip
+
+
+def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
+    """The answers given in Review kept for these labels (applai.form.choice_answers), by the
+    label as answered."""
+    folded = {fold(label) for label in labels}
+    kept = session.scalars(
+        select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
+    )
+    return {answer.label: answer.options for answer in kept}
 
 
 def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
