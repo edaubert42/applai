@@ -107,7 +107,7 @@ def _moves(engine: Engine, aid: int) -> list[tuple[str | None, str, str]]:
             .where(StateChange.application_id == aid)
             .order_by(StateChange.id)
         )
-        return [tuple(row) for row in rows]
+        return [(row.from_state, row.to_state, row.actor) for row in rows]
 
 
 def _agents(backend: FakeBackend) -> list[str]:
