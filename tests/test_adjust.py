@@ -6,6 +6,7 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -259,3 +260,33 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
     held = {str(i): "held" for i in cf.ALL_HELD if i != 5}
     assert cf._get(engine, aid).code_fill_reports == held | {"6": "not_held"}
     assert cf._fills(fill) == [(*WHY, NEW_WHY)]
+
+
+def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_WHY))
+
+    with cf._client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        failed = _rewrite(client, aid, 5, PASSAGE, REMARK)
+
+    assert failed.status_code == 502
+    assert _answer(engine, aid, 5).text == cf.WHY_TEXT
+    assert cf._get(engine, aid).draft_error
+
+
+def test_a_passage_inside_a_sentence_keeps_the_sentences_matching_the_text(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_PASSAGE))
+
+    with cf._client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        done = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=True)
+
+    answer = _answer(engine, aid, 5)
+    assert done.status_code == 200, done.text
+    assert " ".join(s["text"] for s in answer.sentences) == answer.text

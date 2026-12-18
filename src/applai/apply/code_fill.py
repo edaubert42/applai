@@ -296,6 +296,8 @@ def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
     session.refresh(app)
     if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
         raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
+    if not app.code_read:  # read by the form_reader: the page never gets the text
+        raise DraftingError(f"Application {app.id}'s form was not read by code: adjust it by hand.")
     text, fields = answer.edited_text or answer.text, app.fields_to_fill
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
     if app.fill_plan is None and app.fill_error is None:

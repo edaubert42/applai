@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.models import Application, DraftAnswer, Offer
+from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.texts import drafting as d
 from applai.texts.drafting_judge import judge_answers
@@ -127,14 +128,30 @@ def redraft_passage(
         on_replace(session, application, answer, shown)
 
 
+def kept_error(application: Application) -> str | None:
+    """The draft_error a rewrite leaves: kept while a copilot application not yet drafted had
+    its Drafting fail (the page waits on it), else cleared."""
+    early = application.state in (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED)
+    return application.draft_error if early and application.by_hand_at is None else None
+
+
 def _merged(
     old: list[dict[str, Any]], passage: str, new: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The text's sentences, those the passage holds whole replaced by new, in their place and,
     in a letter, their paragraph."""
     held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
-    at = held[0] if held else len(old)
-    if held and "paragraph" in old[at]:
+    if not held:  # inside one sentence: that sentence takes the new words, and their facts
+        inside = [i for i, x in enumerate(old) if passage in d.sentence_text(x["text"])]
+        if not inside:
+            raise d.DraftingError("The passage is in no sentence of the answer.")
+        sentence = old[inside[0]]
+        words = d.sentence_text(sentence["text"]).replace(passage, d.rendered(new), 1)
+        facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
+        merged = sentence | {"text": words, "facts": list(dict.fromkeys(facts))}
+        return [merged if i == inside[0] else x for i, x in enumerate(old)]
+    at = held[0]
+    if "paragraph" in old[at]:
         new = [sentence | {"paragraph": old[at]["paragraph"]} for sentence in new]
     kept = [sentence for i, sentence in enumerate(old) if i not in held]
     return kept[:at] + new + kept[at:]

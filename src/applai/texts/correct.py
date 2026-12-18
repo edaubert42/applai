@@ -27,7 +27,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Writ
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
-from applai.texts.adjust import Asked, Refill, redraft, rewrite_key
+from applai.texts.adjust import Asked, Refill, kept_error, redraft, rewrite_key
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -550,7 +550,7 @@ def rewrite(
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
             if drafts_open(application, copilot=True):
-                application.draft_error = application.rewrite_state = None
+                application.draft_error, application.rewrite_state = kept_error(application), None
             return draft(session, user_id, application_id, profile)
 
 
