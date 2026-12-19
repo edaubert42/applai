@@ -168,3 +168,22 @@ def test_two_overlapping_reads_follow_the_step_once_and_the_other_is_answered_ag
     assert sorted(answer.json()["answer"] for answer in both) == ["agent", "follow"]
     assert _agents(backend) == ["form_reader"]
     assert _get(engine, aid).copilot_step_at == NOON.replace(tzinfo=None)
+
+
+def test_a_url_step_a_restart_lost_is_looked_up_again_so_the_tab_never_waits_forever(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(_read(error="chrome_not_connected"))
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        with Session(engine) as session, session.begin():  # the start's find_form, lost
+            app = session.get_one(Application, aid)
+            app.form_url, app.form_url_error = None, None
+        waiting = _post(client, aid, NO_FORM, apply_href=APPLY)
+        found = _get(engine, aid).form_url
+        again = _post(client, aid, NO_FORM, apply_href=APPLY)
+
+    assert waiting.json()["answer"] == "wait"
+    assert found == URL  # looked up again: the next read follows or goes to the form_reader
+    assert again.json()["answer"] in ("follow", "agent")

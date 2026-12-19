@@ -95,7 +95,7 @@ from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
-from applai.texts.capture import MAX_FIELDS, FormField, on_workday
+from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
@@ -156,6 +156,7 @@ def code_fill(
             hold_write_lock(session)  # a second post reads what the first captured, or joined
             app = _copilot(session, application_id, body.tab_id)
             created = app.state == ApplicationState.CREATED
+            url_step = (app.form_url, app.form_url_error)
             answer = CodeFill(answer="agent")
             if not reading and (created or app.code_read) and _signs_in(body):
                 answer = _sign_in(app, body, utc(s.clock()))
@@ -179,6 +180,13 @@ def code_fill(
     elif created and answer.answer == "agent" and not reading and s.address is not None:
         reader = (s.engine, s.data_dir, s.watch.runner, application_id, s.address, s.clock, s.draft)
         later.add_task(form_reader.read_in_chrome, *reader)
+    elif answer.answer == "wait" and url_step == (None, None):
+        # shortcut: once per server process, so a restart that lost the start's find_form looks
+        # the URL step up once more; a database column if applAI ever runs several processes.
+        looked_up: set[int] = s.__dict__.setdefault("url_steps_looked_up", set())
+        if application_id not in looked_up:
+            looked_up.add(application_id)
+            later.add_task(find_form, s.engine, application_id, s.watch.http)
     return answer
 
 

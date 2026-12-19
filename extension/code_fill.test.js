@@ -276,6 +276,16 @@ test("follow: the tab goes to the step's URL, nothing is clicked, and the form r
   assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
 });
 
+test("follow after a wait: the tab locked meanwhile is moved, its locks read again first", async () => {
+  const locks = []; // the first read finds the tab not locked yet: applAI locks it when it answers follow
+  const fake = env({ answers: [WAIT, FOLLOW(FORM), FILL(FIRST), DONE], locks, url: OFFER, links: [link("Postuler", FORM)] });
+  fake.state.onWait = () => { if (!locks.length) locks.push(LOCK); if (fake.tab.status === "loading") fake.tab.status = "complete"; };
+  await fake.run();
+
+  assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
+});
+
 test("follow off the lock's hosts, in a tab not locked for code, or that Chrome cannot move: it stops, nothing else runs", async () => {
   const away = FOLLOW("https://www.example.org/postuler");
   const cases = [[away, [LOCK]], [FOLLOW(FORM), []], [FOLLOW(FORM), [{ ...LOCK, send: "candidate" }]], [FOLLOW(FORM), [LOCK], true]];

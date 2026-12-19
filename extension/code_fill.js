@@ -156,7 +156,8 @@ export async function codeFill(
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused
       const { answer, actions = [], url } = await posted.json();
-      if (!asked) await syncLocks(fetch, browser, known); // lock.js guards the tab before anything is typed
+      // lock.js guards the tab before anything is typed; applAI locks it when it answers follow
+      if (!asked || answer === "follow") await syncLocks(fetch, browser, known);
       // google, in a tab locked and on its hosts: applAI keeps the click, then it is made, once, and the
       // tab's next load reads again; the control gone before it, the next read decides. sign_in stops.
       if (answer === "google") {
