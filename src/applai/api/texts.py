@@ -3,14 +3,13 @@
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
 
-from contextlib import ExitStack
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning
+from applai.agents import AgentError, AlreadyRunning, locked_subject
 from applai.api.deps import _for_agents, _Profile, _Session
 from applai.apply import code_fill, copilot
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
@@ -424,20 +423,22 @@ def answers_checked(
     then planned in the background with the watch's runner (applai.form.filling), and in the demo
     its recorded fill replayed (applai.demo.demo_fill)."""
     watch: Watch | None = request.app.state.watch
-    with ExitStack() as locks:
-        try:  # refused while Drafting or CV tailoring runs: a closed gate would drop a CV tailored
-            for agent in (DRAFTING, CV_TAILORING):
-                if watch is not None:
-                    locks.enter_context(watch.runner.lock(agent, application_id=application_id))
-        except AlreadyRunning as running:  # it names the agent and the application only
-            raise HTTPException(409, str(running)) from None
-        try:
-            with session.begin():
-                correct.check_answers(session, LOCAL_USER_ID, application_id)
-        except correct.NotFound:
-            raise HTTPException(404, "no such application") from None
-        except (correct.GateRefused, TransitionError) as error:
-            raise HTTPException(409, str(error)) from None
+    try:  # refused while Drafting or CV tailoring runs: a closed gate would drop a CV tailored
+        lock = watch.runner.lock(DRAFTING, application_id=application_id) if watch else None
+    except AlreadyRunning:
+        raise HTTPException(409, f"Application {application_id} is being drafted.") from None
+    try:  # reopen takes it before it moves the application to drafted: checking it is enough
+        if watch and watch.runner.held(CV_TAILORING, locked_subject(application_id=application_id)):
+            raise HTTPException(409, f"Application {application_id}'s CV is being tailored.")
+        with session.begin():
+            correct.check_answers(session, LOCAL_USER_ID, application_id)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except (correct.GateRefused, TransitionError) as error:
+        raise HTTPException(409, str(error)) from None
+    finally:
+        if lock:
+            lock.release()
     if watch is not None:
         s = request.app.state
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, application_id, s.clock)
