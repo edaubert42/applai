@@ -102,6 +102,8 @@ class Application(Base):
     # the tab's last read is a sign-in page the candidate passes, none once a read is not.
     copilot_google_at: Mapped[datetime | None]
     copilot_sign_in_at: Mapped[datetime | None]
+    # When code followed the form's URL step in the copilot tab, once (applai.apply.code_fill).
+    copilot_step_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a
