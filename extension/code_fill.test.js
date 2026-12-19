@@ -505,6 +505,22 @@ test("« Joindre ici » while a loop runs in the tab, in another application's t
   assert.deepEqual([busy.of("fill").length, other.of("fill")], [1, []]);
 });
 
+test("« Joindre ici » while a loop or an agent starts during the file's fetch: refused, nothing typed; the next click attaches", async () => {
+  for (const start of [(fake) => startCodeFill(42, 7, fake.fetch, fake.chrome, fake.wait, fake.known), (fake) => { fake.known.tabs = { 7: { ...ENTRY, working: true } }; }]) {
+    const fake = env({ answers: [DONE] }), fetched = fake.fetch;
+    let started, once = false;
+    fake.fetch = async (url, options) => {
+      if (url.endsWith("/files/cv") && !once) [once, started] = [true, start(fake)];
+      return fetched(url, options);
+    };
+    assert.equal(await attach(fake), "refused");
+    assert.equal(fake.of("fill").length, 0);
+    await started;
+    fake.known.tabs = { 7: ENTRY };
+    assert.equal(await attach(fake), "attached");
+  }
+});
+
 test("« Joindre ici » on a file applAI cannot serve: file_not_served, nothing typed; the same click later, once served, attaches", async () => {
   const fake = env({ answers: [] });
   assert.equal(await attach(fake, "cover_letter"), "file_not_served");

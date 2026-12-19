@@ -186,10 +186,13 @@ export async function codeFill(
 // reads mode does not refuse it, the candidate's turn being when it is wanted. Gives "attached",
 // "refused", "file_not_served" or "not_held" (the page no longer has that field there, or not the file).
 export async function attachFile(applicationId, tabId, slot, index, label, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
-  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
-  const tab = await browser.tabs.get(tabId).catch(() => null);
-  if (!entry?.copilot || entry.applicationId !== applicationId || entry.working || entry.lifted || running.has(tabId) ||
-    !tab || !onLockHosts(tab.url, entry.allowedHosts)) return "refused";
+  const allowed = async () => {
+    const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+    const tab = await browser.tabs.get(tabId).catch(() => null);
+    return entry?.copilot && entry.applicationId === applicationId && !entry.working && !entry.lifted && !running.has(tabId) &&
+      tab && onLockHosts(tab.url, entry.allowedHosts);
+  };
+  if (!(await allowed())) return "refused";
   const action = { field: index, label, kind: "attach", value: slot };
   let files;
   try {
@@ -197,6 +200,7 @@ export async function attachFile(applicationId, tabId, slot, index, label, fetch
   } catch {
     return "file_not_served";
   }
+  if (!(await allowed())) return "refused"; // a loop or an agent started during the fetch
   const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, [action], files] }).catch(() => []);
   return filled?.result?.[0]?.result === "held" ? "attached" : "not_held";
 }
