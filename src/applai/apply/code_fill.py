@@ -256,8 +256,7 @@ def _lock(app: Application, tab_id: int) -> None:
 
 
 def _step(session: Session, app: Application, read: PageRead, now: datetime) -> CodeFill:
-    """wait while the form's URL step runs, follow it once, the tab locked, else agent
-    (applai.apply.code_step)."""
+    """wait while the URL step runs, follow it once, the tab locked, else agent (code_step)."""
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
