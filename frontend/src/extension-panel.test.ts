@@ -32,7 +32,8 @@ const FILES = [
   { slot: "cv", name: "CV Camille Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
   { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
 ];
-const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null };
+const TITLE = "Chargée de logistique"; // the CV's tailored title line
+const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE };
 
 const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
   <button type="submit">Envoyer</button></form>`;
@@ -41,7 +42,7 @@ const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["j
 type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -52,7 +53,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   page.addEventListener("submit", () => submitted.push("submit"), true);
   const posted: unknown[] = [];
   const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
-  const statusReads: string[] = [];
+  const statusReads: string[] = [], titled: unknown[] = []; // the title's posts: (path, body)
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
     if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
@@ -77,9 +78,13 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
       chosen.push(`${init?.method} ${path}`);
       reply = picks.shift() ?? { status: 200, body: DRAFT };
     }
+    if (path.startsWith("/api/applications/42/cv/headline")) {
+      titled.push([path, init?.body === undefined ? null : JSON.parse(String(init.body))]);
+      reply = titles.shift() ?? (path.endsWith("/keep") ? { status: 204, body: null } : { status: 200, body: DRAFT });
+    }
     if (reply === "unreachable") throw new TypeError("Failed to fetch");
     const { status: code, body } = await reply;
-    return new Response(JSON.stringify(body), { status: code });
+    return new Response(code === 204 ? null : JSON.stringify(body), { status: code });
   });
   const chrome = {
     runtime: {
@@ -120,7 +125,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, fetch, chrome, buttons, pick, remark, woken, select };
 }
 
 const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
@@ -562,4 +567,96 @@ test("an answer rewritten while the panel reads the draft is not put back by tha
   release(DRAFT); // the older read arrives
   await later(0);
   expect(tab.view.querySelector(".current")?.textContent).toBe("Texte ajusté.");
+});
+
+const titleBox = (tab: ReturnType<typeof setup>) => tab.view.querySelector<HTMLInputElement>("input.title");
+const typeTitle = (tab: ReturnType<typeof setup>, text: string) => {
+  const box = titleBox(tab) as HTMLInputElement;
+  box.value = text;
+  box.dispatchEvent(new Event("input"));
+};
+const attaches = (tab: ReturnType<typeof setup>) => tab.woken().filter((m) => (m as { type: string }).type === "applai-attach").length;
+const REFUSED = { status: 409, body: { detail: "The headline holds a contract word." } };
+const UNRENDERED = { status: 409, body: { detail: "The CV could not be rendered: cv_over_one_page" } };
+
+test("the CV's title line from copilot's status shows in its box, followed till typed in; none in the status, no title", async () => {
+  vi.useFakeTimers();
+  let status: unknown = { ...STATUS, filled: null, cv_title_line: "Responsable logistique" }; // the source's line
+  const tab = setup({ status: () => status });
+  await openPanel(tab.view);
+  expect(tab.view.textContent).toContain("Titre du CV");
+  expect(titleBox(tab)?.value).toBe("Responsable logistique");
+
+  status = { ...STATUS, filled: null }; // CV tailoring ended
+  await later(2000);
+  expect(titleBox(tab)?.value).toBe(TITLE);
+  typeTitle(tab, "Chargée des flux");
+  status = { ...STATUS, filled: null, cv_title_line: "Autre" };
+  await later(2000);
+  expect(titleBox(tab)?.value).toBe("Chargée des flux");
+
+  const none = setup({ status: { ...STATUS, cv_title_line: null } });
+  await openPanel(none.view);
+  expect([none.view.textContent?.includes("Titre du CV"), titleBox(none)]).toEqual([false, null]);
+});
+
+test("« Modifier » posts the text typed; applAI renders the CV again and the panel attaches it to the CV slot, once", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  await openPanel(tab.view);
+  await settle();
+  typeTitle(tab, "  Chargée des flux ");
+  tab.pick("Modifier");
+  await settle();
+  await settle();
+
+  expect(tab.titled).toEqual([["/api/applications/42/cv/headline", { text: "Chargée des flux" }]]);
+  expect(tab.view.textContent).toContain("Titre modifié");
+  expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
+  expect([attaches(tab), tab.clicked, tab.submitted]).toEqual([1, [], []]);
+});
+
+test("a title refused by a rule shows applAI's reason; nothing is attached and the box keeps the text", async () => {
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
+  await openPanel(tab.view);
+  typeTitle(tab, "Stage - Chargée de logistique");
+  tab.pick("Modifier");
+  await settle();
+
+  expect(tab.view.textContent).toContain("The headline holds a contract word.");
+  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([[], 0]);
+  expect(titleBox(tab)?.value).toBe("Stage - Chargée de logistique");
+});
+
+test("a render that fails shows the failure, attaches nothing; the same edit again posts once more and attaches once", async () => {
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [UNRENDERED, "unreachable"] });
+  await openPanel(tab.view);
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier");
+  await settle();
+  expect(tab.view.textContent).toContain("cv_over_one_page");
+  tab.pick("Modifier");
+  await settle();
+  expect(tab.view.textContent).toContain("applAI ne répond pas : le titre n'a pas changé.");
+  expect(attaches(tab)).toBe(0);
+
+  tab.pick("Modifier");
+  await settle();
+  await settle();
+  expect(tab.titled).toHaveLength(3);
+  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([["CV_Camille_Martin.pdf"], 1]);
+});
+
+test("« Garder » posts the keep once, a second click while applAI answers posts nothing; nothing is attached", async () => {
+  let answer: (reply: { status: number; body: unknown }) => void = () => {};
+  const kept = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [kept] });
+  await openPanel(tab.view);
+  tab.pick("Garder");
+  tab.pick("Garder"); // still answering: no button, nothing posted
+  answer({ status: 204, body: null });
+  await settle();
+
+  expect(tab.titled).toEqual([["/api/applications/42/cv/headline/keep", null]]);
+  expect(tab.view.textContent).toContain("Titre gardé.");
+  expect(attaches(tab)).toBe(0);
 });
