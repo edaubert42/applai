@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import CursorResult, and_, not_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from applai.agents import AgentError, AlreadyRunning
 from applai.api.deps import _MinScore, _Profile, _Session
@@ -26,6 +27,7 @@ from applai.models import LOCAL_USER_ID, Application
 from applai.offers import offer_reader
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.orchestrator import SENT_STATES, ApplicationState, TransitionError
+from applai.pipeline import cv_tailoring
 from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError
 from applai.texts import correct, form_reader
@@ -105,8 +107,10 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
-    that agent runs on it. Refused in the demo, and to any page but the extension's. With
-    code_fill, no form_reader starts here: the extension's first read decides.
+    that agent runs on it. CV tailoring starts here, first, on one not drafted yet or whose last
+    tailoring failed; skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo,
+    and to any page but the extension's. With code_fill, no form_reader starts here: the
+    extension's first read decides.
     """
     s = request.app.state
     if s.demo:
@@ -158,7 +162,17 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
         session, application
     )  # taken over at its answers gate: the click passes it
-    session.commit()
+    tailoring = cv_tailoring.lock_at_click(watch.runner, application)
+    try:
+        session.commit()
+    except BaseException:  # nothing written, and no background task releases the lock
+        if tailoring is not None:
+            tailoring.release()
+        raise
+    if tailoring is not None:  # first: Drafting, which a task above may start, waits for it
+        tailor = cv_tailoring.tailor_in_background
+        args = (s.engine, s.data_dir, watch.runner, started.application_id, tailoring)
+        later.tasks.insert(0, BackgroundTask(tailor, *args))
     if passed or replan:
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
                        s.clock)  # fmt: skip

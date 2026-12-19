@@ -159,6 +159,7 @@ class Status(BaseModel):
     by_hand: bool = False
     sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
     send_read_error: str | None = None
+    cv_error: str | None = None  # why the CV tailoring started at the click failed
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
@@ -302,12 +303,11 @@ def status(
         raise Refused(404, NO_APPLICATION)
     files = _files(data_dir, application, session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
-                  state=application.state, files=files,
+                  state=application.state, send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
-                  send_unconfirmed=application.copilot_send_unconfirmed_at is not None,
+                  send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
                   fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
-                  by_hand=application.copilot_by_hand_at is not None,
-                  send_read_error=application.send_read_error,
+                  by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   failed=_failed(application), review=_review(application),
                   problems=sorted((ReviewProblem.model_validate(p)

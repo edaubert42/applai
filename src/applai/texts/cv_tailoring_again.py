@@ -18,8 +18,9 @@ def tailor_again(
     database: Engine, data_dir: Path, runner: AgentRunner, application_id: int, lock: RunLock
 ) -> None:
     """Run CV tailoring again on a drafted application without one, in the background. lock,
-    Drafting's on it, is released at the end, however it ends. A failure is kept as its
-    draft_error, and it stays drafted. What the run keeps is stored only while the application
+    CV tailoring's on it, is released at the end, however it ends. A failure is kept as its
+    draft_error, and it stays drafted; a success clears its cv_error (applai.pipeline.cv_tailoring).
+    What the run keeps is stored only while the application
     is still drafted; a title line the candidate set meanwhile
     (applai.texts.correct.edit_cv_headline) is kept with the agent's changes."""
     with lock:
@@ -43,3 +44,4 @@ def tailor_again(
             headline = application.cv_headline if application.cv_photo else tailored.headline
             store(session, application, tailored)
             application.cv_headline, application.cv_warning = headline, None
+            application.cv_error = None

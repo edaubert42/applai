@@ -569,7 +569,8 @@ def draft_application(
 
     Any failure, a failed run, a fact it may not cite or a gate that raises, is raised and
     kept as the application's draft_error; nothing is stored. Given the data directory, CV
-    tailoring runs after the answers and is stored with them; it never fails Drafting. gate,
+    tailoring runs after the answers and is stored with them, except on copilot, which starts it
+    at the click; it never fails Drafting. gate,
     if handed in, runs in the transaction of the move to drafted; nothing else follows. No
     session is held open while the agents run: move() refuses the application if another
     session moved it meanwhile.
@@ -613,8 +614,10 @@ def _draft_application(
         )
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
-        language = application.copilot_language
-    cv_dir = data_dir if page is None else None  # a later gate's: the CV was decided at the first
+        language, copilot = application.copilot_language, application.copilot_at is not None
+    # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
+    # (applai.pipeline.cv_tailoring).
+    cv_dir = data_dir if page is None and not copilot else None
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
