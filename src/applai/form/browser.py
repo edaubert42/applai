@@ -82,16 +82,14 @@ it shows open while its lock stands, closed once the extension reports the lock 
 
 import base64
 import binascii
-import json
-import re
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -99,6 +97,14 @@ from starlette.datastructures import State
 
 from applai import models
 from applai.agents import AgentRunner, AlreadyRunning
+from applai.chrome.extension import (
+    BROWSER_PREFIX,
+    LockedTab,
+    is_connected,
+    keep_tabs,
+    record_ask,
+    record_extension_version,
+)
 from applai.chrome.settings import allowed_hosts
 from applai.form import filling, validation
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
@@ -140,56 +146,11 @@ from applai.watch.google import describe_google_offer, jobs_search_url, on_googl
 from applai.watch.notion import applied_statuses
 from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
 
-CONNECTED_FOR = timedelta(minutes=5)  # after the extension's last ask
 MAX_TEXT = 20_000  # characters of a field's value
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
-EXTENSION_HEADER = "X-ApplAI-Extension"
-SHIPPED_HEADER = "X-ApplAI-Shipped-Extension"  # the version in extension/manifest.json
-EXTENSION_MANIFEST = Path(__file__).resolve().parents[3] / "extension" / "manifest.json"
-_VERSION = re.compile(r"\d+(?:\.\d+)*")
 
-
-def parse_version(raw: str | None) -> tuple[int, ...] | None:
-    """Parse a dotted numeric version like '0.3.1' as an int tuple, or None when invalid."""
-    text = (raw or "").strip()
-    if not _VERSION.fullmatch(text):
-        return None
-    return tuple(int(part) for part in text.split("."))
-
-
-def shipped_extension_version(manifest: Path | None = None) -> tuple[int, ...]:
-    """The version in extension/manifest.json, parsed for numeric comparison."""
-    path = manifest or EXTENSION_MANIFEST
-    data: Any = json.loads(path.read_text(encoding="utf-8"))
-    raw: Any = cast(dict[str, Any], data).get("version") if isinstance(data, dict) else None
-    parsed = parse_version(raw if isinstance(raw, str) else None)
-    if parsed is None:
-        raise ValueError(f"Invalid extension version in {path}")
-    return parsed
-
-
-def extension_outdated(version: str | None, manifest: Path | None = None) -> bool:
-    """Whether the extension's last version is missing, invalid, or older than shipped."""
-    parsed = parse_version(version)
-    if parsed is None:
-        return True
-    shipped = shipped_extension_version(manifest)
-    width = max(len(parsed), len(shipped))
-    return (*parsed, *(0,) * (width - len(parsed))) < (*shipped, *(0,) * (width - len(shipped)))
-
-
-def record_extension_version(request: Request, response: Response) -> None:
-    """Remember X-ApplAI-Extension on extension routes, never on /api/browser/status, and answer
-    with the shipped version: an older extension reloads itself from its folder."""
-    if request.url.path != f"{router.prefix}/status":
-        request.app.state.extension_version = request.headers.get(EXTENSION_HEADER)
-    # A broken manifest is the services' to say, not a failed ask.
-    with suppress(OSError, ValueError):
-        response.headers[SHIPPED_HEADER] = ".".join(map(str, shipped_extension_version()))
-
-
-router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
+router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 
 
 class PageToRead(BaseModel):
@@ -231,7 +192,7 @@ def _last_scan(session: Session) -> datetime | None:
 @router.get("/pages")
 def pages(request: Request) -> list[PageToRead]:
     """The pages waiting for the extension; the time of this ask is kept for the status."""
-    request.app.state.extension_asked_at = request.app.state.clock()
+    record_ask(request)
     try:
         profile = load_profile(request.app.state.data_dir)
     except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
@@ -1090,11 +1051,6 @@ _LIFTED = (ApplicationState.VALIDATED, *ENDED_STATES)
 LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, form_reader.TAB_LEFT
 
 
-class LockedTab(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    tab_id: int = Field(ge=0)  # Chrome's tab id
-
-
 class Lock(BaseModel):
     application_id: int
     tab_id: int
@@ -1296,16 +1252,7 @@ class TabsOpen(BaseModel):
 def tabs_open(body: TabsOpen, request: Request) -> None:
     """Keep the URLs of the tabs of the extension's group, and when they were posted. A post
     refused keeps the previous ones, which expire CONNECTED_FOR after their own post."""
-    request.app.state.tabs_posted = (request.app.state.clock(), body.urls)
-
-
-def open_tabs(request: Request) -> list[str] | None:
-    """The URLs of the tabs of the extension's group, none when it has not posted them within
-    CONNECTED_FOR."""
-    posted: tuple[datetime, list[str]] | None = request.app.state.tabs_posted
-    if posted is None or request.app.state.clock() - posted[0] > CONNECTED_FOR:
-        return None
-    return posted[1]
+    keep_tabs(request, body.urls)
 
 
 @router.get("/status")
@@ -1315,9 +1262,3 @@ def status(request: Request) -> BrowserStatus:
     if asked is None:
         return BrowserStatus(connected=False, last_asked_at=None)
     return BrowserStatus(connected=is_connected(request), last_asked_at=asked.astimezone(UTC))
-
-
-def is_connected(request: Request) -> bool:
-    """Whether the extension asked for its pages within CONNECTED_FOR."""
-    asked: datetime | None = request.app.state.extension_asked_at
-    return asked is not None and request.app.state.clock() - asked <= CONNECTED_FOR

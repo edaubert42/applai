@@ -70,15 +70,14 @@ from starlette.datastructures import State
 
 from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
+from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.database import hold_write_lock
 from applai.form.browser import (
     FORM_FILLER,
     LOCK_FAILED,
     TAB_LEFT,
-    LockedTab,
     fill_agent_waiting,
     form_filled,
-    record_extension_version,
     utc,
 )
 from applai.form.filling import (
@@ -98,7 +97,7 @@ from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
-router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
+router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 
 
 class PageRead(BaseModel):
@@ -423,7 +422,11 @@ def _code_actions(
     if app.fill_plan is None:
         return known_actions(session, app, profile, data_dir)
     at = app.read_at  # a copy of a block the plan added is not in the page
-    actions = [a | {"field": at[a["field"]]} for a in app.fill_plan if a["field"] in at]
+    actions = [
+        a | {"field": at[a["field"]]} | ({"dial": at.get(a["dial"])} if "dial" in a else {})
+        for a in app.fill_plan
+        if a["field"] in at
+    ]
     for action in actions:
         if action["kind"] == "attach":  # as copilot's status serves it (applai.apply.copilot)
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"

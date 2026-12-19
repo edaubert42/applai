@@ -11,7 +11,9 @@ letter that does not fit on one page fails Filling. The form's own choice fields
 page (applai.form.form_filler), or on a form the extension read the choice_picker, as it is
 planned (applai.texts.choice_picker). A select of the phone's country code beside a phone field
 is the exception: code picks the option holding the profile's code (+33) and enters the phone
-without it. Code ticks a required privacy box (applai.form.consent). On a Workday form, with
+without it. Read with no options (the page fills them in later), it is chosen by the code and
+the country's name, matched in the page, and the phone carries dial: not held, it is typed with
+its code. Code ticks a required privacy box (applai.form.consent). On a Workday form, with
 workday.yaml in the data directory (applai.form.workday), code picks its rows, matched by each
 field's Workday label: one block of a section of schools, languages or certifications per row, the
 skills and the first step's choices outside sections; the form_filler picks each as written.
@@ -21,8 +23,9 @@ filling agent plans those from the CV source, one block per entry of a kind, eac
 entry, or the plan fails; code checks each value (_checked_value). Blocks beyond those captured
 are inserted in fill_fields, which the plan and the fill index. A number field asking the
 salary gets a figure alone (applai.form.salary). A link field (LinkedIn, GitHub) Drafting
-leaves to identity is filled from the base answers of the same name; with none, or for a
-website or a portfolio, it stays empty, for the candidate. With cv_sources in the profile, the
+leaves to identity is filled from the base answers of the same name, a field labelled « Site
+web » alone (or website) from the github one; with none, or for a portfolio or a company's
+website, it stays empty, for the candidate. With cv_sources in the profile, the
 CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
@@ -136,7 +139,11 @@ _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _I
 _HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 # A link field and the base answer that holds its link, the same in both languages (fr is read).
-_LINKS = (("linkedin", re.compile(r"\blinkedin\b")), ("github", re.compile(r"\bgithub\b")))
+_LINKS = (
+    ("linkedin", re.compile(r"\blinkedin\b")),
+    ("github", re.compile(r"\bgithub\b")),
+    ("github", re.compile(r"^(votre |your )?(site web|website|site internet)$")),  # a lone label
+)
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _YEAR = re.compile(r"\b[0-9]{4}\b")
 _TODAY = re.compile(r"\b(present|aujourd hui)$")  # a folded dates' end: a current job
@@ -172,6 +179,9 @@ class FillAction(BaseModel):
     label: str
     kind: Literal["fill", "choose", "attach"]  # type a text, pick options, attach a file
     value: str | list[str]  # the text; the options picked, the field's own; the file's slot
+    # A phone entered without its code: the index of the country-code select the page read with
+    # no options. Not held, the extension types the phone with its code (value[0] of the select).
+    dial: int | None = None
 
 
 class FillingError(Exception):
@@ -223,14 +233,22 @@ def by_code(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
-    picked = _dial_options(fields, profile.identity.phone) | consent_boxes(fields)  # boxes: ticked
+    picked = _dial_options(fields, profile) | {  # boxes: ticked
+        i: [label] for i, label in consent_boxes(fields).items()
+    }
     dial_pages = {fields[i].get("page") for i in _dial_selects(fields)}
+    unread = [i for i in _dial_selects(fields) if not fields[i]["options"] and i in picked]
     split = _DIAL_PHONE.match(profile.identity.phone)
     actions: list[FillAction] = []
 
-    def plan(index: int, kind: Literal["fill", "choose", "attach"], value: str | list[str]) -> None:
-        actions.append(FillAction(field=index, label=fields[index]["label"], kind=kind,
-                                  value=value))  # fmt: skip
+    def plan(
+        index: int,
+        kind: Literal["fill", "choose", "attach"],
+        value: str | list[str],
+        dial: int | None = None,
+    ) -> None:
+        label = fields[index]["label"]
+        actions.append(FillAction(field=index, label=label, kind=kind, value=value, dial=dial))
 
     for index, field in enumerate(fields):
         kind = field["type"]
@@ -244,7 +262,7 @@ def by_code(
         if index in cleared or _in_section(field):  # sections: planned from the CV source
             continue
         if index in picked:  # the country code's option, or a consent box's label
-            plan(index, "choose", [picked[index]])
+            plan(index, "choose", picked[index])
         elif index in answers:
             answer_kind, text = answers[index]
             if kind == "file" and answer_kind == COVER_LETTER:
@@ -258,9 +276,11 @@ def by_code(
             value := _identity(field, profile.identity, asks_first)
             or (_link(fold(field["label"]), profile) if kind == "text" else None)
         ):
+            dial = None
             if split and value == profile.identity.phone and field.get("page") in dial_pages:
                 value = split.group(2)  # the form has a field of its own for the country code
-            plan(index, "fill", value)
+                dial = next((i for i in unread if fields[i].get("page") == field.get("page")), None)
+            plan(index, "fill", value, dial)
     return actions
 
 
@@ -275,16 +295,24 @@ def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
             and field.get("page") in phone_pages and not _in_section(field)]  # fmt: skip
 
 
-def _dial_options(fields: list[dict[str, Any]], phone: str) -> dict[int, str]:
+def _dial_options(fields: list[dict[str, Any]], profile: Profile) -> dict[int, list[str]]:
     """For each country-code select, the one option holding the phone's code at a token
-    boundary (+33, not +331); none when the profile's phone has no code or the options are not
-    one match."""
-    split = _DIAL_PHONE.match(phone)
+    boundary (+33, not +331); with no options read (the page fills them in later), the code and
+    the country's name, for the extension to match at fill time. None when the profile's phone
+    has no code or the options are not one match."""
+    split = _DIAL_PHONE.match(profile.identity.phone)
     if split is None:
         return {}
     code = re.compile(rf"(?<![0-9]){re.escape(split.group(1))}(?![0-9])")
-    held = {i: [o for o in fields[i]["options"] if code.search(o)] for i in _dial_selects(fields)}
-    return {i: options[0] for i, options in held.items() if len(options) == 1}
+    asked = [split.group(1), *filter(None, [profile.identity.country])]
+    picked: dict[int, list[str]] = {}
+    for i in _dial_selects(fields):
+        held = [o for o in fields[i]["options"] if code.search(o)]
+        if not fields[i]["options"]:
+            picked[i] = asked
+        elif len(held) == 1:
+            picked[i] = held
+    return picked
 
 
 def with_saved(
@@ -701,7 +729,9 @@ def plan_fill(
                     for s, blocks in listed.items() for number, block in enumerate(blocks)
                     for k, (kind, value) in block.items()]  # fmt: skip
         if code_read:  # each pick is a "choose" action; a blank one, none
-            left = choice_fields(to_fill, [action.model_dump() for action in actions])
+            left = choice_fields(
+                to_fill, [action.model_dump(exclude_none=True) for action in actions]
+            )
             choices = {i: to_fill[i] for i in left}
             picked = pick_choices(runner, database, data_dir, application_id, choices)
             actions += [
@@ -722,7 +752,7 @@ def plan_fill(
         moved = _last_move(session, application_id) != read_at  # reopened and checked again
         if application.state != ApplicationState.ANSWERS_CHECKED or moved:
             raise _Moved(f"Application {application_id} moved while it was planned.")
-        application.fill_plan = [action.model_dump() for action in actions]
+        application.fill_plan = [action.model_dump(exclude_none=True) for action in actions]
         application.fill_fields = to_fill
         if picked is not None:
             application.fill_choices = picked
