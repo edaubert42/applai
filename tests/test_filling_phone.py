@@ -153,3 +153,47 @@ def test_the_stored_plan_holds_the_country_code_choice_and_the_form_filler_skips
         1: ("fill", NATIONAL),
     }
     assert choice_fields(stored.fields_to_fill, stored.fill_plan or []) == [2]
+
+
+def _with_country(profile: Profile) -> Profile:
+    identity = profile.identity.model_copy(update={"country": "France"})
+    return profile.model_copy(update={"identity": identity})
+
+
+def test_a_country_code_select_read_with_no_options_is_chosen_by_its_code_and_the_phone_follows(
+    data_dir: Path,
+):
+    fields = [_field("Indicatif", "select"), PHONE]
+    plan = by_code(fields, {}, _with_country(load_profile(data_dir)), cv=False)
+
+    assert [(a.field, a.kind, a.value, a.dial) for a in plan] == [
+        (0, "choose", ["+33", "France"], None),
+        (1, "fill", NATIONAL, 0),
+    ]
+    assert choice_fields(fields, _dump(plan)) == []
+
+
+def test_a_select_with_no_options_gets_the_code_alone_from_a_profile_with_no_country(
+    data_dir: Path,
+):
+    fields = [_field("Indicatif", "select"), PHONE]
+
+    assert _plan(load_profile(data_dir), *fields) == {0: ("choose", ["+33"]), 1: ("fill", NATIONAL)}
+
+
+def test_a_phone_the_profile_writes_without_a_code_leaves_a_select_with_no_options_alone(
+    data_dir: Path,
+):
+    profile = load_profile(data_dir)
+    local = profile.model_copy(
+        update={"identity": profile.identity.model_copy(update={"phone": "06 00 00 00 00"})}
+    )
+
+    assert _plan(local, _field("Indicatif", "select"), PHONE) == {1: ("fill", "06 00 00 00 00")}
+
+
+def test_a_form_with_a_country_code_select_with_options_or_none_plans_no_dial(data_dir: Path):
+    profile = load_profile(data_dir)
+
+    assert [a.dial for a in by_code([DIAL, PHONE], {}, profile, cv=False)] == [None, None]
+    assert [a.dial for a in by_code([PHONE], {}, profile, cv=False)] == [None]
