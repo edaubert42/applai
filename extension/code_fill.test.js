@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { APPLAI, lastLocks, lockAnswer, READ } from "./background.js";
-import { attachFile, codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
+import { applyHref, attachFile, codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -51,7 +51,8 @@ const GOOGLE = { answer: "google", actions: [] }, SIGN_IN = { answer: "sign_in",
 // Given pages ({fields, controls: [[text, id]]}), the tab shows state.at's, and a click turns it.
 // applAI lists the applications in asked until their tab is posted (#1045), answered state.tabStatus
 // (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
-function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], url = FORM, pages = null, signIn = NO_SIGN_IN } = {}) {
+// links: the page's links, as applyHref reads them; tabs.update moves tab 7 to its URL.
+function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], url = FORM, pages = null, signIn = NO_SIGN_IN, links = [] } = {}) {
   const calls = [], typed = [], values = {}, tab = { id: 7, url, status: "complete", open: true };
   const state = { down: false, google: 204, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202, at: 0 };
   state.onClick = () => { state.at += 1; }; // Workday turns the page
@@ -92,6 +93,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
         return (opened.set(made.id, made), { ...made });
       },
       remove: async (id) => { calls.push(["remove", id]); opened.get(id).open = false; },
+      update: async (id, properties) => { calls.push(["update", id, properties]); [tab.url, tab.status] = [properties.url, "loading"]; },
       group: async ({ groupId, tabIds }) => { for (const id of tabIds) opened.get(id).groupId = groupId; return groupId; },
     },
     tabGroups: { query: async ({ title }) => groups.filter((g) => g.title === title), update: async () => {} },
@@ -103,6 +105,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
         if (func === showsSend) return [{ result: func(page()) }];
         if (func === turnPage) return [{ result: func(page(await lockAnswer(target.tabId, chrome, known))) }];
         if (func === googleSignIn) return calls.push(["google", args[1]]) && [{ result: googleSignIn(signIn, args[1]) }];
+        if (func === applyHref) return [{ result: applyHref({ querySelectorAll: () => links }) }];
         if (func !== fillFields) return [{}];
         const [, actions, given] = args;
         calls.push(["fill", actions.map(({ field }) => field), given, await lockAnswer(target.tabId, chrome, known)]);
@@ -252,6 +255,54 @@ test("agent stops the loop: nothing is typed, nothing is posted as filled", asyn
 
   assert.equal(fake.of("read").length, 1);
   assert.deepEqual([fake.of("fill"), fake.typed, fake.filled()], [[], [], []]);
+});
+
+// A link of the page, as applyHref reads it, in a form or not; the offer's page, whose form is a step away.
+const link = (text, href, inForm = false) => ({ textContent: text, href, getAttribute: () => null, closest: () => (inForm ? {} : null) });
+const OFFER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer";
+const FOLLOW = (url) => ({ answer: "follow", actions: [], url });
+
+test("follow: the tab goes to the step's URL, nothing is clicked, and the form read there is filled", async () => {
+  const fake = env({ answers: [FOLLOW(FORM), FILL(FIRST), DONE], url: OFFER, links: [link("Postuler", FORM)] });
+  let waits = 0; // the form's page loads over two waits
+  fake.state.onWait = () => { if (fake.tab.status === "loading" && ++waits === 2) fake.tab.status = "complete"; };
+  await fake.run();
+
+  assert.deepEqual(fake.of("/api/browser/code-fills/42")[0][1].apply_href, FORM);
+  assert.deepEqual(fake.of("/api/browser/code-fills/42").map(([, { url }]) => url), [OFFER, FORM, FORM]);
+  assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
+  assert.deepEqual(fake.of("wait"), [["wait", 2000], ["wait", 500]]); // read once the page loaded
+  assert.deepEqual([fake.of("click"), fake.of("google").filter(([, click]) => click)], [[], []]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
+});
+
+test("follow after a wait: the tab locked meanwhile is moved, its locks read again first", async () => {
+  const locks = []; // the first read finds the tab not locked yet: applAI locks it when it answers follow
+  const fake = env({ answers: [WAIT, FOLLOW(FORM), FILL(FIRST), DONE], locks, url: OFFER, links: [link("Postuler", FORM)] });
+  fake.state.onWait = () => { if (!locks.length) locks.push(LOCK); if (fake.tab.status === "loading") fake.tab.status = "complete"; };
+  await fake.run();
+
+  assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
+});
+
+test("follow off the lock's hosts, in a tab not locked for code, or that Chrome cannot move: it stops, nothing else runs", async () => {
+  const away = FOLLOW("https://www.example.org/postuler");
+  const cases = [[away, [LOCK]], [FOLLOW(FORM), []], [FOLLOW(FORM), [{ ...LOCK, send: "candidate" }]], [FOLLOW(FORM), [LOCK], true]];
+  for (const [answer, locks, refused] of cases) {
+    const fake = env({ answers: [answer, FILL(FIRST)], locks, url: OFFER });
+    if (refused) fake.chrome.tabs.update = async () => { throw new Error("Cannot access contents of the page"); };
+    await fake.run();
+    assert.deepEqual([fake.of("update"), fake.of("read").length, fake.of("fill"), fake.tab.url], [[], 1, [], OFFER]);
+  }
+});
+
+test("a page's « Postuler » is its first web link outside any form labelled to apply or saying « intéressé(e) »", () => {
+  const page = (...links) => ({ querySelectorAll: () => links });
+  const step = `${OFFER}#declareStep1`;
+  assert.equal(applyHref(page(link("Postuler", FORM, true), link("Je suis intéressé(e)", step))), step);
+  assert.equal(applyHref(page(link("Apply now", "javascript:void(0)"), link("Candidater", FORM))), FORM);
+  assert.equal(applyHref(page(link("Nos offres", FORM))), null);
 });
 
 test("two starts on one tab, the click then the tab's load: one loop runs", async () => {
