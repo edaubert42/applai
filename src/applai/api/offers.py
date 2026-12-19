@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from applai.api.deps import _company_logos, _MinScore, _Session
 from applai.apply import copilot_tab
+from applai.chrome.extension import is_connected
 from applai.form import browser, validation
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Triage
 from applai.offers import reread
@@ -216,7 +217,7 @@ def reread_offer(offer_id: int, session: _Session, min_score: _MinScore, request
         reread.request(offer, triage, min_score, browser.utc(request.app.state.clock()))
     except RereadRefused as error:
         raise HTTPException(409, str(error)) from None
-    if not browser.is_connected(request):
+    if not is_connected(request):
         session.rollback()
         raise HTTPException(409, "The applAI extension is not connected: open Chrome.")
     session.commit()
