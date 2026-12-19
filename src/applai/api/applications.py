@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from applai import trace
 from applai.api.deps import _company_logos, _Session
 from applai.applications import Board, board
+from applai.chrome.extension import open_tabs
 from applai.control import supervisor
 from applai.database import hold_write_lock
 from applai.form import browser
@@ -28,7 +29,7 @@ def applications(session: _Session, request: Request) -> Board:
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
     waits = browser.fill_waits(session, request.app.state.data_dir, running)
     statuses = notion.applied_statuses(request.app.state.data_dir)
-    tabs = browser.open_tabs(request)
+    tabs = open_tabs(request)
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
     rows += found.archived

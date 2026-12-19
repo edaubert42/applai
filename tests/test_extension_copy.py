@@ -9,9 +9,8 @@ from demo_profile import write_profile_without_cv_sources
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from applai.chrome.extension import EXTENSION_DIR, copy_extension, shipped_extension_version
 from applai.cli import server
-from applai.form.browser import shipped_extension_version
-from applai.form.extension_copy import EXTENSION_DIR, copy_extension
 
 SOURCE_FILES = sorted(p.relative_to(EXTENSION_DIR) for p in EXTENSION_DIR.rglob("*") if p.is_file())
 

@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 
 import applai
 from applai.app import create_app
+from applai.chrome.extension import shipped_extension_version
 from applai.control.services import Hint
 from applai.database import open_database
-from applai.form.browser import SendReason, shipped_extension_version
+from applai.form.browser import SendReason
 from applai.form.review_form import CV_MISSING, CV_OTHER_DAY, LETTER_MISSING, UNFILLED
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.offers.closed import failed_in_browser, read_in_browser
@@ -467,12 +468,12 @@ def _poll(client: TestClient, path: str, version: str | None = None) -> None:
 def test_outdated_or_missing_extension_version_is_orange_with_reload_hint(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    from applai.form import browser
+    from applai.chrome import extension
 
     monkeypatch.setenv("APPLAI_EXTENSION_DIR", str(tmp_path))
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")
-    monkeypatch.setattr(browser, "EXTENSION_MANIFEST", manifest)
+    monkeypatch.setattr(extension, "EXTENSION_DIR", tmp_path)
     (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
 
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
@@ -532,11 +533,11 @@ def _extension_row_after_poll(
     data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, polled: str | None
 ) -> dict[str, object]:
     """The extension's row once it polled with `polled` (never, when None); 0.10.0 is shipped."""
-    from applai.form import browser
+    from applai.chrome import extension
 
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"version": "0.10.0"}), encoding="utf-8")
-    monkeypatch.setattr(browser, "EXTENSION_MANIFEST", manifest)
+    monkeypatch.setattr(extension, "EXTENSION_DIR", tmp_path)
     (data_dir / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", clock=lambda: NOON)
     with TestClient(app, base_url="http://127.0.0.1") as client:
