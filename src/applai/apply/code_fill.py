@@ -70,6 +70,7 @@ from starlette.datastructures import State
 
 from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
+from applai.apply.code_after import after_read
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.database import hold_write_lock
 from applai.form.browser import (
@@ -87,7 +88,6 @@ from applai.form.filling import (
     flat_actions,
     letter_language,
     listed_fields,
-    plan_in_background,
 )
 from applai.form.form_filler import choices_left, code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
@@ -95,7 +95,7 @@ from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
-from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
+from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
@@ -172,21 +172,9 @@ def code_fill(
             app.copilot_sign_in_at = app.copilot_sign_in_at if signing else None
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
-    after = {"plan": plan_in_background, "review": s.review}
-    if then == "draft":
-        later.add_task(s.draft, s.engine, s.data_dir, s.watch.runner, application_id)
-    elif then is not None:
-        later.add_task(after[then], s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
-    elif created and answer.answer == "agent" and not reading and s.address is not None:
-        reader = (s.engine, s.data_dir, s.watch.runner, application_id, s.address, s.clock, s.draft)
-        later.add_task(form_reader.read_in_chrome, *reader)
-    elif answer.answer == "wait" and url_step == (None, None):
-        # shortcut: once per server process, so a restart that lost the start's find_form looks
-        # the URL step up once more; a database column if applAI ever runs several processes.
-        looked_up: set[int] = s.__dict__.setdefault("url_steps_looked_up", set())
-        if application_id not in looked_up:
-            looked_up.add(application_id)
-            later.add_task(find_form, s.engine, application_id, s.watch.http)
+    lost = answer.answer == "wait" and url_step == (None, None)  # the start's find_form, lost?
+    first = ("look_up" if lost else answer.answer) if created and not reading else None
+    after_read(s, later, application_id, then, first)
     return answer
 
 
