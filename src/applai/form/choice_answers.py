@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
 from applai.models import Application, ChoiceAnswer
+from applai.orchestrator import FILL_AGAIN_STATES
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS
 
@@ -31,8 +32,6 @@ class Refused(Exception):
 
 def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
     """The options of the field a fill_choices entry is asked on in Review, else None."""
-    from applai.form.browser import FILL_AGAIN_STATES  # imported here: it imports Review
-
     index: int = choice["field"]
     field = app.fields_to_fill[index]
     blank_or_answered = choice["options"] is None or choice["rests_on"] == CANDIDATE

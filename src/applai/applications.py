@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import defaults
 from applai.control.supervisor import Blocked
-from applai.form.browser import FORM_FILLER, TO_VALIDATE, FillWait, fill_agent_waiting
+from applai.form.browser import TO_VALIDATE, FillWait
+from applai.form.fill_queue import FORM_FILLER, waiting
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -52,7 +53,7 @@ def _by_hand_texts(application: Application, offer: Offer) -> dict[str, Any]:
 
 def _agent_state(application: Application, running: str | None) -> AgentState | None:
     """Where the form_filler agent stands on the application, which it fills (ADR 0013)."""
-    if fill_agent_waiting(application):
+    if waiting(application):
         return "running" if running == FORM_FILLER else "waiting"
     if application.state in TO_VALIDATE:
         return "to_validate"

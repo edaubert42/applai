@@ -18,7 +18,7 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.database import open_database
 from applai.form import validation
-from applai.form.browser import FORM_FILLER
+from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, DraftAnswer, Label, Offer, SendCorrection, StateChange
 from applai.watch.scan import Watch
 
