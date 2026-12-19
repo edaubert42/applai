@@ -76,11 +76,13 @@ class Application(Base):
     lock_tab: Mapped[int | None]
     lock_set_at: Mapped[datetime | None]
     # CV tailoring (texts.cv_tailoring): the title line kept, none for the source's; the photo
-    # (with, without, unknown) and why; what Filling warns of the CV it rendered.
+    # (with, without, unknown) and why; what Filling warns of the CV it rendered; why copilot's
+    # tailoring, started at the click, failed (applai.pipeline.cv_tailoring), none on success.
     cv_headline: Mapped[str | None]
     cv_photo: Mapped[str | None]
     cv_photo_reason: Mapped[str | None]
     cv_warning: Mapped[str | None]
+    cv_error: Mapped[str | None]
     # Copilot (ADR 0014, applai.apply.copilot): when the candidate's click in the extension took the
     # application, the tab it came from, and the language (fr, en) and photo (auto, with,
     # without) they chose; none for an application copilot never took.

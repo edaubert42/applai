@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.choice_answers import asked
+from applai.form.cv_headline import source_line
 from applai.form.filling import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
@@ -34,8 +35,7 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
-from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
-from applai.texts.cv_tailoring import chosen_source
+from applai.texts.cv import CvError, offer_language
 from applai.texts.drafting import (
     COVER_LETTER,
     CV_LABEL,
@@ -320,11 +320,8 @@ def attachments(
     sent: dict[str, Any] = {}
     if CV in files:
         line = cv_headline
-        if profile.cv_sources:
-            lang, source, chosen = chosen_source(data_dir, profile, title, description, contract,
-                                                 language)  # fmt: skip
-            line = (cv_headline + HEADLINE_SUFFIXES.get((chosen, lang), "") if cv_headline
-                    else source_dump(data_dir, source)["headlines"][chosen])  # fmt: skip
+        if source := source_line(data_dir, profile, (title, description, contract), language):
+            line = cv_headline + source[1] if cv_headline else source[0]
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
         lang = offer_language(title, description, ("fr", "en"), language)

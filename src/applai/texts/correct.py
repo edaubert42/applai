@@ -654,25 +654,28 @@ class PhotoRequest(BaseModel):
     photo: Literal["with", "without"]
 
 
-def _cv_draft(session: Session, user_id: int, application_id: int) -> Application:
-    """The application, drafted, its CV decided at this gate, for a decision on its CV."""
-    application = _application(session, user_id, application_id)
+def cv_draft(session: Session, user_id: int, aid: int, copilot: bool = False) -> Application:
+    """The application, drafted, its CV decided at this gate, for a decision on its CV; with
+    copilot, one copilot took passes too till sent or dropped (its headline, #1095)."""
+    application = _application(session, user_id, aid)
+    if copilot and application.copilot_at is not None and drafts_open(application, copilot):
+        return application
     if application.state != ApplicationState.DRAFTED:
-        raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
+        raise GateRefused(f"Application {aid} is {application.state}, not drafted.")
     if gate_page(session, application) is not None:
-        raise GateRefused(f"Application {application_id}'s CV was checked at an earlier gate.")
+        raise GateRefused(f"Application {aid}'s CV was checked at an earlier gate.")
     return application
 
 
 def _tailored_draft(session: Session, user_id: int, application_id: int) -> Application:
     """The application, drafted and with a CV tailoring, for a decision on its CV."""
-    application = _cv_draft(session, user_id, application_id)
+    application = cv_draft(session, user_id, application_id)
     if application.cv_photo is None:
         raise GateRefused(f"Application {application_id} has no CV tailoring.")
     return application
 
 
-def _cv_label(application: Application, decision: str, correction: bool, **more: Any) -> Label:
+def cv_label(application: Application, decision: str, correction: bool, **more: Any) -> Label:
     return Label(user_id=application.user_id, offer_id=application.offer_id,
                  application_id=application.id, level=CV_LEVEL, decision=decision, reasons=[],
                  correction=correction, **more)  # fmt: skip
@@ -698,9 +701,9 @@ def decide_cv_change(
     edited = request.text.strip() if request.text else None
     change.status, change.edited_text = _STATUS[request.decision], edited
     diff = word_diff(change.new_text or "", edited) if edited else None
-    session.add(_cv_label(application, _STATUS[request.decision],
-                          request.decision != AnswerDecision.ACCEPT, note=request.reason,
-                          diff=diff))  # fmt: skip
+    session.add(cv_label(application, _STATUS[request.decision],
+                         request.decision != AnswerDecision.ACCEPT, note=request.reason,
+                         diff=diff))  # fmt: skip
     session.flush()
     return change
 
@@ -713,7 +716,7 @@ def edit_cv_headline(
     headline obeys hold, one line on the CV among them: GateRefused says which one it breaks.
     An application without a CV tailoring gets one holding only this title line, no photo, as
     the untailored CV: a right title never needs the agent."""
-    application = _cv_draft(session, user_id, application_id)
+    application = cv_draft(session, user_id, application_id, copilot=True)
     text = request.text.strip()
     offer = session.get_one(Offer, application.offer_id)
     if problem := headline_problem(text, offer.company) or title_line_problem(
@@ -724,7 +727,7 @@ def edit_cv_headline(
     if application.cv_photo is None:
         application.cv_photo, application.cv_warning = "without", None
     application.cv_headline = text
-    session.add(_cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
+    session.add(cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
     session.flush()
     return application
 
@@ -735,7 +738,7 @@ def switch_cv_photo(
     """Set the CV's photo choice to with or without: the candidate's, a correction when it
     differs from the choice kept."""
     application = _tailored_draft(session, user_id, application_id)
-    session.add(_cv_label(application, request.photo, request.photo != application.cv_photo))
+    session.add(cv_label(application, request.photo, request.photo != application.cv_photo))
     application.cv_photo = request.photo
     session.flush()
     return application

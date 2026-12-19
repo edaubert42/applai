@@ -23,8 +23,8 @@ from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, Tran
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
 from applai.texts.cv import cv_name
+from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring_again import tailor_again
-from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import COVER_LETTER
 from applai.watch.scan import Watch
 
@@ -86,8 +86,8 @@ def reopen_answers(
     and CV changes keep their text and decision, its fill and review are forgotten, planned
     again at the next gate, and its send authorization and fast apply end (ADR 0003, 0012).
     One without a CV tailoring (dropped at render, or failed) is tailored again in the
-    background under Drafting's lock, taken here (applai.texts.cv_tailoring_again).
-    409 in any other state, while Drafting runs on it, or once another session moved it."""
+    background under CV tailoring's lock, taken here (applai.texts.cv_tailoring_again).
+    409 in any other state, while its CV is tailored, or once another session moved it."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -95,9 +95,11 @@ def reopen_answers(
     lock: RunLock | None = None
     if watch is not None and application.cv_photo is None:
         try:
-            lock = watch.runner.lock(DRAFTING, application_id=application_id)
+            lock = watch.runner.lock(CV_TAILORING, application_id=application_id)
         except AlreadyRunning:
-            raise HTTPException(409, f"Application {application_id} is being drafted.") from None
+            raise HTTPException(
+                409, f"Application {application_id}'s CV is being tailored."
+            ) from None
     try:
         move(session, application, ApplicationState.DRAFTED, Actor.CANDIDATE)
         for column in _REOPEN_FORGETS:

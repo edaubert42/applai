@@ -3,7 +3,9 @@
 // order (forms.js, open false), and gives for each held, option_missing (the choice lacks the option:
 // left as it was) or not_held (read back, the field does not show the value). A field showing its
 // value is left untouched; one at the index without the action's label is the page changed: nothing
-// is typed. Text: native value setter, then input, change, blur; select: its option's value; dropdown
+// is typed. A country-code select planned by its code (+33) and country is chosen by the option
+// holding the code, else the country's name, none: not_held, and the phone (its dial) is typed
+// with the code. Text: native value setter, then input, change, blur; select: its option's value; dropdown
 // button: clicked, then its option; radio, checkbox: clicked; file input: a DataTransfer of the files
 // (files[slot]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
 // search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
@@ -180,8 +182,16 @@ export async function fillFields(root, actions, files) {
   };
   // A field's files: those of its every attach action, a CV then a letter in one input.
   const attached = (field) => actions.filter((a) => a.field === field && a.kind === "attach").map((a) => files[String(a.value)]);
-  const wantOf = ({ type, options, multi }, { field, kind, value }) => {
+  // A country-code select the plan read with no options (its value: the code, the country's name):
+  // the text of the option holding the code, else the country's name; undefined with none.
+  const dialOf = (node, [code, country]) => {
+    const texts = [...(node.options ?? [])].filter((o) => o.value).map(words);
+    const held = new RegExp(`(?<![0-9])${code.replace("+", "\\+")}(?![0-9])`);
+    return texts.find((text) => held.test(text)) ?? (country ? texts.find((text) => fold(text).includes(fold(country))) : undefined);
+  };
+  const wantOf = ({ node, type, options, multi }, { field, kind, value }) => {
     const list = Array.isArray(value) ? value.map(String) : [String(value)];
+    if (kind === "choose" && type === "select" && /^\+[0-9]+$/.test(list[0])) return dialOf(node, list);
     if (kind === "attach") return attached(field).every((f) => f?.name) ? attached(field).map((f) => f.name).join(", ") : undefined;
     if (kind === "fill") return typeof value === "string" ? value : undefined;
     if (options || multi) return [...list].sort();
@@ -284,7 +294,7 @@ export async function fillFields(root, actions, files) {
       (entry.widget?.input && !entry.multi)) return "not_held";
     const wanted = wantOf(entry, action);
     if (wanted === undefined) return "not_held";
-    if (same(shownOf(entry), wanted)) return "held";
+    if (action.kind !== "attach" && same(shownOf(entry), wanted)) return "held"; // a file of the same name may be an older one
     // A node the page re-rendered is detached: what it shows is not what the page shows.
     return (await act(entry, action, wanted)) ?? ((entry.options?.[0] ?? entry).node.isConnected && same(shownOf(entry), wanted) ? "held" : "not_held");
   };
@@ -312,10 +322,15 @@ export async function fillFields(root, actions, files) {
     for (const run of runs) if (planned.get(run.holder) > run.length) await addBlocks(run, planned.get(run.holder));
     entries = read();
     runs = runsOf(entries);
-    const results = [];
-    for (const action of actions) {
+    // A phone with a dial (the index of its country-code select) comes after its select: the select
+    // not held, the phone is typed with the select's code.
+    const results = actions.map(({ field }) => ({ field, result: null }));
+    for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
+      const select = action.dial == null ? null : actions.findIndex((a) => a.field === action.dial);
+      const code = select !== null && results[select]?.result !== "held" ? actions[select]?.value?.[0] : null;
+      const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
       const entry = entries[locate(action.field, runs, planned)];
-      results.push({ field: action.field, result: await carry(entry, action).catch(() => "not_held") });
+      results[actions.indexOf(action)].result = await carry(entry, typed).catch(() => "not_held");
     }
     return results;
   } finally {

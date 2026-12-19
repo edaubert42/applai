@@ -95,7 +95,7 @@ test("each widget gets its value, readForm reads it back, and every action holds
   expect(await shown()).toEqual(READ);
 });
 
-test("a field already showing its value is left untouched: run twice, it types nothing twice", async () => {
+test("a field already showing its value is left untouched, a file attached again: run twice, it types the file's two events only", async () => {
   const site = northwind();
   await fill(null, ACTIONS, FILES);
   site.typed = 0;
@@ -104,7 +104,7 @@ test("a field already showing its value is left untouched: run twice, it types n
   const again = await fill(null, ACTIONS, FILES);
 
   expect(again).toEqual(ACTIONS.map(({ field }) => ({ field, result: "held" })));
-  expect(site.typed).toBe(0);
+  expect(site.typed).toBe(2); // the CV's input and change: an attach is made even when a file of that name is shown (#1093)
   expect(clicks).not.toHaveBeenCalled();
   expect(await shown()).toEqual(READ);
 });
@@ -200,4 +200,56 @@ test("a field the page re-renders during the fill returns not_held", async () =>
   const filled = await fill(null, [ACTIONS[0]!], {});
 
   expect(filled).toEqual([{ field: 0, result: "not_held" }]);
+});
+
+// A country-code select read with no options: the page drew them by the time of the fill.
+const DIAL: FillAction[] = [
+  { field: 0, label: "Indicatif", kind: "choose", value: ["+33", "France"] },
+  { field: 1, label: "Téléphone", kind: "fill", value: "6 00 00 00 00", dial: 0 },
+];
+const dialPage = (...labels: string[]) => {
+  document.body.innerHTML = `<form><label for="dial">Indicatif</label><select id="dial"></select>
+    <label for="tel">Téléphone</label><input id="tel" type="tel"></form>`;
+  const select = document.querySelector("select")!;
+  for (const label of ["", ...labels]) select.add(new Option(label || "Choisir", label));
+  return { select, phone: document.querySelector<HTMLInputElement>("#tel")! };
+};
+
+test("a country-code select whose options came after the read gets the one holding the code", async () => {
+  const { select, phone } = dialPage("Allemagne (+49)", "France (+33)", "Gabon (+331)");
+
+  const filled = await fill(null, DIAL, {});
+
+  expect(filled).toEqual([{ field: 0, result: "held" }, { field: 1, result: "held" }]);
+  expect(select.selectedOptions[0]!.textContent).toBe("France (+33)");
+  expect(phone.value).toBe("6 00 00 00 00");
+});
+
+test("with no option holding the code, the country's name picks the option", async () => {
+  const { select } = dialPage("Allemagne", "France", "Gabon");
+
+  const filled = await fill(null, DIAL, {});
+
+  expect(filled.map(({ result }) => result)).toEqual(["held", "held"]);
+  expect(select.selectedOptions[0]!.textContent).toBe("France");
+});
+
+test("with no matching option the select is not_held and the phone is typed with its code", async () => {
+  const { select, phone } = dialPage("Allemagne (+49)", "Gabon (+331)");
+
+  const filled = await fill(null, DIAL, {});
+
+  expect(filled).toEqual([{ field: 0, result: "not_held" }, { field: 1, result: "held" }]);
+  expect(select.value).toBe("");
+  expect(phone.value).toBe("+33 6 00 00 00 00");
+});
+
+test("a phone listed before its country-code select is typed after the select is chosen", async () => {
+  const { select, phone } = dialPage("France (+33)");
+
+  const filled = await fill(null, [DIAL[1]!, DIAL[0]!], {});
+
+  expect(filled).toEqual([{ field: 1, result: "held" }, { field: 0, result: "held" }]);
+  expect(select.selectedOptions[0]!.textContent).toBe("France (+33)");
+  expect(phone.value).toBe("6 00 00 00 00");
 });

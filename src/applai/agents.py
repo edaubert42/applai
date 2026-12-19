@@ -225,10 +225,10 @@ class AgentRunner:
             self._locked.add((agent, on))
         return RunLock(agent, on, self._locked, self._guard)
 
-    def held(self, agent: str) -> int:
-        """How many locks of the agent are held now, on any offer or application."""
+    def held(self, agent: str, on: str | None = None) -> int:
+        """How many locks of the agent are held now, on any subject or on `on` (locked_subject)."""
         with self._guard:
-            return sum(1 for name, _ in self._locked if name == agent)
+            return sum(1 for name, at in self._locked if name == agent and on in (None, at))
 
     def run_agent(
         self,
