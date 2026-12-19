@@ -360,9 +360,14 @@ def choice_fields(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> l
     code (a "choose" action of the plan)."""
     planned = {action["field"] for action in plan if action["kind"] == "choose"}
     flat = flat_indices(fields)  # a level left unplanned is the candidate's, not a model's pick
-    return [i for i, field in enumerate(fields) if field["type"] in CHOICES
-            and field["options"] and not _in_section(field)
-            and i not in planned | flat]  # fmt: skip
+    return [
+        i
+        for i, field in enumerate(fields)
+        if field["type"] in CHOICES
+        and field["options"]
+        and not _in_section(field)
+        and i not in planned | flat
+    ]
 
 
 def by_code_only(fields: list[dict[str, Any]]) -> bool:
@@ -432,13 +437,21 @@ def _listed_sections(
 
 
 def flat_actions(
-    fields: list[dict[str, Any]], data_dir: Path, profile: Profile,
-    offer: tuple[str, str | None, str | None], language: str | None, rows: WorkdayRows | None,
-) -> list[FillAction]:  # fmt: skip
-    """The actions of a one-page form's flat experience and education blocks (flat_plan)."""
-    planned = flat_plan(fields, data_dir, profile, offer, language, rows)
-    return [FillAction(field=i, label=fields[i]["label"], kind=kind, value=value)
-            for i, (kind, value) in planned.items()]  # fmt: skip
+    fields: list[dict[str, Any]],
+    data_dir: Path,
+    profile: Profile,
+    offer: tuple[str, str | None, str | None],
+    language: str | None,
+) -> list[FillAction]:
+    """The actions of a one-page form's flat experience and education blocks, on any site
+    (flat_plan). A CV source that fails its checks gives none: the plan fails on it (write_cv)."""
+    with suppress(CvError):
+        planned = flat_plan(fields, data_dir, profile, offer, language, workday_rows(data_dir))
+        return [
+            FillAction(field=i, label=fields[i]["label"], kind=kind, value=value)
+            for i, (kind, value) in planned.items()
+        ]
+    return []
 
 
 def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
@@ -664,8 +677,7 @@ def plan_fill(
         code_read = application.code_read  # its choices are picked here (ADR 0019)
     picked: list[dict[str, Any]] | None = None
     try:
-        school_rows = workday_rows(data_dir)  # read first: refused, nothing moves
-        rows = school_rows if workday else None  # its other rows are Workday's alone
+        rows = workday_rows(data_dir) if workday else None  # read first: refused, nothing moves
         (data_dir / "applications" / str(application_id) / LETTER_PDF).unlink(missing_ok=True)
         has_cv = profile.cv_sources is not None or cv_file(data_dir, profile) is not None
         has_photo = (data_dir / CV_DIR / PHOTO_FILE).is_file()
@@ -680,7 +692,7 @@ def plan_fill(
         actions = [a for a in actions if a.field not in chosen] + [
             FillAction(field=i, label=fields[i]["label"], kind="choose", value=rows_chosen)
             for i, rows_chosen in chosen.items()]  # fmt: skip
-        flat = flat_actions(fields, data_dir, profile, offer_text, language, school_rows)
+        flat = flat_actions(fields, data_dir, profile, offer_text, language)
         actions += flat
         found = [s for s in (_sections(fields) if profile.cv_sources else []) if s not in listed]
         entries: Entries = {}

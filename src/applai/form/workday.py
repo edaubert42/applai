@@ -176,11 +176,15 @@ def education_values(school: School) -> Values:
     """What a flat education block's labels get from a school of workday.yaml, the place and the
     unknown ones nothing. The level is LEVEL_7 for RNCP level 7, the one known."""
     return [
-        (_PLACE, None), (_LEVEL, LEVEL_7 if school.level == 7 else None),
-        (_DEGREE, school.degree), (_SPECIALITY, school.field_of_study),
-        (_COMMENT, school.comment), (_BEGIN, None if school.start is None else str(school.start)),
-        (_FINISH, None if school.end is None else str(school.end)), (_SCHOOL, school.school),
-    ]  # fmt: skip
+        (_PLACE, None),
+        (_LEVEL, LEVEL_7 if school.level == 7 else None),
+        (_DEGREE, school.degree),
+        (_SPECIALITY, school.field_of_study),
+        (_COMMENT, school.comment),
+        (_BEGIN, None if school.start is None else str(school.start)),
+        (_FINISH, None if school.end is None else str(school.end)),
+        (_SCHOOL, school.school),
+    ]
 
 
 def experience_values(entry: dict[str, Any]) -> Values:
@@ -190,10 +194,13 @@ def experience_values(entry: dict[str, Any]) -> Values:
     begin, *rest = _DATES.split(entry["dates"], maxsplit=1)
     finish = rest[0] if rest and not _CURRENT.search(fold(rest[0])) else None
     return [
-        (_PLACE, city if comma else None), (_JOB, entry["title"]),
-        (_COMPANY, company if comma else city), (_BEGIN, begin.strip()),
-        (_FINISH, finish and finish.strip()), (_MISSIONS, "\n".join(entry["bullets"]) or None),
-    ]  # fmt: skip
+        (_PLACE, city if comma else None),
+        (_JOB, entry["title"]),
+        (_COMPANY, company if comma else city),
+        (_BEGIN, begin.strip()),
+        (_FINISH, finish and finish.strip()),
+        (_MISSIONS, "\n".join(entry["bullets"]) or None),
+    ]
 
 
 def site_device_type(label: str, chosen: list[str], options: list[str]) -> list[str]:
@@ -215,18 +222,27 @@ def cv_entries(data: dict[str, Any]) -> Entries:
     for i, job in enumerate(data["experience"]):
         for j, role in enumerate(job["roles"] or [job]):
             path = f"experience[{i}].roles[{j}]" if job["roles"] else f"experience[{i}]"
-            entries[path] = {"title": role["title"], "company": job["company"],
-                             "dates": role["dates"], "bullets": role["bullets"]}  # fmt: skip
+            entries[path] = {
+                "title": role["title"],
+                "company": job["company"],
+                "dates": role["dates"],
+                "bullets": role["bullets"],
+            }
     for i, school in enumerate(data["education"]):
-        entries[f"education[{i}]"] = {key: school[key] for key in ("school", "degree", "note",
-                                                                   "dates")}  # fmt: skip
+        entries[f"education[{i}]"] = {
+            key: school[key] for key in ("school", "degree", "note", "dates")
+        }
     return entries
 
 
 def flat_plan(
-    fields: list[dict[str, Any]], data_dir: Path, profile: Profile,
-    offer: tuple[str, str | None, str | None], language: str | None, rows: WorkdayRows | None,
-) -> dict[int, Planned]:  # fmt: skip
+    fields: list[dict[str, Any]],
+    data_dir: Path,
+    profile: Profile,
+    offer: tuple[str, str | None, str | None],
+    language: str | None,
+    rows: WorkdayRows | None,
+) -> dict[int, Planned]:
     """What each field of the flat blocks gets, by its index in the form. Raises CvError for a
     CV source that fails its checks."""
     blocks = flat_blocks(fields)

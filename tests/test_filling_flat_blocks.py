@@ -59,38 +59,53 @@ BULLETS = (
 
 
 def _flat(label: str, kind: str, options: list[str] | None = None) -> dict[str, Any]:
-    return {"label": label, "type": kind, "required": False, "options": options or [],
-            "section": None}  # fmt: skip
+    return {
+        "label": label,
+        "type": kind,
+        "required": False,
+        "options": options or [],
+        "section": None,
+    }
 
 
 def _form(levels: list[str], required: bool = False) -> list[dict[str, Any]]:
     """The one-page form; required: the level and the comment, which workday.yaml may lack."""
     fields = [
-        _flat("Expérience : Métier / fonction", "text"), _flat("Expérience : Entreprise", "text"),
-        _flat("Expérience : Ville", "text"), _flat("Expérience : Date de début", "text"),
-        _flat("Expérience : Date de fin", "text"), _flat("Expérience : Missions", "textarea"),
-        _flat("Formation : Etablissement", "text"), _flat("Formation : Ville", "text"),
-        _flat("Formation : Date de début", "text"), _flat("Formation : Date de fin", "text"),
+        _flat("Expérience : Métier / fonction", "text"),
+        _flat("Expérience : Entreprise", "text"),
+        _flat("Expérience : Ville", "text"),
+        _flat("Expérience : Date de début", "text"),
+        _flat("Expérience : Date de fin", "text"),
+        _flat("Expérience : Missions", "textarea"),
+        _flat("Formation : Etablissement", "text"),
+        _flat("Formation : Ville", "text"),
+        _flat("Formation : Date de début", "text"),
+        _flat("Formation : Date de fin", "text"),
         _flat("Formation : Diplôme", "text"),
         _flat("Formation : Niveau d'études", "select", levels),
-        _flat("Formation : Spécialité", "text"), _flat("Formation : Commentaire", "textarea"),
+        _flat("Formation : Spécialité", "text"),
+        _flat("Formation : Commentaire", "textarea"),
         _flat("CV", "file"),
-    ]  # fmt: skip
+    ]
     return [{**f, "required": required and f["label"] in REQUIRED} for f in fields]
 
 
 FORM = _form(LEVELS)
 EXPECTED = [
     (0, "Expérience : Métier / fonction", "Ingénieure data"),
-    (1, "Expérience : Entreprise", "Transports Exemple"), (2, "Expérience : Ville", "Lyon"),
-    (3, "Expérience : Date de début", "2021"), (4, "Expérience : Date de fin", "2026"),
+    (1, "Expérience : Entreprise", "Transports Exemple"),
+    (2, "Expérience : Ville", "Lyon"),
+    (3, "Expérience : Date de début", "2021"),
+    (4, "Expérience : Date de fin", "2026"),
     (5, "Expérience : Missions", BULLETS),
     (6, "Formation : Etablissement", "École Exemple d'ingénieurs"),
-    (8, "Formation : Date de début", "2016"), (9, "Formation : Date de fin", "2019"),
+    (8, "Formation : Date de début", "2016"),
+    (9, "Formation : Date de fin", "2019"),
     (10, "Formation : Diplôme", "Diplôme d'ingénieure"),
     (11, "Formation : Niveau d'études", ["Bac+5"]),
-    (12, "Formation : Spécialité", "Informatique"), (13, "Formation : Commentaire", "Mention bien"),
-]  # fmt: skip
+    (12, "Formation : Spécialité", "Informatique"),
+    (13, "Formation : Commentaire", "Mention bien"),
+]
 
 
 def _write_school(tmp_path: Path, school: str) -> None:
@@ -109,10 +124,13 @@ def candidate(tmp_path: Path, scanned_engine: Engine) -> Engine:
 def _reviewed(tmp_path: Path, engine: Engine, fields: list[dict[str, Any]], report: Any):
     """The form planned, filled with the report and reviewed: the application, its review, the
     form_filler's input and the form gate's answer."""
-    application_id = _application(engine, state="answers_checked",
-                                  form_url="https://jobs.lever.co/exemple/4f2a/apply",
-                                  read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
-                                  form_fields=fields)  # fmt: skip
+    application_id = _application(
+        engine,
+        state="answers_checked",
+        form_url="https://jobs.lever.co/exemple/4f2a/apply",
+        read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
+        form_fields=fields,
+    )
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
@@ -211,9 +229,12 @@ def test_a_workday_yaml_applai_cannot_read_is_a_500_on_any_site_and_the_form_is_
 def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_plans_it_once(
     tmp_path: Path, candidate: Engine
 ):
-    application_id = _application(candidate, state="answers_checked",
-                                  form_url="https://jobs.lever.co/exemple/4f2a/apply",
-                                  form_fields=FORM)  # fmt: skip
+    application_id = _application(
+        candidate,
+        state="answers_checked",
+        form_url="https://jobs.lever.co/exemple/4f2a/apply",
+        form_fields=FORM,
+    )
     source, rows = tmp_path / "cv" / "cv_fr.yaml", tmp_path / "workday.yaml"
     kept, good = source.read_bytes(), rows.read_text()
     source.write_text("name: Jeanne\n")  # a CV source that is no CV
