@@ -206,3 +206,40 @@ def test_outside_copilot_the_route_refuses_an_edit_past_drafted(engine: Engine, 
 
     assert refused.status_code == 409 and "not drafted" in refused.json()["detail"]
     assert _kept(engine, aid) == (HEADLINE, []) and _pdf(data_dir, aid) == OLD_PDF
+
+
+def test_a_missing_cv_source_leaves_the_status_working_without_a_title_line(
+    engine: Engine, data_dir: Path
+):
+    aid = _copilot(engine, data_dir, "filled", tailored=False)
+    (data_dir / "cv" / "cv_fr.yaml").write_text("not: a cv source\n")
+    with Session(engine) as session:
+        url = session.get_one(Offer, session.get_one(Application, aid).offer_id).url
+
+    with _client(data_dir) as client:
+        response = client.get("/api/browser/copilot", params={"url": url})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["cv_title_line"] is None and response.json()["application_id"] == aid
+
+
+def test_garder_records_even_when_a_cv_change_was_accepted(engine: Engine, data_dir: Path):
+    aid = _copilot(engine, data_dir, "filled")
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, aid).offer_id
+        session.add(
+            Label(
+                user_id=1,
+                offer_id=offer_id,
+                application_id=aid,
+                level=CV_LEVEL,
+                decision="accepted",
+                reasons=[],
+                correction=False,
+            )
+        )
+
+    with _client(data_dir) as client:
+        assert client.post(f"/api/applications/{aid}/cv/headline/keep").status_code == 204
+
+    assert _kept(engine, aid)[1] == [("accepted", False), ("accepted", False)]

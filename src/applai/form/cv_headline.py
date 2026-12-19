@@ -30,6 +30,8 @@ from applai.texts.cv_tailoring import chosen_source
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import AnswerStatus
 
+KEPT = "headline kept"  # the note of « Garder »'s label: a CV change's accepted label has none
+
 type OfferText = tuple[str, str | None, str | None]  # its title, description and contract
 
 
@@ -117,6 +119,7 @@ def keep(runner: AgentRunner | None, database: Engine, user_id: int, application
             Label.application_id == application_id,
             Label.level == correct.CV_LEVEL,
             Label.decision == AnswerStatus.ACCEPTED,
+            Label.note == KEPT,
         )
         if session.scalar(kept) is None:
-            session.add(correct.cv_label(application, AnswerStatus.ACCEPTED, False))
+            session.add(correct.cv_label(application, AnswerStatus.ACCEPTED, False, note=KEPT))

@@ -61,7 +61,7 @@ from applai.offers.review import Decision, DecisionRequest, decide
 from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
-from applai.texts.cv import Lang, offer_language
+from applai.texts.cv import CvError, Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
 from applai.watch import mail
@@ -297,14 +297,18 @@ def status(
 ) -> Status:  # fmt: skip
     """Where the application of the offer at url, else of this company and title, stands, and
     the files its fill plan attaches, and its CV's title line. Raises Refused (404) when the offer
-    has no application, ProfileError and CvError."""
+    has no application, and ProfileError."""
     identity = mail.same_offer(company, title) if company and title else None
     _, applications, offer = _known(session, user_id, url, identity)
     application = applications.get(offer.id) if offer else None
     if application is None:
         raise Refused(404, NO_APPLICATION)
     offer = session.get_one(Offer, application.offer_id)
-    files, line = _files(data_dir, application, offer), title_line(data_dir, application, offer)
+    files = _files(data_dir, application, offer)
+    try:
+        line = title_line(data_dir, application, offer)
+    except CvError:  # no source to read: the panel shows no title line, the rest still works
+        line = None
     return Status(offer_id=application.offer_id, application_id=application.id, cv_title_line=line,
                   state=application.state, send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
