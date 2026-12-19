@@ -26,15 +26,16 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from applai.apply.copilot import Started, cv_languages
+from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
 from applai.database import hold_write_lock
-from applai.form.browser import record_extension_version, utc
+from applai.form.browser import utc
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import ProfileError
 from applai.texts.capture import LINKEDIN_NO_LINK
 from applai.texts.cv import Lang, offer_language
 
-router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
+router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 # The applications asking for a tab and having none, once their form's URL step ended.
 ASKING = (
     Application.user_id == LOCAL_USER_ID,

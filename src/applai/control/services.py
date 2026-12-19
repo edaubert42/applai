@@ -14,8 +14,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import FailureKind
 from applai.backup import BackupError, last_backup_at
-from applai.form.browser import CONNECTED_FOR, extension_outdated
-from applai.form.extension_copy import EXTENSION_DIR_VARIABLE
+from applai.chrome.extension import EXTENSION_DIR_VARIABLE, connected, extension_outdated
 from applai.form.form_filler import AGENT as FORM_FILLER
 from applai.form.form_filler import MOVED_ON
 from applai.models import AgentRun, MailRead, Offer, OfferOrigin, OfferState, Scan, StateChange
@@ -161,7 +160,7 @@ def _sites(
     )
     reads = dict(s.execute(q_r.group_by(sc.offer_id)).all())
     ext_err, ext_id = _try(lambda: extension_id(data_dir), SettingsError)
-    conn = ext_id is not None and asked is not None and local_now - asked <= CONNECTED_FOR
+    conn = ext_id is not None and connected(asked, local_now)
     est, eread, efail, emsg = _site_health(
         [o for o in offers if read_by_extension(o.url)],
         reads,
