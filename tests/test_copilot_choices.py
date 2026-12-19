@@ -27,6 +27,7 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
+from applai.pipeline.cv_tailoring import tailor_in_background
 from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
@@ -104,6 +105,13 @@ def _draft(engine: Engine, data_dir: Path, application_id: int, *results: Any) -
     return backend
 
 
+def _tailor(engine: Engine, data_dir: Path, application_id: int, result: Any) -> None:
+    """Copilot's CV tailoring, as the click starts it (applai.pipeline.cv_tailoring)."""
+    runner = AgentRunner(FakeBackend([result]))
+    lock = runner.lock(CV_TAILORING, application_id=application_id)
+    tailor_in_background(engine, data_dir, runner, application_id, lock)
+
+
 def _check_answers(engine: Engine, client: TestClient, application_id: int) -> None:
     """Copilot passed the answers gate on its own when drafted (pass_answers_gate): the fill is
     planned."""
@@ -135,7 +143,8 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
 ):
     application_id = _application(engine, FIELDS, "en")
 
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+    _tailor(engine, data_dir, application_id, _tailored())
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
     answers = _answers(engine)
     with _client(data_dir) as client:
         _check_answers(engine, client, application_id)
@@ -187,7 +196,8 @@ def test_a_photo_chosen_in_the_extension_wins_over_the_profiles_rule_and_auto_ke
 ):
     application_id = _application(engine, IDENTITY, "fr", chosen)
 
-    _draft(engine, data_dir, application_id, _tailored(photo=rule))
+    _tailor(engine, data_dir, application_id, _tailored(photo=rule))
+    _draft(engine, data_dir, application_id)
 
     application = _get(engine, application_id)
     assert (application.state, application.cv_photo, application.cv_photo_reason) == (
@@ -333,7 +343,8 @@ def test_the_status_lists_no_file_before_tailoring_then_each_attached_file_and_i
     with _client(data_dir) as client:
         unknown = _status(client, "https://jobs.lever.co/brightlake/99-analyst")
         before = _status(client).json()
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+    _tailor(engine, data_dir, application_id, _tailored())
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
     with _client(data_dir) as client:
         _check_answers(engine, client, application_id)
         after = _status(client).json()
@@ -356,7 +367,8 @@ def test_a_failed_tailoring_is_traced_and_the_status_says_the_untailored_cv_is_a
     application_id = _application(engine, IDENTITY, "en", "with")
     failed = AgentError(CV_TAILORING, FailureKind.TIMEOUT)
 
-    _draft(engine, data_dir, application_id, failed)
+    _tailor(engine, data_dir, application_id, failed)
+    _draft(engine, data_dir, application_id)
     with _client(data_dir) as client:
         _check_answers(engine, client, application_id)
         first = _status(client).json()
