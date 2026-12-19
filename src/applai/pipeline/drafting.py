@@ -12,6 +12,7 @@ from applai.agents import AgentRunner, RunLock
 from applai.apply import copilot, fast_apply
 from applai.form.filling import plan_in_background
 from applai.models import Application, DraftAnswer
+from applai.pipeline import cv_tailoring
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import drafting
 from applai.watch.scan import local_now
@@ -26,7 +27,8 @@ def draft_application(
     lock: RunLock | None = None,
 ) -> list[DraftAnswer]:
     """applai.texts.drafting.draft_application handed the answers gates; with the data
-    directory, the fill is planned once a gate passed."""
+    directory, the fill is planned once a gate passed and the CV tailoring copilot started at
+    the click ended."""
     passed = False
 
     def gates(session: Session, application: Application) -> None:
@@ -38,6 +40,7 @@ def draft_application(
     rows = drafting.draft_application(runner, database, application_id, profile, data_dir, lock,
                                       gates)  # fmt: skip
     if passed and data_dir is not None:
+        cv_tailoring.wait(runner, application_id)  # copilot's, started at the click
         plan_in_background(database, data_dir, runner, application_id, local_now)
     return rows
 

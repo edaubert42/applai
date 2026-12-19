@@ -84,6 +84,7 @@ from applai.form.filling import (
     FillAction,
     by_code,
     file_path,
+    flat_actions,
     letter_language,
     listed_fields,
     plan_in_background,
@@ -260,10 +261,9 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
-    if url is None:
-        return CodeFill(answer="agent")
-    _lock(app, read.tab_id)
-    return CodeFill(answer="follow", url=url)
+    if url is not None:
+        _lock(app, read.tab_id)
+    return CodeFill(answer="agent" if url is None else "follow", url=url)
 
 
 def _next(
@@ -400,16 +400,16 @@ def known_actions(
     (applai.form.filling): identity, links, phone, and on Workday the rows of workday.yaml outside
     sections. Raises ProfileError for a workday.yaml applAI cannot read."""
     fields = app.form_fields or []
-    url = app.form_url or session.get_one(Offer, app.offer_id).url
-    rows = workday_rows(data_dir) if on_workday(url) else None
+    offer = session.get_one(Offer, app.offer_id)
+    rows = workday_rows(data_dir) if on_workday(app.form_url or offer.url) else None
     chosen = listed_fields(fields, rows) if rows else {}
-    actions = [
-        action for action in by_code(fields, {}, profile, False) if action.field not in chosen
-    ]
+    text = (offer.title, offer.description, offer.contract)
+    flat = flat_actions(fields, data_dir, profile, text, app.copilot_language)
+    actions = [a for a in by_code(fields, {}, profile, False) if a.field not in chosen]
     actions += [
         FillAction(field=i, label=fields[i]["label"], kind="choose", value=value)
         for i, value in chosen.items()
-    ]
+    ] + flat
     return sorted(actions, key=lambda action: action.field)
 
 

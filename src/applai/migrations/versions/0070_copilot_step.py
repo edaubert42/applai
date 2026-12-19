@@ -1,15 +1,15 @@
 """Applications: when code followed the form's URL step in the copilot tab, once
 (applai.apply.code_fill, #1090).
 
-Revision ID: 0069
-Revises: 0068
+Revision ID: 0070
+Revises: 0069
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0069"
-down_revision: str | None = "0068"
+revision = "0070"
+down_revision: str | None = "0069"
 branch_labels: str | None = None
 depends_on: str | None = None
 
