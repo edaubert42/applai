@@ -284,7 +284,7 @@ export async function fillFields(root, actions, files) {
       (entry.widget?.input && !entry.multi)) return "not_held";
     const wanted = wantOf(entry, action);
     if (wanted === undefined) return "not_held";
-    if (same(shownOf(entry), wanted)) return "held";
+    if (action.kind !== "attach" && same(shownOf(entry), wanted)) return "held"; // a file of the same name may be an older one
     // A node the page re-rendered is detached: what it shows is not what the page shows.
     return (await act(entry, action, wanted)) ?? ((entry.options?.[0] ?? entry).node.isConnected && same(shownOf(entry), wanted) ? "held" : "not_held");
   };

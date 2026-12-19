@@ -6,10 +6,20 @@
 // text; « 3 variantes » asks for three versions (applai.texts.variants) and « Choisir » posts the one
 // picked. Either wakes the code-fill loop (code_fill.js), which puts the new text in the page. applAI
 // hands the new text to the loop's next read, so a field the candidate typed in by hand keeps their
-// text: both texts are shown and nothing is posted before « Remplacer ». It sends nothing (ADR 0003).
+// text: both texts are shown and nothing is posted before « Remplacer ». Each file has « Joindre ici »:
+// the worker (code_fill.js's attachFile) fetches it and attaches it, under its name, to the page's file
+// slot picked among those readForm lists (the only one by default), with no download. It sends nothing (ADR 0003).
+import { readForm } from "./forms.js";
 import { call, file, h, statusPath } from "./popup.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
+const ATTACH = "applai-attach"; // code_fill.js's attach of one file, answered when the page has it
+const ATTACHED = {
+  attached: "Joint.",
+  refused: "Pas maintenant : applAI remplit cet onglet, ou ce n'est plus celui de la candidature.",
+  file_not_served: "Pas joint : fichier indisponible.",
+  not_held: "La page n'a pas pris le fichier : choisis l'emplacement de nouveau.",
+};
 const ENDED = ["sent", "dropped"];
 const NO_COPILOT = "Cet onglet n'est pas un onglet copilot : applAI n'y remplit aucune candidature.";
 
@@ -43,6 +53,55 @@ export function markField(root, label, mark) {
     }
   }
   return field ? { value: field.type === "file" ? null : field.value } : null;
+}
+
+// Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
+// helpers as fill.js has them), outlined and scrolled to when mark is true, the one outlined before put
+// back; whether the field at that index is a file input.
+export function markSlot(root, index, mark) {
+  root ??= document;
+  const SKIPPED = ["hidden", "submit", "button", "reset", "image"], KEY = "applaiOutline";
+  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
+  const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
+  const shown = (el) => !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const widgetOf = (node) => {
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return false;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    return (input || node.matches(LISTBOX)) && shown(node) && !node.disabled && !input?.disabled;
+  };
+  const yearOf = (c) => c.getAttribute("data-automation-id") === "dateSectionMonth-input"
+    ? c.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null : null;
+  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
+    .filter((c) => !(RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || c.closest(CAPTCHA)));
+  const widgets = new Set(found.filter(widgetOf));
+  const usable = found.filter((c) => widgets.has(c) || (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled &&
+    !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown))));
+  const years = new Set(usable.map(yearOf)), visible = usable.filter((c) => !years.has(c));
+  const formOf = (c) => c.form ?? c.closest("form");
+  const forms = new Set(visible.map(formOf).filter(Boolean));
+  const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
+  const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
+  const keyOf = (c) => `${widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName} ${c.name}`;
+  const sharing = new Map(), seen = new Set();
+  for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
+  const entries = controls.filter((c) => { // a group of radios or checkboxes sharing a name is one field
+    if (!(["radio", "checkbox"].includes(c.type) && !widgets.has(c) && c.name && sharing.get(keyOf(c)) > 1)) return true;
+    return !seen.has(keyOf(c)) && Boolean(seen.add(keyOf(c)));
+  });
+  const slot = entries[index]?.matches('input[type="file"]') ? entries[index] : null;
+  if (mark) {
+    for (const old of root.querySelectorAll("[data-applai-outline]")) {
+      old.style.outline = old.dataset[KEY];
+      delete old.dataset[KEY];
+    }
+    if (slot) {
+      slot.dataset[KEY] = slot.style.outline;
+      slot.style.outline = "3px solid #1a73e8";
+      slot.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+  }
+  return Boolean(slot);
 }
 
 // The active tab's copilot application, its answers and files; else why there are none.
@@ -80,6 +139,7 @@ function answers(show, tabId, status, first) {
   const id = status.application_id, box = h("textarea", { rows: 3 }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
+  let slots = [], slot = null, notes = {}, joining = false; // the page's file slots, the one picked, what each file says
   const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label);
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
@@ -116,8 +176,37 @@ function answers(show, tabId, status, first) {
         button(answer.label, () => pick(answer), answer.id === picked ? "answer picked" : "answer"), answer.id === picked && asking(answer))))
       : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
     h("h2", {}, "Fichiers transmis"),
-    status.files.length ? h("ul", { class: "files" }, status.files.map(file)) : h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+    status.files.length ? h("ul", { class: "files" }, status.files.map((f) => file(f,
+      button("Joindre ici", () => attach(f)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+    slots.length > 0 && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
+      slots.map((s) => button(s.label, () => useSlot(s), s === slot ? "answer picked" : "answer"))),
   );
+  // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
+  const readSlots = async () => {
+    const [read] = await chrome.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, false, false] }).catch(() => []);
+    slots = (Array.isArray(read?.result) ? read.result : []).map(({ label, type }, index) => ({ label, type, index })).filter((s) => s.type === "file");
+    slot = slots.find((s) => s.index === slot?.index && s.label === slot.label) ?? (slots.length === 1 ? slots[0] : null);
+    if (slot) await chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, slot.index, true] }).catch(() => {});
+  };
+  const useSlot = (s) => {
+    [slot, notes] = [s, {}];
+    draw();
+    chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, s.index, true] }).catch(() => {});
+  };
+  // « Joindre ici »: the worker puts the file, under its name, in the slot picked; it posts nothing to applAI.
+  const attach = async (f) => {
+    if (joining) return; // a second click while the page is read or the file fetched attaches once
+    [joining, notes] = [true, {}];
+    await readSlots();
+    if (!slot) notes[f.slot] = slots.length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
+    else {
+      const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
+      const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
+      notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
+    }
+    joining = false;
+    draw();
+  };
   const pick = (answer) => {
     [picked, message, hand, versions] = [answer.id, "", null, null];
     forget();
@@ -177,6 +266,7 @@ function answers(show, tabId, status, first) {
     forget();
   }, true, unchanged));
   draw();
+  readSlots().then(draw, () => {}); // the slots, once the page is read
 }
 
 if (location.pathname.endsWith("/panel.html")) {

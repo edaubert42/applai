@@ -2,7 +2,8 @@
 // fake tabs run its page function on a page of their own, a fake applAI answers its routes.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { markField, openPanel } from "../../extension/panel.js";
+import { attachFile } from "../../extension/code_fill.js";
+import { markField, markSlot, openPanel } from "../../extension/panel.js";
 
 const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 
@@ -32,18 +33,29 @@ const FILES = [
 ];
 const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES };
 
+const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
+  <button type="submit">Envoyer</button></form>`;
+const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["jobs.example.org"] }; // as the worker keeps it
+
 type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[] } = {}) {
+function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
-  page.body.innerHTML = PAGE;
+  page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
-  [field("why").value, field("team").value, field("letter").value] = [WHY, TEAM, LETTER];
+  if (field("why")) [field("why").value, field("team").value, field("letter").value] = [WHY, TEAM, LETTER];
+  const known = { tabs: { 7: lock } }; // the worker's locks
+  const clicked: string[] = [], submitted: string[] = []; // what the page's own handlers saw
+  page.addEventListener("click", (event) => clicked.push((event.target as HTMLElement).textContent ?? ""), true);
+  page.addEventListener("submit", () => submitted.push("submit"), true);
   const posted: unknown[] = [];
   const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
+    if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
+      return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
+    }
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
     if (path.startsWith("/api/browser/copilot?")) reply = { status: status ? 200 : 404, body: status ?? { detail: "Aucune candidature." } };
     if (path === "/api/applications/42/draft") reply = { status: 200, body: DRAFT };
@@ -64,8 +76,18 @@ function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = []
     return new Response(JSON.stringify(body), { status: code });
   });
   const chrome = {
-    runtime: { getManifest: () => ({ version: "0.4.27" }), sendMessage: vi.fn<(message: unknown) => Promise<void>>(async () => undefined) },
-    tabs: { query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }] },
+    runtime: {
+      getManifest: () => ({ version: "0.4.27" }),
+      // the worker's answer to « Joindre ici » (code_fill.js)
+      sendMessage: vi.fn(async (message: { type: string; applicationId: number; tabId: number; slot: string; index: number; label: string }) =>
+        message.type === "applai-attach"
+          ? attachFile(message.applicationId, message.tabId, message.slot, message.index, message.label, fetch, chrome, known)
+          : undefined),
+    },
+    tabs: {
+      query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }],
+      get: async (id: number) => (id === 7 ? { id, url: "https://jobs.example.org/northwind/apply" } : Promise.reject(new Error("No tab"))),
+    },
     storage: { session: { get: async () => ({}) } },
     scripting: {
       executeScript: vi.fn(async ({ func, args }: { func: (...a: unknown[]) => unknown; args: unknown[] }) =>
@@ -92,8 +114,12 @@ function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = []
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, posted, asked, chosen, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, clicked, submitted, posted, asked, chosen, fetch, chrome, buttons, pick, remark, woken, select };
 }
+
+const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
+const joindre = (tab: ReturnType<typeof setup>, n = 0) => tab.view.querySelectorAll<HTMLButtonElement>(".file button")[n]?.click();
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -350,4 +376,83 @@ test("markField finds a field by its label, as readForm names it, and gives what
   expect(markField(page, "Motivation", false)).toEqual({ value: "Bonjour" });
   expect(markField(page, "Ville", false)).toEqual({ value: "Lyon" });
   expect(markField(page, "Salaire", true)).toBeNull();
+});
+
+test("« Joindre ici » on the CV, one file slot in the page: it holds CV_Camille_Martin.pdf, nothing clicked, submitted or woken", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  await openPanel(tab.view);
+  joindre(tab, 0);
+  await settle();
+
+  expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
+  expect([tab.clicked, tab.submitted, tab.woken().map((m) => (m as { type: string }).type)]).toEqual([[], [], ["applai-attach"]]);
+});
+
+test("« Joindre ici » with several slots: none picked attaches nothing and says so; the one picked alone gets the file", async () => {
+  const tab = setup({ html: FILE_PAGE("CV", "Lettre jointe") });
+  await openPanel(tab.view);
+  joindre(tab, 0);
+  await settle();
+  expect(tab.view.textContent).toContain("Choisis un emplacement");
+  expect(attachables(tab).map(names)).toEqual([[], []]);
+
+  tab.pick("Lettre jointe");
+  await settle();
+  expect(attachables(tab)[1]?.style.outline).not.toBe("");
+  expect(attachables(tab)[0]?.style.outline).toBe("");
+  joindre(tab, 0);
+  await settle();
+  expect(attachables(tab).map(names)).toEqual([[], ["CV_Camille_Martin.pdf"]]);
+});
+
+test("« Joindre ici » on a slot holding a CV of the same name, other bytes: the new file replaces it", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  const old = new File(["old"], "CV_Camille_Martin.pdf", { type: "application/pdf" });
+  Object.defineProperty(attachables(tab)[0], "files", { value: [old], configurable: true });
+  await openPanel(tab.view);
+  joindre(tab, 0);
+  await settle();
+
+  expect(attachables(tab)[0]?.files?.[0]).not.toBe(old);
+  expect(attachables(tab)[0]?.files?.[0]?.size).toBe(4); // "%PDF"
+});
+
+test("« Joindre ici » on a file applAI does not serve: « fichier indisponible », the slot as it was; a page with no file slot says so", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  const old = new File(["old"], "Ancien.pdf");
+  Object.defineProperty(attachables(tab)[0], "files", { value: [old], configurable: true });
+  await openPanel(tab.view);
+  joindre(tab, 1); // the letter
+  await settle();
+  expect(tab.view.textContent).toContain("fichier indisponible");
+  expect(attachables(tab)[0]?.files?.[0]).toBe(old);
+
+  const none = setup();
+  await openPanel(none.view);
+  joindre(none, 0);
+  await settle();
+  expect(none.view.textContent).toContain("Aucun emplacement");
+});
+
+test("« Joindre ici » in a tab another application holds, or with an agent working: refused, the slot as it was", async () => {
+  for (const lock of [{ ...LOCK, applicationId: 43 }, { ...LOCK, working: true }, null]) {
+    const tab = setup({ html: FILE_PAGE("CV"), lock });
+    await openPanel(tab.view);
+    joindre(tab, 0);
+    await settle();
+    expect(names(attachables(tab)[0])).toEqual([]);
+    expect(tab.view.querySelector(".file .note")?.textContent).toMatch(/Pas maintenant/);
+  }
+});
+
+test("markSlot outlines the file input at a read index of readForm, groups counted once, and nothing else", () => {
+  const page = document.implementation.createHTMLDocument("Northwind");
+  page.body.innerHTML = `<form><input type="radio" name="p" value="a"><input type="radio" name="p" value="b">
+    <input type="text" name="t"><input type="file" name="cv"><input type="file" name="lettre"></form>`;
+  const [cv, lettre] = [...page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+
+  expect(markSlot(page, 3, true)).toBe(true); // radios 0, text 1, cv 2, lettre 3
+  expect([cv?.style.outline, lettre?.style.outline === ""]).toEqual(["", false]);
+  expect(markSlot(page, 1, true)).toBe(false); // a text field is no slot
+  expect(lettre?.style.outline).toBe(""); // and the earlier outline is put back
 });

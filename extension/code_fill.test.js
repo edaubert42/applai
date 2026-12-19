@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, lockAnswer, READ } from "./background.js";
-import { codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
+import { APPLAI, lastLocks, lockAnswer, READ } from "./background.js";
+import { attachFile, codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
@@ -76,6 +76,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     if (path === "/api/applications/42/files/cv") {
       return new Response(PDF, { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="Camille_Martin_CV.pdf"' } });
     }
+    if (path === "/api/applications/42/files/cover_letter") return new Response(null, { status: 404 }); // applAI cannot serve it
     return new Response(null, { status: 204 });
   };
   const stored = {};
@@ -464,4 +465,75 @@ test("the minute's alarm and a wake from applAI's page at once: one tab per appl
     assert.deepEqual(fake.tabsPosted(), [["/api/browser/code-fills/42/tab", 100], ["/api/browser/code-fills/43/tab", 101]]);
     assert.equal(fake.opened.size, 2);
   } finally { [globalThis.chrome, globalThis.fetch] = [real.chrome, real.fetch]; }
+});
+
+// The panel's « Joindre ici » (#1093): the page's file slot (field 2, « CV ") gets applAI's file by its name.
+const HELD = { ...ENTRY, reads: true }; // lock.js lets reads through: the candidate's turn
+const attach = (fake, slot = "cv", entry = ENTRY, tab = 7) => {
+  fake.known.tabs = { 7: entry };
+  return attachFile(42, tab, slot, 2, "CV", fake.fetch, fake.chrome, fake.known);
+};
+
+test("« Joindre ici »: the file is fetched and attached to the slot read, in a tab in reads mode; nothing clicked or posted", async () => {
+  const fake = env({ answers: [] });
+  assert.equal(await attach(fake, "cv", HELD), "attached");
+
+  const [, fields, files] = fake.of("fill")[0];
+  assert.deepEqual(fields, [2]);
+  assert.equal(files.cv.name, "Camille_Martin_CV.pdf");
+  assert.deepEqual(fake.calls.filter(([kind]) => ["click", "wait"].includes(kind) || /code-fills|filled|sent/.test(kind)), []);
+});
+
+test("« Joindre ici » while a loop runs in the tab, in another application's tab, with an agent working, lifted or off its hosts: refused, nothing typed", async () => {
+  let release = () => {};
+  const busy = env({ answers: [new Promise((resolve) => { release = () => resolve(DONE); })] }); // applAI has not answered the loop's read
+  busy.known.tabs = { 7: ENTRY };
+  const loop = startCodeFill(42, 7, busy.fetch, busy.chrome, busy.wait, busy.known);
+  await settle();
+  assert.equal(await attach(busy), "refused");
+  release();
+  await loop;
+  assert.equal(await attach(busy), "attached"); // the loop over, the same click goes through
+
+  const other = env({ answers: [] });
+  for (const entry of [{ ...ENTRY, applicationId: 43 }, { ...ENTRY, working: true }, { ...ENTRY, lifted: true }, { ...ENTRY, copilot: false }, null]) {
+    assert.equal(await attach(other, "cv", entry), "refused");
+  }
+  other.tab.url = "https://www.example.org/elsewhere";
+  assert.equal(await attach(other), "refused");
+  assert.equal(await attach(other, "cv", ENTRY, 8), "refused"); // a tab closed
+  assert.deepEqual([busy.of("fill").length, other.of("fill")], [1, []]);
+});
+
+test("« Joindre ici » on a file applAI cannot serve: file_not_served, nothing typed; the same click later, once served, attaches", async () => {
+  const fake = env({ answers: [] });
+  assert.equal(await attach(fake, "cover_letter"), "file_not_served");
+  assert.equal(fake.of("fill").length, 0);
+  assert.equal(await attach(fake, "cv"), "attached");
+});
+
+test("« Joindre ici » on a slot the page no longer has at that place: not_held", async () => {
+  const fake = env({ answers: [], outcomes: { 2: "not_held" } });
+  assert.equal(await attach(fake), "not_held");
+});
+
+test("« Joindre ici »'s message is answered for the side panel only: a tab's script, the popup or another extension get no answer", async () => {
+  const fake = env({ answers: [] }), listeners = {}, real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
+  const on = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
+  const runtime = { ...fake.chrome.runtime, id: "applai", getURL: (path) => `chrome-extension://applai/${path}`, onMessage: on("message") };
+  [globalThis.chrome, globalThis.fetch] = [{ ...fake.chrome, runtime, alarms: { onAlarm: on("alarm") }, tabs: { ...fake.chrome.tabs, onUpdated: on("updated") } }, fake.fetch];
+  lastLocks.tabs = { 7: ENTRY };
+  const message = { type: "applai-attach", applicationId: 42, tabId: 7, slot: "cv", index: 2, label: "CV" };
+  const answer = (sender, body = message) => new Promise((resolve) => { if (listeners.message(body, sender, resolve) !== true) resolve(undefined); });
+  try {
+    await import("./code_fill.js?attach");
+    const panel = { id: "applai", url: "chrome-extension://applai/panel.html" };
+    for (const sender of [{ ...panel, tab: { id: 7 } }, { ...panel, url: "chrome-extension://applai/popup.html" }, { ...panel, id: "other" }]) {
+      assert.equal(await answer(sender), undefined);
+    }
+    assert.equal(await answer(panel, { ...message, index: "2" }), undefined);
+    assert.equal(fake.of("fill").length, 0);
+    assert.equal(await answer(panel), "attached");
+    assert.equal(fake.of("fill").length, 1);
+  } finally { [globalThis.chrome, globalThis.fetch, lastLocks.tabs] = [real.chrome, real.fetch, null]; }
 });
