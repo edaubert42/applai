@@ -68,6 +68,7 @@ from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, drafted_short
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.flat_blocks import flat_indices
 
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
@@ -283,13 +284,13 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     field taking several files (shared_file), which holds the CV too; failing that, the first
     file field that is not a CV nor another named document (a portfolio, a diploma), open
     questions or not, provided another file field remains for the CV.
-    A field of an add-another section is none: Filling plans it from the CV source. Nor is a
-    question on where the candidate found the offer: Filling answers it from its source.
+    A field of an add-another section or of a flat experience or education block
+    (applai.texts.flat_blocks) is none: Filling plans it. Nor is a question on where the
+    candidate found the offer: Filling answers it from its source.
     """
-    questions: list[int] = []
-    asked: list[int] = []
-    files: list[int] = []
-    for index, field in enumerate(fields):
+    questions, asked, files = list[int](), list[int](), list[int]()
+    flat = flat_indices(fields)
+    for index, field in [(i, f) for i, f in enumerate(fields) if i not in flat]:
         label, kind = fold(field["label"]), field["type"]
         if (field.get("section") and kind != "file") or SOURCE_QUESTION.search(label):
             continue

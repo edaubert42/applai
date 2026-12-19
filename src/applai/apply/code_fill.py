@@ -57,6 +57,7 @@ refill, in the transaction that replaces it: the next post sends it again.
 A profile or a workday.yaml applAI cannot read answers 500, and nothing is stored.
 """
 
+from contextlib import suppress
 from datetime import datetime
 from itertools import groupby
 from pathlib import Path
@@ -84,6 +85,7 @@ from applai.form.filling import (
     FillAction,
     by_code,
     file_path,
+    flat_actions,
     letter_language,
     listed_fields,
     plan_in_background,
@@ -95,6 +97,7 @@ from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
+from applai.texts.cv import CvError
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
@@ -395,16 +398,20 @@ def known_actions(
     (applai.form.filling): identity, links, phone, and on Workday the rows of workday.yaml outside
     sections. Raises ProfileError for a workday.yaml applAI cannot read."""
     fields = app.form_fields or []
-    url = app.form_url or session.get_one(Offer, app.offer_id).url
-    rows = workday_rows(data_dir) if on_workday(url) else None
+    offer = session.get_one(Offer, app.offer_id)
+    school_rows = workday_rows(data_dir)  # its other rows are Workday's alone
+    rows = school_rows if on_workday(app.form_url or offer.url) else None
     chosen = listed_fields(fields, rows) if rows else {}
-    actions = [
-        action for action in by_code(fields, {}, profile, False) if action.field not in chosen
-    ]
+    flat: list[FillAction] = []
+    with suppress(CvError):  # a CV source that fails is the plan's failure to record
+        flat = flat_actions(fields, data_dir, profile, (offer.title, offer.description,
+                                                         offer.contract), app.copilot_language,
+                            school_rows)  # fmt: skip
+    actions = [a for a in by_code(fields, {}, profile, False) if a.field not in chosen]
     actions += [
         FillAction(field=i, label=fields[i]["label"], kind="choose", value=value)
         for i, value in chosen.items()
-    ]
+    ] + flat
     return sorted(actions, key=lambda action: action.field)
 
 
