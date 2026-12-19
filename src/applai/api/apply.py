@@ -19,7 +19,7 @@ from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import browser, validation
+from applai.form import browser, cv_headline, validation
 from applai.form.browser import FORM_FILLER
 from applai.form.filling import CV
 from applai.form.sent import SentError
@@ -239,7 +239,7 @@ def copilot_status(
         return copilot.status(session, LOCAL_USER_ID, url, data_dir, company, title)
     except copilot.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
-    except ProfileError as error:
+    except (ProfileError, CvError) as error:  # their messages quote no value
         raise HTTPException(500, str(error)) from None
 
 
@@ -307,6 +307,20 @@ def copilot_by_hand(application_id: int, session: _Session, request: Request) ->
         raise HTTPException(409, f"Application {application_id} is being filled.") from None
     with lock:
         _run_copilot(session, copilot.finish_by_hand, application_id, now)
+
+
+@router.post("/applications/{application_id}/cv/headline/keep", status_code=204)
+def keep_cv_headline(application_id: int, request: Request) -> None:
+    """« Garder » in the side panel: the CV's title line accepted, one label, once."""
+    s = request.app.state
+    try:
+        cv_headline.keep(
+            s.watch.runner if s.watch else None, s.engine, LOCAL_USER_ID, application_id
+        )
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except correct.GateRefused as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @router.post("/applications/{application_id}/generate")
