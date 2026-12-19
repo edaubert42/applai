@@ -218,6 +218,29 @@ def test_a_failed_tailoring_is_shown_the_fill_goes_on_untailored_and_a_retry_cli
     assert HEADLINE in retried
 
 
+def test_a_click_retrying_drafting_and_tailoring_tailors_first_and_drafting_plans_after_it(
+    tmp_path: Path, engine: Engine
+):
+    backend = _Models(tailoring=[FAILED, TAILORED])
+    backend.results[DRAFTING].appendleft(AgentError(DRAFTING, FailureKind.OVERLOADED))
+
+    with _client(tmp_path, backend) as client:
+        aid = _start(client)
+        _post(client, aid)  # Drafting fails too
+        failed = _get(engine, aid)
+        assert _start(client) == aid  # its tasks: tailoring, then Drafting, which waits for it
+
+    application = _get(engine, aid)
+    assert (failed.cv_error, failed.state) == (str(FAILED), "form_captured")
+    assert (application.state, application.draft_error, application.cv_error) == (
+        "answers_checked",
+        None,
+        None,
+    )
+    assert (application.cv_headline, application.fill_plan is not None) == (HEADLINE, True)
+    assert [backend.names.count(name) for name in (TAILORING, DRAFTING)] == [2, 2]
+
+
 def test_a_second_click_while_the_cv_is_tailored_starts_no_second_run(
     tmp_path: Path, engine: Engine
 ):
