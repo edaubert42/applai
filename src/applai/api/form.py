@@ -19,7 +19,7 @@ from applai.form import browser, choice_answers, review_form, street_answers, va
 from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
-from applai.orchestrator import Actor, ApplicationState, TransitionError, move
+from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
 from applai.texts.cv import cv_name
@@ -65,7 +65,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         raise HTTPException(404, "no such application")
     in_chrome = application.read_in_chrome_at is not None  # LinkedIn's has no form URL
     if (
-        application.state not in browser.FILL_AGAIN_STATES
+        application.state not in FILL_AGAIN_STATES
         or application.fill_plan is None
         or (application.form_url is None and not in_chrome)
     ):

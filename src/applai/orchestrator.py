@@ -117,6 +117,8 @@ _TERMINAL_APPLICATION = {_A.SENT, _A.DROPPED}
 # Sent, whether the company said no or not; with dropped, no stage, gate or agent moves it on.
 SENT_STATES = (_A.SENT, _A.REFUSED)
 ENDED_STATES = (*SENT_STATES, _A.DROPPED)
+# The states of a form filled once, which the candidate may ask to fill again.
+FILL_AGAIN_STATES = (_A.FILLED, _A.REVIEWED, _A.FORM_CHECKED, _A.VALIDATED)
 _LOCK_LIFTED = {_A.VALIDATED, _A.SENT, _A.DROPPED}  # lifts any filling agent's send lock (ADR 0011)
 # From any stage the candidate drops an application, or records a send they made outside
 # applAI (applai.form.validation); applAI's own route to sent stays validated -> sent. Below

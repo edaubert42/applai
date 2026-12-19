@@ -31,7 +31,7 @@ that leaves no action of the plan unreported, every one held, with no choice fie
 and no form_filler running, stores the fields as the form_filler stores them, moves the
 application to filled (form_filled) and runs Review; no screenshot is kept: on
 copilot the candidate sees the page. Else the form_filler fills, once code reported every
-action of the plan, only what is left (applai.form.form_filler.code_fills, left_to_agent): two
+action of the plan, only what is left (applai.form.fill_queue.code_fills, left_to_agent): two
 fillers never type in one tab.
 
 A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
@@ -71,13 +71,14 @@ from starlette.datastructures import State
 from applai.apply.by_hand import BY_HAND
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.database import hold_write_lock
-from applai.form.browser import (
+from applai.form.browser import LOCK_FAILED, TAB_LEFT, utc
+from applai.form.fill_queue import (
     FORM_FILLER,
-    LOCK_FAILED,
-    TAB_LEFT,
-    fill_agent_waiting,
+    choices_left,
+    code_fills_first,
     form_filled,
-    utc,
+    left_to_agent,
+    waiting,
 )
 from applai.form.filling import (
     FillAction,
@@ -87,7 +88,6 @@ from applai.form.filling import (
     listed_fields,
     plan_in_background,
 )
-from applai.form.form_filler import choices_left, code_fills_first, left_to_agent
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
@@ -425,7 +425,7 @@ def _code_actions(
 def _filled_whole(app: Application) -> bool:
     """Whether a report leaves the form filled whole by code, for the form_filler to wait for
     (never on Workday, filled at its last page's post: code_turns)."""
-    return fill_agent_waiting(app) and _whole(app)
+    return waiting(app) and _whole(app)
 
 
 def _whole(app: Application) -> bool:

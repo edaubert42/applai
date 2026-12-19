@@ -37,7 +37,8 @@ again, nor its link used.
 
 Filling: the form_filler agent fills each form (applai.form.form_filler, ADR 0013); one code read,
 only what code left (applai.apply.code_fill, ADR 0019). Its ask for the locks (GET /locks), each
-minute and before each send, starts the agent once answered. form_filled moves a form filled.
+minute and before each send, starts the agent once answered. form_filled (applai.form.fill_queue)
+moves a form filled.
 Fill again, « Reprendre la candidature »: the candidate's ask (POST /api/applications/{id}/
 fill-again) clears its send authorization and ends fast apply (fill_again, applai.apply.fast_apply):
 the candidate authorizes that send. The agent fills it again in a new tab; the form filled
@@ -106,12 +107,18 @@ from applai.chrome.extension import (
     record_extension_version,
 )
 from applai.chrome.settings import allowed_hosts
-from applai.form import filling, validation
+from applai.form import fill_queue, filling, validation
+from applai.form.fill_queue import FORM_FILLER
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.offers import closed, reread
 from applai.offers.screening import screen_offer, screen_read_title
 from applai.offers.triage import retriage_offer, triage_offer
-from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, TransitionError, move
+from applai.orchestrator import (
+    ENDED_STATES,
+    FILL_AGAIN_STATES,
+    ApplicationState,
+    TransitionError,
+)
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
 from applai.texts import form_reader
@@ -763,28 +770,8 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
                    application_id, state.address, state.clock, state.draft)  # fmt: skip
 
 
-# The states of a form filled once, which the candidate may ask to fill again.
-FILL_AGAIN_STATES = (ApplicationState.FILLED, ApplicationState.REVIEWED,
-                     ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED)  # fmt: skip
 # The states of a filled form waiting for final validation: it caps the filling agents.
 TO_VALIDATE = (ApplicationState.FILLED, ApplicationState.REVIEWED, ApplicationState.FORM_CHECKED)
-FORM_FILLER = "form_filler"  # the agent that fills in Chrome (applai.form.form_filler)
-
-
-def fill_agent_waiting(application: Application) -> bool:
-    """Whether the form_filler agent is to fill the application, whoever read its form (ADR
-    0013): planned, and no failure since; answers_checked, or filled once and asked to fill
-    again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019)."""
-    from applai.form import form_filler  # imported here: it imports this module
-
-    again = application.state in FILL_AGAIN_STATES and application.fill_again_at is not None
-    return (
-        (application.state == ApplicationState.ANSWERS_CHECKED or again)
-        and application.fill_plan is not None
-        and application.fill_error is None
-        and not (application.copilot_at is not None and application.copilot_tab_id is None)
-        and not form_filler.code_fills(application)
-    )
 
 
 class FillWait(BaseModel):
@@ -819,7 +806,7 @@ def _fill_in_chrome(state: State) -> None:
             )
             .order_by(Application.id)
         )
-        waiting = [a.id for a in read if fill_agent_waiting(a)]
+        waiting = [a.id for a in read if fill_queue.waiting(a)]
     for application_id in waiting:
         try:
             lock = runner.lock(FORM_FILLER, application_id=application_id)
@@ -832,7 +819,7 @@ def _fill_in_chrome(state: State) -> None:
             except SettingsError:
                 with Session(state.engine) as written, written.begin():
                     application = written.get_one(Application, application_id)
-                    if fill_agent_waiting(application):
+                    if fill_queue.waiting(application):
                         application.fill_error = form_filler.SETTINGS
                 room = False
             if room:
@@ -891,7 +878,7 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
     waits: dict[int, FillWait] = {}
     filled = _to_validate(session, None)
     for application in waiting:
-        if not fill_agent_waiting(application) or running.get(application.id) == FORM_FILLER:
+        if not fill_queue.waiting(application) or running.get(application.id) == FORM_FILLER:
             continue
         own = application.state in TO_VALIDATE  # a fill again's own application counts once
         try:
@@ -901,23 +888,6 @@ def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> 
         if reached is not None:
             waits[application.id] = reached
     return waits
-
-
-def form_filled(session: Session, application: Application) -> None:
-    """Move an application whose form was just filled, in the caller's session: to filled; or,
-    filled again, a form checked or validated back to reviewed, its ask ended and its old
-    problems and send authorization dropped (ADR 0003). Counts the fill: Review keeps only the
-    latest fill's result (applai.form.review_form). Raises TransitionError."""
-    again = application.fill_again_at is not None
-    application.fill_again_at = None
-    application.fill_count += 1
-    if not again:
-        move(session, application, ApplicationState.FILLED, Actor.FILLING)
-        return
-    if application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
-        move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
-    application.review_problems = application.review_error = None
-    application.send_authorized_at = None
 
 
 @router.post("/signed-in/{application_id}", status_code=204)

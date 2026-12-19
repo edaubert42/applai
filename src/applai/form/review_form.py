@@ -31,7 +31,7 @@ from applai.form.filling import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
-from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
+from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, offer_language, source_dump
@@ -224,8 +224,6 @@ def _names(file: str | list[str] | None) -> list[str]:
 def street_asked(app: Application, fields: list[ReviewedField]) -> list[int]:
     """The street fields asked in Review (applai.form.street_answers): required, empty on the
     page, and no action of the plan fills them: the profile has no street."""
-    from applai.form.browser import FILL_AGAIN_STATES  # imported here: it imports Review
-
     planned = {action["field"] for action in app.fill_plan or []}
     return [
         f.field
@@ -487,7 +485,7 @@ def _no_letter(session: Session, app: Application, letter_at: int | None) -> boo
 
 
 def _fill(app: Application) -> tuple[Any, ...]:
-    """The fill Review reads: its state, fields and count (applai.form.browser.form_filled). A
+    """The fill Review reads: its state, fields and count (applai.form.fill_queue.form_filled). A
     copilot application's send does not make it another fill; its drop does."""
     copilot = app.copilot_at is not None
     state = None if copilot and app.state in _COPILOT_REVIEWED else app.state

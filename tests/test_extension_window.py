@@ -38,7 +38,7 @@ from test_copilot_choices import data_dir as data_dir  # fixture
 from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
-from applai.form.browser import FORM_FILLER
+from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Label, Offer
 from applai.texts.cv import run_in_chromium
 
