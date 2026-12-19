@@ -31,10 +31,10 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, Backend, ClaudeCLI, RecordingsError
 from applai.app import create_app
 from applai.bench.triage import DEMO_DIR, BenchError
+from applai.chrome.extension import EXTENSION_DIR_VARIABLE, copy_extension
 from applai.database import DatabaseError, database_path, open_database
 from applai.demo import demo
 from applai.demo.demo_history import DemoHistoryError
-from applai.form.extension_copy import EXTENSION_DIR_VARIABLE, copy_extension
 from applai.form.filling import Slot
 from applai.form.sent import SentError, keep
 from applai.form.sent_check import check
