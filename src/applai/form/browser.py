@@ -791,15 +791,12 @@ def apply_page_failed(
 
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
     """Once a route ended the form's URL step, start the form_reader agent in the background;
-    not in the demo, nor without the watch, nor applAI's own address, nor on copilot: there code
-    may follow the step, and code_fill's agent starts it (applai.apply.code_fill)."""
+    not in the demo, nor without the watch or applAI's address, nor on copilot (code_fill's)."""
     state = request.app.state
-    if state.watch is None or state.address is None:
-        return
     with Session(state.engine) as session:
-        application = session.get_one(Application, application_id)
-        if not form_reader.to_read(application) or application.copilot_at is not None:
-            return
+        a = session.get_one(Application, application_id)
+    if state.watch is None or state.address is None or not form_reader.to_read(a) or a.copilot_at:
+        return
     later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
                    application_id, state.address, state.clock, state.draft)  # fmt: skip
 

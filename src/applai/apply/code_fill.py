@@ -14,13 +14,9 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   null): fill with the known actions no report names yet; else wait while Drafting or the plan
   runs, and done when nothing is left for code.
 - wait, follow or agent: a created application whose read holds no form (no file field and no
-  Workday apply page, or a sign-in page's password field) waits while the form's URL step runs
-  (applai.texts.capture). Then, once (copilot_step_at, under the write lock), follow moves the
-  tab, locked, to the form's URL when it is not the page read, else to the read's « Postuler »
-  (apply_href), on the hosts the lock allows (ADR 0019); a form read there is captured as
-  above, the form's URL being the page's. Else agent, and the form_reader reads that tab
-  (applai.texts.form_reader): on copilot nothing else starts it. And agent for a form the
-  form_reader reads, or read.
+  Workday apply page, or a sign-in page's password field) waits, then follows its form's URL
+  step once, the tab locked (applai.apply.code_step); else the form_reader reads that tab
+  (applai.texts.form_reader), and a form the form_reader reads, or read, is answered agent.
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's
 on the fields the page has (a block the plan added is not there), at their index in the read,
@@ -72,8 +68,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
+from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
-from applai.chrome.settings import allowed_hosts
 from applai.database import hold_write_lock
 from applai.form.browser import (
     FORM_FILLER,
@@ -99,7 +95,7 @@ from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
-from applai.texts.capture import MAX_FIELDS, WAITING, FormField, on_workday
+from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
@@ -168,8 +164,7 @@ def code_fill(
                 actions = known_actions(session, app, profile, s.data_dir)
                 answer, then = CodeFill(answer="fill", actions=actions), "draft"
             elif not reading and created:
-                offer_url = session.get_one(Offer, app.offer_id).url
-                answer = _step(app, body, offer_url, utc(s.clock()))
+                answer = _step(session, app, body, utc(s.clock()))
             elif app.code_read:
                 answer, then = _next(session, app, body, profile, s)
             signing = answer.answer == "sign_in"  # shown until a read is not a sign-in page
@@ -182,16 +177,8 @@ def code_fill(
     elif then is not None:
         later.add_task(after[then], s.engine, s.data_dir, s.watch.runner, application_id, s.clock)
     elif created and answer.answer == "agent" and not reading and s.address is not None:
-        later.add_task(
-            form_reader.read_in_chrome,
-            s.engine,
-            s.data_dir,
-            s.watch.runner,
-            application_id,
-            s.address,
-            s.clock,
-            s.draft,
-        )
+        reader = (s.engine, s.data_dir, s.watch.runner, application_id, s.address, s.clock, s.draft)
+        later.add_task(form_reader.read_in_chrome, *reader)
     return answer
 
 
@@ -269,21 +256,14 @@ def _lock(app: Application, tab_id: int) -> None:
         app.fill_error = None
 
 
-def _step(app: Application, read: PageRead, offer_url: str, now: datetime) -> CodeFill:
-    """What a created application's read with no form gives: wait while the form's URL step runs;
-    follow, once, the form's URL when it is not the page read, else the read's « Postuler »,
-    on the hosts the tab's lock allows, the tab locked; else agent."""
-    if app.form_url is None and app.form_url_error in (None, *WAITING):
-        return CodeFill(answer="wait")  # find_form, or the extension's fetch of the offer's page
-    url = app.form_url if app.form_url != read.url else read.apply_href
-    try:
-        hosts = allowed_hosts(app.form_url, offer_url, True)
-    except ValueError:  # a URL that is not a web page's: the lock has no host either
-        hosts = []
-    stepped = app.copilot_step_at is not None  # followed once already: never twice
-    if stepped or url is None or url == read.url or urlsplit(url).hostname not in hosts:
+def _step(session: Session, app: Application, read: PageRead, now: datetime) -> CodeFill:
+    """wait while the form's URL step runs, follow it once, the tab locked, else agent
+    (applai.apply.code_step)."""
+    if code_step.waits(app):
+        return CodeFill(answer="wait")
+    url = code_step.step(session, app, read.url, read.apply_href, now)
+    if url is None:
         return CodeFill(answer="agent")
-    app.copilot_step_at = now
     _lock(app, read.tab_id)
     return CodeFill(answer="follow", url=url)
 
@@ -406,7 +386,7 @@ def _holds_form(read: PageRead) -> bool:
 def _capture(session: Session, app: Application, read: PageRead) -> None:
     """Store the read as the form_reader stores its own, read_in_chrome_at left null, and lock
     the tab, in the caller's session. The form's URL is the tab's when the start's find_form
-    found none yet, and the step's once code followed it."""
+    found none, or once code followed its step (applai.apply.code_step)."""
     app.form_fields = [field.model_dump(exclude_none=True) for field in read.fields]
     app.form_url = read.url if app.copilot_step_at else app.form_url or read.url
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
