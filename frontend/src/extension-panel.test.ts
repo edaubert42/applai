@@ -32,7 +32,7 @@ const FILES = [
   { slot: "cv", name: "CV Camille Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
   { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
 ];
-const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES };
+const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null };
 
 const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
   <button type="submit">Envoyer</button></form>`;
@@ -41,7 +41,7 @@ const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["j
 type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -52,14 +52,19 @@ function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = []
   page.addEventListener("submit", () => submitted.push("submit"), true);
   const posted: unknown[] = [];
   const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
+  const statusReads: string[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
     if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
       return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
     }
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
-    if (path.startsWith("/api/browser/copilot?")) reply = { status: status ? 200 : 404, body: status ?? { detail: "Aucune candidature." } };
-    if (path === "/api/applications/42/draft") reply = { status: 200, body: DRAFT };
+    if (path.startsWith("/api/browser/copilot?")) {
+      statusReads.push(path);
+      const now = typeof status === "function" ? status() : status; // a function: applAI's status as it is now
+      reply = now === "unreachable" ? "unreachable" : { status: now ? 200 : 404, body: now ?? { detail: "Aucune candidature." } };
+    }
+    if (path === "/api/applications/42/draft") reply = Promise.resolve(typeof draft === "function" ? draft() : draft).then((body) => ({ status: 200, body }));
     if (path === "/api/applications/42/rewrite") {
       posted.push(JSON.parse(String(init?.body)));
       reply = rewrites.shift() ?? { status: 200, body: DRAFT };
@@ -115,16 +120,19 @@ function setup({ status = STATUS as unknown, rewrites = [] as Reply[], asks = []
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, clicked, submitted, posted, asked, chosen, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, fetch, chrome, buttons, pick, remark, woken, select };
 }
 
 const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
 const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
 const joindre = (tab: ReturnType<typeof setup>, n = 0) => tab.view.querySelectorAll<HTMLButtonElement>(".file button")[n]?.click();
 
+const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   getSelection()?.removeAllRanges();
 });
@@ -456,4 +464,102 @@ test("markSlot outlines the file input at a read index of readForm, groups count
   expect([cv?.style.outline, lettre?.style.outline === ""]).toEqual(["", false]);
   expect(markSlot(page, 1, true)).toBe(false); // a text field is no slot
   expect(lettre?.style.outline).toBe(""); // and the earlier outline is put back
+});
+
+const EARLY = { ...STATUS, state: "form_captured", files: [], filled: null }; // the click: nothing is ready yet
+const fileNames = (tab: ReturnType<typeof setup>) => [...tab.view.querySelectorAll(".files .file .name")].map((n) => n.textContent);
+const labels = (tab: ReturnType<typeof setup>) => [...tab.view.querySelectorAll(".answers > li > button")].map((b) => b.textContent);
+
+test("a panel opened before the CV exists shows it once the status lists it, then the answers as they come, with no reopen", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  let status: unknown = EARLY, draft: unknown = { ...DRAFT, answers: [] };
+  const tab = setup({ status: () => status, draft: () => draft });
+  await openPanel(tab.view);
+  expect(fileNames(tab)).toEqual([]);
+  expect(labels(tab)).toEqual([]);
+
+  status = { ...EARLY, files: FILES.slice(0, 1) }; // the CV, before the answers
+  await later(2000);
+  expect(fileNames(tab)).toEqual(["CV Camille Martin.pdf"]);
+  expect(labels(tab)).toEqual([]);
+
+  draft = DRAFT;
+  status = { ...STATUS, files: FILES.slice(0, 1) };
+  await later(2000);
+  expect(fileNames(tab)).toEqual(["CV Camille Martin.pdf"]);
+  expect(labels(tab)).toEqual(["Pourquoi Northwind ?", "Une réussite en équipe ?", "Lettre de motivation"]);
+});
+
+test("a status with cv_error shows that error where the files were not ready; the answers still show", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  let status: unknown = EARLY;
+  const tab = setup({ status: () => status });
+  await openPanel(tab.view);
+  expect(tab.view.textContent).toContain("Les fichiers ne sont pas encore prêts");
+
+  status = { ...EARLY, cv_error: "agent cv_tailoring failed: AgentError" };
+  await later(2000);
+  expect(tab.view.textContent).toContain("agent cv_tailoring failed: AgentError");
+  expect(tab.view.textContent).not.toContain("Les fichiers ne sont pas encore prêts");
+  expect(labels(tab)).toHaveLength(3);
+});
+
+test("the panel stops reading the status once the files and answers are all there, or the application is sent or dropped", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const done = setup();
+  await openPanel(done.view);
+  await later(10_000);
+  expect(done.statusReads).toHaveLength(1);
+
+  for (const ended of ["sent", "dropped"]) {
+    let status: unknown = EARLY;
+    const tab = setup({ status: () => status });
+    await openPanel(tab.view);
+    status = { ...STATUS, state: ended };
+    await later(2000);
+    const reads = tab.statusReads.length;
+    await later(10_000);
+    expect(tab.statusReads).toHaveLength(reads);
+  }
+});
+
+test("an applAI that does not answer a read keeps the panel as it was, and the next read goes on; a panel opened again takes over", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  let status: unknown = EARLY;
+  const tab = setup({ status: () => status });
+  await openPanel(tab.view);
+
+  status = "unreachable";
+  await later(2000);
+  expect(tab.view.textContent).toContain("Les fichiers ne sont pas encore prêts");
+  status = STATUS;
+  await later(2000);
+  expect(fileNames(tab)).toHaveLength(2);
+
+  status = EARLY;
+  const again = setup({ status: () => status });
+  await openPanel(again.view);
+  await openPanel(again.view);
+  const reads = again.statusReads.length;
+  await later(2000);
+  expect(again.statusReads.length - reads).toBe(1); // one loop, not two
+});
+
+test("an answer rewritten while the panel reads the draft is not put back by that older read", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const rewritten = { ...DRAFT, answers: DRAFT.answers.map((a) => (a.id === 0 ? { ...a, text: "Texte ajusté." } : a)) };
+  let release: (draft: unknown) => void = () => {};
+  const held = new Promise((resolve) => { release = resolve; });
+  let reads = 0;
+  const tab = setup({ status: () => EARLY, draft: () => (++reads === 2 ? held : DRAFT), rewrites: [{ status: 200, body: rewritten }] });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  tab.remark("Plus court");
+  await later(2000); // the panel's read of the draft is on its way
+  tab.buttons("Ajuster")[0]?.click();
+  await later(0);
+  expect(tab.view.querySelector(".current")?.textContent).toBe("Texte ajusté.");
+  release(DRAFT); // the older read arrives
+  await later(0);
+  expect(tab.view.querySelector(".current")?.textContent).toBe("Texte ajusté.");
 });

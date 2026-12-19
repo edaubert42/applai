@@ -20,6 +20,7 @@ const ATTACHED = {
   file_not_served: "Pas joint : fichier indisponible.",
   not_held: "La page n'a pas pris le fichier : choisis l'emplacement de nouveau.",
 };
+const POLL_MS = 2000;
 const ENDED = ["sent", "dropped"];
 const NO_COPILOT = "Cet onglet n'est pas un onglet copilot : applAI n'y remplit aucune candidature.";
 
@@ -117,15 +118,35 @@ export async function openPanel(view) {
     const kept = (await chrome.storage.session.get(key))[key];
     const url = kept?.url ?? tab?.url ?? "";
     if (!/^https?:\/\//.test(url)) return say(NO_COPILOT);
-    const status = await call(statusPath(url, kept?.card));
+    const path = statusPath(url, kept?.card);
+    const status = await call(path);
     const copilot = status.ok && status.data.language !== null && !ENDED.includes(status.data.state);
     if (status.status === 404 || (status.ok && !copilot)) return say(NO_COPILOT);
     if (!status.ok) return say(`applAI a répondu ${status.status} : réessaie dans un instant.`);
     const draft = await call(`/api/applications/${status.data.application_id}/draft`);
     if (!draft.ok) return say(`applAI a répondu ${draft.status} : réessaie dans un instant.`);
-    answers(show, tab.id, status.data, draft.data);
+    const update = answers(show, tab.id, status.data, draft.data);
+    follow(() => mine === latest, path, status.data, update);
   } catch {
     say("applAI ne répond pas : relance-le, puis rouvre ce panneau.");
+  }
+}
+
+// Whether nothing more will arrive: the files and answers are all there (the fill is planned), a step
+// failed, or the application is sent or dropped.
+const settled = (status) => ENDED.includes(status.state) || status.failed != null || status.filled != null;
+
+// Reads the status again every POLL_MS while the files or the answers are not all there, as long as
+// the panel is the last one opened; a read applAI does not answer is read again.
+async function follow(current, path, status, update) {
+  while (!settled(status)) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    if (!current()) return;
+    try {
+      const read = await call(path);
+      if (read.status === 404) return;
+      if (read.ok && await update(read.data)) status = read.data;
+    } catch { /* applAI is down for now: the panel stays as it was */ }
   }
 }
 
@@ -139,6 +160,7 @@ function answers(show, tabId, status, first) {
   const id = status.application_id, box = h("textarea", { rows: 3 }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
+  let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
   let slots = [], slot = null, notes = {}, joining = false; // the page's file slots, the one picked, what each file says
   const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label);
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
@@ -177,7 +199,8 @@ function answers(show, tabId, status, first) {
       : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
     h("h2", {}, "Fichiers transmis"),
     status.files.length ? h("ul", { class: "files" }, status.files.map((f) => file(f,
-      button("Joindre ici", () => attach(f)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+      button("Joindre ici", () => attach(f)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+    status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
     slots.length > 0 && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
       slots.map((s) => button(s.label, () => useSlot(s), s === slot ? "answer picked" : "answer"))),
   );
@@ -239,6 +262,7 @@ function answers(show, tabId, status, first) {
       const answered = await call(path, body, "POST");
       if (answered.ok) {
         done(answered.data);
+        edits++;
         if (wake) chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
       } else message = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
     } catch {
@@ -267,6 +291,15 @@ function answers(show, tabId, status, first) {
   }, true, unchanged));
   draw();
   readSlots().then(draw, () => {}); // the slots, once the page is read
+  // The status read again, and the draft with it, unless the candidate changed an answer since it began.
+  return async (read) => {
+    const before = edits, fresh = await call(`/api/applications/${id}/draft`);
+    if (!fresh.ok) return false;
+    status = read;
+    if (before === edits && !running) draft = fresh.data;
+    draw();
+    return true;
+  };
 }
 
 if (location.pathname.endsWith("/panel.html")) {
