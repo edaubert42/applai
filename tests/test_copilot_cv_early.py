@@ -43,7 +43,7 @@ from applai.agents import (
 from applai.models import AgentRun, Application, CvChange, DraftAnswer, Offer
 from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
-from applai.trace import RUNNING
+from applai.trace import RUNNING, interrupt_runs
 
 TAILORING, DRAFTING, JUDGE = "cv_tailoring", "drafting", "drafting_judge"
 HEADLINE = "Analytics engineer"  # the tailored title line, _tailored's
@@ -320,3 +320,17 @@ def test_outside_copilot_drafting_still_tailors_the_cv(tmp_path: Path, engine: E
     assert [spec.name for spec in backend.specs] == [DRAFTING, JUDGE, TAILORING]
     assert (_get(engine, aid).state, _get(engine, aid).cv_headline) == ("drafted", HEADLINE)
     assert _statuses(engine, CvChange, aid) == ["pending"]
+
+
+def test_a_restart_during_the_early_tailoring_keeps_its_cv_error_beside_the_stage_error(
+    tmp_path: Path, engine: Engine
+):
+    def restart(_: TestClient, aid: int, __: "Future[Any]") -> Application:
+        interrupt_runs(engine)
+        return _get(engine, aid)
+
+    backend = _Models(TAILORING)
+    _, (stopped, _) = _overlapping(tmp_path, engine, backend, restart)
+
+    assert (stopped.state, stopped.cv_error) == ("answers_checked", "interrupted_tailoring")
+    assert stopped.fill_error == "interrupted_filling"
