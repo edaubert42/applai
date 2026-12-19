@@ -334,3 +334,26 @@ def test_a_restart_during_the_early_tailoring_keeps_its_cv_error_beside_the_stag
 
     assert (stopped.state, stopped.cv_error) == ("answers_checked", "interrupted_tailoring")
     assert stopped.fill_error == "interrupted_filling"
+
+
+def test_a_restart_during_draftings_tailoring_outside_copilot_leaves_no_cv_error(
+    tmp_path: Path, engine: Engine
+):
+    unset = ("copilot_at", "copilot_tab_id", "copilot_language", "copilot_photo")
+    aid = _copilot(engine, **dict.fromkeys(unset))
+    backend = _Models(TAILORING)
+    backend.results[DRAFTING], backend.results[JUDGE] = deque([DRAFTED]), deque([SUPPORTED])
+    runner, profile = AgentRunner(backend), load_profile(tmp_path)
+
+    with ThreadPoolExecutor(1) as pool:
+        drafting = pool.submit(draft_application, runner, engine, aid, profile, tmp_path)
+        try:
+            assert backend.reached[TAILORING].wait(10)
+            interrupt_runs(engine)
+            stopped = _get(engine, aid)
+        finally:
+            backend.free[TAILORING].set()
+        drafting.result(30)
+
+    assert (stopped.cv_error, stopped.draft_error) == (None, "interrupted_drafting")
+    assert _runs(engine, aid)[TAILORING].outcome != RUNNING

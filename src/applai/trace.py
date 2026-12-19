@@ -292,8 +292,11 @@ def interrupt_runs(database: Engine) -> None:
             if row.application_id is None:
                 continue
             application = session.get_one(Application, row.application_id)
-            if row.agent == "cv_tailoring" and application.state not in ENDED_STATES:
-                application.cv_error = "interrupted_tailoring"  # the retry click clears it
+            # Copilot's tailoring, started at the click: its retry click clears it. Drafting's,
+            # outside copilot, is retried with Drafting.
+            copilot = application.copilot_at is not None
+            if row.agent == "cv_tailoring" and copilot and application.state not in ENDED_STATES:
+                application.cv_error = "interrupted_tailoring"
             stage = _INTERRUPTED_ERRORS.get(ApplicationState(application.state))
             if stage is None:
                 continue
