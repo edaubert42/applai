@@ -13,10 +13,14 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
 - fill, wait or done: a form code read (captured, and never read in Chrome: read_in_chrome_at
   null): fill with the known actions no report names yet; else wait while Drafting or the plan
   runs, and done when nothing is left for code.
-- agent: a created application whose read holds no form (no file field and no Workday apply
-  page, or a sign-in page's password field), and the form_reader reads that tab once the form's
-  URL step ends, as copilot's start does (applai.texts.form_reader); and a form the form_reader
-  reads, or read.
+- wait, follow or agent: a created application whose read holds no form (no file field and no
+  Workday apply page, or a sign-in page's password field) waits while the form's URL step runs
+  (applai.texts.capture). Then, once (copilot_step_at, under the write lock), follow moves the
+  tab, locked, to the form's URL when it is not the page read, else to the read's « Postuler »
+  (apply_href), on the hosts the lock allows (ADR 0019); a form read there is captured as
+  above, the form's URL being the page's. Else agent, and the form_reader reads that tab
+  (applai.texts.form_reader): on copilot nothing else starts it. And agent for a form the
+  form_reader reads, or read.
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's
 on the fields the page has (a block the plan added is not there), at their index in the read,

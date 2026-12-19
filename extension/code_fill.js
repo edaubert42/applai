@@ -2,7 +2,9 @@
 // the page (readForm, its options opened), with whether it shows a send control, and posts the read
 // to applAI, which answers what code does next. fill: it fetches each file an attach names, carries
 // out the actions in the tab (fillFields, which reads each value back), posts what each gave to
-// /filled, and reads again. wait: it reads again 2 s later. google: it clicks the page's Google
+// /filled, and reads again. wait: it reads again 2 s later. follow: it moves the tab to the form's URL
+// step (the read's apply_href, applyHref, or the form's URL), clicking nothing, and reads again 2 s
+// later. google: it clicks the page's Google
 // sign-in control, once (ADR 0020). turn, on Workday: it clicks the next control (turnPage), never
 // one labelled as a send, and reads the next page 2 s later, up to 4 more times while it is the same;
 // with none, or after two clicks the same page is still read, each field of the page goes to /filled
@@ -65,6 +67,17 @@ export function googleSignIn(root, click) {
   return Boolean(control);
 }
 
+// Run in the page, alone: its first web link outside any form labelled to apply (capture.py's _APPLY)
+// or saying « intéressé(e) », which applAI may follow; else null.
+export function applyHref(root) {
+  root ??= document;
+  const APPLY = /\b(postuler|candidater|apply)\b|\binteress/;
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const link = [...root.querySelectorAll("a[href]")].find((a) => !a.closest("form") && /^https?:/.test(a.href) &&
+    [a.textContent, a.getAttribute("aria-label")].some((label) => APPLY.test(fold(label))));
+  return link && link.href.length <= 2000 ? link.href : null;
+}
+
 const fillable = (entry) => Boolean(entry?.copilot && !entry.reads && !entry.lifted && !entry.working);
 
 // The tab's lock, when code may type under it: else lock.js lets a send through, or an agent works there.
@@ -121,6 +134,7 @@ export async function codeFill(
       const [sends] = await browser.scripting.executeScript({ target: { tabId }, func: showsSend });
       const google = () => browser.scripting.executeScript({ target: { tabId }, func: googleSignIn, args: [null, false] });
       const [signIn] = await google();
+      const [href] = await browser.scripting.executeScript({ target: { tabId }, func: applyHref });
       if (!Array.isArray(read?.result)) return;
       const seen = JSON.stringify(read.result); // a page is its fields, as applAI stores it
       if (turned !== null) {
@@ -136,9 +150,10 @@ export async function codeFill(
         return;
       }
       const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: Boolean(signIn?.result) };
+      if (typeof href?.result === "string") page.apply_href = href.result;
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused
-      const { answer, actions = [] } = await posted.json();
+      const { answer, actions = [], url } = await posted.json();
       if (!asked) await syncLocks(fetch, browser, known); // lock.js guards the tab before anything is typed
       // google, in a tab locked and on its hosts: applAI keeps the click, then it is made, once, and the
       // tab's next load reads again; the control gone before it, the next read decides. sign_in stops.
@@ -155,8 +170,15 @@ export async function codeFill(
         await wait(WAIT_MS);
         continue;
       }
-      if (!["fill", "turn"].includes(answer) || !(await lockOf(applicationId, tabId, browser, known))?.allowedHosts) return;
-      if (!(await tabOf(applicationId, tabId, fetch, browser, known))) return;
+      const hosts = ["fill", "turn", "follow"].includes(answer) && (await lockOf(applicationId, tabId, browser, known))?.allowedHosts;
+      if (!hosts || !(await tabOf(applicationId, tabId, fetch, browser, known))) return;
+      if (answer === "follow") { // the form's URL step, once: the tab goes there, nothing is clicked (ADR 0019)
+        if (!onLockHosts(url, hosts)) return;
+        await browser.tabs.update(tabId, { url });
+        await wait(WAIT_MS); // a hash step fires no load: read again, once the page loaded
+        await loaded({ id: tabId }, browser, wait);
+        continue;
+      }
       if (answer === "turn") {
         const [turn] = await browser.scripting.executeScript({ target: { tabId }, func: turnPage });
         if (turn?.result !== "clicked") { // no next control, or a send one: the page never saved, the form_filler takes over

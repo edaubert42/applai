@@ -49,7 +49,9 @@ def _client(tmp_path: Path, backend: Chrome) -> TestClient:
 
 def _start(client: TestClient, url: str = URL) -> int:
     body = {"url": url, "html": PAGE, "tab_id": TAB, "language": "fr", "photo": "auto"}
-    started = client.post("/api/browser/copilot", json=body | {"code_fill": True}, headers=EXTENSION)
+    started = client.post(
+        "/api/browser/copilot", json=body | {"code_fill": True}, headers=EXTENSION
+    )
     assert started.status_code == 202, started.text
     return started.json()["application_id"]
 
@@ -58,7 +60,7 @@ def _follow(url: str) -> dict[str, Any]:
     return {"answer": "follow", "actions": [], "url": url}
 
 
-AGENT = {"answer": "agent", "actions": []}
+AGENT: dict[str, Any] = {"answer": "agent", "actions": []}
 
 
 def test_a_board_s_form_is_waited_for_followed_once_and_filled_whole_by_code_with_no_agent(
@@ -109,7 +111,8 @@ def test_a_read_s_postuler_on_its_allowed_hosts_is_followed_and_one_off_them_is_
 
 
 @pytest.mark.parametrize(
-    ("after", "answer", "agents"), [(FORM, "fill", ["drafting"]), (NO_FORM, "agent", ["form_reader"])]
+    ("after", "answer", "agents"),
+    [(FORM, "fill", ["drafting"]), (NO_FORM, "agent", ["form_reader"])],
 )
 def test_a_hash_step_is_followed_once_then_its_form_is_filled_or_the_form_reader_reads_the_tab(
     tmp_path: Path, engine: Engine, after: list[dict[str, Any]], answer: str, agents: list[str]
@@ -119,7 +122,10 @@ def test_a_hash_step_is_followed_once_then_its_form_is_filled_or_the_form_reader
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)
-        with Session(engine) as session, session.begin():  # its « Postuler » opens a step of the page
+        with (
+            Session(engine) as session,
+            session.begin(),
+        ):  # its « Postuler » opens a step of the page
             session.get_one(Application, aid).form_url = step
         followed = _post(client, aid, NO_FORM)
         read = _post(client, aid, after, url=step)
