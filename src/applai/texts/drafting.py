@@ -284,9 +284,8 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     field taking several files (shared_file), which holds the CV too; failing that, the first
     file field that is not a CV nor another named document (a portfolio, a diploma), open
     questions or not, provided another file field remains for the CV.
-    A field of an add-another section or of a flat experience or education block
-    (applai.texts.flat_blocks) is none: Filling plans it. Nor is a question on where the
-    candidate found the offer: Filling answers it from its source.
+    A field of an add-another section or flat experience or education block (flat_blocks) is none:
+    Filling plans it. Nor is a question on where the candidate found the offer: Filling answers it.
     """
     questions, asked, files = list[int](), list[int](), list[int]()
     flat = flat_indices(fields)
