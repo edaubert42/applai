@@ -416,7 +416,11 @@ def _code_actions(
     if app.fill_plan is None:
         return known_actions(session, app, profile, data_dir)
     at = app.read_at  # a copy of a block the plan added is not in the page
-    actions = [a | {"field": at[a["field"]]} for a in app.fill_plan if a["field"] in at]
+    actions = [
+        a | {"field": at[a["field"]]} | ({"dial": at.get(a["dial"])} if "dial" in a else {})
+        for a in app.fill_plan
+        if a["field"] in at
+    ]
     for action in actions:
         if action["kind"] == "attach":  # as copilot's status serves it (applai.apply.copilot)
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"
