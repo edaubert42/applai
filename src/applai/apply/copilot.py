@@ -41,6 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
+from applai.form.cv_headline import title_line
 from applai.form.filling import CV, Slot, file_path, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.form.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
@@ -160,6 +161,7 @@ class Status(BaseModel):
     sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
     send_read_error: str | None = None
     cv_error: str | None = None  # why the CV tailoring started at the click failed
+    cv_title_line: str | None = None  # applai.form.cv_headline.title_line
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
@@ -294,15 +296,16 @@ def status(
     company: str | None = None, title: str | None = None,
 ) -> Status:  # fmt: skip
     """Where the application of the offer at url, else of this company and title, stands, and
-    the files its fill plan attaches. Raises Refused (404) when the offer has no application,
-    and ProfileError."""
+    the files its fill plan attaches, and its CV's title line. Raises Refused (404) when the offer
+    has no application, and ProfileError."""
     identity = mail.same_offer(company, title) if company and title else None
     _, applications, offer = _known(session, user_id, url, identity)
     application = applications.get(offer.id) if offer else None
     if application is None:
         raise Refused(404, NO_APPLICATION)
-    files = _files(data_dir, application, session.get_one(Offer, application.offer_id))
+    files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
+                  cv_title_line=title_line(data_dir, application, offer),
                   state=application.state, send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
@@ -331,11 +334,8 @@ def _identity(read: Details) -> str | None:
 
 def _card(offer: Offer | None, read: Details) -> dict[str, str | None]:
     """What the window shows of the offer: the known offer's, else what the page says."""
-    source = offer or read
-    return {
-        name: getattr(source, name)
-        for name in ("title", "company", "location", "contract", "work_mode")
-    }
+    source, names = offer or read, ("title", "company", "location", "contract", "work_mode")
+    return {name: getattr(source, name) for name in names}
 
 
 def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:

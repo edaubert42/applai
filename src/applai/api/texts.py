@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AlreadyRunning, locked_subject
 from applai.api.deps import _for_agents, _Profile, _Session
 from applai.apply import code_fill, copilot
+from applai.form import cv_headline
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
@@ -386,18 +387,17 @@ def edit_cv_headline(
     application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile,
     request: Request,
 ) -> correct.Draft:  # fmt: skip
-    """Replace the CV's title line with the candidate's (applai.texts.correct): the draft. 409
-    when a rule refuses it, its title line on two lines of the CV among them."""
-    data_dir = request.app.state.data_dir
+    """Replace the CV's title line with the candidate's (applai.form.cv_headline): the draft. 409
+    when a rule refuses it, its title line on two lines of the CV among them, or a render fails."""
+    s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body)
     try:
-        with session.begin():
-            correct.edit_cv_headline(session, LOCAL_USER_ID, application_id, body, data_dir,
-                                     profile)  # fmt: skip
-            return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+        cv_headline.edit(s.watch.runner if s.watch else None, s.engine, s.data_dir, profile, edit)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
         raise HTTPException(409, str(error)) from None
+    with session.begin():
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 
 
 @router.post("/applications/{application_id}/cv/photo")

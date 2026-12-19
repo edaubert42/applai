@@ -8,7 +8,10 @@
 // hands the new text to the loop's next read, so a field the candidate typed in by hand keeps their
 // text: both texts are shown and nothing is posted before « Remplacer ». Each file has « Joindre ici »:
 // the worker (code_fill.js's attachFile) fetches it and attaches it, under its name, to the page's file
-// slot picked among those readForm lists (the only one by default), with no download. It sends nothing (ADR 0003).
+// slot picked among those readForm lists (the only one by default), with no download. The CV's title line
+// (copilot's status) has « Garder », which records it accepted, and « Modifier », which posts the text typed:
+// applAI checks it and renders the CV again, then the panel attaches it as « Joindre ici » does; a refusal
+// is shown and nothing is attached. It sends nothing (ADR 0003).
 import { readForm } from "./forms.js";
 import { call, file, h, statusPath } from "./popup.js";
 
@@ -162,6 +165,8 @@ function answers(show, tabId, status, first) {
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
   let slots = [], slot = null, notes = {}, joining = false; // the page's file slots, the one picked, what each file says
+  let typed = false, titleNote = "", titling = false; // the title's box typed in, what applAI answered, a post running
+  const title = h("input", { type: "text", class: "title", oninput: () => { typed = true; } }); // the CV's title line
   const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label);
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
@@ -191,12 +196,19 @@ function answers(show, tabId, status, first) {
       h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
       h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; draw(); }))),
     message && h("p", { class: "note" }, message));
-  const draw = () => show(
+  const draw = () => {
+    if (!typed && status.cv_title_line != null) title.value = status.cv_title_line; // the status's, till typed in
+    return drawn();
+  };
+  const drawn = () => show(
     h("h2", {}, "Réponses"),
     draft.answers.length
       ? h("ul", { class: "answers" }, draft.answers.map((answer) => h("li", {},
         button(answer.label, () => pick(answer), answer.id === picked ? "answer picked" : "answer"), answer.id === picked && asking(answer))))
       : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
+    status.cv_title_line != null && [h("h2", {}, "Titre du CV"), title, titling ? h("p", { class: "note" }, "Envoi à applAI…")
+      : h("div", { class: "actions" }, button("Garder", keepTitle), button("Modifier", editTitle, "start")),
+    titleNote && h("p", { class: "note" }, titleNote)],
     h("h2", {}, "Fichiers transmis"),
     status.files.length ? h("ul", { class: "files" }, status.files.map((f) => file(f,
       button("Joindre ici", () => attach(f)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
@@ -230,6 +242,26 @@ function answers(show, tabId, status, first) {
     joining = false;
     draw();
   };
+  // « Garder » and « Modifier »: one post at a time; an edit applAI kept rendered the CV again, attached in its slot.
+  const titleCall = async (path, body, said) => {
+    if (titling) return; // a second click while applAI answers posts nothing
+    [titling, titleNote] = [true, ""];
+    draw();
+    let answered = null;
+    try {
+      answered = await call(path, body, "POST");
+      const refused = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
+      titleNote = answered.ok ? said : refused;
+    } catch {
+      titleNote = "applAI ne répond pas : le titre n'a pas changé.";
+    }
+    titling = false;
+    draw();
+    const cv = status.files.find((f) => f.slot === "cv");
+    if (answered?.ok && body && cv) await attach(cv);
+  };
+  const keepTitle = () => titleCall(`/api/applications/${id}/cv/headline/keep`, undefined, "Titre gardé.");
+  const editTitle = () => titleCall(`/api/applications/${id}/cv/headline`, { text: title.value.trim() }, "Titre modifié : le CV est refait.");
   const pick = (answer) => {
     [picked, message, hand, versions] = [answer.id, "", null, null];
     forget();
