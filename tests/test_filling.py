@@ -344,10 +344,25 @@ def test_a_link_field_with_no_base_answer_is_left_empty(data_dir: Path):
     assert _link_plan(github_only, "LinkedIn - Link", "GitHub") == {1: GITHUB}
 
 
-def test_a_website_portfolio_or_other_link_field_gets_neither_link(data_dir: Path):
+def test_a_site_web_field_gets_the_github_link_and_no_other_link_field_gets_one(data_dir: Path):
     profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB)
 
-    assert _link_plan(profile, "Site web", "Portfolio", "Behance - Link") == {}
+    assert _link_plan(profile, "Site Web", "Your website", "Site internet") == dict.fromkeys(
+        range(3), GITHUB
+    )
+    assert (
+        _link_plan(
+            profile, "Portfolio", "Behance - Link", "Site web de l'entreprise", "Company website"
+        )
+        == {}
+    )
+
+
+def test_a_site_web_field_with_no_github_in_the_profile_is_left_empty(data_dir: Path):
+    linkedin_only = _with_links(data_dir, linkedin=LINKEDIN)
+
+    assert _link_plan(linkedin_only, "Site Web") == {}
+    assert _link_plan(load_profile(data_dir), "Site Web") == {}
 
 
 def _with_address(data_dir: Path) -> Profile:
