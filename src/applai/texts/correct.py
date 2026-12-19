@@ -675,7 +675,7 @@ def _tailored_draft(session: Session, user_id: int, application_id: int) -> Appl
     return application
 
 
-def _cv_label(application: Application, decision: str, correction: bool, **more: Any) -> Label:
+def cv_label(application: Application, decision: str, correction: bool, **more: Any) -> Label:
     return Label(user_id=application.user_id, offer_id=application.offer_id,
                  application_id=application.id, level=CV_LEVEL, decision=decision, reasons=[],
                  correction=correction, **more)  # fmt: skip
@@ -701,9 +701,9 @@ def decide_cv_change(
     edited = request.text.strip() if request.text else None
     change.status, change.edited_text = _STATUS[request.decision], edited
     diff = word_diff(change.new_text or "", edited) if edited else None
-    session.add(_cv_label(application, _STATUS[request.decision],
-                          request.decision != AnswerDecision.ACCEPT, note=request.reason,
-                          diff=diff))  # fmt: skip
+    session.add(cv_label(application, _STATUS[request.decision],
+                         request.decision != AnswerDecision.ACCEPT, note=request.reason,
+                         diff=diff))  # fmt: skip
     session.flush()
     return change
 
@@ -727,7 +727,7 @@ def edit_cv_headline(
     if application.cv_photo is None:
         application.cv_photo, application.cv_warning = "without", None
     application.cv_headline = text
-    session.add(_cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
+    session.add(cv_label(application, AnswerStatus.EDITED, True, diff=word_diff(before, text)))
     session.flush()
     return application
 
@@ -738,7 +738,7 @@ def switch_cv_photo(
     """Set the CV's photo choice to with or without: the candidate's, a correction when it
     differs from the choice kept."""
     application = _tailored_draft(session, user_id, application_id)
-    session.add(_cv_label(application, request.photo, request.photo != application.cv_photo))
+    session.add(cv_label(application, request.photo, request.photo != application.cv_photo))
     application.cv_photo = request.photo
     session.flush()
     return application

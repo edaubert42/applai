@@ -4,10 +4,11 @@ title_line is what the panel shows: the tailored headline, else the CV source's 
 (source_line, which Review reads too, applai.form.review_form.attachments). edit() replaces the
 headline as the Correct screen does (applai.texts.correct.edit_cv_headline), its rules and its
 label, then, past drafted, renders cv.pdf again with it (applai.form.filling.write_cv). Both edit()
-and keep() hold Drafting's lock on the application and are refused while CV tailoring runs on it:
-two edits never overlap. A render that fails puts the headline back and drops its label, the old
-cv.pdf kept: the same edit posted again renders once. keep() records « Garder » as one accepted
-label, once; nothing else changes."""
+and keep() hold Drafting's lock on the application: two edits never overlap. Past drafted, an edit
+is refused while copilot's CV tailoring runs (applai.pipeline.cv_tailoring stores its own headline);
+drafted, the one « Rouvrir » runs keeps it (applai.texts.cv_tailoring_again). A render that fails
+puts the headline back and drops its label, the old cv.pdf kept: the same edit posted again renders
+once. keep() records « Garder » as one accepted label, once; nothing else changes."""
 
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
@@ -64,14 +65,12 @@ def title_line(data_dir: Path, application: Application, offer: Offer) -> str | 
 
 @contextmanager
 def _held(runner: AgentRunner | None, application_id: int) -> Generator[None]:
-    """Drafting's lock on the application, refused while CV tailoring runs on it."""
+    """Drafting's lock on the application."""
     try:
         lock = runner.lock(DRAFTING, application_id=application_id) if runner else nullcontext()
     except AlreadyRunning:
         raise correct.GateRefused(f"Application {application_id} is being drafted.") from None
     with lock:
-        if runner and runner.held(CV_TAILORING, locked_subject(application_id=application_id)):
-            raise correct.GateRefused(f"Application {application_id}'s CV is being tailored.")
         yield
 
 
@@ -90,6 +89,12 @@ def edit(
             offer = session.get_one(Offer, app.offer_id)
             text: OfferText = (offer.title, offer.description, offer.contract)
             language, drafted = app.copilot_language, app.state == ApplicationState.DRAFTED
+            if (
+                not drafted
+                and runner
+                and runner.held(CV_TAILORING, locked_subject(application_id=aid))
+            ):
+                raise correct.GateRefused(f"Application {aid}'s CV is being tailored.")
         if drafted or profile.cv_sources is None:  # the plan renders it, or a fixed CV
             return
         try:
@@ -114,13 +119,4 @@ def keep(runner: AgentRunner | None, database: Engine, user_id: int, application
             Label.decision == AnswerStatus.ACCEPTED,
         )
         if session.scalar(kept) is None:
-            label = Label(
-                user_id=user_id,
-                offer_id=application.offer_id,
-                reasons=[],
-                application_id=application_id,
-                level=correct.CV_LEVEL,
-                decision=AnswerStatus.ACCEPTED,
-                correction=False,
-            )
-            session.add(label)
+            session.add(correct.cv_label(application, AnswerStatus.ACCEPTED, False))
