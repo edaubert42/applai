@@ -15,6 +15,7 @@
 // A tab closed is reported as a lock failure; one gone off them, still open, waits for its way back. One loop per tab: it starts at the
 // click on « Remplir avec applAI » (popup.js), again for each copilot lock when its tab finishes
 // loading and at the minute's alarm: a worker Chrome stopped loses nothing. It never sends (ADR 0003).
+// The side panel's « Joindre ici » (attachFile) attaches one file to the page's slot picked, apart from the loop.
 // It also starts on the tab it opens for an application that asks for one (openAskedTabs), at the
 // minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
 import {
@@ -26,6 +27,7 @@ import { readForm } from "./forms.js";
 const WAIT_MS = 2000; // while applAI drafts or plans
 const LOADING = 4; // reads of the same page after a click before Workday is said to refuse it
 const START = "applai-code-fill"; // the type of popup.js's message after the click
+const ATTACH = "applai-attach"; // the type of panel.js's message for « Joindre ici »
 const running = new Map(); // tabId: its loop
 
 // Run in the page, alone: whether a control's own label holds one of lock.js's send words.
@@ -200,6 +202,31 @@ export async function codeFill(
   }
 }
 
+// The side panel's « Joindre ici » (panel.js): the file of slot, under its name, in the page's file
+// field at index (its label as the panel read it), with nothing posted and nothing clicked. Only in
+// this application's copilot tab, on its hosts, no agent working in it, no loop typing in it, not lifted;
+// reads mode does not refuse it, the candidate's turn being when it is wanted. Gives "attached",
+// "refused", "file_not_served" or "not_held" (the page no longer has that field there, or not the file).
+export async function attachFile(applicationId, tabId, slot, index, label, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
+  const allowed = async () => {
+    const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+    const tab = await browser.tabs.get(tabId).catch(() => null);
+    return entry?.copilot && entry.applicationId === applicationId && !entry.working && !entry.lifted && !running.has(tabId) &&
+      tab && onLockHosts(tab.url, entry.allowedHosts);
+  };
+  if (!(await allowed())) return "refused";
+  const action = { field: index, label, kind: "attach", value: slot };
+  let files;
+  try {
+    files = await filesOf(applicationId, [action], fetch, browser);
+  } catch {
+    return "file_not_served";
+  }
+  if (!(await allowed())) return "refused"; // a loop or an agent started during the fetch
+  const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, [action], files] }).catch(() => []);
+  return filled?.result?.[0]?.result === "held" ? "attached" : "not_held";
+}
+
 // One loop per tab: a start while one runs is that loop.
 export function startCodeFill(applicationId, tabId, ...env) {
   if (!running.has(tabId)) running.set(tabId, codeFill(applicationId, tabId, ...env).finally(() => running.delete(tabId)));
@@ -283,14 +310,19 @@ if (globalThis.chrome?.alarms) {
   // popup.js's message after the click, or panel.js's after a rewrite: from this extension's window
   // or side panel, never from a tab's script.
   // The wake of applAI's page (wake.js), a message with that type and nothing else, from its origin.
-  chrome.runtime.onMessage.addListener((message, sender) => {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === WAKE && Object.keys(message).join() === "type" && sender?.url) {
       if (new URL(sender.url).origin === new URL(APPLAI).origin) openAskedTabs();
       return;
     }
-    if (message?.type !== START || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (![START, ATTACH].includes(message?.type) || sender?.id !== chrome.runtime.id || sender.tab) return;
     if (!["popup.html", "panel.html"].some((page) => sender.url === chrome.runtime.getURL(page))) return;
     const { applicationId, tabId } = message;
+    if (message.type === ATTACH) { // panel.js's « Joindre ici »: answered once the page has the file, or why not
+      if (sender.url !== chrome.runtime.getURL("panel.html") || ![applicationId, tabId, message.index].every(Number.isInteger)) return;
+      attachFile(applicationId, tabId, String(message.slot), message.index, String(message.label)).then(sendResponse, () => sendResponse("not_held"));
+      return true;
+    }
     if (Number.isInteger(applicationId) && Number.isInteger(tabId)) startCodeFill(applicationId, tabId);
   });
 }

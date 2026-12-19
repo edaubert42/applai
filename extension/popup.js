@@ -246,7 +246,7 @@ function progress(tab, card, first) {
       sent && h("p", { class: "sent" }, "Envoyée"),
       message && h("p", { class: "note" }, message),
       status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'applAI"),
-      status.files.length > 0 && h("ul", { class: "files" }, status.files.map(file)),
+      status.files.length > 0 && h("ul", { class: "files" }, status.files.map((f) => file(f))),
     );
   };
   const refresh = async (force) => {
@@ -261,7 +261,7 @@ function progress(tab, card, first) {
 const kind = ({ slot, warning, attached }) =>
   slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
 
-export const file = (f) =>
-  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
+export const file = (f, ...more) => // more: what the side panel adds after « Voir »
+  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"), ...more);
 
 if (location.pathname.endsWith("/popup.html")) main(); // not when the panel imports its helpers
