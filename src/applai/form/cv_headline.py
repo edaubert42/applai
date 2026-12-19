@@ -57,11 +57,15 @@ def source_line(
 
 
 def title_line(data_dir: Path, application: Application, offer: Offer) -> str | None:
-    """The CV's headline, else its source's title line. Raises ProfileError and CvError."""
+    """The CV's headline, else its source's title line; none with no source to read. Raises
+    ProfileError."""
     if application.cv_headline is not None:
         return application.cv_headline
     text = (offer.title, offer.description, offer.contract)
-    line = source_line(data_dir, load_profile(data_dir), text, application.copilot_language)
+    try:
+        line = source_line(data_dir, load_profile(data_dir), text, application.copilot_language)
+    except CvError:
+        return None
     return line[0] if line else None
 
 

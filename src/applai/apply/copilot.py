@@ -61,7 +61,7 @@ from applai.offers.review import Decision, DecisionRequest, decide
 from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import ProfileError, load_profile
 from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
-from applai.texts.cv import CvError, Lang, offer_language
+from applai.texts.cv import Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
 from applai.watch import mail
@@ -303,13 +303,9 @@ def status(
     application = applications.get(offer.id) if offer else None
     if application is None:
         raise Refused(404, NO_APPLICATION)
-    offer = session.get_one(Offer, application.offer_id)
-    files = _files(data_dir, application, offer)
-    try:
-        line = title_line(data_dir, application, offer)
-    except CvError:  # no source to read: the panel shows no title line, the rest still works
-        line = None
-    return Status(offer_id=application.offer_id, application_id=application.id, cv_title_line=line,
+    files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
+    return Status(offer_id=application.offer_id, application_id=application.id,
+                  cv_title_line=title_line(data_dir, application, offer),
                   state=application.state, send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
