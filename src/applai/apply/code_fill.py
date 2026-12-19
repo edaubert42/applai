@@ -69,15 +69,14 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai.apply.by_hand import BY_HAND
+from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.database import hold_write_lock
 from applai.form.browser import (
     FORM_FILLER,
     LOCK_FAILED,
     TAB_LEFT,
-    LockedTab,
     fill_agent_waiting,
     form_filled,
-    record_extension_version,
     utc,
 )
 from applai.form.filling import (
@@ -97,7 +96,7 @@ from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, find_form, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
-router = APIRouter(prefix="/api/browser", dependencies=[Depends(record_extension_version)])
+router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 
 
 class PageRead(BaseModel):
