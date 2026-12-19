@@ -2,6 +2,7 @@
 // fake tabs run its page function on a page of their own, a fake applAI answers its routes.
 import { afterEach, expect, test, vi } from "vitest";
 
+// @ts-expect-error code_fill.js has no .d.ts: the extension's modules are capped (tests/test_structure.py)
 import { attachFile } from "../../extension/code_fill.js";
 import { markField, markSlot, openPanel } from "../../extension/panel.js";
 

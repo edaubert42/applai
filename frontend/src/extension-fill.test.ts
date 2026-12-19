@@ -95,7 +95,7 @@ test("each widget gets its value, readForm reads it back, and every action holds
   expect(await shown()).toEqual(READ);
 });
 
-test("a field already showing its value is left untouched: run twice, it types nothing twice", async () => {
+test("a field already showing its value is left untouched, a file attached again: run twice, it types the file's two events only", async () => {
   const site = northwind();
   await fill(null, ACTIONS, FILES);
   site.typed = 0;
@@ -104,7 +104,7 @@ test("a field already showing its value is left untouched: run twice, it types n
   const again = await fill(null, ACTIONS, FILES);
 
   expect(again).toEqual(ACTIONS.map(({ field }) => ({ field, result: "held" })));
-  expect(site.typed).toBe(0);
+  expect(site.typed).toBe(2); // the CV's input and change: an attach is made even when a file of that name is shown (#1093)
   expect(clicks).not.toHaveBeenCalled();
   expect(await shown()).toEqual(READ);
 });
