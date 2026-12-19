@@ -257,10 +257,9 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
-    if url is None:
-        return CodeFill(answer="agent")
-    _lock(app, read.tab_id)
-    return CodeFill(answer="follow", url=url)
+    if url is not None:
+        _lock(app, read.tab_id)
+    return CodeFill(answer="agent" if url is None else "follow", url=url)
 
 
 def _next(

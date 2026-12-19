@@ -10,10 +10,14 @@
 // (files[slot]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
 // search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
 // written as the value clicked. An add-another section the actions name more blocks of than it
-// shows gets its « Add » clicked until it holds them. It never clicks a control whose label holds a
+// shows gets its « Add » clicked until it holds them. A one-page form's flat experience or education
+// block that refuses its values gets the block before it saved first, once: the button between
+// them labelled to save or add (« Enregistrer »), never a submit nor one holding « valider »; with
+// none, nothing is clicked and the block is not_held. It never clicks a control whose label holds a
 // send or next word (lock.js's); while it runs, such a click and every submit are cancelled (ADR
 // 0003, 0011), and a fill started meanwhile waits for it. Chrome sends its source alone, so
-// everything it uses is inside it. Tested: extension-fill.test.ts, extension-fill-workday.test.ts.
+// everything it uses is inside it. Tested: extension-fill.test.ts, extension-fill-workday.test.ts,
+// extension-fill-blocks.test.ts.
 export async function fillFields(root, actions, files) {
   root ??= document; // Chrome passes null for a root it cannot send
   [actions, files] = [actions ?? [], files ?? {}];
@@ -250,6 +254,31 @@ export async function fillFields(root, actions, files) {
       }
     }
   };
+  // A one-page form's flat experience and education blocks (applai.texts.flat_blocks): runs of
+  // fields in no section whose label's first folded word names one, a block ending before its
+  // run's first label comes again; each {start, end} in the fields read.
+  const flatOf = (entries) => {
+    const sectioned = new Set(runsOf(entries).flatMap(({ start, length }) => Array.from({ length }, (_, k) => start + k)));
+    const KIND = { experience: "experience", experiences: "experience", formation: "education", education: "education" };
+    const blocks = [];
+    entries.forEach((entry, i) => {
+      const kind = sectioned.has(i) ? undefined : KIND[fold(entry.label).split(" ")[0]], last = blocks.at(-1);
+      if (!kind) return;
+      if (last?.kind === kind && last.end === i && entries[last.start].label !== entry.label) last.end += 1;
+      else blocks.push({ kind, start: i, end: i + 1 });
+    });
+    return blocks;
+  };
+  // A block's save control: a shown button between its last field and the next block's first,
+  // labelled to save or add, never one that submits a form nor one labelled as a send or next.
+  const SAVE = /\b(enregistrer|save|ajouter|add)\b/, NEVER = /\b(valider|send)\b/;
+  const nodeOf = (entry) => entry.node ?? entry.options[0].node;
+  const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); // DOCUMENT_POSITION_FOLLOWING
+  const saveOf = (entries, block, next) => [...root.querySelectorAll('button, input[type="button"], [role="button"]')]
+    .find((b) => shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !blocked(b) &&
+      !(b.type === "submit" && (b.form || b.hasAttribute("type"))) &&
+      follows(nodeOf(entries[block.end - 1]), b) && follows(b, nodeOf(entries[next.start])) &&
+      labelsOf(b).some((label) => SAVE.test(label)) && !labelsOf(b).some((label) => NEVER.test(label)));
   const attach = (el, payloads) => {
     const made = payloads.map(({ name, type, base64 }) =>
       new (win.File ?? File)([Uint8Array.from(atob(base64 ?? ""), (c) => c.charCodeAt(0))], name, { type: type || "application/pdf" }));
@@ -325,12 +354,29 @@ export async function fillFields(root, actions, files) {
     // A phone with a dial (the index of its country-code select) comes after its select: the select
     // not held, the phone is typed with the select's code.
     const results = actions.map(({ field }) => ({ field, result: null }));
+    const blocks = flatOf(entries), saved = new Set();
     for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
       const select = action.dial == null ? null : actions.findIndex((a) => a.field === action.dial);
       const code = select !== null && results[select]?.result !== "held" ? actions[select]?.value?.[0] : null;
       const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
-      const entry = entries[locate(action.field, runs, planned)];
-      results[actions.indexOf(action)].result = await carry(entry, typed).catch(() => "not_held");
+      const at = locate(action.field, runs, planned);
+      let result = await carry(entries[at], typed).catch(() => "not_held");
+      // A flat block refusing its values: the block before it saved, once a fill, then the value
+      // tried again every 100 ms, the page read again, until it holds or 5 s have passed.
+      const next = blocks.findIndex((b) => at >= b.start && at < b.end);
+      if (next > 0 && result === "not_held" && !saved.has(next)) {
+        saved.add(next);
+        const save = saveOf(entries, blocks[next - 1], blocks[next]);
+        if (save && click(save)) {
+          for (const until = Date.now() + LOADED_WITHIN_MS; result === "not_held" && Date.now() < until;) {
+            await wait();
+            entries = read();
+            runs = runsOf(entries);
+            result = await carry(entries[locate(action.field, runs, planned)], typed).catch(() => "not_held");
+          }
+        }
+      }
+      results[actions.indexOf(action)].result = result;
     }
     return results;
   } finally {
