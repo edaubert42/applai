@@ -17,6 +17,10 @@ its code. Code ticks a required privacy box (applai.form.consent). On a Workday 
 workday.yaml in the data directory (applai.form.workday), code picks its rows, matched by each
 field's Workday label: one block of a section of schools, languages or certifications per row, the
 skills and the first step's choices outside sections; the form_filler picks each as written.
+On any form, a flat experience or education block (fields labelled « Expérience : … » or
+« Formation : … », no section) is planned by code too: experience from the CV source's first
+entry, education from workday.yaml's first school, its level the option naming level 7 (Bac+5)
+or none, which the form reports missing (applai.texts.flat_blocks).
 Every text field that is not identity was drafted as a question
 (applai.texts.drafting.drafted_fields), but in an add-another section: with cv_sources the
 filling agent plans those from the CV source, one block per entry of a kind, each citing its
@@ -59,12 +63,19 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.consent import consent_boxes
 from applai.form.salary import salary_fills
 from applai.form.workday import (
+    CHOICES,
     DEVICE,
+    HINT,
     MONTH,
-    Values,
+    Entries,
+    Planned,
     WorkdayRows,
+    block_plan,
+    cv_entries,
+    flat_plan,
     section_values,
     site_device_type,
+    workday_label,
     workday_rows,
 )
 from applai.models import Application, DraftAnswer, Offer, StateChange
@@ -96,6 +107,7 @@ from applai.texts.drafting import (
     is_photo,
     shared_file,
 )
+from applai.texts.flat_blocks import flat_indices
 from applai.texts.letter import render_letter
 from applai.watch.scan import Clock, local_now
 
@@ -108,7 +120,6 @@ type Slot = Literal["cv", "cover_letter", "photo"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
 LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
-_CHOICES = ("select", "radio", "checkbox")
 
 # Matched on folded labels, in this order; email and phone fields also by their type.
 _FIRST_NAME = re.compile(r"\b(prenom|first name|given name)\b")
@@ -136,7 +147,6 @@ _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
 _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _IDENTITY
     r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
-_HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
 # A link field and the base answer that holds its link, the same in both languages (fr is read).
 _LINKS = (
@@ -189,7 +199,7 @@ class FillingError(Exception):
 
 
 def _asks_full_name(raw_label: str) -> bool:
-    return bool(_FULL_NAME.search(fold(_HINT.sub(" ", raw_label))))
+    return bool(_FULL_NAME.search(fold(HINT.sub(" ", raw_label))))
 
 
 def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> str | None:
@@ -233,6 +243,7 @@ def by_code(
         _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
+    flat = flat_indices(fields)  # planned from the CV source and workday.yaml
     picked = _dial_options(fields, profile) | {  # boxes: ticked
         i: [label] for i, label in consent_boxes(fields).items()
     }
@@ -259,7 +270,7 @@ def by_code(
             continue
         if kind == "file" and cv and ((cvs and index == cvs[0]) or both):
             plan(index, "attach", CV)  # first: a field holding the letter too has it next
-        if index in cleared or _in_section(field):  # sections: planned from the CV source
+        if index in cleared or _in_section(field) or index in flat:  # sections, flat blocks
             continue
         if index in picked:  # the country code's option, or a consent box's label
             plan(index, "choose", picked[index])
@@ -348,8 +359,15 @@ def choice_fields(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> l
     an add-another section are planned from the CV source, and a country code is planned by
     code (a "choose" action of the plan)."""
     planned = {action["field"] for action in plan if action["kind"] == "choose"}
-    return [i for i, field in enumerate(fields) if field["type"] in _CHOICES
-            and field["options"] and not _in_section(field) and i not in planned]  # fmt: skip
+    flat = flat_indices(fields)  # a level left unplanned is the candidate's, not a model's pick
+    return [
+        i
+        for i, field in enumerate(fields)
+        if field["type"] in CHOICES
+        and field["options"]
+        and not _in_section(field)
+        and i not in planned | flat
+    ]
 
 
 def by_code_only(fields: list[dict[str, Any]]) -> bool:
@@ -360,7 +378,7 @@ def by_code_only(fields: list[dict[str, Any]]) -> bool:
     if any(SOURCE_QUESTION.search(fold(field["label"])) for field in fields):
         return False
     files_or_choices = any(
-        field["type"] == "file" or (field["type"] in _CHOICES and field["options"])
+        field["type"] == "file" or (field["type"] in CHOICES and field["options"])
         or _in_section(field)
         for field in fields
     )  # fmt: skip
@@ -404,41 +422,36 @@ def _sections(fields: list[dict[str, Any]]) -> list[_Section]:
     return [section for section in _runs(fields) if section.sent(fields)]
 
 
-type _Planned = tuple[Literal["fill", "choose"], str | list[str]]
-
-
-def _workday_label(field: dict[str, Any]) -> str:
-    return fold(_HINT.sub(" ", field["label"]))
-
-
 def _listed_sections(
     fields: list[dict[str, Any]], rows: WorkdayRows
-) -> dict[_Section, list[dict[int, _Planned]]]:
+) -> dict[_Section, list[dict[int, Planned]]]:
     """Each section of schools, languages or certifications, known by its first block's Workday
     labels, with one block per row of workday.yaml: what each field gets, by its place in it."""
-    listed: dict[_Section, list[dict[int, _Planned]]] = {}
+    listed: dict[_Section, list[dict[int, Planned]]] = {}
     for section in _runs(fields):
         block = fields[section.start : section.start + section.size]
-        labels = [_workday_label(field) for field in block]
+        labels = [workday_label(field) for field in block]
         if values := section_values(labels, rows):  # none: the CV plan keeps the section
-            listed[section] = [_block_plan(block, value) for value in values]
+            listed[section] = [block_plan(block, value) for value in values]
     return listed
 
 
-def _block_plan(block: list[dict[str, Any]], values: Values) -> dict[int, _Planned]:
-    """What each field of a block gets: the value of the first pattern its label matches, a row
-    to pick on a choice field, a text to type on a text or month field; True ticks a box."""
-    planned: dict[int, _Planned] = {}
-    for k, field in enumerate(block):
-        label = _workday_label(field)
-        value = next((value for pattern, value in values if pattern.search(label)), None)
-        if value is True and field["type"] == "checkbox" and not field["options"]:
-            planned[k] = ("choose", [field["label"]])
-        elif isinstance(value, str) and field["type"] in _CHOICES:
-            planned[k] = ("choose", [value])
-        elif isinstance(value, str) and field["type"] in ("text", "month"):
-            planned[k] = ("fill", value)
-    return planned
+def flat_actions(
+    fields: list[dict[str, Any]],
+    data_dir: Path,
+    profile: Profile,
+    offer: tuple[str, str | None, str | None],
+    language: str | None,
+) -> list[FillAction]:
+    """The actions of a one-page form's flat experience and education blocks, on any site
+    (flat_plan). A CV source that fails its checks gives none: the plan fails on it (write_cv)."""
+    with suppress(CvError):
+        planned = flat_plan(fields, data_dir, profile, offer, language, workday_rows(data_dir))
+        return [
+            FillAction(field=i, label=fields[i]["label"], kind=kind, value=value)
+            for i, (kind, value) in planned.items()
+        ]
+    return []
 
 
 def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
@@ -451,8 +464,8 @@ def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, 
               (_DIAL_SELECT, [mine.phone_country_code])]  # fmt: skip
     listed: dict[int, list[str]] = {}
     for index, field in enumerate(fields):
-        if field["type"] in _CHOICES and not _in_section(field):
-            label = _workday_label(field)
+        if field["type"] in CHOICES and not _in_section(field):
+            label = workday_label(field)
             found = next((found for pattern, found in values if pattern.search(label)), None)
             if chosen := [row for row in found or [] if row]:
                 listed[index] = site_device_type(label, chosen, field["options"])
@@ -468,24 +481,7 @@ def _value_schema(field: dict[str, Any]) -> dict[str, Any] | None:
         return {"type": ["string", "null"], "pattern": MONTH}
     if kind == "textarea" or (kind == "checkbox" and not field["options"]):
         return {"enum": [True, None]}  # code writes the description, or ticks the box
-    return picks(field) if kind in _CHOICES and field["options"] else None
-
-
-type Entries = dict[str, dict[str, Any]]  # a CV source's entries, by their path
-
-
-def _cv_entries(data: dict[str, Any]) -> Entries:
-    """The CV source's experiences, one per role, then its education entries, by path."""
-    entries: Entries = {}
-    for i, job in enumerate(data["experience"]):
-        for j, role in enumerate(job["roles"] or [job]):
-            path = f"experience[{i}].roles[{j}]" if job["roles"] else f"experience[{i}]"
-            entries[path] = {"title": role["title"], "company": job["company"],
-                             "dates": role["dates"], "bullets": role["bullets"]}  # fmt: skip
-    for i, school in enumerate(data["education"]):
-        entries[f"education[{i}]"] = {key: school[key] for key in ("school", "degree", "note",
-                                                                   "dates")}  # fmt: skip
-    return entries
+    return picks(field) if kind in CHOICES and field["options"] else None
 
 
 def _entry_text(entry: dict[str, Any]) -> dict[str, str]:
@@ -696,11 +692,13 @@ def plan_fill(
         actions = [a for a in actions if a.field not in chosen] + [
             FillAction(field=i, label=fields[i]["label"], kind="choose", value=rows_chosen)
             for i, rows_chosen in chosen.items()]  # fmt: skip
+        flat = flat_actions(fields, data_dir, profile, offer_text, language)
+        actions += flat
         found = [s for s in (_sections(fields) if profile.cv_sources else []) if s not in listed]
         entries: Entries = {}
         if found:
             source = chosen_source(data_dir, profile, *offer_text, language)[1]
-            entries = _cv_entries(source_dump(data_dir, source))
+            entries = cv_entries(source_dump(data_dir, source))
         if profile.cv_sources:
             (data_dir / "applications" / str(application_id) / CV_PDF).unlink(missing_ok=True)
             # rendered even when no action attaches it: the candidate opens it to attach by hand

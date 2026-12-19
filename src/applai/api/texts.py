@@ -9,9 +9,10 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning
+from applai.agents import AgentError, AlreadyRunning, locked_subject
 from applai.api.deps import _for_agents, _Profile, _Session
 from applai.apply import code_fill, copilot
+from applai.form import cv_headline
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
@@ -19,13 +20,9 @@ from applai.texts import correct, form_reader, variants
 from applai.texts.capture import landed
 from applai.texts.cv import CvError, Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
+from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.drafting import AGENT as DRAFTING
-from applai.texts.drafting import (
-    COVER_LETTER,
-    DraftingError,
-    redraft_answer,
-    redraft_short_letter,
-)
+from applai.texts.drafting import COVER_LETTER, DraftingError, redraft_answer, redraft_short_letter
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
@@ -390,18 +387,17 @@ def edit_cv_headline(
     application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile,
     request: Request,
 ) -> correct.Draft:  # fmt: skip
-    """Replace the CV's title line with the candidate's (applai.texts.correct): the draft. 409
-    when a rule refuses it, its title line on two lines of the CV among them."""
-    data_dir = request.app.state.data_dir
+    """Replace the CV's title line with the candidate's (applai.form.cv_headline): the draft. 409
+    when a rule refuses it, its title line on two lines of the CV among them, or a render fails."""
+    s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body)
     try:
-        with session.begin():
-            correct.edit_cv_headline(session, LOCAL_USER_ID, application_id, body, data_dir,
-                                     profile)  # fmt: skip
-            return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+        cv_headline.edit(s.watch.runner if s.watch else None, s.engine, s.data_dir, profile, edit)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
         raise HTTPException(409, str(error)) from None
+    with session.begin():
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 
 
 @router.post("/applications/{application_id}/cv/photo")
@@ -427,11 +423,13 @@ def answers_checked(
     then planned in the background with the watch's runner (applai.form.filling), and in the demo
     its recorded fill replayed (applai.demo.demo_fill)."""
     watch: Watch | None = request.app.state.watch
-    try:  # refused while Drafting runs: a closed gate would drop a CV tailored again
+    try:  # refused while Drafting or CV tailoring runs: a closed gate would drop a CV tailored
         lock = watch.runner.lock(DRAFTING, application_id=application_id) if watch else None
     except AlreadyRunning:
         raise HTTPException(409, f"Application {application_id} is being drafted.") from None
-    try:
+    try:  # reopen takes it before it moves the application to drafted: checking it is enough
+        if watch and watch.runner.held(CV_TAILORING, locked_subject(application_id=application_id)):
+            raise HTTPException(409, f"Application {application_id}'s CV is being tailored.")
         with session.begin():
             correct.check_answers(session, LOCAL_USER_ID, application_id)
     except correct.NotFound:

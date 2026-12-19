@@ -36,6 +36,7 @@ from test_form_filler import filled_in_chrome, opens_its_tab  # type: ignore[imp
 from test_form_reader import Chrome, _app  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.apply import copilot
 from applai.models import AgentRun, Application, CvChange, DraftAnswer, Label, Offer, StateChange
 from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
@@ -110,8 +111,14 @@ def test_a_drafted_copilot_application_passes_its_answers_gate_and_filling_start
 def test_copilot_accepts_the_pending_cv_changes_at_its_answers_gate(cv_dir: tuple[Path, Engine]):
     directory, engine = cv_dir
     tailored = _tailored(_change("reorder", BULLETS, order=[2, 0, 1]), photo="without")
+    application_id = _copilot(engine, copilot_at=None)  # Drafting tailors it: changes pending
+    runner = AgentRunner(FakeBackend([DRAFTED, SUPPORTED, tailored]))
+    draft_application(runner, engine, application_id, load_profile(directory), directory)
 
-    application_id = _drafted(engine, directory, DRAFTED, SUPPORTED, tailored)
+    with Session(engine) as session, session.begin():  # a click takes it over at its gate
+        application = session.get_one(Application, application_id)
+        application.copilot_at = datetime(2026, 12, 7, 9, 0)
+        assert copilot.pass_answers_gate(session, application)
 
     assert _moves(engine, application_id)[-1] == ("drafted", "answers_checked", "copilot")
     with Session(engine) as session:

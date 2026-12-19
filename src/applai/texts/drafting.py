@@ -68,6 +68,7 @@ from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, drafted_short
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.flat_blocks import flat_indices
 
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
@@ -283,13 +284,12 @@ def drafted_fields(fields: list[dict[str, Any]]) -> tuple[list[int], int | None]
     field taking several files (shared_file), which holds the CV too; failing that, the first
     file field that is not a CV nor another named document (a portfolio, a diploma), open
     questions or not, provided another file field remains for the CV.
-    A field of an add-another section is none: Filling plans it from the CV source. Nor is a
-    question on where the candidate found the offer: Filling answers it from its source.
+    A field of an add-another section or flat experience or education block (flat_blocks) is none:
+    Filling plans it. Nor is a question on where the candidate found the offer: Filling answers it.
     """
-    questions: list[int] = []
-    asked: list[int] = []
-    files: list[int] = []
-    for index, field in enumerate(fields):
+    questions, asked, files = list[int](), list[int](), list[int]()
+    flat = flat_indices(fields)
+    for index, field in [(i, f) for i, f in enumerate(fields) if i not in flat]:
         label, kind = fold(field["label"]), field["type"]
         if (field.get("section") and kind != "file") or SOURCE_QUESTION.search(label):
             continue
@@ -569,7 +569,8 @@ def draft_application(
 
     Any failure, a failed run, a fact it may not cite or a gate that raises, is raised and
     kept as the application's draft_error; nothing is stored. Given the data directory, CV
-    tailoring runs after the answers and is stored with them; it never fails Drafting. gate,
+    tailoring runs after the answers and is stored with them, except on copilot, which starts it
+    at the click; it never fails Drafting. gate,
     if handed in, runs in the transaction of the move to drafted; nothing else follows. No
     session is held open while the agents run: move() refuses the application if another
     session moved it meanwhile.
@@ -613,8 +614,10 @@ def _draft_application(
         )
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
-        language = application.copilot_language
-    cv_dir = data_dir if page is None else None  # a later gate's: the CV was decided at the first
+        language, copilot = application.copilot_language, application.copilot_at is not None
+    # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
+    # (applai.pipeline.cv_tailoring).
+    cv_dir = data_dir if page is None and not copilot else None
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
