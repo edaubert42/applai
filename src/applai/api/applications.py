@@ -12,7 +12,7 @@ from applai.applications import Board, board
 from applai.chrome.extension import open_tabs
 from applai.control import supervisor
 from applai.database import hold_write_lock
-from applai.form import browser
+from applai.form import browser, fill_queue
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.watch import glassdoor, notion
@@ -27,7 +27,7 @@ def applications(session: _Session, request: Request) -> Board:
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
-    waits = browser.fill_waits(session, request.app.state.data_dir, running)
+    waits = fill_queue.waits(session, request.app.state.data_dir, running)
     statuses = notion.applied_statuses(request.app.state.data_dir)
     tabs = open_tabs(request)
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
