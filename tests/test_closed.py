@@ -18,6 +18,7 @@ from applai.app import create_app
 from applai.applications import board
 from applai.form.review_form import read_review
 from applai.models import Application, Offer, StateChange
+from applai.offers.closed import due_in_browser
 from applai.pipeline.scan import run_scan
 from applai.watch.details import describe_offer, read_page
 from applai.watch.scan import Watch
@@ -205,6 +206,25 @@ def test_an_offer_is_read_once_in_24_hours(engine: Engine, tmp_path: Path, netwo
     _scan(engine, tmp_path, network, NOON + timedelta(hours=25))
     assert network.fetched == [f"{SITE}/open"] * 2
     assert _state(engine, waiting) == ("screened_out", "closed")
+
+
+def test_a_triaged_hellowork_offer_is_not_read_over_http_and_is_listed_for_the_extension(
+    engine: Engine, tmp_path: Path, network: Network
+):
+    url = "https://www.hellowork.com/fr-fr/emplois/4242.html"  # Cloudflare's challenge answers 403
+    with Session(engine) as session, session.begin():
+        session.add(
+            Offer(user_id=1, url=url, title="Data engineer", state="triaged", company="Pivoine")
+        )
+
+    errors = _scan(engine, tmp_path, network)
+
+    assert url not in network.fetched
+    with Session(engine) as session:
+        offer = session.scalars(select(Offer).where(Offer.url == url)).one()
+        assert not any(f"Offer {offer.id}" in error for error in errors)
+        assert (offer.state, offer.detail_error) == ("triaged", None)
+        assert [o.id for o in due_in_browser(session, NOON.astimezone(UTC))] == [offer.id]
 
 
 def test_a_failed_read_is_recorded_the_offer_stays_and_the_next_read_sets_it_aside_once(

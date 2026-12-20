@@ -211,7 +211,8 @@ def form_url(offer: Offer, http: httpx2.Client, search: bool = True) -> str:
         raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.api.browser)
     if on_jobteaser(offer.url):
         raise FormNotFound(JOBTEASER_WAITING)  # likewise
-    if read_by_extension(offer.url) or offer.source == GOOGLE:
+    # HelloWork's offer page is the extension's (Cloudflare), its form page is read here.
+    if (read_by_extension(offer.url) and not _on_board(offer.url)) or offer.source == GOOGLE:
         raise FormNotFound("page_not_ours")
     api = lesjeudis_api_url(offer.url)  # its form is in the API: the page is drawn by script
     try:
@@ -430,6 +431,12 @@ def on_ats(url: str) -> bool:
     """Whether url is on a known ATS host."""
     host = urlsplit(url).hostname or ""
     return any(host == ats or host.endswith(f".{ats}") for ats in ATS_HOSTS)
+
+
+def _on_board(url: str) -> bool:
+    """Whether url is on an alert board's host: its form page is read here."""
+    host = urlsplit(url).hostname or ""
+    return any(host == board or host.endswith(f".{board}") for board in BOARD_HOSTS)
 
 
 class _Links(HTMLParser):
