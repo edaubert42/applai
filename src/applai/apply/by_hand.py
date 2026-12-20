@@ -34,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
+from applai.headline import CONTRACT_WORD, headline_problem
 from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
@@ -42,7 +43,6 @@ from applai.texts import drafting
 from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
 from applai.texts.correct import NotFound
 from applai.texts.cv import Lang, RenderedCv, offer_language
-from applai.texts.cv_tailoring import CONTRACT_WORD, headline_problem
 from applai.texts.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.letter import render_letter

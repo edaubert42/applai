@@ -21,13 +21,13 @@ from applai.form import review_form as review
 from applai.form import sent as kept
 from applai.form.fill_files import LETTER_PREFIX, Slot, letter_language
 from applai.form.review_form import ReviewProblem
+from applai.headline import CONTRACT_WORD, suggested
 from applai.models import Offer
 from applai.offers.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.profile import Identity, Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import HEADLINE_SUFFIXES, Lang, cv_name
-from applai.texts.cv_tailoring import CONTRACT_WORD
 
 
 def check(
@@ -80,7 +80,8 @@ def check_read(
     except AgentError as error:
         raise kept.SentError(f"{error}: nothing is recorded, run applai check again.") from error
     problems: list[ReviewProblem] = []
-    for problem in [*found, *map(ReviewProblem.model_validate, result.output["problems"])]:
+    proposed = suggested(result.output["problems"], company)
+    for problem in [*found, *map(ReviewProblem.model_validate, proposed)]:
         if problem not in problems:  # once each, the code's first
             problems.append(problem)
     if not any(problem.severity == "blocking" for problem in problems):

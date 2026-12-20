@@ -30,6 +30,7 @@ from applai.form.choice_answers import asked, held
 from applai.form.cv_headline import source_line
 from applai.form.fill_files import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
+from applai.headline import REVIEW_RULE, SUGGESTED, suggested
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, ApplicationState, move
@@ -65,7 +66,7 @@ SITE_ENTRY = "site_entry_error"  # an entry the site opened from the CV, left in
 Gate = Callable[[Session, Application, datetime], None]
 # Review started in the background, as a stage's caller hands it on (applai.pipeline).
 Review = Callable[[Engine, Path, AgentRunner, int, Clock], None]
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = f"""\
 You review a filled job application form before the candidate checks and sends it.
 You receive JSON: the offer, identity, targets, validated facts, checked answers, filled fields,
 and attachments: the CV's title line (tailored or not) and file name; the cover letter's
@@ -76,15 +77,14 @@ field holding one, or identity's data, is not missing from the profile.
 Files made outside applAI come with no filled fields nor checked answers: the CV's title line
 is read from its PDF, the cover letter's text too (its subject within), and `sent_answers` holds
 what the candidate pastes in the form: a letter, answers to its questions, short fields.
-Return JSON `{problems: [{severity, field, message}]}` in concise French (empty list when clean).
+Return JSON `{{problems: [{{severity, field, message, {SUGGESTED}}}]}}`, concise French, [] if ok.
 Nothing sent may contradict the offer. Use `blocking` for each field, answer, CV or letter sent
 that contradicts the offer: its company, job title, contract (internship, apprenticeship,
 permanent), the contract's length and start date, the place, the language. In particular:
-- the CV title line is the offer's own job title, cut short, in its own words: not generic,
-  not translated, no gender marker or company. For an internship it ends with " · Stage 6
-  mois" (" · 6-month internship" in English), for an apprenticeship with " · Alternance 12
-  mois" (" · 12-month apprenticeship"), for a permanent job with nothing: a missing, extra or
-  wrong suffix is blocking;
+{REVIEW_RULE}- the CV title line is the offer's own job title, cut short, in its own words:
+  not generic, not translated. An internship adds " · Stage 6 mois" (" · 6-month internship"
+  in English), an apprenticeship " · Alternance 12 mois" (" · 12-month apprenticeship"), a
+  permanent job nothing: a missing, extra or wrong suffix is blocking;
 - the letter names the offer's company and its subject holds the offer's title, in the
   masculine form without H/F or (e); the contract and length it states match the offer's;
 - the attached files are named CV_<First>_<Last>.pdf and
@@ -100,6 +100,7 @@ _ITEM: dict[str, Any] = {
     "properties": {
         "severity": {"type": "string", "enum": ["blocking", "warning"]},
         "field": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1},
+        SUGGESTED: {"type": ["string", "null"]},  # dropped by code once checked (suggested)
     },
     "required": ["severity", "field", "message"], "additionalProperties": False,
 }  # fmt: skip
@@ -435,7 +436,8 @@ def review_form(
         res = runner.run_agent(
             spec, database=database, offer_id=offer_id, application_id=application_id
         )
-        agent_problems = [ReviewProblem.model_validate(p) for p in res.output["problems"]]
+        proposed = suggested(res.output["problems"], sent_offer[0])
+        agent_problems = [ReviewProblem.model_validate(p) for p in proposed]
     except Exception as error:
         _record(database, application_id, reviewed, error)
         raise

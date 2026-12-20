@@ -6,9 +6,9 @@ named as the CV attached to an application."""
 from pathlib import Path
 from typing import Literal
 
+from applai.headline import headline_problem
 from applai.profile import Profile, cv_source_file
 from applai.texts.cv import CvError, Lang, cv_name, render_cv
-from applai.texts.cv_tailoring import headline_problem
 
 Contract = Literal["permanent", "internship", "apprenticeship"]
 
