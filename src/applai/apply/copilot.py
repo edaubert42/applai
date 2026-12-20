@@ -447,7 +447,7 @@ def record_sent(
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
     shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
-    compared = validation.record_send_corrections(session, app, shown)
+    compared = validation.record_send_corrections(session, app, shown, kept=True)
 
     def add(level: str, decision: str, correction: bool = False, reasons: list[str] | None = None,
             **more: Any) -> None:  # fmt: skip

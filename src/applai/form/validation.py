@@ -344,14 +344,15 @@ def _text(value: str | list[str] | None) -> str:
 
 
 def record_send_corrections(
-    session: Session, app: Application, posted: Any
+    session: Session, app: Application, posted: Any, *, kept: bool = False
 ) -> list[tuple[int, str, str, str | None]] | None:
     """Record what the candidate changed in the tab before the extension sent it: each field
     filled with a value (filled_fields), the n-th of its label in the form, against the n-th
     the tab showed with it (posted, as FieldShown), a file input by its file name; a difference
     is a SendCorrection, a field not found one with no value sent. A tab not read (posted None,
-    or fields that cannot be kept, shown_fields): send_read_error."""
-    if (shown := shown_fields(posted)) is None:
+    or fields that cannot be kept, shown_fields): send_read_error.
+    kept: posted is that list already (joined pages), not capped again."""
+    if (shown := posted if kept else shown_fields(posted)) is None:
         app.send_read_error = SEND_NOT_READ
         return None
     by_label: dict[str, list[dict[str, Any]]] = {}
