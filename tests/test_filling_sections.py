@@ -24,7 +24,8 @@ from test_filling import (  # type: ignore[import-not-found]
 from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.form.filling import FILLING_MODEL, FillingError, plan_fill
+from applai.form.filling import FillingError, plan_fill
+from applai.form.sections import FILLING_MODEL
 from applai.models import Application
 from applai.profile import load_profile
 from applai.texts.drafting import drafted_fields

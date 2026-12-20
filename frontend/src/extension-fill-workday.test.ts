@@ -83,7 +83,7 @@ const picked = () => [...document.querySelectorAll('[data-automation-id="selecte
 const held = (actions: FillAction[]) => actions.map(({ field }) => ({ field, result: "held" }));
 
 // Three work experiences, then the website after them: indexes in the fields to fill, the
-// section's first block copied after its last (applai.form.filling).
+// section's first block copied after its last (applai.form.sections).
 const JOBS = [["Data Analyst", "Contoso", "03/2021"], ["Analyst", "Fabrikam", "09/2018"], ["Intern", "Tailspin", "01/2017"]];
 const BLOCKS: FillAction[] = [
   ...JOBS.flatMap(([title, company, from], n) => [
