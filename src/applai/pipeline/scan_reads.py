@@ -24,19 +24,16 @@ An error of a read goes on the last scan, running or not, where the owner sees i
 under SCAN_ERRORS_LOCK: the scan writes its own errors there too.
 """
 
-from contextlib import suppress
 from functools import partial
-from pathlib import Path
 
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from applai.agents import AgentRunner
 from applai.models import LOCAL_USER_ID, Scan
 from applai.models.base import utc
-from applai.offers.screening import screen_offer, screen_read_title
-from applai.offers.triage import triage_offer
+from applai.offers import extension_pages
+from applai.offers.screening import screen_offer
 from applai.pipeline.scan import read_new_offer
 from applai.profile import ProfileError, load_profile
 from applai.watch import ats_search, glassdoor, wttj
@@ -63,15 +60,6 @@ def add_errors(session: Session, errors: list[str]) -> int | None:
     return scan and scan.id
 
 
-def triage(engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int) -> None:
-    """Triage the offer; a failure, recorded in its trace, leaves it described for the scan.
-    An offer a scan is triaging already is left to it (AlreadyRunning)."""
-    with suppress(Exception):
-        profile = load_profile(data_dir)
-        if screen_read_title(engine, offer_id, profile) is None:
-            triage_offer(runner, engine, offer_id, profile)
-
-
 def take_matches(state: State, watch: Watch, offer_ids: list[int]) -> None:
     """Screen, read and triage the new offers as the scan does."""
     try:
@@ -81,7 +69,7 @@ def take_matches(state: State, watch: Watch, offer_ids: list[int]) -> None:
     errors: list[str] = []
     for offer_id in offer_ids:
         if read_new_offer(state.engine, state.data_dir, watch, profile, offer_id, errors):
-            triage(state.engine, state.data_dir, watch.runner, offer_id)
+            extension_pages.triage(state.engine, state.data_dir, watch.runner, offer_id)
     if errors:
         with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
             add_errors(session, errors)

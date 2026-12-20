@@ -3,14 +3,10 @@ applications' forms filled and sent, through the applAI extension in the candida
 (ADR 0005).
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
-applai.watch.details). Every minute the extension (extension/) asks for them, fetches each page with
-the browser's session and sends its HTML back. Only the extension's origin reaches the pages
-routes (applai.app.SameOriginWrites). Each offer is screened first, as the scan screens it;
-without the profile none is listed. A page received describes its offer as a page read over
-HTTP would, then the offer is triaged in the background, not at the next scan. A page that
-fails, reported by the extension or with no text, is asked for again only once the next scan
-has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
-the offer is described from its alert's fields, then triaged.
+applai.watch.details). Every minute the extension asks for them, fetches each page with the
+browser's session and sends its HTML back. Only the extension's origin reaches the pages routes
+(applai.app.SameOriginWrites). The routes hold only HTTP: which pages are listed and how each
+page received is read are applai.offers.extension_pages's.
 
 The offer page that gives an accepted offer's form URL is listed (GET /apply-links) and answered
 here; its rules are applai.apply.apply_page's, the routes keep the HTTP.
@@ -19,14 +15,8 @@ Once that answer ends the form's URL step, with a URL or none, the form_reader a
 form (applai.texts.form_reader, ADR 0013). The extension reads no form and clicks no « Postuler »:
 a tab it kept at a sign-in page that no longer shows one is reported (signed_in), and the
 failure it paused is cleared.
-The pages also list the triaged offers the candidate asked to read again (applai.offers.reread); the
-page received for one is read for its text, and the offer is triaged again in the background.
-An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are listed.
-Once a day the pages also list each waiting offer of LinkedIn and of the extension's sites
-(offers.closed.due_in_browser). The page received is checked for a closed offer as check_closed
-does; a failure is recorded on the offer, which is asked for again 24 hours later. The apply
-page of an accepted offer (GET /apply-links) is checked too, and a closed offer is not listed
-again, nor its link used.
+The apply page of an accepted offer (GET /apply-links) is checked for a closed offer as the
+pages are (applai.offers.closed): a closed offer is not listed again, nor its link used.
 
 Filling: the form_filler agent fills each form (applai.form.form_filler, ADR 0013); one code read,
 only what code left (applai.apply.code_fill, ADR 0019). Its ask for the locks (GET /locks), each
@@ -51,21 +41,18 @@ it shows open while its lock stands, closed once the extension reports the lock 
 
 import base64
 import binascii
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Annotated, Any
 
 import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai import models
-from applai.agents import AgentRunner
 from applai.api.form import _run_gate  # pyright: ignore[reportPrivateUsage]
 from applai.apply import apply_page
 from applai.chrome import send_lock
@@ -79,32 +66,21 @@ from applai.chrome.extension import (
 )
 from applai.form import validation
 from applai.form.fill_queue import FORM_FILLER
-from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
+from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
-from applai.offers import closed, reread
-from applai.offers.screening import screen_offer
-from applai.offers.triage import retriage_offer
+from applai.offers import extension_pages
 from applai.orchestrator import (
     FILL_AGAIN_STATES,
-    TransitionError,
 )
 from applai.pipeline import scan_reads
 from applai.pipeline.filling import fill_next
-from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS
-from applai.watch import ats_search, details, wttj
+from applai.watch import ats_search, wttj
 from applai.watch.details import (
     MAX_LOGO_BYTES,
-    MAX_PAGE_FAILURES,
-    PageError,
-    describe_offer,
-    read_by_extension,
-    to_read,
 )
-from applai.watch.google import describe_google_offer, on_google
-from applai.watch.notion import applied_statuses
-from applai.watch.scan import Clock, Watch
+from applai.watch.scan import Watch
 
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
@@ -130,199 +106,33 @@ class BrowserStatus(BaseModel):
     last_asked_at: datetime | None
 
 
-def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
-    """New, read by the extension, and not failed since the last scan started."""
-    failed = offer.page_failed_at
-    return (
-        offer.user_id == LOCAL_USER_ID
-        and offer.state == OfferState.NEW
-        and read_by_extension(offer.url)
-        and (failed is None or (last_scan is not None and last_scan > failed))
-    )
-
-
-def _last_scan(session: Session) -> datetime | None:
-    """When the last scan started, running or not: a page that failed during a scan waits for
-    the next one to start, not for this one to end."""
-    started = select(func.max(Scan.started_at)).where(Scan.user_id == LOCAL_USER_ID)
-    return session.scalar(started)
-
-
 @router.get("/pages")
 def pages(request: Request) -> list[PageToRead]:
     """The pages waiting for the extension; the time of this ask is kept for the status."""
     record_ask(request)
-    try:
-        profile = load_profile(request.app.state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
-        return []
-    with Session(request.app.state.engine) as session:
-        last_scan = _last_scan(session)
-        reread.expire(session, utc(request.app.state.clock()))
-        statuses = applied_statuses(request.app.state.data_dir)
-        new = session.scalars(
-            select(Offer).where(Offer.state == OfferState.NEW, to_read(statuses)).order_by(Offer.id)
-        )
-        listed = [o for o in new if _waiting(o, last_scan)]
-        waiting = [o for o in listed if not screen_offer(session, o, profile, statuses)]
-        session.commit()  # the offers screening set aside, the asks that ended
-        asked = reread.asked(session)
-        again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
-        checked = closed.due_in_browser(session, utc(request.app.state.clock()))
-        checked = [o for o in checked if o.id not in again]
-        return [PageToRead(offer_id=o.id, url=o.url) for o in [*waiting, *asked, *checked]]
+    return [PageToRead(offer_id=i, url=u) for i, u in extension_pages.listed(request.app.state)]
 
 
 @router.post("/pages/{offer_id}", status_code=204)
 def page_sent(offer_id: int, body: PageSent, request: Request, later: BackgroundTasks) -> None:
     """Describe a waiting offer from its page's HTML; a page with no text is a failure."""
-    clock, data_dir = request.app.state.clock, request.app.state.data_dir
-    if _asked_again(request, offer_id):
-        return _receive_again(request, offer_id, later, body.html)
-    if _past_first_read(request, offer_id):
-        return _receive_closed(
-            request, offer_id, lambda s, o, now: closed.read_in_browser(s, o, body.html, now)
-        )
-
-    def read(session: Session, offer: Offer, watch: Watch, profile: Profile) -> bool:
-        try:
-            if on_google(offer.url):
-                now = clock().astimezone(UTC).replace(tzinfo=None)
-                return describe_google_offer(
-                    session, offer, body.html, profile, data_dir, watch.http, now
-                )
-            describe_offer(session, offer, data_dir, watch.http, body.html)
-        except PageError as error:
-            return _failed(session, offer, str(error), clock())
-        return True
-
-    _receive(request, offer_id, later, read)
+    try:
+        task = extension_pages.received(request.app.state, offer_id, body.html)
+    except extension_pages.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    if task:
+        later.add_task(task)
 
 
 @router.post("/pages/{offer_id}/failure", status_code=204)
 def page_failed(offer_id: int, body: PageFailed, request: Request, later: BackgroundTasks) -> None:
     """Record a page the extension could not read."""
-    error = details.page_answered(body.status) if body.status else "the page was not fetched"
-    clock = request.app.state.clock
-    if _asked_again(request, offer_id):
-        with Session(request.app.state.engine) as session, session.begin():
-            reread.fail(session.get_one(Offer, offer_id), error, utc(clock()))
-        return
-    if _past_first_read(request, offer_id):
-        return _receive_closed(
-            request, offer_id, lambda s, o, now: closed.failed_in_browser(s, o, error, now)
-        )
-    _receive(request, offer_id, later, lambda s, o, _w, _p: _failed(s, o, error, clock()))
-
-
-def _receive(
-    request: Request,
-    offer_id: int,
-    later: BackgroundTasks,
-    read: Callable[[Session, Offer, Watch, Profile], bool],
-) -> None:
-    """Run read on a waiting offer and commit; once it is described, triage it in the background."""
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    engine, data_dir = request.app.state.engine, request.app.state.data_dir
-    with Session(engine) as session:
-        offer = session.get(Offer, offer_id)
-        if offer is None or offer.user_id != LOCAL_USER_ID:
-            raise HTTPException(404, "no such offer")
-        if not _waiting(offer, _last_scan(session)):
-            raise HTTPException(409, f"Offer {offer_id} is not waiting for its page.")
-        try:
-            profile = load_profile(data_dir)
-        except ProfileError as error:
-            raise HTTPException(409, f"Offer {offer_id} was not screened: {error}") from None
-        if screen_offer(session, offer, profile, applied_statuses(data_dir)):
-            session.commit()
-            raise HTTPException(409, f"Offer {offer_id} was set aside by screening.")
-        try:
-            described = read(session, offer, watch, profile)
-        except TransitionError as error:  # a scan set it aside meanwhile
-            raise HTTPException(409, str(error)) from None
-        session.commit()
-    if described:
-        later.add_task(scan_reads.triage, engine, data_dir, watch.runner, offer_id)
-
-
-def _asked_again(request: Request, offer_id: int) -> bool:
-    """Whether the candidate asked to read this offer again and no answer ended the ask."""
-    with Session(request.app.state.engine) as session:
-        offer = session.get(Offer, offer_id)
-        return (
-            offer is not None and offer.user_id == LOCAL_USER_ID and bool(offer.reread_requested_at)
-        )
-
-
-def _past_first_read(request: Request, offer_id: int) -> bool:
-    """Whether the offer was read once already: its page is now read to see if it closed."""
-    with Session(request.app.state.engine) as session:
-        offer = session.get(Offer, offer_id)
-        return (
-            offer is not None and offer.user_id == LOCAL_USER_ID and offer.state != OfferState.NEW
-        )
-
-
-def _receive_closed(
-    request: Request, offer_id: int, record: Callable[[Session, Offer, datetime], object]
-) -> None:
-    """Record a page read for closing, on an offer due for it, else 409: a retry changes nothing."""
-    now = utc(request.app.state.clock())
-    with Session(request.app.state.engine) as session:
-        if not closed.due_in_browser(session, now, offer_id):
-            raise HTTPException(409, f"Offer {offer_id} is not waiting for its page.")
-        try:
-            record(session, session.get_one(Offer, offer_id), now)
-        except TransitionError as error:  # the candidate decided meanwhile
-            raise HTTPException(409, str(error)) from None
-        session.commit()
-
-
-def _receive_again(request: Request, offer_id: int, later: BackgroundTasks, html: str) -> None:
-    """Read the page of an offer asked again; with a text, triage it again in the background."""
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    state = request.app.state
     try:
-        profile = load_profile(state.data_dir)
-    except ProfileError as error:
-        raise HTTPException(409, f"Offer {offer_id} cannot be read again: {error}") from None
-    with Session(state.engine) as session:
-        offer = session.get_one(Offer, offer_id)
-        now = utc(state.clock())
-        text = reread.read_page(session, offer, html, profile, watch.http, now)
-        session.commit()
-    if text is not None:
-        args = (state.engine, state.data_dir, watch.runner, offer_id, text, state.clock)
-        later.add_task(_triage_again, *args)
-
-
-def _triage_again(
-    engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int, text: str, clock: Clock
-) -> None:
-    """Triage the offer on its new text; a failure is recorded on the offer, as its reason."""
-    try:
-        retriage_offer(runner, engine, offer_id, text, load_profile(data_dir))
-    except Exception as error:
-        reread.failed_triage(engine, offer_id, error, utc(clock()))
-
-
-def _failed(session: Session, offer: Offer, error: str, now: datetime) -> bool:
-    """Record a failed page, asked for again after the next scan; after the last one allowed,
-    describe the offer from its alert's fields, except the old workflow's, which has none and is
-    asked for again. Whether it was described."""
-    offer.detail_error = error
-    offer.page_failures += 1
-    offer.page_failed_at = utc(now)
-    offer.detail_failed_at = offer.page_failed_at
-    if offer.page_failures < MAX_PAGE_FAILURES or offer.origin == OfferOrigin.OLD_WORKFLOW:
-        return False
-    details.describe_from_alert(session, offer)
-    return True
+        task = extension_pages.failed(request.app.state, offer_id, body.status)
+    except extension_pages.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    if task:
+        later.add_task(task)
 
 
 class MatchesToRead(BaseModel):
