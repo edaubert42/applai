@@ -95,7 +95,10 @@ export async function fillFields(root, actions, files) {
     const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
     const kindOf = (control) => widgets.has(control) ? "select"
       : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
-    const keyOf = (control) => `${kindOf(control)} ${control.name}`;
+    // Workday names a checkbox alike in every block: a group is its name in its closest box.
+    const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
+    const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
+    const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
     const sharing = new Map();
     for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
     const entries = [], groups = new Map();
@@ -176,7 +179,7 @@ export async function fillFields(root, actions, files) {
     if (widget) return words(widget.node);
     if (type === "month") {
       const [month, year] = [node.value ?? "", yearOf(node)?.value ?? ""];
-      return month || year ? `${month}/${year}` : "";
+      return month || year ? `${String(month).padStart(2, "0")}/${year}` : ""; // Workday shows 3 for 03
     }
     if (options) return options.filter((o) => o.node.checked).map((o) => o.label).sort();
     if (type === "file") return [...(node.files ?? [])].map((f) => f.name).join(", ");
@@ -242,6 +245,25 @@ export async function fillFields(root, actions, files) {
     if (why) typeIn(widget.input, "", ["input"]);
     return why;
   };
+  // Workday's month picker (it refuses a month typed): opened, turned to the year, its month's tile
+  // clicked. shortcut: « Next Year » is a next control the fill cancels, so a year ahead of the
+  // picker's is not_held; open it to the fill if a form asks a future month.
+  const pickMonth = async (icon, month, year) => {
+    icon.click();
+    let pop = null;
+    for (const until = Date.now() + LOADED_WITHIN_MS; !(pop = root.querySelector('[data-automation-id="monthPicker"]')) && Date.now() < until;) await wait();
+    const shownYear = () => Number(words(pop?.querySelector('[data-automation-id="monthPickerSpinner"]')).match(/\d{4}/)?.[0]);
+    const [prev, next] = pop ? [...pop.querySelectorAll('button, [role="button"]')] : [];
+    for (let n = 0; pop && n < 60 && shownYear() !== year; n += 1) {
+      (shownYear() > year ? prev : next)?.click();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    const tile = pop?.querySelectorAll('[data-automation-id="monthPickerTile"]')[month - 1];
+    if (!tile || shownYear() !== year) return "not_held";
+    tile.click();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return null;
+  };
   // A section's « Add » clicked until it holds its planned fields; a block not shown within 5 s,
   // or no « Add », stops it: what it lacks is not filled.
   const lengthOf = (holder) => runsOf(read()).find((run) => run.holder === holder)?.length ?? 0;
@@ -303,8 +325,9 @@ export async function fillFields(root, actions, files) {
     else if (type === "month") {
       const [, month, year] = /^(\d{2})\/(\d{4})$/.exec(wanted) ?? [];
       if (!month) return "not_held"; // the plan gives MM/YYYY: anything else is typed nowhere
-      typeIn(node, month);
-      typeIn(yearOf(node), year);
+      const icon = node.closest('[data-automation-id^="formField-"]')?.querySelector('[data-automation-id="dateIcon"]');
+      if (!icon) { typeIn(node, month); typeIn(yearOf(node), year); return null; }
+      return pickMonth(icon, Number(month), Number(year));
     } else if (action.kind === "fill") typeIn(node, wanted);
     else if (type === "select") {
       const option = [...node.options].find((o) => o.value && words(o) === wanted);
@@ -354,13 +377,20 @@ export async function fillFields(root, actions, files) {
     // A phone with a dial (the index of its country-code select) comes after its select: the select
     // not held, the phone is typed with the select's code.
     const results = actions.map(({ field }) => ({ field, result: null }));
+    // Workday draws a section again once a field changes (a box may also hide a field): a field
+    // drawn again keeps its id, and is found by it in a new read.
+    const nodeOf = (entry) => (entry?.options?.[0] ?? entry)?.node;
+    const ids = actions.map(({ field }) => nodeOf(entries[locate(field, runs, planned)])?.id);
+    const fresh = (now, i) => (ids[i] ? now.find((entry) => nodeOf(entry)?.id === ids[i]) : undefined);
+    const drawn = (entry) => nodeOf(entry)?.isConnected !== false;
     const blocks = flatOf(entries), saved = new Set();
     for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
       const select = action.dial == null ? null : actions.findIndex((a) => a.field === action.dial);
       const code = select !== null && results[select]?.result !== "held" ? actions[select]?.value?.[0] : null;
       const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
       const at = locate(action.field, runs, planned);
-      let result = await carry(entries[at], typed).catch(() => "not_held");
+      const entry = drawn(entries[at]) ? entries[at] : fresh(read(), actions.indexOf(action)) ?? entries[at];
+      let result = await carry(entry, typed).catch(() => "not_held");
       // A flat block refusing its values: the block before it saved, once a fill, then the value
       // tried again every 100 ms, the page read again, until it holds or 5 s have passed.
       const next = blocks.findIndex((b) => at >= b.start && at < b.end);
@@ -377,6 +407,13 @@ export async function fillFields(root, actions, files) {
         }
       }
       results[actions.indexOf(action)].result = result;
+    }
+    // Workday draws a field again once it changes: one read on its old node is read on the page.
+    const now = read();
+    for (const [i, action] of actions.entries()) {
+      const entry = fresh(now, i);
+      if (results[i].result !== "not_held" || !entry || action.kind === "attach") continue;
+      if (same(shownOf(entry), wantOf(entry, action))) results[i].result = "held";
     }
     return results;
   } finally {
