@@ -7,7 +7,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import CursorResult, and_, not_, update
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,8 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot
+from applai.apply import by_hand, by_hand_check, copilot, copilot_tab
+from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
 from applai.form.fill_files import CV
@@ -79,6 +80,38 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
     except IntegrityError:  # the same URL added by another click meanwhile
         raise HTTPException(409, "L'offre a été ajoutée entre-temps : réessaie.") from None
     return added
+
+
+@router.post(
+    "/browser/code-fills/{application_id}/tab",
+    status_code=202,
+    dependencies=[Depends(record_extension_version)],
+)
+def code_fill_tab(
+    application_id: int, body: copilot_tab.TabOpened, request: Request, later: BackgroundTasks
+) -> copilot.Started:
+    """The tab the extension opened for a listed application (applai.apply.copilot_tab): its CV
+    is tailored at once, as at the click, and a failure is kept as its cv_error."""
+    s = request.app.state
+    if s.demo:
+        raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
+    watch: Watch | None = s.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    tailoring = None
+    try:
+        with Session(s.engine) as session, session.begin():
+            app = copilot_tab.open_tab(session, application_id, body.tab_id, utc(s.clock()))
+            tailoring = cv_tailoring.lock_at_click(watch.runner, app)
+            started = copilot.Started(offer_id=app.offer_id, application_id=app.id)
+    except BaseException:  # nothing written, and no background task releases the lock
+        if tailoring is not None:
+            tailoring.release()
+        raise
+    if tailoring is not None:
+        tailor = cv_tailoring.tailor_in_background
+        later.add_task(tailor, s.engine, s.data_dir, watch.runner, application_id, tailoring)
+    return started
 
 
 class CopilotStart(copilot.CopilotRequest):
