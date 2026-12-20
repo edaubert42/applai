@@ -22,8 +22,8 @@ from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
+from applai.form.fill_files import CV
 from applai.form.fill_queue import FORM_FILLER
-from applai.form.filling import CV
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc

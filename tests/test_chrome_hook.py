@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from applai.app import create_app
 from applai.chrome.settings import UPLOADS, WORKDIR, hook_settings
 from applai.database import open_database
-from applai.form.filling import CV, LETTER_PDF, file_path
+from applai.form.fill_files import CV, LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
 

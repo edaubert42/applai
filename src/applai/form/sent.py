@@ -17,7 +17,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
-from applai.form.filling import Slot
+from applai.form.fill_files import Slot
 from applai.models import Application, Offer
 
 SENT_DIR = "sent"  # in the application's directory

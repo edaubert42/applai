@@ -48,7 +48,8 @@ from applai.bench.drafting import OfferCase, load_cases
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import open_database
 from applai.demo import demo_fill, demo_history
-from applai.form.filling import CV_PDF, LETTER_PDF, FillingError, Slot, write_cv
+from applai.form.fill_files import CV_PDF, LETTER_PDF, Slot
+from applai.form.filling import FillingError, write_cv
 from applai.form.sent import SentError, keep, read_files, record_checked
 from applai.form.validation import (
     DropRequest,

@@ -22,7 +22,7 @@ from test_filling import (  # type: ignore[import-not-found]
 )
 from test_filling import data_dir as data_dir  # fixture
 
-from applai.form.filling import LETTER_PDF, file_path
+from applai.form.fill_files import LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.profile import Identity, ProfileError, load_profile
 from applai.texts.cv import Lang, cv_name, offer_contract, offer_language

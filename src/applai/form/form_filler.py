@@ -62,9 +62,18 @@ from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.choice_answers import CANDIDATE
-from applai.form.fill_files import CV_DATE, both, easy_apply, filled_before, other_day, to_upload
+from applai.form.fill_files import (
+    CV,
+    CV_DATE,
+    both,
+    easy_apply,
+    filled_before,
+    letter_language,
+    other_day,
+    to_upload,
+)
 from applai.form.fill_queue import FORM_FILLER, choices_left, form_filled, left_to_agent, waiting
-from applai.form.filling import CV, letter_language, with_saved
+from applai.form.filling import with_saved
 from applai.form.review_form import SCREENSHOT, Review
 from applai.form.street_answers import kept as kept_street
 from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA

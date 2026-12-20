@@ -74,6 +74,7 @@ from applai.apply.code_after import after_read
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT, assign_tab
 from applai.database import hold_write_lock
+from applai.form.fill_files import file_path, letter_language
 from applai.form.fill_queue import (
     FORM_FILLER,
     choices_left,
@@ -82,14 +83,7 @@ from applai.form.fill_queue import (
     left_to_agent,
     waiting,
 )
-from applai.form.filling import (
-    FillAction,
-    by_code,
-    file_path,
-    flat_actions,
-    letter_language,
-    listed_fields,
-)
+from applai.form.filling import FillAction, by_code, flat_actions, listed_fields
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.models.base import utc

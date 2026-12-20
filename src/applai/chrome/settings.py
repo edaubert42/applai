@@ -58,9 +58,9 @@ def hook_settings(
 ) -> Path:
     """Write the settings and hook state of a run for the application in directory; return the
     settings' path. uploads: the files the agent may attach with their served names, as
-    applai.form.filling.file_path gives them; each is copied to directory / WORKDIR / UPLOADS / its
-    name, whose absolute path is the one the agent is given for it. WORKDIR holds nothing else:
-    the run may work there (applai.agents.AgentRunner.run_in_chrome)."""
+    applai.form.fill_files.file_path gives them; each is copied to directory / WORKDIR / UPLOADS /
+    its name, whose absolute path is the one the agent is given for it. WORKDIR holds nothing
+    else: the run may work there (applai.agents.AgentRunner.run_in_chrome)."""
     _host(applai)
     hosts = allowed_hosts(form_url, offer_url, copilot_tab_id is not None)
     directory.mkdir(parents=True, exist_ok=True)
