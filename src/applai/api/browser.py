@@ -35,23 +35,10 @@ the candidate authorizes that send. The agent fills it again in a new tab; the f
 again is reviewed again, its old problems dropped, and a form checked or validated moves back
 to reviewed: the candidate checks it again first.
 
-Send lock (ADR 0011): a filling agent's hook (applai.chrome.hook) posts the tab its agent opened
-for an application; the extension lists the tabs (GET /locks), locks each against sending and
-reports it set, or failed: the lock then ends, the application shows fill_lock_failed in its
-state, and the hook stops the agent. Each lock listed gives its application's allowed hosts,
-where lock.js lets a « Postuler » link open the form. While form_reader or form_filler works in
-a copilot application's tab, GET /locks says it is working (the extension frames the tab) and
-gives its hosts (applai.chrome.settings.allowed_hosts); the extension
-reports the tab leaving them as a failure with reason left_site, which ends the lock as one
-failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab replaces
-the lock and clears the failure. Final validation lifts the lock: the tab is no longer listed,
-and sends as any other; a validated form the agent is asked to fill again is locked again, in
-its new tab.
+Send lock (ADR 0011): its rules are applai.chrome.send_lock's; the routes /locks take its reports.
 
-Welcome to the Jungle's matches (watch.wttj): while a scan runs, GET /wttj-matches gives their
-first page until the extension answers, with a page's HTML or a failure; each page posted gives
-its new offers and the next page's URL, and a failure or a page with no card is recorded on the
-last scan. The extension reads them again at the next scan.
+Welcome to the Jungle's matches and the Google site: searches of offers posted only on an ATS
+are read while a scan runs (applai.pipeline.scan_reads).
 
 Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
 to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
@@ -59,11 +46,6 @@ the next; a page that is not the results is recorded on the last scan, and the s
 more. For a company with no file in logos/, the answer also names the logo of the card that gave
 the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
 to /glassdoor/logo, which keeps them unless the company has a logo by then.
-
-Offers posted only on an ATS (applai.watch.ats_search): while a scan runs, GET /ats-search gives
-the next Google site: search to read, POST /ats-search takes its results page's HTML (none: the
-tab did not load), adds each ATS offer not known yet, and answers the next; a blocked page is
-recorded on the last scan, which reads no more searches.
 
 Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -73,8 +55,8 @@ it shows open while its lock stands, closed once the extension reports the lock 
 
 import base64
 import binascii
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Any, Literal
@@ -87,6 +69,7 @@ from starlette.datastructures import State
 
 from applai import models
 from applai.agents import AgentRunner, AlreadyRunning
+from applai.chrome import send_lock
 from applai.chrome.extension import (
     BROWSER_PREFIX,
     LockedTab,
@@ -95,20 +78,18 @@ from applai.chrome.extension import (
     record_ask,
     record_extension_version,
 )
-from applai.chrome.settings import allowed_hosts
 from applai.form import fill_queue, form_filler, validation
 from applai.form.fill_queue import FORM_FILLER
-from applai.form.filling import LOCK_FAILED
-from applai.models import LOCAL_USER_ID, Application, Offer, Scan
+from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
 from applai.offers import closed, extension_pages
 from applai.offers.screening import screen_offer
 from applai.orchestrator import (
-    ENDED_STATES,
     FILL_AGAIN_STATES,
     ApplicationState,
     TransitionError,
 )
+from applai.pipeline import scan_reads
 from applai.profile import ProfileError, load_profile
 from applai.settings import SettingsError
 from applai.texts import form_reader
@@ -126,7 +107,6 @@ from applai.texts.capture import (
     on_wttj_job,
     wttj_apply_url,
 )
-from applai.texts.form_reader import TAB_LEFT
 from applai.watch import ats_search, glassdoor, wttj
 from applai.watch.details import (
     LOGOS_DIR,
@@ -207,31 +187,11 @@ class MatchesRead(BaseModel):
     next_page: str | None  # none: the extension stops
 
 
-def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
-    """Add errors to the last scan, running or not, where the owner sees them; its id."""
-    scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
-                          .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
-    if scan is not None and errors:
-        # Once each: the scan may have written it too. Its end keeps them (applai.pipeline.scan).
-        scan.errors = list(dict.fromkeys([*scan.errors, *errors]))
-    return scan and scan.id
-
-
-def _matches_answered(request: Request, errors: list[str]) -> None:
-    """The extension answered for the matches (offers or a failure): it reads them again only at
-    the next scan."""
-    with SCAN_ERRORS_LOCK, Session(request.app.state.engine) as session, session.begin():
-        request.app.state.wttj_answered = _last_scan_errors(session, errors)
-
-
 @router.get("/wttj-matches")
 def wttj_matches(request: Request) -> MatchesToRead:
     """Welcome to the Jungle's matches page (applai.watch.wttj), to read once per scan, running or
     ended: the extension asks once a minute, after a short scan has ended."""
-    state = request.app.state
-    with Session(state.engine) as session:
-        last = _last_scan_errors(session, [])
-    due = state.watch is not None and last is not None and last != state.wttj_answered
+    due = scan_reads.matches_due(request.app.state)
     return MatchesToRead(url=wttj.page_url(1) if due else None)
 
 
@@ -243,38 +203,15 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     watch: Watch | None = state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    page = wttj.read_matches(body.html)
-    with Session(state.engine) as session, session.begin():
-        added = wttj.add_matches(session, page.matches, utc(state.clock()))
-    missing = wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD
-    why = [] if page.matches or page.empty else [missing]
-    _matches_answered(request, why)
-    later.add_task(_take_matches, state, watch, added)
-    more = body.page < wttj.MAX_PAGES and not why
-    return MatchesRead(
-        new_offers=len(added), next_page=wttj.next_page(body.url, page.has_next) if more else None
-    )
+    added, next_page = scan_reads.receive_matches(state, body.html, body.page, body.url)
+    later.add_task(scan_reads.take_matches, state, watch, added)
+    return MatchesRead(new_offers=len(added), next_page=next_page)
 
 
 @router.post("/wttj-matches/failure", status_code=204)
 def wttj_matches_failed(request: Request) -> None:
     """The extension could not read the matches page: recorded on the last scan."""
-    _matches_answered(request, [wttj.NOT_READ])
-
-
-def _take_matches(state: State, watch: Watch, offer_ids: list[int]) -> None:
-    """Screen, read and triage the new offers as the scan does (read_new_offer: ADR 0018)."""
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened: the scan says why
-        return
-    errors: list[str] = []
-    for offer_id in offer_ids:
-        if state.read_new_offer(state.engine, state.data_dir, watch, profile, offer_id, errors):
-            extension_pages.triage(state.engine, state.data_dir, watch.runner, offer_id)
-    if errors:
-        with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-            _last_scan_errors(session, errors)
+    scan_reads.matches_answered(request.app.state, [wttj.NOT_READ])
 
 
 class GlassdoorToRead(BaseModel):
@@ -312,12 +249,7 @@ def _glassdoor_next(request: Request) -> GlassdoorToRead:
     except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
         return GlassdoorToRead(company=None, url=None)
     with Session(state.engine) as session:
-        scan = session.scalar(
-            select(Scan)
-            .where(Scan.user_id == LOCAL_USER_ID)
-            .order_by(Scan.started_at.desc(), Scan.id.desc())
-            .limit(1)
-        )
+        scan = scan_reads.last_scan(session)
         running = state.watch is not None and scanner is not None and scanner.status().running
         company = None
         if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
@@ -345,7 +277,7 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
         card_logo = glassdoor.record(session, LOCAL_USER_ID, body.company,
                                      page if readable else None, utc(state.clock()))  # fmt: skip
         if not readable:
-            _last_scan_errors(session, [glassdoor.UNREADABLE])
+            scan_reads.add_errors(session, [glassdoor.UNREADABLE])
     kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
     wanted = card_logo if card_logo and not kept else None
     logo = GlassdoorLogo(company=body.company, url=wanted) if wanted else None
@@ -375,34 +307,11 @@ class AtsSearchSent(BaseModel):
     html: str | None = None  # none: the tab did not load
 
 
-def _ats_search_next(request: Request) -> AtsSearchToRead:
-    """The next search to read, while a scan runs: none once the scan was blocked, or read as
-    many as it may (applai.watch.ats_search)."""
-    state = request.app.state
-    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
-        return AtsSearchToRead(query=None, url=None)
-    with Session(state.engine) as session:
-        scan = session.scalar(
-            select(Scan)
-            .where(Scan.user_id == LOCAL_USER_ID)
-            .order_by(Scan.started_at.desc(), Scan.id.desc())
-            .limit(1)
-        )
-        running = state.watch is not None and scanner is not None and scanner.status().running
-        query = None
-        if running and scan is not None and ats_search.BLOCKED not in scan.errors:
-            now = utc(state.clock())
-            query = ats_search.next_query(session, profile, now, scan.started_at, LOCAL_USER_ID)
-    return AtsSearchToRead(query=query, url=query and ats_search.search_url(query))
-
-
 @router.get("/ats-search")
 def ats_search_asked(request: Request) -> AtsSearchToRead:
     """The Google site: search the extension reads next (applai.watch.ats_search)."""
-    return _ats_search_next(request)
+    query, url = scan_reads.next_search(request.app.state)
+    return AtsSearchToRead(query=query, url=url)
 
 
 @router.post("/ats-search")
@@ -416,18 +325,10 @@ def ats_search_sent(
     watch: Watch | None = state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    found = ats_search.read_results(body.html) if body.html is not None else None
-    added: list[int] = []
-    now = utc(state.clock())
-    # Serialised: two posts of one page read the known offers in turn, and add each once.
-    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        if found is None:
-            _last_scan_errors(session, [ats_search.BLOCKED])
-        else:
-            added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
-            ats_search.record(session, LOCAL_USER_ID, body.query, now)
-    later.add_task(_take_matches, state, watch, added)
-    return _ats_search_next(request)
+    added = scan_reads.receive_search(state, body.query, body.html)
+    later.add_task(scan_reads.take_matches, state, watch, added)
+    query, url = scan_reads.next_search(state)
+    return AtsSearchToRead(query=query, url=url)
 
 
 class ApplyPageToRead(BaseModel):
@@ -751,159 +652,54 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
         app.send_error = f"send_{body.reason}"
 
 
-# Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
-_LIFTED = (ApplicationState.VALIDATED, *ENDED_STATES)
-
-
-class Lock(BaseModel):
-    application_id: int
-    tab_id: int
-    set: bool  # the extension reported it set
-    send: Literal["candidate"] | None = None  # copilot: the candidate sends in this tab
-    group_tab_id: int | None = None  # blank tab of a copilot agent's group
-    hosts: list[str] | None = None  # copilot, while an agent works in the tab: its allowed hosts
-    # The application's allowed hosts, where a « Postuler » link may open the form (lock.js)
-    allowed_hosts: list[str] | None = None
-    working: Literal[True] | None = None  # copilot: an agent reads or fills in the tab
-    copilot: Literal[True] | None = None  # the candidate's tab, not one in its agent's group
-
-
-class LockFailure(LockedTab):
-    reason: Literal["left_site"] | None = None  # copilot: the tab left the lock's hosts
-
-
-class LockStatus(BaseModel):
-    status: Literal["pending", "set", "failed", "lifted"]
-    tab_id: int | None
-    # Lifted and sent or dropped: the extension closes the tab, if still on these hosts.
-    ended: Literal[True] | None = None
-    hosts: list[str] | None = None
-
-
-def _lifted(app: Application) -> bool:
-    """Whether final validation lifted the application's lock; a validated form the agent is
-    asked to fill again is locked again, in its new tab (applai.form.form_filler)."""
-    again = app.fill_again_at is not None
-    return app.state in _LIFTED and not (app.state == ApplicationState.VALIDATED and again)
-
-
-def _locked(session: Session, application_id: int, tab_id: int | None = None) -> Application:
-    """The application, below final validation, and locking tab_id when it is given."""
-    app = session.get(Application, application_id)
-    if app is None or app.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    if _lifted(app):
-        raise HTTPException(409, f"Application {application_id} is past final validation.")
-    if tab_id is not None and app.lock_tab != tab_id:
-        raise HTTPException(409, f"Tab {tab_id} is not application {application_id}'s lock.")
-    return app
-
-
-def _send_mode(app: Application) -> Literal["candidate"] | None:
-    ready = app.state == ApplicationState.FILLED or app.copilot_by_hand_at is not None
-    return "candidate" if app.copilot_at and app.fill_again_at is None and ready else None
-
-
 _IN_TAB = (form_reader.AGENT, FORM_FILLER)  # the agents that work in a copilot tab
 
 
-def _running(request: Request) -> dict[int, str]:
+def _agents_working(request: Request) -> set[int]:
+    """The applications form_reader or form_filler runs on (applai.chrome.send_lock)."""
     watch: Watch | None = request.app.state.watch
-    return watch.runner.running() if watch is not None else {}
+    running = watch.runner.running() if watch is not None else {}
+    return {application_id for application_id, agent in running.items() if agent in _IN_TAB}
 
 
-def _working(app: Application, running: Mapping[int, str]) -> bool:
-    """Whether form_reader or form_filler works in the copilot application's locked tab."""
-    in_tab = app.copilot_tab_id is not None and app.lock_tab == app.copilot_tab_id
-    return in_tab and running.get(app.id) in _IN_TAB
-
-
-def _hosts(session: Session, app: Application, running: Mapping[int, str]) -> list[str] | None:
-    """The hosts the agent working in a copilot application's tab may be on, else None."""
-    if not _working(app, running):
-        return None
+@contextmanager
+def _refused() -> Generator[None]:
+    """Answer a report the send lock refuses with its status and reason."""
     try:
-        return allowed_hosts(app.form_url, session.get_one(Offer, app.offer_id).url, True)
-    except ValueError:  # no hook ran with them either
-        return None
+        yield
+    except send_lock.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
 
 
-def _allowed_hosts(session: Session, app: Application) -> list[str] | None:
-    """The hosts the application's agents are held to (applai.chrome.hook), else None."""
-    try:
-        offer_url = session.get_one(Offer, app.offer_id).url
-        return allowed_hosts(app.form_url, offer_url, app.copilot_at is not None)
-    except ValueError:  # a URL that is not a web page's: no host
-        return None
-
-
-@router.get("/locks", response_model=list[Lock], response_model_exclude_none=True)
-def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
+@router.get("/locks", response_model=list[send_lock.Lock], response_model_exclude_none=True)
+def locks(request: Request, later: BackgroundTasks) -> list[send_lock.Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
     answer, which a start that fails never changes (_fill_in_chrome)."""
     group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
-    running = _running(request)
+    working = _agents_working(request)
     with Session(request.app.state.engine) as session:
-        rows = session.scalars(
-            select(Application)
-            .where(Application.user_id == LOCAL_USER_ID, Application.lock_tab.is_not(None))
-            .order_by(Application.id)
-        )
-        listed = [
-            Lock(
-                application_id=a.id,
-                tab_id=a.lock_tab,
-                set=a.lock_set_at is not None,
-                send=_send_mode(a),
-                group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
-                hosts=_hosts(session, a, running),
-                allowed_hosts=_allowed_hosts(session, a),
-                working=_working(a, running) or None,
-                copilot=a.copilot_at is not None or None,
-            )
-            for a in rows
-            if a.lock_tab is not None and not _lifted(a)
-        ]
+        listed = send_lock.locks(session, group_tabs, working)
     later.add_task(_fill_in_chrome, request.app.state)
     return listed
 
 
 @router.get("/locks/{application_id}", response_model_exclude_unset=True)
-def lock_status(application_id: int, request: Request) -> LockStatus:
+def lock_status(application_id: int, request: Request) -> send_lock.LockStatus:
     """For the filling agent's hook (applai.chrome.hook): whether its tab is locked yet, its lock
     failed (the agent stops), or final validation lifted it (the agent may act no more). For
     the extension: once sent or dropped, the application ended, with the hosts its agents
     were held to (none when its URL is not a web page's)."""
-    with Session(request.app.state.engine) as session:
-        app = session.get(Application, application_id)
-        if app is None or app.user_id != LOCAL_USER_ID:
-            raise HTTPException(404, "no such application")
-        if app.state in ENDED_STATES:  # the extension closes the tab
-            hosts = _allowed_hosts(session, app) or []
-            return LockStatus(status="lifted", tab_id=None, ended=True, hosts=hosts)
-        if _lifted(app):
-            return LockStatus(status="lifted", tab_id=None)
-        if app.fill_error in (LOCK_FAILED, TAB_LEFT):
-            return LockStatus(status="failed", tab_id=None)
-        status = "set" if app.lock_set_at is not None else "pending"
-        return LockStatus(status=status, tab_id=app.lock_tab)
+    with _refused(), Session(request.app.state.engine) as session:
+        return send_lock.status(session, application_id)
 
 
 @router.post("/locks/{application_id}", status_code=204)
 def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
     """The hook's report of the tab its agent works in: replaces any earlier run's (keeping
     lock_set_at when the same tab stays locked), and clears an earlier lock's failure."""
-    with Session(request.app.state.engine) as session, session.begin():
-        app = _locked(session, application_id)
-        if app.copilot_at is not None and app.copilot_tab_id != body.tab_id:
-            raise HTTPException(
-                409, f"Tab {body.tab_id} is not application {application_id}'s copilot tab."
-            )
-        if app.lock_tab != body.tab_id:
-            app.lock_tab, app.lock_set_at = body.tab_id, None
-        if app.fill_error in (LOCK_FAILED, TAB_LEFT):
-            app.fill_error = None
+    with _refused(), Session(request.app.state.engine) as session, session.begin():
+        send_lock.lock_tab(session, application_id, body.tab_id)
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
 
@@ -911,40 +707,28 @@ def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
 def lock_group(application_id: int, body: LockedTab, request: Request) -> None:
     """The hook's report of the blank tab in a copilot agent's group, so the extension can move
     the candidate's tab into it."""
-    with Session(request.app.state.engine) as session:
-        app = _locked(session, application_id)
-        if app.copilot_tab_id is None:
-            raise HTTPException(409, f"Application {application_id} has no copilot tab.")
+    with _refused(), Session(request.app.state.engine) as session:
+        send_lock.lock_group(session, application_id)
     request.app.state.copilot_group_tabs[application_id] = body.tab_id
 
 
 @router.post("/locks/{application_id}/set", status_code=204)
 def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
     """The extension guards the tab, in its page and after each navigation."""
-    with Session(request.app.state.engine) as session, session.begin():
-        app = _locked(session, application_id, body.tab_id)
-        app.lock_set_at = app.lock_set_at or utc(request.app.state.clock())
+    now = utc(request.app.state.clock())
+    with _refused(), Session(request.app.state.engine) as session, session.begin():
+        send_lock.lock_set(session, application_id, body.tab_id, now)
 
 
 @router.post("/locks/{application_id}/failure", status_code=204)
-def lock_failed(application_id: int, body: LockFailure, request: Request) -> None:
+def lock_failed(application_id: int, body: send_lock.LockFailure, request: Request) -> None:
     """The extension could not lock the tab (gone, or its page not scriptable): the lock ends,
     the failure shows on the application and its agent is stopped (applai.chrome.hook); the
     state stays. Only the next agent's tab clears it (lock_tab). left_site: a copilot tab an
     agent works in left its hosts (409 otherwise); it ends the same, and the tab is kept."""
-    running = _running(request)
-    with Session(request.app.state.engine) as session, session.begin():
-        app = _locked(session, application_id, body.tab_id)
-        left = body.reason == "left_site"
-        if left and not _working(app, running):
-            raise HTTPException(409, f"No agent works in application {application_id}'s tab.")
-        app.lock_tab = app.lock_set_at = None
-        app.fill_error = TAB_LEFT if left else LOCK_FAILED
-        closed = not left and app.copilot_at is not None and app.copilot_tab_id == body.tab_id
-        if closed:
-            app.copilot_tab_id = None
-        if (left or closed) and app.state == ApplicationState.CREATED:
-            app.form_agent_error = app.form_agent_error or "form_agent_failed"
+    working = _agents_working(request)
+    with _refused(), Session(request.app.state.engine) as session, session.begin():
+        send_lock.lock_failed(session, application_id, body, working)
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
 

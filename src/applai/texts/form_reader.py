@@ -46,6 +46,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
+from applai.chrome.send_lock import TAB_LEFT
 from applai.chrome.settings import STATE, hook_settings
 from applai.database import hold_write_lock
 from applai.models import AgentRun, Application, Offer
@@ -63,7 +64,6 @@ FORM_READER_EFFORT: Effort = "medium"
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 TYPED = ("text", "email", "phone", "textarea", "file")  # the fields an application form holds
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
-TAB_LEFT = "fill_tab_left"  # copilot: the candidate's tab left its hosts while an agent worked
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
 MAX_REASON = 200  # the sentence a run with an error writes for the candidate's row
 # The code a failed run leaves on the application, by the run's outcome (else form_agent_failed).
