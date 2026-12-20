@@ -933,7 +933,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 _IN_TAB = (form_reader.AGENT, FORM_FILLER)  # the agents that work in a copilot tab
 
 
-def _working(request: Request) -> set[int]:
+def _agents_working(request: Request) -> set[int]:
     """The applications form_reader or form_filler runs on (applai.chrome.send_lock)."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch is not None else {}
@@ -955,7 +955,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[send_lock.Lock]:
     This ask, each minute and before each send, then starts the form_filler agent: after the
     answer, which a start that fails never changes (_fill_in_chrome)."""
     group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
-    working = _working(request)
+    working = _agents_working(request)
     with Session(request.app.state.engine) as session:
         listed = send_lock.locks(session, group_tabs, working)
     later.add_task(_fill_in_chrome, request.app.state)
@@ -1004,7 +1004,7 @@ def lock_failed(application_id: int, body: send_lock.LockFailure, request: Reque
     the failure shows on the application and its agent is stopped (applai.chrome.hook); the
     state stays. Only the next agent's tab clears it (lock_tab). left_site: a copilot tab an
     agent works in left its hosts (409 otherwise); it ends the same, and the tab is kept."""
-    working = _working(request)
+    working = _agents_working(request)
     with _refused(), Session(request.app.state.engine) as session, session.begin():
         send_lock.lock_failed(session, application_id, body, working)
     request.app.state.copilot_group_tabs.pop(application_id, None)
