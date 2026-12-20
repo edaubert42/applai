@@ -223,3 +223,32 @@ def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whol
     assert served == []  # nothing is served, so nothing is filled
     assert _planned(engine, application_id) == EXPECTED  # the retry plans each block once
     assert _get(engine, application_id).fill_error is None
+
+
+def test_a_first_block_without_its_end_month_still_gets_the_blocks_planned_after_it(
+    data_dir: Path, engine: Engine
+):
+    current = [field for field in JOB if field["label"] != "À"]  # Workday hides it
+    fields = [FIELDS[0], *current, *JOB, QUESTION]  # block 1 at 1-6, block 2 at 7-13
+    application_id = _application(engine, fields)
+    result = _sections(JOBS, [])
+    del result.output["sections"]["1"]
+    backend = FakeBackend([result])
+
+    plan_fill(AgentRunner(backend), engine, data_dir, application_id, load_profile(data_dir))
+
+    [spec] = backend.specs
+    assert '"label": "À"' in spec.input  # the agent plans the largest block: its end month too
+    application = _get(engine, application_id)
+    labels = [field["label"] for field in application.fill_fields or []]
+    assert labels == [f["label"] for f in [FIELDS[0], *current, *JOB, *JOB, QUESTION]]
+    plan = {a["field"]: (a["label"], a["kind"], a["value"]) for a in application.fill_plan or []}
+    assert all(labels[field] == label for field, (label, _, _) in plan.items())
+    assert plan[1] == ("Intitulé du poste", "fill", "Ingénieure data")  # block 1, no « À »
+    assert plan[5] == ("Poste actuel", "choose", ["Poste actuel"])
+    assert plan[6] == ("Description", "fill", BULLETS)
+    assert plan[10] == ("De", "fill", "01/2020")  # block 2's own fields
+    assert plan[11] == ("À", "fill", "12/2021")
+    assert plan[17] == ("De", "fill", "06/2019")  # the added block, after the last
+    assert plan[18] == ("À", "fill", "12/2020")
+    assert 12 not in plan and 4 in plan  # block 2 is not current; block 1's « De » is planned

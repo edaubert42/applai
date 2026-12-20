@@ -124,8 +124,8 @@ export async function fillFields(root, actions, files) {
     }
     return entries;
   };
-  // The runs of fields of one add-another section, in blocks of size fields: a block ends before
-  // the run's first label comes again (applai.form.filling's).
+  // The runs of fields of one add-another section: a block starts at each return of the run's first
+  // label (applai.form.sections's). The template is its largest block, of size fields from template.
   const runsOf = (entries) => {
     const holders = new Set(adds().map((b) => b.closest(SECTION))), runs = [];
     const holderOf = (node) => {
@@ -140,28 +140,30 @@ export async function fillFields(root, actions, files) {
     });
     for (const run of runs) {
       const labels = entries.slice(run.start, run.start + run.length).map((entry) => entry.label);
-      run.size = labels.indexOf(labels[0], 1) > 0 ? labels.indexOf(labels[0], 1) : run.length;
+      const starts = labels.flatMap((label, k) => (label === labels[0] ? [k] : []));
+      const sizes = starts.map((k, n) => (starts[n + 1] ?? labels.length) - k);
+      run.size = Math.max(...sizes);
+      run.template = starts[sizes.indexOf(run.size)];
     }
     return runs;
   };
-  // How many fields each section holds in the fields to fill: applAI copies its first block after
-  // its last for each block more it plans, so the actions past it, each with the label of its
+  // How many fields each section holds in the fields to fill: applAI copies its template after
+  // its last block for each block more it plans, so the actions past it, each with the label of its
   // place in a block, name one block more; one with another label is a field after the section,
   // and so are actions that each have the label of the field they name on the page as it is.
   const plannedOf = (entries, runs) => {
     const planned = new Map(), top = Math.max(-1, ...actions.map((a) => a.field));
     let shift = 0;
-    for (const { holder, start, length, size } of runs) {
-      const begin = start + shift, blocks = Math.floor(length / size);
-      let wanted = blocks;
-      for (let n = blocks; length % size === 0 && begin + n * size <= top; n += 1) {
-        const inBlock = actions.filter((a) => a.field >= begin + n * size && a.field < begin + (n + 1) * size);
-        if (inBlock.some((a) => a.label !== entries[start + ((a.field - begin) % size)].label)) break;
+    for (const { holder, start, length, size, template } of runs) {
+      let copies = 0;
+      for (let c = 0, from = start + shift + length; from <= top; c += 1, from += size) {
+        const inBlock = actions.filter((a) => a.field >= from && a.field < from + size);
+        if (inBlock.some((a) => a.label !== entries[start + template + a.field - from].label)) break;
         if (inBlock.length && inBlock.every((a) => entries[a.field - shift]?.label === a.label)) break;
-        if (inBlock.length) wanted = n + 1;
+        if (inBlock.length) copies = c + 1;
       }
-      planned.set(holder, length + (wanted - blocks) * size);
-      shift += (wanted - blocks) * size;
+      planned.set(holder, length + copies * size);
+      shift += copies * size;
     }
     return planned;
   };
