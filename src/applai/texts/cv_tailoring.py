@@ -28,10 +28,10 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
+from applai.headline import headline_problem as headline_problem  # applai.texts.correct's from here
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.offers.triage import prompt_facts
 from applai.profile import Diffusion, Fact, FactStatus, Profile, cv_source_file
-from applai.text import GENDER_MARKER
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
@@ -73,9 +73,6 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
 BULLET_OPS = ["reword", "drop"]  # only when the candidate turns cv_reword_bullets on
 INTRO_PATH = "summary"  # an intro change's path
 INTRO_GROWTH = 1.2  # an adapted intro is at most the contract's intro this many times as long
-# A headline's characters at most (the prompt says so too): with the contract's suffix it holds
-# on one line of the CV, which the CV's checks count (CvChecks.title_lines).
-HEADLINE_MAX = 45
 _CHANGE = _object({
     "op": {"enum": ["reorder", *BULLET_OPS]},
     "path": {"type": "string"},
@@ -184,37 +181,7 @@ def chosen_source(
     return lang, source, offer_contract(title, contract, headlines, contracts, description)
 
 
-_BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
-CONTRACT_WORD = re.compile(
-    r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
-    r"|apprenticeship|freelance)\b",
-    re.IGNORECASE,
-)
-_IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)\b", re.IGNORECASE)
 _TOKEN = re.compile(r"\w+")
-# Why headline_problem refuses a headline, in the order it checks; Review's prompt lists them.
-HEADLINE_REFUSALS = (
-    "empty",
-    "holds a contract word",
-    "holds the company's name",
-    f"over {HEADLINE_MAX} characters",
-    "holds two forms (H/F, (e), / or a middle dot)",
-    "holds IA next to an English word",
-)
-
-
-def headline_problem(headline: str, company: str) -> str | None:
-    """Why a headline is refused, or None. company is the offer's."""
-    name = re.escape(company.strip())
-    broken = (
-        not headline,
-        CONTRACT_WORD.search(headline),
-        name and re.search(rf"(?<!\w){name}(?!\w)", headline, re.IGNORECASE),
-        len(headline) > HEADLINE_MAX,
-        _BOTH_FORMS.search(headline),
-        _IA_ENGLISH.search(headline),
-    )
-    return next((why for why, bad in zip(HEADLINE_REFUSALS, broken, strict=True) if bad), None)
 
 
 def _citation_problem(cited: list[str], facts: dict[str, Fact]) -> str | None:

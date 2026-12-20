@@ -29,6 +29,7 @@ from test_filling_cv import (  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.database import open_database
+from applai.headline import headline_problem
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.settings import SettingsError
@@ -37,7 +38,6 @@ from applai.texts.cv_tailoring import (
     AGENT,
     CV_TAILORING_MODEL,
     checked,
-    headline_problem,
     store,
     system_prompt,
     tailor_cv,

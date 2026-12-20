@@ -23,9 +23,9 @@ from test_review_form import data_dir as data_dir  # type: ignore[import-not-fou
 
 from applai.agents import AgentRunner, AgentSpec
 from applai.form.review_form import SYSTEM_PROMPT, review_form
+from applai.headline import headline_problem
 from applai.models import Application
 from applai.profile import load_profile
-from applai.texts.cv_tailoring import headline_problem
 
 OFFER = "Data/ML Analyst/Scientist"
 KEPT = "Data & ML Analyst & Scientist"
