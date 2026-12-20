@@ -19,10 +19,10 @@ const DRAWN_WITHIN_MS = 15_000; // WTTJ's matches page, then its HTML is read as
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
 
 // Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
-// JobTeaser's, Welcome to the Jungle's, Google's, Workday's and Workable's, as the manifest's host permissions, and LinkedIn's
-// offers already read once, which applAI asks for once a day to see whether they closed. Google, Workday and Workable draw
-// their pages with JavaScript (Workday also refuses applAI's requests): their page is read in an inactive tab instead. A page that fails is reported: applAI
-// asks for it again only after its next scan, never every minute.
+// JobTeaser's, WTTJ's, Google's, Workday's, Workable's and HelloWork's, as the manifest's host permissions, and LinkedIn's offers already read once, which applAI asks for once a day to see if they closed.
+// Google, Workday, Workable and HelloWork draw their pages with JavaScript (a challenge for HelloWork's, a refusal for Workday's): read in an inactive tab instead.
+// A page that fails is reported:
+// applAI asks for it again only after its next scan, never every minute.
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let pages;
   try {
@@ -836,10 +836,10 @@ function onHosts(url, patterns) {
   }
 }
 
-const HOSTS = [".jobteaser.com", ".welcometothejungle.com", ".google.com", ".google.fr", ".myworkdayjobs.com", ".workable.com", ".linkedin.com"]; // LinkedIn: to see if an offer closed
+const HOSTS = [".jobteaser.com", ".welcometothejungle.com", ".google.com", ".google.fr", ".myworkdayjobs.com", ".workable.com", ".hellowork.com", ".linkedin.com"]; // LinkedIn: to see if an offer closed
 const GOOGLE = ["https://*.google.com/*", "https://*.google.fr/*"];
 const onGoogle = (url) => onHosts(url, GOOGLE);
-const drawnByScript = (url) => onHosts(url, [...GOOGLE, "https://*.myworkdayjobs.com/*", "https://*.workable.com/*"]);
+const drawnByScript = (url) => onHosts(url, [...GOOGLE, "https://*.myworkdayjobs.com/*", "https://*.workable.com/*", "https://*.hellowork.com/*"]);
 
 function onAllowedHost(url) {
   try {

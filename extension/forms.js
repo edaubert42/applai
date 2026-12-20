@@ -20,13 +20,15 @@ export async function readForm(root, open = true, values = false) {
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what applAI accepts (applai.browser.FormField)
   const MAX_TEXT = 20000; // of a value (applai.browser.FieldShown)
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/; // as lock.js's
-  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const LISTBOX = 'button[aria-haspopup="listbox"]', SEARCH = 'input[data-uxi-widget-type="selectinput"]';
+  const COMBOBOX = `[role="combobox"], ${SEARCH}`; // Workday's search list has no role
   const LOADED_WITHIN_MS = 5000; // options a list draws after it opens
   const KEY_WITHIN_MS = 1000; // a search-select's wait for ArrowDown before it is clicked
   // A captcha's response field is the captcha's, never a question: named or with the id of one
   // of its responses, or inside an element send.js's CAPTCHA selector matches.
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
+  const ROWS = '[data-automation-id="activeListContainer"]'; // a list's rows, their checkboxes none of the form's
   const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
   const win = root.defaultView ?? globalThis;
   const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -166,7 +168,7 @@ export async function readForm(root, open = true, values = false) {
   };
 
   const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
-    .filter((control) => !captcha(control));
+    .filter((control) => !captcha(control) && !control.closest(ROWS));
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
   const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
     !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
@@ -215,7 +217,7 @@ export async function readForm(root, open = true, values = false) {
     const required = [control, widget?.input].some((c) => c?.required || c?.getAttribute("aria-required") === "true") ||
       MARK.test(label);
     if (!grouped) {
-      const options = widget ? (open ? await optionsRead(widget) : [])
+      const options = widget ? (open && !widget.input?.matches(SEARCH) ? await optionsRead(widget) : [])
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
         section: sectionOf(control), ...(type === "file" && control.multiple ? { multiple: true } : {}),

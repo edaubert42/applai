@@ -29,6 +29,7 @@ JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-en
 WTTJ = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris"
 WORKDAY = "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100"
 WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
+HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"
 SITE = "https://jobs.example.org/pivoine-analytics/data-engineer"
 POSTING = {
     "@context": "https://schema.org",
@@ -201,8 +202,9 @@ def test_a_to_do_old_workflow_offer_whose_page_keeps_failing_stays_new_and_is_re
     assert len(_offers(data_dir)) == 1
 
 
-# Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script: Chrome reads.
-@pytest.mark.parametrize("url", [WTTJ, WORKDAY, WORKABLE])
+# Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script, HelloWork's
+# Cloudflare challenge answers 403: Chrome reads.
+@pytest.mark.parametrize("url", [WTTJ, WORKDAY, WORKABLE, HELLOWORK])
 def test_a_scan_leaves_an_extension_site_offer_new_unread_without_error(
     data_dir: Path, asked: list[str], app: FastAPI, url: str
 ):

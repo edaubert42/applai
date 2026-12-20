@@ -111,7 +111,7 @@ def test_a_page_redirected_to_googles_consent_page_gives_no_logo(engine: Engine,
 def test_a_board_page_whose_posting_gives_the_companys_logo_keeps_it(
     engine: Engine, tmp_path: Path
 ):
-    url = "https://www.hellowork.com/fr-fr/emplois/2.html"
+    url = "https://jobs.lever.co/pivoine-analytics/43"  # HelloWork's page is the extension's
     network = Network({url: _html(POSTING_PAGE)}, image=OWN)
     offer_id = add_offer(engine, url)
 
