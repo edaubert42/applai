@@ -15,7 +15,9 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   runs, and done when nothing is left for code.
 - wait, follow or agent: a created application whose read holds no form (no file field and no
   Workday apply page, or a sign-in page's password field) waits, then follows its form's URL
-  step once, the tab locked (applai.apply.code_step); else the form_reader reads that tab
+  step once, the tab locked (applai.apply.code_step); a Workday apply page read with no field
+  waits up to 20 s after the click, or after that step, for Workday to draw them; else the
+  form_reader reads that tab
   (applai.texts.form_reader), and a form the form_reader reads, or read, is answered agent.
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's
@@ -57,7 +59,7 @@ refill, in the transaction that replaces it: the next post sends it again.
 A profile or a workday.yaml applAI cannot read answers 500, and nothing is stored.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import groupby
 from pathlib import Path
 from typing import Any, Literal
@@ -95,6 +97,9 @@ from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
+DRAW_WAIT = timedelta(
+    seconds=20
+)  # how long a Workday apply page, read with no field, is waited for
 
 
 class PageRead(BaseModel):
@@ -241,13 +246,24 @@ def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
 
 
 def _step(session: Session, app: Application, read: PageRead, now: datetime) -> CodeFill:
-    """wait while the URL step runs, follow it once, the tab locked, else agent (code_step)."""
+    """wait while the URL step runs, follow it once, the tab locked, else wait while a Workday
+    apply page draws its fields, else agent (code_step)."""
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
     if url is not None:
         assign_tab(app, read.tab_id)
+    if url is None and _draws(app, read, now):
+        return CodeFill(answer="wait")
     return CodeFill(answer="agent" if url is None else "follow", url=url)
+
+
+def _draws(app: Application, read: PageRead, now: datetime) -> bool:
+    """Whether a Workday apply page with no field yet still draws them: up to DRAW_WAIT_S after
+    the click, or after code followed the URL step (Workday draws 5-7 s after load)."""
+    apply = on_workday(read.url) and "/apply" in urlsplit(read.url).path
+    since = max(at for at in (app.copilot_at, app.copilot_step_at) if at is not None)
+    return apply and not read.fields and now < since + DRAW_WAIT
 
 
 def _next(
