@@ -20,9 +20,10 @@ from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
+from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
 from applai.form.fill_queue import FORM_FILLER
-from applai.form.filling import CV, LOCK_FAILED
+from applai.form.filling import CV
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
@@ -37,7 +38,6 @@ from applai.texts.capture import find_form
 from applai.texts.cv import CvError, cv_name
 from applai.texts.cv_generate import TitleRefused
 from applai.texts.drafting import DraftingError
-from applai.texts.form_reader import TAB_LEFT
 from applai.watch import notion
 from applai.watch.scan import Watch
 

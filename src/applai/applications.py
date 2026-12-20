@@ -16,6 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import defaults
+from applai.chrome.send_lock import TAB_LEFT
 from applai.control.supervisor import Blocked
 from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
@@ -24,7 +25,6 @@ from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
 from applai.texts.drafting import AnswerStatus
-from applai.texts.form_reader import TAB_LEFT
 from applai.watch.glassdoor import Rating
 from applai.watch.notion import same_form_url
 
