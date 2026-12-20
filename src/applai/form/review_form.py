@@ -77,16 +77,14 @@ field holding one, or identity's data, is not missing from the profile.
 Files made outside applAI come with no filled fields nor checked answers: the CV's title line
 is read from its PDF, the cover letter's text too (its subject within), and `sent_answers` holds
 what the candidate pastes in the form: a letter, answers to its questions, short fields.
-Return JSON `{{problems: [{{severity, field, message, {SUGGESTED}}}]}}` in concise French
-(empty list when clean).
+Return JSON `{{problems: [{{severity, field, message, {SUGGESTED}}}]}}`, concise French, [] if ok.
 Nothing sent may contradict the offer. Use `blocking` for each field, answer, CV or letter sent
 that contradicts the offer: its company, job title, contract (internship, apprenticeship,
 permanent), the contract's length and start date, the place, the language. In particular:
 {REVIEW_RULE}- the CV title line is the offer's own job title, cut short, in its own words:
-  not generic, not translated. For an internship it ends with " · Stage 6 mois" (" · 6-month
-  internship" in English), for an apprenticeship with " · Alternance 12 mois" (" · 12-month
-  apprenticeship"), for a permanent job with nothing: a missing, extra or wrong suffix is
-  blocking;
+  not generic, not translated. An internship adds " · Stage 6 mois" (" · 6-month internship"
+  in English), an apprenticeship " · Alternance 12 mois" (" · 12-month apprenticeship"), a
+  permanent job nothing: a missing, extra or wrong suffix is blocking;
 - the letter names the offer's company and its subject holds the offer's title, in the
   masculine form without H/F or (e); the contract and length it states match the offer's;
 - the attached files are named CV_<First>_<Last>.pdf and
