@@ -15,7 +15,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
-from applai.form.filling import choice_fields
+from applai.form.code_fields import choice_fields
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, move
 from applai.settings import SettingsError, filling_agents_max, final_validation_max

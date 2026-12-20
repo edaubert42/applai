@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.form.filling import by_code, plan_fill
+from applai.form.code_fields import by_code
+from applai.form.filling import plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
 from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide

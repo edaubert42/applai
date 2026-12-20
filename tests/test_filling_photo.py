@@ -25,7 +25,7 @@ from test_form_reader import (  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
-from applai.form.filling import by_code
+from applai.form.code_fields import by_code
 from applai.profile import load_profile
 from applai.texts.drafting import drafted_fields
 

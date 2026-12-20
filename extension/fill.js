@@ -1,5 +1,5 @@
 // The code fill the extension runs in a form's tab (chrome.scripting.executeScript, ADR 0019): it
-// carries out applAI's fill actions (applai.form.filling.FillAction) by field index in readForm's
+// carries out applAI's fill actions (applai.form.code_fields.FillAction) by field index in readForm's
 // order (forms.js, open false), and gives for each held, option_missing (the choice lacks the option:
 // left as it was) or not_held (read back, the field does not show the value). A field showing its
 // value is left untouched; one at the index without the action's label is the page changed: nothing
