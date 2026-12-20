@@ -36,6 +36,7 @@ from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, Applicati
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import CvError, offer_language
+from applai.texts.cv_tailoring import HEADLINE_REFUSALS, headline_problem
 from applai.texts.drafting import (
     COVER_LETTER,
     CV_LABEL,
@@ -65,7 +66,7 @@ SITE_ENTRY = "site_entry_error"  # an entry the site opened from the CV, left in
 Gate = Callable[[Session, Application, datetime], None]
 # Review started in the background, as a stage's caller hands it on (applai.pipeline).
 Review = Callable[[Engine, Path, AgentRunner, int, Clock], None]
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = f"""\
 You review a filled job application form before the candidate checks and sends it.
 You receive JSON: the offer, identity, targets, validated facts, checked answers, filled fields,
 and attachments: the CV's title line (tailored or not) and file name; the cover letter's
@@ -74,15 +75,21 @@ is not a problem (code checks a required file field).
 Files made outside applAI come with no filled fields nor checked answers: the CV's title line
 is read from its PDF, the cover letter's text too (its subject within), and `sent_answers` holds
 what the candidate pastes in the form: a letter, answers to its questions, short fields.
-Return JSON `{problems: [{severity, field, message}]}` in concise French (empty list when clean).
+Return JSON `{{problems: [{{severity, field, message, suggested_title}}]}}` in concise French
+(empty list when clean). A problem with the CV title line may give suggested_title: the title
+line you suggest, without its contract's suffix, as the candidate types it to correct it; null
+otherwise. Never write a suggested title line in message.
 Nothing sent may contradict the offer. Use `blocking` for each field, answer, CV or letter sent
 that contradicts the offer: its company, job title, contract (internship, apprenticeship,
 permanent), the contract's length and start date, the place, the language. In particular:
 - the CV title line is the offer's own job title, cut short, in its own words: not generic,
-  not translated, no gender marker or company. For an internship it ends with " · Stage 6
-  mois" (" · 6-month internship" in English), for an apprenticeship with " · Alternance 12
-  mois" (" · 12-month apprenticeship"), for a permanent job with nothing: a missing, extra or
-  wrong suffix is blocking;
+  not translated. Without its contract's suffix, code refuses a title line for each of these
+  reasons: {"; ".join(HEADLINE_REFUSALS)}. A title line that left out or replaced what they
+  refuse is right, never a problem: a "/" between two words becomes " & " ("Data/ML
+  Analyst/Scientist" becomes "Data & ML Analyst & Scientist"). For an internship it ends
+  with " · Stage 6 mois" (" · 6-month internship" in English), for an apprenticeship with
+  " · Alternance 12 mois" (" · 12-month apprenticeship"), for a permanent job with nothing:
+  a missing, extra or wrong suffix is blocking;
 - the letter names the offer's company and its subject holds the offer's title, in the
   masculine form without H/F or (e); the contract and length it states match the offer's;
 - the attached files are named CV_<First>_<Last>.pdf and
@@ -98,6 +105,7 @@ _ITEM: dict[str, Any] = {
     "properties": {
         "severity": {"type": "string", "enum": ["blocking", "warning"]},
         "field": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1},
+        "suggested_title": {"type": ["string", "null"]},  # checked by code (agent_problems)
     },
     "required": ["severity", "field", "message"], "additionalProperties": False,
 }  # fmt: skip
@@ -120,6 +128,22 @@ class ReviewProblem(BaseModel):
     severity: Literal["blocking", "warning"]
     field: str
     message: str
+
+
+def agent_problems(output: dict[str, Any], company: str) -> list[ReviewProblem]:
+    """The Review agent's problems on the company's offer. A suggested_title is checked as
+    « Corriger » checks a title line (headline_problem): refused, it is dropped and the message
+    says why; accepted, the message shows it."""
+    found: list[ReviewProblem] = []
+    for item in output["problems"]:
+        problem = ReviewProblem.model_validate({k: v for k, v in item.items()
+                                                if k != "suggested_title"})  # fmt: skip
+        if title := (item.get("suggested_title") or "").strip():
+            why = headline_problem(title, company)
+            problem.message += (f" Titre suggéré écarté, « Corriger » le refuse : {why}." if why
+                                else f" Titre suggéré : « {title} ».")  # fmt: skip
+        found.append(problem)
+    return found
 
 
 class ReviewedField(BaseModel):
@@ -432,7 +456,7 @@ def review_form(
         res = runner.run_agent(
             spec, database=database, offer_id=offer_id, application_id=application_id
         )
-        agent_problems = [ReviewProblem.model_validate(p) for p in res.output["problems"]]
+        agents = agent_problems(res.output, sent_offer[0])
     except Exception as error:
         _record(database, application_id, reviewed, error)
         raise
@@ -440,7 +464,7 @@ def review_form(
     problems: list[ReviewProblem] = []
     tailoring = profile.cv_sources is not None
     found = code_problems(fields, answers, attached, tailoring, choices, cv_date, unread, letter_at)
-    for p in [*found, *agent_problems]:
+    for p in [*found, *agents]:
         if p not in problems:  # once each, the code's first
             problems.append(p)
 

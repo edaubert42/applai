@@ -80,7 +80,7 @@ def check_read(
     except AgentError as error:
         raise kept.SentError(f"{error}: nothing is recorded, run applai check again.") from error
     problems: list[ReviewProblem] = []
-    for problem in [*found, *map(ReviewProblem.model_validate, result.output["problems"])]:
+    for problem in [*found, *review.agent_problems(result.output, company)]:
         if problem not in problems:  # once each, the code's first
             problems.append(problem)
     if not any(problem.severity == "blocking" for problem in problems):

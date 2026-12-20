@@ -192,24 +192,25 @@ CONTRACT_WORD = re.compile(
 )
 _IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)\b", re.IGNORECASE)
 _TOKEN = re.compile(r"\w+")
+# Why headline_problem refuses a headline, in the order it checks; Review's prompt lists them.
+HEADLINE_REFUSALS = (
+    "empty", "holds a contract word", "holds the company's name", f"over {HEADLINE_MAX} characters",
+    "holds two forms (H/F, (e), / or a middle dot)", "holds IA next to an English word",
+)  # fmt: skip
 
 
 def headline_problem(headline: str, company: str) -> str | None:
     """Why a headline is refused, or None. company is the offer's."""
-    if not headline:
-        return "empty"
-    if CONTRACT_WORD.search(headline):
-        return "holds a contract word"
-    name = company.strip()
-    if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", headline, re.IGNORECASE):
-        return "holds the company's name"
-    if len(headline) > HEADLINE_MAX:
-        return f"over {HEADLINE_MAX} characters"
-    if _BOTH_FORMS.search(headline):
-        return "holds two forms (H/F, (e), / or a middle dot)"
-    if _IA_ENGLISH.search(headline):
-        return "holds IA next to an English word"
-    return None
+    name = re.escape(company.strip())
+    broken = (
+        not headline,
+        CONTRACT_WORD.search(headline),
+        name and re.search(rf"(?<!\w){name}(?!\w)", headline, re.IGNORECASE),
+        len(headline) > HEADLINE_MAX,
+        _BOTH_FORMS.search(headline),
+        _IA_ENGLISH.search(headline),
+    )
+    return next((why for why, bad in zip(HEADLINE_REFUSALS, broken, strict=True) if bad), None)
 
 
 def _citation_problem(cited: list[str], facts: dict[str, Fact]) -> str | None:

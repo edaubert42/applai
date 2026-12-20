@@ -196,3 +196,18 @@ def test_two_overlapping_checks_of_one_application_keep_both_sets_of_hashes(
 
     _run("sent", files)
     _run("sent", other)
+
+
+def test_check_drops_a_suggested_title_correct_refuses_and_shows_one_it_accepts(
+    engine: Engine, files: dict[str, Path], capsys: pytest.CaptureFixture[str]
+):
+    def wrong(title: str) -> dict[str, str]:
+        return {"severity": "blocking", "field": "CV", "message": "Titre faux.",
+                "suggested_title": title}  # fmt: skip
+
+    with pytest.raises(SystemExit):
+        _run("check", files, FakeBackend([review_ok(wrong("Data engineer H/F"), wrong("Data"))]))
+
+    out = capsys.readouterr().out
+    assert "Titre suggéré écarté, « Corriger » le refuse : holds two forms" in out
+    assert "Data engineer H/F" not in out and "Titre suggéré : « Data »." in out
