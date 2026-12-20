@@ -188,4 +188,5 @@ def receive_rating(state: State, company: str, html: str | None) -> str | None:
 def receive_logo(state: State, company: str, content_type: str, content: bytes) -> bool:
     """Keep the logo the extension fetched from Glassdoor for a company that has none; one already
     kept stays. Whether the image is one (details.keep_logo)."""
-    return keep_logo(company, content_type.lower(), content, state.data_dir / LOGOS_DIR)
+    logos = state.data_dir / LOGOS_DIR
+    return bool(keep_logo(company, content_type.lower(), content, logos))
