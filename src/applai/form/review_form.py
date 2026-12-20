@@ -1,9 +1,8 @@
 """Review (« Relecture »): fresh-context Sonnet checks the filled form before the form gate, and
 a copilot application's before the candidate's send, which it never holds back (ADR 0016).
 
-review_form() compares what is sent against the offer, validated facts (ADR 0008), checked
-answers, and the base answers a filled field holds (an address the profile's identity lacks):
-the filled fields, and the CV and cover letter Filling attached. Code flags as blocking
+review_form() compares what is sent against the offer, validated facts (ADR 0008), checked and
+held base answers: the filled fields, and the CV and cover letter attached. Code flags as blocking
 an empty required field (a required choice the form_filler left blank too), the cover letter's
 field or the CV's left empty, even when optional (missing_slots), a CV attached whose title line
 was not tailored, LinkedIn's CV card of another day than the fill (another application's), and
@@ -27,11 +26,11 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
-from applai.form.choice_answers import asked
+from applai.form.choice_answers import asked, held
 from applai.form.cv_headline import source_line
 from applai.form.fill_files import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
-from applai.models import Application, DraftAnswer, Offer, SendCorrection, StreetAnswer
+from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
@@ -412,8 +411,7 @@ def review_form(
                       "description": offer.description},
             "profile": {
                 "identity": profile.identity.for_model(),
-                **_held(profile, session.scalars(select(StreetAnswer.value).where(
-                    StreetAnswer.user_id == app.user_id)).first(), fields),
+                **held(session, app.user_id, profile, [f.value for f in fields]),
                 "targets": profile.targets.model_dump(mode="json", exclude_none=True),
                 "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)],
             },
@@ -471,23 +469,6 @@ def review_form(
     if letter_page and draft is not None:
         draft(database, data_dir, runner, application_id)
     return problems
-
-
-def _held(profile: Profile, street: str | None, fields: list[ReviewedField]) -> dict[str, Any]:
-    """The base answers a filled field holds, matched by value (a fill action records no
-    source): the profile's, and street, the street kept from Review (applai.form.street_answers).
-    The form_filler types them; no other goes to the model."""
-    values = [v for f in fields for v in ([f.value] if isinstance(f.value, str) else f.value or [])]
-    shown = {fold(value) for value in values} - {""}
-    answers = {
-        name: answer.model_dump()
-        for name, answer in profile.base_answers.items()
-        if {fold(answer.fr), fold(answer.en)} & shown
-    }
-    held: dict[str, Any] = {"base_answers": answers} if answers else {}
-    if street and fold(street) in shown:
-        held["street_answer"] = street
-    return held
 
 
 def _no_letter(session: Session, app: Application, letter_at: int | None) -> bool:
