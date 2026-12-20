@@ -28,8 +28,8 @@ from sqlalchemy.orm import Session
 from applai.apply.copilot import Started, cv_languages
 from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
 from applai.database import hold_write_lock
-from applai.form.browser import utc
 from applai.models import LOCAL_USER_ID, Application, Offer
+from applai.models.base import utc
 from applai.orchestrator import ApplicationState
 from applai.profile import ProfileError
 from applai.texts.capture import LINKEDIN_NO_LINK

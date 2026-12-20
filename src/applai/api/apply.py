@@ -15,15 +15,17 @@ from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from applai.agents import AgentError, AlreadyRunning
+from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import browser, cv_headline, validation
+from applai.form import cv_headline, validation
 from applai.form.fill_queue import FORM_FILLER
-from applai.form.filling import CV
+from applai.form.filling import CV, LOCK_FAILED
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application
+from applai.models.base import utc
 from applai.offers import offer_reader
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.orchestrator import SENT_STATES, ApplicationState, TransitionError
@@ -35,6 +37,7 @@ from applai.texts.capture import find_form
 from applai.texts.cv import CvError, cv_name
 from applai.texts.cv_generate import TitleRefused
 from applai.texts.drafting import DraftingError
+from applai.texts.form_reader import TAB_LEFT
 from applai.watch import notion
 from applai.watch.scan import Watch
 
@@ -65,7 +68,7 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
     pasted = (body.title or "", body.company or "", body.text) if body.text else None
     try:
         added = by_hand.add(session, LOCAL_USER_ID, body.url, pasted, s.data_dir,
-                            watch and watch.http, browser.utc(s.clock()))  # fmt: skip
+                            watch and watch.http, utc(s.clock()))  # fmt: skip
         session.commit()
     except by_hand.Unreadable:
         raise HTTPException(422, by_hand.UNREADABLE) from None
@@ -118,7 +121,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     watch: Watch | None = s.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    statuses, now = notion.applied_statuses(s.data_dir), browser.utc(s.clock())
+    statuses, now = notion.applied_statuses(s.data_dir), utc(s.clock())
     try:
         application, created = copilot.start(
             session, LOCAL_USER_ID, body, s.data_dir, watch.http, statuses, now, min_score
@@ -141,7 +144,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
         # As a retry: a fresh hook state, in the candidate's tab.
         if s.address is not None or body.code_fill:
             application.form_agent_error = application.form_agent_reason = None
-            if application.fill_error in (browser.LOCK_FAILED, browser.TAB_LEFT):
+            if application.fill_error in (LOCK_FAILED, TAB_LEFT):
                 application.fill_error = application.fill_failed_at = None
         if s.address is not None and not body.code_fill:
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
@@ -194,7 +197,7 @@ def copilot_preview(
     takes, the page's language, the CV's languages and the refusal it would answer. Creates
     nothing."""
     s = request.app.state
-    statuses, now = notion.applied_statuses(s.data_dir), browser.utc(s.clock())
+    statuses, now = notion.applied_statuses(s.data_dir), utc(s.clock())
     try:
         return copilot.preview(session, LOCAL_USER_ID, body, s.data_dir, statuses, now)
     except (ProfileError, QuotaError) as error:  # their messages quote no value
@@ -289,7 +292,7 @@ def copilot_unconfirmed(
     """Record an unconfirmed send click on a copilot application; keeps state."""
     read_error = body.read_error if body is not None else False
     fields = None if body is None or read_error else browser.parse_shown(body.fields)
-    now = browser.utc(request.app.state.clock())
+    now = utc(request.app.state.clock())
     _run_copilot(
         session, copilot.mark_unconfirmed, application_id, now, fields, read_error=read_error
     )
@@ -299,7 +302,7 @@ def copilot_unconfirmed(
 def copilot_by_hand(application_id: int, session: _Session, request: Request) -> None:
     """Record « Je finis à la main » after a fill failure, when no form_filler run is active."""
     watch: Watch | None = request.app.state.watch
-    now = browser.utc(request.app.state.clock())
+    now = utc(request.app.state.clock())
     try:
         runner = watch.runner if watch is not None else None
         lock = runner.lock(FORM_FILLER, application_id=application_id) if runner else nullcontext()

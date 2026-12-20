@@ -138,7 +138,7 @@ class Card(BaseModel):
     pros: list[dict[str, Any]] | None = None  # text and topic; no topic before #779
     cons: list[dict[str, Any]] | None = None
     rule: str | None = None  # the rule that screened the offer out
-    full_text_read: bool = True  # else described from its alert's fields (applai.form.browser)
+    full_text_read: bool = True  # else described from its alert's fields (applai.api.browser)
     can_reread: bool = False  # the button "Relire l'offre" shows (applai.offers.reread)
     rereading: bool = False  # the extension has been asked and has not answered
     reread_error: str | None = None  # one line: why the last read again failed

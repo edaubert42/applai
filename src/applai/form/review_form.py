@@ -10,7 +10,7 @@ the offer's gender marker in any text sent; the form gate refuses them (applai.f
 A required field the form_filler met on a page the form_reader did not reach is blocking too, an
 optional one a warning: the candidate fills them in the tab, and the form gate takes a note saying
 so; an entry the site left in error blocks, note or not. No tools, never sends (ADR 0003). A form
-filled again is reviewed again, from reviewed (applai.form.browser). A reviewed form whose
+filled again is reviewed again, from reviewed (applai.api.browser). A reviewed form whose
 letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
 to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
 """
@@ -174,7 +174,7 @@ class FormReview(BaseModel):
     send_corrections: list[SentCorrection] = []
     send_read_error: str | None = None  # the tab was not read before the send
     offer_closed: bool = False  # the site closed it after it was accepted (applai.offers.closed)
-    fill_error: str | None = None  # why the last fill, or fill again, failed (applai.form.browser)
+    fill_error: str | None = None  # why the last fill, or fill again, failed (applai.api.browser)
     fill_again: bool = False  # asked, and the extension has not reported it yet
     filled_in_chrome: bool = False  # by the agent in Chrome (applai.form.form_filler)
     cv_warning: str | None = None  # of the CV Filling rendered (applai.texts.cv_tailoring)
@@ -382,7 +382,7 @@ def review_form(
     gate: Gate | None = None,
 ) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
-    A form filled again (form.browser) is reviewed in reviewed, and stays there. The problems,
+    A form filled again (api.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fill reviewed is still the form's (_fill): a fill
     again meanwhile is reviewed on its own. A CV source it cannot read is an error, like the
     model's. gate, if handed in, runs in the same transaction, at the time clock gives; one that

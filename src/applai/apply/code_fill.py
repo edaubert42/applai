@@ -73,7 +73,6 @@ from applai.apply.by_hand import BY_HAND
 from applai.apply.code_after import after_read
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.database import hold_write_lock
-from applai.form.browser import LOCK_FAILED, TAB_LEFT, utc
 from applai.form.fill_queue import (
     FORM_FILLER,
     choices_left,
@@ -83,6 +82,7 @@ from applai.form.fill_queue import (
     waiting,
 )
 from applai.form.filling import (
+    LOCK_FAILED,
     FillAction,
     by_code,
     file_path,
@@ -92,11 +92,13 @@ from applai.form.filling import (
 )
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
+from applai.models.base import utc
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
+from applai.texts.form_reader import TAB_LEFT
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 

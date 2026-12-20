@@ -71,7 +71,7 @@ class Application(Base):
     # stopped it at a gate; none while it runs, or when it is off.
     fast_apply_at: Mapped[datetime | None]
     fast_apply_stopped: Mapped[str | None]
-    # The filling agent's tab, locked against sending until final validation (applai.form.browser,
+    # The filling agent's tab, locked against sending until final validation (applai.api.browser,
     # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
     lock_tab: Mapped[int | None]
     lock_set_at: Mapped[datetime | None]
@@ -268,7 +268,7 @@ class WritingRule(Base):
 # apply (applai.apply.fast_apply) reads them and the supervisor writes them.
 BLOCKED, HANDED_OVER = "blocked", "handed_over"
 # Why fast apply ended on a form filled again: below every stage, as the form's routes end it
-# (applai.form.browser) and fast apply names its other codes (applai.apply.fast_apply).
+# (applai.api.browser) and fast apply names its other codes (applai.apply.fast_apply).
 FILL_AGAIN = "fill_again"
 
 

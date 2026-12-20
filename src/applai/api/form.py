@@ -15,10 +15,11 @@ from sqlalchemy.orm import Session
 from applai.agents import AlreadyRunning, RunLock
 from applai.api.deps import _for_agents, _Session
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import browser, choice_answers, review_form, street_answers, validation
+from applai.form import choice_answers, review_form, street_answers, validation
 from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
+from applai.models.base import utc
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
@@ -72,7 +73,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         raise HTTPException(409, f"Application {application_id} has no filled form to fill again.")
     if copilot.tab_closed(application):
         raise HTTPException(409, copilot.TAB_CLOSED)
-    application.fill_again_at = browser.utc(request.app.state.clock())
+    application.fill_again_at = utc(request.app.state.clock())
     application.fill_error, application.send_authorized_at = None, None
     stop(application, FILL_AGAIN)
     session.commit()
@@ -309,7 +310,7 @@ def authorize_send(application_id: int, session: _Session, request: Request) -> 
         raise HTTPException(409, f"Application {application_id} is not validated.")
     if application.fill_again_at is not None:  # authorized on the new tab, once it is filled
         raise HTTPException(409, f"Application {application_id} is being filled again.")
-    application.send_authorized_at = browser.utc(request.app.state.clock())
+    application.send_authorized_at = utc(request.app.state.clock())
     application.send_error = None
     session.commit()
 
@@ -323,7 +324,7 @@ def validate_and_authorize(
 ) -> None:
     """« Tout est bon, envoyer »: form check, final validation and send authorization, those
     still missing, in one transaction (ADR 0003); a refusal's detail is a message code."""
-    now = browser.utc(request.app.state.clock())
+    now = utc(request.app.state.clock())
     _run_gate(
         session,
         lambda: validation.validate_and_authorize(

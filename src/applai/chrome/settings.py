@@ -7,7 +7,7 @@ state file, written anew. The agent may navigate only to its form's host and, fo
 JobTeaser offer or a form without URL (its « Postuler » opens it in the page), to its offer
 page's host, where its « Postuler » is. The hook tells applAI, at
 the address given by the caller, the tab the agent opens for its application, which the
-extension locks against sending (applai.form.browser). It lets the agent upload only the files the
+extension locks against sending (applai.api.browser). It lets the agent upload only the files the
 run was given, copied into WORKDIR / UPLOADS in its directory (a filling agent's CV and letter;
 the form reader gets none), and keeps in its directory the screenshots the agent takes in its tab.
 WORKDIR holds the copies alone: the CLI of a run that attaches a file works there, and its Read

@@ -34,8 +34,8 @@ ALLOWED = {
 }  # fmt: skip
 
 HOW = (
-    "read the app clock instead: the caller passes `browser.utc(request.app.state.clock())`, "
-    "as app.py does, and the function takes the time as a parameter"
+    "read the app clock instead: the caller passes `utc(request.app.state.clock())` "
+    "(applai.models.base), as app.py does, and the function takes the time as a parameter"
 )
 
 

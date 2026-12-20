@@ -13,8 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from applai.api.deps import _company_logos, _MinScore, _Session
 from applai.apply import copilot_tab
 from applai.chrome.extension import is_connected
-from applai.form import browser, validation
+from applai.form import validation
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Triage
+from applai.models.base import utc
 from applai.offers import reread
 from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits, quotas
 from applai.offers.reread import RereadRefused
@@ -118,7 +119,7 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
 @router.get("/review")
 def review(view: View, session: _Session, min_score: _MinScore, request: Request) -> list[Card]:
     """The cards of one view of the To review screen; a re-read ask nobody answered ends first."""
-    reread.expire(session, browser.utc(request.app.state.clock()))
+    reread.expire(session, utc(request.app.state.clock()))
     session.commit()
     s = request.app.state
     statuses = notion.applied_statuses(s.data_dir)
@@ -128,7 +129,7 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
         raise HTTPException(status_code=500, detail=str(error)) from None
     found = cards(session, LOCAL_USER_ID, view, min_score, statuses)
     places = quotas(
-        session, LOCAL_USER_ID, limits, statuses, browser.utc(s.clock()), [c.company for c in found]
+        session, LOCAL_USER_ID, limits, statuses, utc(s.clock()), [c.company for c in found]
     )
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [c.company for c in found])
     for card in found:
@@ -167,7 +168,7 @@ def decision(
             if body.accepts:
                 check_accept(
                     session, LOCAL_USER_ID, offer_id, s.data_dir,
-                    notion.applied_statuses(s.data_dir), browser.utc(s.clock()),
+                    notion.applied_statuses(s.data_dir), utc(s.clock()),
                 )  # fmt: skip
             label = decide(session, LOCAL_USER_ID, offer_id, body, min_score)
             recorded = LabelRecorded.model_validate(label)
@@ -178,9 +179,9 @@ def decision(
             if body.already_applied and application_id is not None:
                 validation.mark_sent_outside(session, LOCAL_USER_ID, application_id)
             if body.decision == Decision.FAST_APPLY and application is not None:
-                application.fast_apply_at = browser.utc(s.clock())
+                application.fast_apply_at = utc(s.clock())
             if body.decision == Decision.INTERESTED and application is not None:
-                copilot_tab.ask(session, application, s.data_dir, browser.utc(s.clock()))
+                copilot_tab.ask(session, application, s.data_dir, utc(s.clock()))
     except OfferNotFound:
         raise HTTPException(status_code=404, detail="no such offer") from None
     except QuotaFull as full:
@@ -214,7 +215,7 @@ def reread_offer(offer_id: int, session: _Session, min_score: _MinScore, request
         raise HTTPException(404, "no such offer")
     triage = session.scalar(select(Triage).where(Triage.offer_id == offer_id))
     try:
-        reread.request(offer, triage, min_score, browser.utc(request.app.state.clock()))
+        reread.request(offer, triage, min_score, utc(request.app.state.clock()))
     except RereadRefused as error:
         raise HTTPException(409, str(error)) from None
     if not is_connected(request):

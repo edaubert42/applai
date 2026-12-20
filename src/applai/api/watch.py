@@ -8,8 +8,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from applai.api.deps import _Scanner, _Session
-from applai.form import browser
 from applai.models import LOCAL_USER_ID
+from applai.models.base import utc
 from applai.pipeline.scanner import ScanRefused, ScanStatus
 from applai.watch import refusal_notice
 from applai.watch.details import IMAGE_TYPES, LOGOS_DIR
@@ -24,7 +24,7 @@ def refusal_seen(
     """« Vu »: take a refusal read in a mail off the header's notice; the application keeps its
     state. 409 when it is not the refusal now stored."""
     refusal_notice.mark_seen(
-        session, LOCAL_USER_ID, application_id, body, browser.utc(request.app.state.clock())
+        session, LOCAL_USER_ID, application_id, body, utc(request.app.state.clock())
     )
 
 

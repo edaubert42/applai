@@ -1,5 +1,5 @@
 """What the candidate changes in the filled tab before an authorized send is recorded as
-corrections at the send (applai.form.browser.send_done), and given to Drafting as edits."""
+corrections at the send (applai.api.browser.send_done), and given to Drafting as edits."""
 
 import json
 from pathlib import Path

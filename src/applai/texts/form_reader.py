@@ -3,7 +3,7 @@
 Once the form's URL step ends (applai.texts.capture), with a URL found or pasted, or none (an error
 not in WAITING: a page with no link, a LinkedIn offer with no link, as for its Easy Apply, a
 page not read), what ended it starts read_in_chrome once, in the background: the accept, after
-find_form (applai.api.offers), the extension's answer for an offer's page (applai.form.browser), the
+find_form (applai.api.offers), the extension's answer for an offer's page (applai.api.browser), the
 candidate's paste. The extension never reads the form, nor clicks « Postuler ». Nothing else
 starts it, nor the supervisor, which marks the application blocked. The agent runs with Claude
 in Chrome alone (AgentRunner.run_in_chrome) and the hook of applai.chrome.settings, which holds
@@ -29,7 +29,7 @@ nothing there and keeps its hook state in <data_dir>/chrome/<application_id>/, i
 locked: the candidate signs in to the site in another tab (the lock cancels every submit in the
 agent's tab), or solves the captcha in it, then POST /api/applications/{id}/resume-capture runs
 the agent again with that state, in that tab, which applAI is not told again (that would unset
-its lock). When the tab is gone (its lock lost, applai.form.browser), the run starts afresh. Any
+its lock). When the tab is gone (its lock lost, applai.api.browser), the run starts afresh. Any
 other end of a run forgets the kept state.
 """
 

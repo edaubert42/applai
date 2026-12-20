@@ -5,7 +5,7 @@ Once a form is planned (applai.form.filling), one code read once code reported i
 only what code left (applai.form.fill_queue, ADR 0019), each ask of the extension for the
 locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
 fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
-for final validation, runs included (applai.settings, applai.form.browser). With
+for final validation, runs included (applai.settings, applai.api.browser). With
 the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
 working directory, which holds them alone (its Read tool lets Claude in Chrome's file upload read
 them), the agent opens a new tab
@@ -61,7 +61,6 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
 from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
-from applai.form.browser import MAX_TEXT
 from applai.form.choice_answers import CANDIDATE
 from applai.form.fill_files import CV_DATE, both, easy_apply, filled_before, other_day, to_upload
 from applai.form.fill_queue import FORM_FILLER, choices_left, form_filled, left_to_agent, waiting
@@ -72,7 +71,7 @@ from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
 from applai.form.unread_fields import checked, letter_page_read
 from applai.models import AgentRun, Application, Offer
 from applai.text import fold
-from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.texts.choice_picker import RULES, base_answers, choosing, json_object, pick_schema
 from applai.texts.drafting import COVER_LETTER, STREET
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE

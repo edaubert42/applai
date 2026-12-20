@@ -12,6 +12,10 @@ def utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def utc(moment: datetime) -> datetime:
+    return moment.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
+
+
 class Base(DeclarativeBase):
     # Named constraints, so a later migration can find them to drop or change them.
     metadata = MetaData(
