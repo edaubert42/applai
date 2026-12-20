@@ -277,8 +277,7 @@ def copilot_sent(
     body: browser.CopilotSend | None = None,
 ) -> None:  # fmt: skip
     """Record a copilot send (confirmed or « Je l'ai envoyée »), corrections and Notion."""
-    read_error = body.read_error if body is not None else False
-    fields = None if body is None or read_error else browser.parse_shown(body.fields)
+    fields, read_error = (body.fields, body.read_error) if body is not None else (None, False)
     if _run_copilot(session, copilot.record_sent, application_id, fields, read_error=read_error):
         s = request.app.state
         later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
@@ -290,8 +289,7 @@ def copilot_unconfirmed(
     body: browser.CopilotSend | None = None,
 ) -> None:  # fmt: skip
     """Record an unconfirmed send click on a copilot application; keeps state."""
-    read_error = body.read_error if body is not None else False
-    fields = None if body is None or read_error else browser.parse_shown(body.fields)
+    fields, read_error = (body.fields, body.read_error) if body is not None else (None, False)
     now = utc(request.app.state.clock())
     _run_copilot(
         session, copilot.mark_unconfirmed, application_id, now, fields, read_error=read_error

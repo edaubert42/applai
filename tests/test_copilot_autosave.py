@@ -185,3 +185,17 @@ def test_an_edit_kept_across_a_retry_is_still_a_correction_against_the_draft_at_
     with Session(engine) as session:
         corrections = [(c.label, c.filled, c.sent) for c in session.scalars(select(SendCorrection))]
     assert corrections == [("Nom complet", "Jeanne Dupont", "Jeanne Dupont-Martin")]
+
+
+def test_a_send_of_pages_holding_more_than_the_cap_is_still_compared(env: Env) -> None:
+    _, engine, _, client, _ = env
+    app_id, _ = _app(engine)
+    filler = [{"label": f"Champ {i}", "value": "x"} for i in range(300)]
+    other = [{"label": f"Autre {i}", "value": "y"} for i in range(300)]
+    assert _post(client, app_id, "unconfirmed", {"fields": [*PAGE2, *other]}) == 204
+
+    assert _post(client, app_id, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *filler]}) == 204
+
+    rev = _review(client, app_id)  # 603 fields over two pages: compared, not "not read"
+    assert (rev["state"], rev["send_read_error"]) == ("sent", None)
+    assert {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"} in rev["send_corrections"]
