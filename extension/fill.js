@@ -27,7 +27,8 @@ export async function fillFields(root, actions, files) {
   const MARK = /\s*[*✱]\s*$/, MAX_LABEL = 1000, LOADED_WITHIN_MS = 5000; // options a list draws once open
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/, NEXT = /\b(suivant|next|continuer|continue)\b/;
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
-  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const LISTBOX = 'button[aria-haspopup="listbox"]', SEARCH = 'input[data-uxi-widget-type="selectinput"]';
+  const COMBOBOX = `[role="combobox"], ${SEARCH}`; // Workday's search list has no role
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
   const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
@@ -61,8 +62,12 @@ export async function fillFields(root, actions, files) {
   };
   const widgetLabelOf = ({ node, input }) => [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() ||
     named(node) || (input ? named(input) || input.getAttribute("placeholder")?.trim() || input.name : words(node));
+  // Workday's search list controls none: its rows are in the last list container shown, whose
+  // checkboxes are none of the form's fields.
+  const ROWS = '[data-automation-id="activeListContainer"]';
   const listOf = ({ node, input }) =>
-    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
+    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "") ??
+    (input?.matches(SEARCH) ? [...root.querySelectorAll(ROWS)].filter(shown).at(-1) ?? null : null);
   const clean = (label, control) => (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
   const yearOf = (control) => control.getAttribute("data-automation-id") === "dateSectionMonth-input"
@@ -83,7 +88,7 @@ export async function fillFields(root, actions, files) {
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
 
   const read = () => { // readForm's fields: {label, type, node, widget, options, multi}
-    const found = [...root.querySelectorAll(FIELDS)].filter((c) => !captcha(c));
+    const found = [...root.querySelectorAll(FIELDS)].filter((c) => !captcha(c) && !c.closest(ROWS));
     const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
     const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
       !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
@@ -212,7 +217,8 @@ export async function fillFields(root, actions, files) {
   const blocked = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"),
     el.getAttribute("title")].some((label) => SEND.test(fold(label)) || NEXT.test(fold(label)));
   const click = (el) => !blocked(el) && (el.click(), true);
-  const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
+  const press = (el, key) => ["keydown", "keyup"].forEach((type) => // Workday searches on keyup
+    el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)(type, { key, bubbles: true })));
   const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
   const listShown = (widget) => Boolean(listOf(widget) && shown(listOf(widget)));
   const optionsOf = async (widget) => { // the options its list shows, once drawn
@@ -226,19 +232,37 @@ export async function fillFields(root, actions, files) {
   const choose = async (widget, label) => {
     const options = await optionsOf(widget);
     const option = options.find((o) => words(o) === label);
-    const picked = Boolean(option) && click(option);
+    const picked = Boolean(option) && click(option.querySelector('[data-automation-id="promptOption"]') ?? option);
     if (listShown(widget)) press(widget.input ?? widget.node, "Escape");
     return picked ? null : option || !options.length ? "not_held" : "option_missing";
   };
   // A dropdown button's option, clicked in the list it controls.
   const pick = async (widget, label) => click(widget.node) ? choose(widget, label) : "not_held";
-  // A search list's row: its value typed, Enter pressed once unless a list shows (Enter on an open
-  // list picks its first row), the row written as the value clicked; not found, the text cleared.
+  // A search list's row: its value typed, Enter pressed (a list shown before may be an older
+  // search's, its rows dead); then wait until the rows are drawn again and show the row, the page
+  // picked it (one match), or they stay the same 300 ms (Workday shows near rows, or « No Items. »);
+  // the row clicked, held once its container shows it. Not found, the text cleared.
   const search = async (widget, label) => {
+    const nodes = () => listShown(widget) ? [...listOf(widget).querySelectorAll('[role="option"]')].filter(shown) : [];
+    const rows = () => nodes().map(words);
+    const chosen = () => [...(widget.input.closest(MULTI)?.querySelectorAll(CHOSEN) ?? [])].some((c) => words(c) === label);
+    widget.input.click();
     widget.input.focus();
     typeIn(widget.input, label, ["input"]);
-    if (!listShown(widget)) press(widget.input, "Enter");
-    const why = await choose(widget, label);
+    const old = nodes(), before = rows().join("|");
+    press(widget.input, "Enter");
+    let last = before, still = 0, changed = false;
+    for (const until = Date.now() + LOADED_WITHIN_MS; !chosen() && Date.now() < until;) {
+      await wait();
+      const now = rows().join("|");
+      [still, last] = [now === last ? still + 1 : 0, now];
+      changed ||= now !== before || nodes().some((node) => !old.includes(node)); // drawn again, the same rows
+      if (changed && (rows().includes(label) || (now && still >= 3))) break;
+    }
+    if (chosen()) { if (listShown(widget)) press(widget.input, "Escape"); return null; }
+    let why = await choose(widget, label);
+    for (const until = Date.now() + LOADED_WITHIN_MS; !why && !chosen() && Date.now() < until;) await wait();
+    why ??= chosen() ? null : "not_held";
     if (why) typeIn(widget.input, "", ["input"]);
     return why;
   };
