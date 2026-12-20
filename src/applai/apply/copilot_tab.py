@@ -13,14 +13,15 @@ demo.
 
 POST /api/browser/code-fills/{id}/tab makes a listed application a copilot one on that tab, as a
 click on « Remplir avec applAI » does (the offer's language, photo auto) with code_fill: nothing
-starts before the extension's first read (applai.apply.code_fill). Under the database's write
-lock, so of two posts one wins; an application not listed: 409, unknown: 404.
+starts before the extension's first read (applai.apply.code_fill), but its CV tailoring, which
+starts at once as at the click (applai.pipeline.cv_tailoring); 503 when the watch is off. Under
+the database's write lock, so of two posts one wins; an application not listed: 409, unknown: 404.
 """
 
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -31,9 +32,11 @@ from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
 from applai.orchestrator import ApplicationState
+from applai.pipeline import cv_tailoring
 from applai.profile import ProfileError
 from applai.texts.capture import LINKEDIN_NO_LINK
 from applai.texts.cv import Lang, offer_language
+from applai.watch.scan import Watch
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 # The applications asking for a tab and having none, once their form's URL step ended.
@@ -84,24 +87,42 @@ def asked(request: Request) -> list[TabAsked]:
 
 
 @router.post("/code-fills/{application_id}/tab", status_code=202)
-def tab_opened(application_id: int, body: TabOpened, request: Request) -> Started:
+def tab_opened(
+    application_id: int, body: TabOpened, request: Request, later: BackgroundTasks
+) -> Started:
     """Make a listed application a copilot one on the tab the extension opened for it (this
     module's docstring)."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
-    with Session(s.engine) as session, session.begin():
-        hold_write_lock(session)  # a second post reads the tab the first one gave
-        app = session.scalar(select(Application).where(Application.id == application_id, *ASKING))
-        if app is None:
-            known = session.get(Application, application_id)
-            if known is None or known.user_id != LOCAL_USER_ID:
-                raise HTTPException(404, "no such application")
-            raise HTTPException(409, f"Application {application_id} asks for no tab.")
-        app.copilot_at, app.copilot_tab_id = utc(s.clock()), body.tab_id
-        app.copilot_language = _language(session.get_one(Offer, app.offer_id))
-        app.copilot_photo = "auto"
-        return Started(offer_id=app.offer_id, application_id=app.id)
+    watch: Watch | None = s.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    tailoring = None
+    try:
+        with Session(s.engine) as session, session.begin():
+            hold_write_lock(session)  # a second post reads the tab the first one gave
+            app = session.scalar(
+                select(Application).where(Application.id == application_id, *ASKING)
+            )
+            if app is None:
+                known = session.get(Application, application_id)
+                if known is None or known.user_id != LOCAL_USER_ID:
+                    raise HTTPException(404, "no such application")
+                raise HTTPException(409, f"Application {application_id} asks for no tab.")
+            app.copilot_at, app.copilot_tab_id = utc(s.clock()), body.tab_id
+            app.copilot_language = _language(session.get_one(Offer, app.offer_id))
+            app.copilot_photo = "auto"
+            tailoring = cv_tailoring.lock_at_click(watch.runner, app)
+            started = Started(offer_id=app.offer_id, application_id=app.id)
+    except BaseException:  # nothing written, and no background task releases the lock
+        if tailoring is not None:
+            tailoring.release()
+        raise
+    if tailoring is not None:
+        later.add_task(cv_tailoring.tailor_in_background, s.engine, s.data_dir, watch.runner,
+                       started.application_id, tailoring)  # fmt: skip
+    return started
 
 
 def _language(offer: Offer) -> Lang:
