@@ -273,17 +273,23 @@ export async function fillFields(root, actions, files) {
   // clicked. shortcut: « Next Year » is a next control the fill cancels, so a year ahead of the
   // picker's is not_held; open it to the fill if a form asks a future month.
   const pickMonth = async (icon, month, year) => {
+    const PICKER = '[data-automation-id="monthPicker"]', stale = [...root.querySelectorAll(PICKER)];
     icon.click();
     let pop = null;
-    for (const until = Date.now() + LOADED_WITHIN_MS; !(pop = root.querySelector('[data-automation-id="monthPicker"]')) && Date.now() < until;) await wait();
+    const opened = () => [...root.querySelectorAll(PICKER)].find((p) => !stale.includes(p)) ?? null;
+    for (const until = Date.now() + LOADED_WITHIN_MS; !(pop = opened()) && Date.now() < until;) await wait();
     const shownYear = () => Number(words(pop?.querySelector('[data-automation-id="monthPickerSpinner"]')).match(/\d{4}/)?.[0]);
     const [prev, next] = pop ? [...pop.querySelectorAll('button, [role="button"]')] : [];
-    for (let n = 0; pop && n < 60 && shownYear() !== year; n += 1) {
-      (shownYear() > year ? prev : next)?.click();
+    for (let n = 0, was = NaN; pop && n < 60 && shownYear() !== year && shownYear() !== was; n += 1) {
+      was = shownYear();
+      (was > year ? prev : next)?.click();
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
     const tile = pop?.querySelectorAll('[data-automation-id="monthPickerTile"]')[month - 1];
-    if (!tile || shownYear() !== year) return "not_held";
+    if (!tile || shownYear() !== year) {
+      if (pop?.isConnected) press(pop, "Escape"); // left open, the next date's picker would be this one
+      return "not_held";
+    }
     tile.click();
     await new Promise((resolve) => setTimeout(resolve, 150));
     return null;

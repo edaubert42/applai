@@ -63,6 +63,7 @@ function picker(month: HTMLInputElement, year: HTMLInputElement) {
   pop.innerHTML = `<button type="button">Previous Year</button><span data-automation-id="monthPickerSpinner">2026</span>
     <div data-automation-id="monthPickerGrid">${MONTHS.map((m) => `<div data-automation-id="monthPickerTile">${m}</div>`).join("")}</div>`;
   const spinner = pop.querySelector('[data-automation-id="monthPickerSpinner"]')!;
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.remove(); });
   pop.querySelector("button")!.addEventListener("click", () => { shown -= 1; spinner.textContent = String(shown); });
   pop.querySelectorAll('[data-automation-id="monthPickerTile"]').forEach((tile, i) => tile.addEventListener("click", () => {
     [month.value, year.value] = [String(i + 1), String(shown)]; // Workday shows 3, not 03
@@ -109,6 +110,19 @@ test("a month the page refuses typed is set with its month picker, and held", as
   expect([(document.getElementById("startDate-month-1") as HTMLInputElement).value,
     (document.getElementById("startDate-year-1") as HTMLInputElement).value]).toEqual(["3", "2021"]);
   expect(document.querySelector('[data-automation-id="monthPicker"]')).toBeNull();
+});
+
+test("a year after the picker's fails, closes its picker, and the next dates go to their own fields", async () => {
+  northwind();
+  const from = (value: string): FillAction => ({ field: 2, label: "From", kind: "fill", value });
+  const to: FillAction = { field: 3, label: "To", kind: "fill", value: "02/2024" };
+
+  expect(await fill(null, [from("03/2030")], {})).toEqual([{ field: 2, result: "not_held" }]);
+  expect(document.querySelector('[data-automation-id="monthPicker"]')).toBeNull();
+
+  expect(await fill(null, [from("03/2021"), to], {})).toEqual([{ field: 2, result: "held" }, { field: 3, result: "held" }]);
+  expect((await shown()).filter(([label]) => label === "From" || label === "To"))
+    .toEqual([["From", "month", "03/2021"], ["To", "month", "02/2024"]]);
 });
 
 test("a field the page draws again once it changes is held when the new one shows the value", async () => {
