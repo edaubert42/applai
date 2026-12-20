@@ -69,15 +69,38 @@ class FillingError(Exception):
 
 @dataclass(frozen=True)
 class _Section:
-    """A run of fields of one add-another section: blocks of size fields, from start."""
+    """A run of fields of one add-another section, from start to stop: its blocks, each a
+    (start, stop) of the form's fields. The template is the largest block: the fields the agent
+    plans, which a block added copies."""
 
     start: int
     stop: int
-    size: int
+    blocks: tuple[tuple[int, int], ...]
+
+    @property
+    def template(self) -> int:
+        """The index of the template's first field."""
+        return max(self.blocks, key=lambda block: block[1] - block[0])[0]
+
+    @property
+    def size(self) -> int:
+        """The template's fields."""
+        return max(stop - start for start, stop in self.blocks)
 
     def sent(self, fields: list[dict[str, Any]]) -> list[int]:
-        """The fields of its first block the agent plans, by their place in the block."""
-        return [k for k in range(self.size) if _value_schema(fields[self.start + k])]
+        """The fields of its template the agent plans, by their place in it."""
+        return [k for k in range(self.size) if _value_schema(fields[self.template + k])]
+
+    def index(self, fields: list[dict[str, Any]], at: list[int], number: int, k: int) -> int | None:
+        """Where block number's field k of the template is in the fields to fill: the field of
+        a block on the page with its label (None if it lacks it), or a copy after the last."""
+        if number >= len(self.blocks):
+            return at[self.stop - 1] + 1 + (number - len(self.blocks)) * self.size + k
+        labels = [field["label"] for field in fields[self.template : self.template + self.size]]
+        label, nth = labels[k], labels[: k + 1].count(labels[k]) - 1
+        start, stop = self.blocks[number]
+        same = [i for i in range(start, stop) if fields[i]["label"] == label]
+        return at[same[nth]] if nth < len(same) else None
 
 
 @dataclass(frozen=True)
@@ -119,24 +142,36 @@ def plan(  # noqa: PLR0913 - each argument a planning input, as plan_fill holds 
     actions: list[FillAction] = []
     for section, blocks in zip(found.asked, planned, strict=True):
         actions += _block_actions(fields, at, section, blocks, entries)
-    actions += [FillAction(field=at[s.start] + number * s.size + k,
-                           label=fields[s.start + k]["label"], kind=kind, value=value)
-                for s, blocks in found.listed.items() for number, block in enumerate(blocks)
-                for k, (kind, value) in block.items()]  # fmt: skip
+    for s, blocks in found.listed.items():
+        for number, block in enumerate(blocks):
+            for k, (kind, value) in block.items():
+                if (index := s.index(fields, at, number, k)) is not None:
+                    actions.append(
+                        FillAction(
+                            field=index,
+                            label=fields[s.template + k]["label"],
+                            kind=kind,
+                            value=value,
+                        )
+                    )
     return to_fill, at, actions
 
 
 def _runs(fields: list[dict[str, Any]]) -> list[_Section]:
-    """The runs of fields of one section. A block ends before the run's first label comes
-    again."""
+    """The runs of fields of one section. A block starts at each return of the run's first
+    label."""
     found: list[_Section] = []
     for name, run in groupby(range(len(fields)), key=lambda i: fields[i].get("section")):
         if not name:
             continue
         indices = list(run)
         labels = [fields[i]["label"] for i in indices]
-        size = next((k for k in range(1, len(labels)) if labels[k] == labels[0]), len(labels))
-        found.append(_Section(indices[0], indices[-1] + 1, size))
+        starts = [k for k, label in enumerate(labels) if label == labels[0]]
+        blocks = tuple(
+            (indices[a], indices[b] if b < len(indices) else indices[-1] + 1)
+            for a, b in zip(starts, [*starts[1:], len(indices)], strict=True)
+        )
+        found.append(_Section(indices[0], indices[-1] + 1, blocks))
     return found
 
 
@@ -152,7 +187,7 @@ def _listed_sections(
     labels, with one block per row of workday.yaml: what each field gets, by its place in it."""
     listed: dict[_Section, list[dict[int, Planned]]] = {}
     for section in _runs(fields):
-        block = fields[section.start : section.start + section.size]
+        block = fields[section.template : section.template + section.size]
         labels = [workday_label(field) for field in block]
         if values := section_values(labels, rows):  # none: the CV plan keeps the section
             listed[section] = [block_plan(block, value) for value in values]
@@ -183,16 +218,17 @@ def sections_spec(
     sent: dict[str, Any] = {
         "sections": [
             {"section": n, "name": fields[s.start]["section"],
-             "fields": [{"field": k, "label": fields[s.start + k]["label"],
-                         "type": fields[s.start + k]["type"],
-                         "options": fields[s.start + k]["options"]} for k in s.sent(fields)]}
+             "fields": [{"field": k, "label": fields[s.template + k]["label"],
+                         "type": fields[s.template + k]["type"],
+                         "options": fields[s.template + k]["options"]} for k in s.sent(fields)]}
             for n, s in enumerate(found)
         ],
         "entries": [{"entry": path, **_entry_text(entry)} for path, entry in entries.items()],
     }  # fmt: skip
     schema = {"sections": json_object({str(n): {"type": "array", "items": json_object({
         "entry": {"type": "string"},  # checked by code (_cited), which says what failed
-        "values": json_object({str(k): _value_schema(fields[s.start + k]) for k in s.sent(fields)}),
+        "values": json_object({str(k): _value_schema(fields[s.template + k])
+                               for k in s.sent(fields)}),
     })} for n, s in enumerate(found)})}  # fmt: skip
     return AgentSpec(name=AGENT, model=FILLING_MODEL, effort=FILLING_EFFORT,
                      system_prompt=SYSTEM_PROMPT, json_schema=json_object(schema),
@@ -223,10 +259,10 @@ def _cited(number: int, blocks: list[dict[str, Any]], entries: Entries) -> list[
 def _with_blocks(
     fields: list[dict[str, Any]], found: list[_Section], planned: list[int]
 ) -> tuple[list[dict[str, Any]], list[int]]:
-    """The fields to fill: the form's, with copies of a section's first block after its last
-    one while it has fewer than the blocks planned; and each form field's index there."""
-    added = {s.stop: [dict(field) for field in fields[s.start : s.start + s.size]]
-                     * max(0, blocks - (s.stop - s.start) // s.size)
+    """The fields to fill: the form's, with copies of a section's template after its last block
+    while it has fewer than the blocks planned; and each form field's index there."""
+    added = {s.stop: [dict(field) for field in fields[s.template : s.template + s.size]]
+                     * max(0, blocks - len(s.blocks))
              for s, blocks in zip(found, planned, strict=True)}  # fmt: skip
     expanded: list[dict[str, Any]] = []
     at: list[int] = []
@@ -244,10 +280,12 @@ def _block_actions(
     actions: list[FillAction] = []
     for number, (path, values) in enumerate(blocks):
         for key, value in values.items():
-            field = fields[section.start + int(key)]
+            field = fields[section.template + int(key)]
             checked = _checked_value(field, value, entries[path])
-            if checked is not None:
-                index = at[section.start] + number * section.size + int(key)
+            if (
+                checked is not None
+                and (index := section.index(fields, at, number, int(key))) is not None
+            ):
                 actions.append(FillAction(field=index, label=field["label"],
                                           kind="choose" if isinstance(checked, list) else "fill",
                                           value=checked))  # fmt: skip
