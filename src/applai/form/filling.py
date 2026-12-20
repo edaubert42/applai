@@ -60,6 +60,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
+from applai.chrome.send_lock import LOCK_FAILED
 from applai.form.salary import consent_boxes, salary_fills
 from applai.form.workday import (
     CHOICES,
@@ -638,9 +639,6 @@ def _render_letter(
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / LETTER_PDF).write_bytes(rendered.pdf)
-
-
-LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.api.browser)
 
 
 def plan_fill(
