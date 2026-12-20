@@ -72,6 +72,7 @@ from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
 from applai.apply.code_after import after_read
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
+from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT, assign_tab
 from applai.database import hold_write_lock
 from applai.form.fill_queue import (
     FORM_FILLER,
@@ -82,7 +83,6 @@ from applai.form.fill_queue import (
     waiting,
 )
 from applai.form.filling import (
-    LOCK_FAILED,
     FillAction,
     by_code,
     file_path,
@@ -98,7 +98,6 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page, page_range
-from applai.texts.form_reader import TAB_LEFT
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 
@@ -239,19 +238,11 @@ def _signs_in(read: PageRead) -> bool:
 def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
     """google while the page offers it and the extension never clicked it, else sign_in; the tab
     locked either way, so the loop reads again at each of its loads."""
-    _lock(app, read.tab_id)
+    assign_tab(app, read.tab_id)
     if read.google_sign_in and app.copilot_google_at is None:
         return CodeFill(answer="google")
     app.copilot_sign_in_at = app.copilot_sign_in_at or now
     return CodeFill(answer="sign_in")
-
-
-def _lock(app: Application, tab_id: int) -> None:
-    """Lock the tab, clearing an earlier lock's failure, as the next agent's tab does."""
-    if app.lock_tab != tab_id:
-        app.lock_tab, app.lock_set_at = tab_id, None
-    if app.fill_error in (LOCK_FAILED, TAB_LEFT):
-        app.fill_error = None
 
 
 def _step(session: Session, app: Application, read: PageRead, now: datetime) -> CodeFill:
@@ -260,7 +251,7 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
     if url is not None:
-        _lock(app, read.tab_id)
+        assign_tab(app, read.tab_id)
     return CodeFill(answer="agent" if url is None else "follow", url=url)
 
 
@@ -387,7 +378,7 @@ def _capture(session: Session, app: Application, read: PageRead) -> None:
     app.form_url = read.url if app.copilot_step_at else app.form_url or read.url
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
     app.code_fill_reports = dict()  # marks the form code read
-    _lock(app, read.tab_id)
+    assign_tab(app, read.tab_id)
     move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
 
 
