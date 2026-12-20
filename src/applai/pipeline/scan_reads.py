@@ -1,6 +1,6 @@
-"""What the extension reads while a scan runs: Welcome to the Jungle's matches and the Google
-site: searches of offers posted only on an ATS (ADR 0018). The routes (applai.api.browser) keep
-only HTTP; the rules sit here.
+"""What the extension reads while a scan runs: Welcome to the Jungle's matches, the Google
+site: searches of offers posted only on an ATS (ADR 0018) and Glassdoor's ratings. The routes
+(applai.api.browser) keep only HTTP; the rules sit here.
 
 Welcome to the Jungle's matches (applai.watch.wttj): GET /wttj-matches gives their first page
 until the extension answers, with a page's HTML or a failure; each page posted gives its new
@@ -12,12 +12,20 @@ site: search to read, POST /ats-search takes its results page's HTML (none: the 
 load), adds each ATS offer not known yet, and answers the next; a blocked page is recorded on the
 last scan, which reads no more searches.
 
+Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
+to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
+the next; a page that is not the results is recorded on the last scan, and the scan reads no
+more. For a company with no file in logos/, the answer also names the logo of the card that gave
+the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
+to /glassdoor/logo, which keeps them unless the company has a logo by then.
+
 The new offers are screened, read and triaged in the background as the scan does (take_matches).
 An error of a read goes on the last scan, running or not, where the owner sees it (add_errors),
 under SCAN_ERRORS_LOCK: the scan writes its own errors there too.
 """
 
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import Engine, select
@@ -27,11 +35,12 @@ from starlette.datastructures import State
 from applai.agents import AgentRunner
 from applai.models import LOCAL_USER_ID, Scan
 from applai.models.base import utc
-from applai.offers.screening import screen_read_title
+from applai.offers.screening import screen_offer, screen_read_title
 from applai.offers.triage import triage_offer
 from applai.pipeline.scan import read_new_offer
 from applai.profile import ProfileError, load_profile
-from applai.watch import ats_search, wttj
+from applai.watch import ats_search, glassdoor, wttj
+from applai.watch.details import LOGOS_DIR, cached_logo, keep_logo
 from applai.watch.scan import SCAN_ERRORS_LOCK, Watch
 
 
@@ -140,3 +149,43 @@ def receive_search(state: State, query: str, html: str | None) -> list[int]:
             added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
             ats_search.record(session, LOCAL_USER_ID, query, now)
     return added
+
+
+def next_company(state: State) -> tuple[str | None, str | None]:
+    """The next company whose rating to read, while a scan runs, and its Glassdoor URL: none once
+    the scan found a page it could not read, or read as many as it may (applai.watch.glassdoor)."""
+    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
+    try:
+        profile = load_profile(state.data_dir)
+    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
+        return None, None
+    with Session(state.engine) as session:
+        scan = last_scan(session)
+        running = state.watch is not None and scanner is not None and scanner.status().running
+        company = None
+        if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
+            screen, now = partial(screen_offer, profile=profile), utc(state.clock())
+            company = glassdoor.next_company(session, screen, now, scan.started_at, LOCAL_USER_ID)
+        session.commit()  # the offers screening set aside
+    return company, company and glassdoor.search_url(company)
+
+
+def receive_rating(state: State, company: str, html: str | None) -> str | None:
+    """Keep the rating of a company's search page; a page that is not the results is recorded on
+    the last scan, whose other companies then wait. The URL of the card's logo, when the company
+    has none in logos/ yet."""
+    page = glassdoor.read_search(html) if html is not None else None
+    readable = page is not None and page.readable
+    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
+        now = utc(state.clock())
+        read = page if readable else None
+        card_logo = glassdoor.record(session, LOCAL_USER_ID, company, read, now)
+        if not readable:
+            add_errors(session, [glassdoor.UNREADABLE])
+    return None if cached_logo(company, state.data_dir / LOGOS_DIR) else card_logo
+
+
+def receive_logo(state: State, company: str, content_type: str, content: bytes) -> bool:
+    """Keep the logo the extension fetched from Glassdoor for a company that has none; one already
+    kept stays. Whether the image is one (details.keep_logo)."""
+    return keep_logo(company, content_type.lower(), content, state.data_dir / LOGOS_DIR)
