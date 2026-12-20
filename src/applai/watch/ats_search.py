@@ -1,7 +1,7 @@
 """Offers posted only on an ATS, found through Google site: searches.
 
 Google blocks applAI's own requests, so during a scan the applAI extension reads each search in
-an inactive tab of the candidate's Chrome (applai.form.browser, ADR 0005). The searches come from
+an inactive tab of the candidate's Chrome (applai.api.browser, ADR 0005). The searches come from
 the profile: one per host of HOSTS and group of targets.roles, the roles filled in order while
 the query stays within Google's limits, the places those of targets.search_places (none: no
 search). A search is read once in REREAD_AFTER at most, first page only, MAX_PER_SCAN per scan,

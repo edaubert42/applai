@@ -2,7 +2,7 @@
 
 find_form() runs, with no model, right after the candidate accepts an offer. The form's URL
 is the offer's URL when it is on a known ATS host. An offer from a board (searched) waits first
-for the extension to read its Google Jobs search, once (applai.form.browser): the employer's or ATS
+for the extension to read its Google Jobs search, once (applai.api.browser): the employer's or ATS
 link of its card is the form; with none, it is found as follows. Else the first link of the
 offer's page to one; else the page's own apply link, for boards that host the form themselves.
 A LesJeudis offer's form is the external_apply_url of LesJeudis's API
@@ -10,7 +10,7 @@ A LesJeudis offer's form is the external_apply_url of LesJeudis's API
 /apply/applyManually URL, so « Postuler » is never clicked. Only pages read over HTTP are read
 (applai.watch.details): an offer from Google gets an error asking the candidate to paste the URL, as
 does a page with no link. A LinkedIn, JobTeaser or Welcome to the Jungle (job page) offer waits
-instead for the extension to fetch its page with the browser's session, once (applai.form.browser):
+instead for the extension to fetch its page with the browser's session, once (applai.api.browser):
 linkedin_apply_url(), jobteaser_apply_url() and wttj_apply_url() take the form's URL from its
 Postuler link; a Welcome to the Jungle job with no apply_url has its form on the site. When
 a page's own rule finds none, _in_page() looks in the page: a Postuler link wrapping the URL, an
@@ -61,7 +61,7 @@ GOOGLE = "alert_google"  # the source of offers from Google's alerts (applai.wat
 # has no link.
 LINKEDIN_WAITING, LINKEDIN_NO_LINK = "linkedin_waiting", "linkedin_no_link"
 JOBTEASER_WAITING, JOBTEASER_NO_LINK = "jobteaser_waiting", "jobteaser_no_link"
-# A board's offer whose Google Jobs search the extension is to read first (applai.form.browser).
+# A board's offer whose Google Jobs search the extension is to read first (applai.api.browser).
 GOOGLE_WAITING = "google_waiting"
 # A Welcome to the Jungle job page the extension is to fetch: its Postuler may leave the site.
 WTTJ_WAITING = "wttj_waiting"
@@ -74,6 +74,7 @@ _WTTJ_JOB = re.compile(r"/[a-z]{2}/companies/[^/]+/jobs/[^/]+/?")  # a job's pag
 
 
 MAX_LABEL, MAX_OPTIONS, MAX_FIELDS = 1000, 500, 500  # as extension/forms.js keeps them
+MAX_TEXT = 20_000  # characters of a field's value
 type FieldType = Literal[
     "text", "email", "phone", "number", "file", "select", "radio", "checkbox", "textarea"
 ]  # the form_reader agent's; a form read by the extension before it also had "month" pairs
@@ -201,15 +202,13 @@ def form_url(offer: Offer, http: httpx2.Client, search: bool = True) -> str:
     Google Jobs search (searched), unless search is False. A Welcome to the Jungle job page waits
     for the extension to fetch it (wttj_apply_url)."""
     if on_wttj_job(offer.url):
-        raise FormNotFound(WTTJ_WAITING)  # the extension fetches its page (applai.form.browser)
+        raise FormNotFound(WTTJ_WAITING)  # the extension fetches its page (applai.api.browser)
     if on_ats(offer.url):
         return _manually(offer.url)
     if search and searched(offer):
-        raise FormNotFound(
-            GOOGLE_WAITING
-        )  # the extension reads Google's page (applai.form.browser)
+        raise FormNotFound(GOOGLE_WAITING)  # the extension reads Google's page (applai.api.browser)
     if on_linkedin(offer.url):
-        raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.form.browser)
+        raise FormNotFound(LINKEDIN_WAITING)  # the extension fetches its page (applai.api.browser)
     if on_jobteaser(offer.url):
         raise FormNotFound(JOBTEASER_WAITING)  # likewise
     if read_by_extension(offer.url) or offer.source == GOOGLE:

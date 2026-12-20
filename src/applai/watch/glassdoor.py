@@ -1,12 +1,12 @@
 """A company's Glassdoor rating, shown on the cards of the offers it hires for.
 
 Glassdoor blocks plain fetches, so during a scan the applAI extension reads the search for a
-company in an inactive tab of the candidate's Chrome (applai.form.browser). A rating belongs to a
+company in an inactive tab of the candidate's Chrome (applai.api.browser). A rating belongs to a
 company, not to an offer: kept once per company, two names being the same company when
 applai.watch.notion.company_names says so, and read again after REREAD_AFTER. A page that is not the
 results (a captcha, an error page) stores nothing and the company is asked again after
 RETRY_AFTER; the page's own markup is read by data-test only. The card that gives the rating also
-gives its square logo, kept for a company with none yet (applai.form.browser).
+gives its square logo, kept for a company with none yet (applai.api.browser).
 """
 
 import re
@@ -150,7 +150,7 @@ def next_company(
     Offers waiting for the candidate (new, described, triaged) that screening does not set
     aside, never the old workflow's. At most MAX_PER_SCAN companies are asked in a scan.
     screen, handed in by the caller (ADR 0018), screens a new offer: it returns the rule that
-    sets it aside, as applai.form.browser.pages does; the caller commits.
+    sets it aside, as applai.api.browser.pages does; the caller commits.
     """
     read = session.scalar(
         select(func.count()).where(

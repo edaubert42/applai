@@ -166,7 +166,7 @@ def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
 
 
 class _RefilledMeanwhile(ScriptedBackend):
-    """The form is filled again (applai.form.browser) while Review reads the old fields."""
+    """The form is filled again (applai.api.browser) while Review reads the old fields."""
 
     def __init__(self, engine: Engine, application_id: int, outcome: AgentResult | Exception):
         super().__init__([outcome])

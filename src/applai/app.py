@@ -21,13 +21,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import trace
-from applai.api import applications, apply, control, form, offers, texts
+from applai.api import applications, apply, browser, control, form, offers, texts
+from applai.api import demo as demo_api
 from applai.api import watch as watch_api
 from applai.apply import code_fill, copilot_tab
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
-from applai.form import browser
 from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting
@@ -49,7 +49,7 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-# The applAI extension's routes (applai.form.browser), whatever the method.
+# The applAI extension's routes (applai.api.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
     r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search)(/.*)?"
 )
@@ -182,8 +182,8 @@ def create_app(
     app.state.address = None  # applAI's own URL, set by applai serve, for an agent's hook
     app.state.extension_copy_error = None  # why applai serve could not copy the extension
     app.state.plan_fill = demo_fill.fill_in_background if demo else plan_in_background
-    app.state.draft = draft_in_background  # what form.browser's stages hand on (ADR 0018)
-    app.state.read_new_offer = read_new_offer  # what form.browser's matches go through
+    app.state.draft = draft_in_background  # what api.browser's stages hand on (ADR 0018)
+    app.state.read_new_offer = read_new_offer  # what api.browser's matches go through
     app.state.review = review_in_background
     # The last added runs first: a request for another host is refused before its Origin is read.
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)
@@ -202,7 +202,7 @@ def create_app(
     app.include_router(code_fill.router)
     app.include_router(copilot_tab.router)
     if demo:
-        app.include_router(demo_fill.router)
+        app.include_router(demo_api.router)
     # Mounted last: the API's routes come first.
     if frontend_dir.is_dir():
         app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")

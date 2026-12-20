@@ -108,7 +108,7 @@ def take_screenshots(settings: Path, tab: int = TAB) -> None:
 
 def opens_its_tab(engine: Engine, lock: str = "set") -> Callable[[Path], None]:
     """The agent opens its tab, the hook records it, the extension locks it (set), not yet
-    (pending) or fails to (failed, as applai.form.browser.lock_failed records it), and the agent
+    (pending) or fails to (failed, as applai.api.browser.lock_failed records it), and the agent
     takes two screenshots there."""
 
     def during(settings: Path) -> None:

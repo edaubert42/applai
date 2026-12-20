@@ -6,7 +6,7 @@ offer and reads its page (applai.offers.screening, applai.watch.details), reads 
 LinkedIn offers through the candidate's LinkedIn MCP server within its pacing
 (applai.watch.linkedin), and triages each offer as soon as it is read (applai.offers.triage), so a
 stopped scan keeps every triage it made; at the end it triages the described offers read before
-or by the extension. JobTeaser's pages are left to the applAI extension (applai.form.browser).
+or by the extension. JobTeaser's pages are left to the applAI extension (applai.api.browser).
 Before that, it screens the waiting offers again when the profile changed, and reads each waiting
 offer's page once a day to set aside the closed ones (applai.offers.screening,
 applai.offers.closed). A failure is recorded in plain words and the scan goes on: one offer's
@@ -121,7 +121,7 @@ def run_scan(
         try:
             if screen_read_title(engine, offer_id, profile) is None:
                 triage_offer(watch.runner, engine, offer_id, profile)
-        except AlreadyRunning:  # its page's Triage runs (applai.form.browser) and keeps the card
+        except AlreadyRunning:  # its page's Triage runs (applai.api.browser) and keeps the card
             pass
         except AgentError as error:  # one line for the offers that failed the same way
             at, count = failed.get(error.kind, (len(found.errors), 0))
@@ -173,7 +173,7 @@ def read_new_offer(
     """Screen a new offer and read its page, except LinkedIn's and the extension's, which have
     their own readers; whether it is now described. A page the site took down (HTTP 404 or 410)
     sets the offer aside as closed; another failure goes to errors, the offer staying new for the
-    next scan; an offer another reader took meanwhile (form.browser) is left to it."""
+    next scan; an offer another reader took meanwhile (api.browser) is left to it."""
     with Session(engine) as session:
         offer = session.get_one(Offer, offer_id)
         if offer.state != OfferState.NEW:

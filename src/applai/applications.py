@@ -93,18 +93,18 @@ class Row(BaseModel):
     form_agent_error: str | None = None  # why the agent reading it in Chrome failed
     form_agent_reason: str | None = None  # what that agent saw on the page, in its own sentence
     fill_error: str | None = (
-        None  # why Filling failed: the plan, or the extension (applai.form.browser)
+        None  # why Filling failed: the plan, or the extension (applai.api.browser)
     )
     draft_error: str | None = None  # why Drafting failed (applai.texts.drafting)
     review_error: str | None = None  # why Review failed (applai.form.review_form)
-    send_error: str | None = None  # why the extension could not send it (applai.form.browser)
+    send_error: str | None = None  # why the extension could not send it (applai.api.browser)
     offer_closed: bool = (
         False  # the site closed the offer after it was accepted (applai.offers.closed)
     )
     running: str | None = None  # the agent running on it now (AgentRunner.running)
     agent_state: AgentState | None = None  # the form_filler agent's
     waiting_on: FillWait | None = (
-        None  # the cap its waiting fill stands behind (applai.form.browser)
+        None  # the cap its waiting fill stands behind (applai.api.browser)
     )
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     cause: Cause | None = None  # what blocks it, the first of the Applications table's causes

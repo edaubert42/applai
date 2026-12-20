@@ -2,7 +2,7 @@
 
 The matches page shows only when signed in, 10 cards a page. Once per scan the applAI extension
 reads it in an inactive tab of the candidate's Chrome, page after page, then the matches the
-candidate opened or saved, which leave the new ones (applai.form.browser); each
+candidate opened or saved, which leave the new ones (applai.api.browser); each
 card not known yet (same URL, or applai.watch.mail.same_offer) becomes a new offer with source
 alert_wttj. Its classes are hashed: a card is read by data-testid only.
 """

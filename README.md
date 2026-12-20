@@ -214,7 +214,7 @@ applAI runs locally, for one candidate.
 .
 ├── src/applai/               # the backend, one sub-package per stage; imports go one way, enforced by tests/test_import_order.py
 │   ├── app.py, cli.py        # the web app and its middleware, the `applai` command
-│   ├── api/                  # the routes under /api, one module per stage
+│   ├── api/                  # the routes under /api, one module per stage; the extension's routes (browser) and the demo's form (demo)
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
@@ -225,7 +225,7 @@ applAI runs locally, for one candidate.
 │   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, quota...
 │   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings (ADR 0011); the applAI extension's copy, version and connection (ADR 0005)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...
-│   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, browser, validation, sent...
+│   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, validation, sent...
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, by_hand
 │   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the scan's order (scan.py) and its schedule (scanner.py)
 │   ├── control/              # control, supervisor, services

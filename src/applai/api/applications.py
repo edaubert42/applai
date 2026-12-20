@@ -12,8 +12,9 @@ from applai.applications import Board, board
 from applai.chrome.extension import open_tabs
 from applai.control import supervisor
 from applai.database import hold_write_lock
-from applai.form import browser, fill_queue
+from applai.form import fill_queue
 from applai.models import LOCAL_USER_ID, Application
+from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.watch import glassdoor, notion
 from applai.watch.scan import Watch
@@ -65,7 +66,7 @@ def _answered(
         if application.state != start:  # refused -> sent only: any state -> sent is a send
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
         if not undo and application.refusal_quote is not None:  # confirmed: no notice left
-            application.refusal_seen_at = browser.utc(request.app.state.clock())
+            application.refusal_seen_at = utc(request.app.state.clock())
         if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
             application.refusal_quote = application.refusal_received_at = None
         move(session, application, to, Actor.CANDIDATE)

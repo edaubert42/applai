@@ -39,9 +39,9 @@ for the candidate's photo gets cv/photo.jpg, served as Photo_<first>_<last>.jpg;
 file the field gets no action. A failure is kept as the application's fill_error, for a retry
 by hand.
 On a form read page by page, a page code fills alone (by_code_only) is planned by code as it
-is posted, before the answers gate (applai.form.browser).
+is posted, before the answers gate (applai.api.browser).
 No action sends anything (ADR 0003): the extension fills, attaches, and reports
-(applai.form.browser).
+(applai.api.browser).
 """
 
 import json
@@ -640,7 +640,7 @@ def _render_letter(
     (directory / LETTER_PDF).write_bytes(rendered.pdf)
 
 
-LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.form.browser)
+LOCK_FAILED = "fill_lock_failed"  # the extension could not lock the tab (applai.api.browser)
 
 
 def plan_fill(

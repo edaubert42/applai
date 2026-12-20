@@ -22,8 +22,6 @@ import threading
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine
@@ -32,14 +30,13 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner
 from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
-from applai.form.browser import MAX_TEXT
 from applai.form.filling import plan_in_background
 from applai.form.review_form import SCREENSHOT
-from applai.models import LOCAL_USER_ID, Application, Offer
+from applai.models import Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline.review import review_in_background
 from applai.pipeline.scan import Found
-from applai.texts.capture import MAX_LABEL
+from applai.texts.capture import MAX_LABEL, MAX_TEXT
 from applai.watch.linkedin import Progress
 from applai.watch.scan import Clock, ServiceReport
 
@@ -77,8 +74,6 @@ _IDENTITY = [("Prénom", "text"), ("Nom", "text"), ("E-mail", "email"), ("Télé
 _STATES = TypeAdapter(list[FieldFilled])
 type Plan = list[dict[str, Any]]
 
-router = APIRouter()
-
 
 def demo_fields(case: OfferCase) -> list[dict[str, Any]]:
     """A demo offer's form: its questions, its cover letter as a file, then identity fields."""
@@ -98,18 +93,6 @@ def form_html(fields: list[dict[str, Any]], offer: Offer) -> str:
 def fill_key(plan: Plan) -> str:
     """What a recorded fill is found by: the SHA-256 of its plan."""
     return hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-
-
-@router.get("/demo/forms/{application_id}", response_class=HTMLResponse)
-def form(application_id: int, request: Request) -> str:
-    """The demo application's form, to fill by hand: nothing is sent from it."""
-    with Session(request.app.state.engine) as session:
-        application = session.get(Application, application_id)
-        if application is None or application.user_id != LOCAL_USER_ID:
-            raise HTTPException(404, "no such application")
-        return form_html(
-            application.form_fields or [], session.get_one(Offer, application.offer_id)
-        )
 
 
 def fill_in_background(

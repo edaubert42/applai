@@ -64,7 +64,7 @@ class Offer(Base):
         datetime | None
     ]  # when the site was found to have closed it (applai.offers.closed)
     page_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
-    page_failed_at: Mapped[datetime | None]  # the last of them (applai.form.browser)
+    page_failed_at: Mapped[datetime | None]  # the last of them (applai.api.browser)
     reread_requested_at: Mapped[
         datetime | None
     ]  # the button: set until it ends (applai.offers.reread)

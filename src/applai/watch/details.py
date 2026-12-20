@@ -59,7 +59,7 @@ EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "goo
                    "myworkdayjobs.com", "workable.com")  # fmt: skip
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
 _BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
-MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (applai.form.browser)
+MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (applai.api.browser)
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 # Raster images only: an SVG can hold scripts.
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
@@ -182,7 +182,7 @@ def on_board(url: str) -> bool:
 
 
 def read_by_extension(url: str) -> bool:
-    """Whether an offer's page is read by the applAI extension, not over HTTP (form.browser)."""
+    """Whether an offer's page is read by the applAI extension, not over HTTP (api.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
     return any(host == site or host.endswith(f".{site}") for site in EXTENSION_SITES)
 

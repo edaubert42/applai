@@ -96,7 +96,7 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.REVIEWED, _A.FORM_CHECKED): Actor.CANDIDATE,
     (_A.FORM_CHECKED, _A.VALIDATED): Actor.CANDIDATE,
     (_A.VALIDATED, _A.SENT): Actor.CANDIDATE,
-    # A form filled again (applai.form.browser) is reviewed, then checked by the candidate, again.
+    # A form filled again (applai.api.browser) is reviewed, then checked by the candidate, again.
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
     # The company's no to a sent application, and its undo: the only moves of either state.

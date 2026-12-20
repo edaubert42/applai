@@ -107,9 +107,11 @@ from applai.chrome.extension import (
     record_extension_version,
 )
 from applai.chrome.settings import allowed_hosts
-from applai.form import fill_queue, filling, validation
+from applai.form import fill_queue, form_filler, validation
 from applai.form.fill_queue import FORM_FILLER
+from applai.form.filling import LOCK_FAILED
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
+from applai.models.base import utc
 from applai.offers import closed, reread
 from applai.offers.screening import screen_offer, screen_read_title
 from applai.offers.triage import retriage_offer, triage_offer
@@ -126,6 +128,7 @@ from applai.texts.capture import (
     GOOGLE_WAITING,
     MAX_FIELDS,
     MAX_LABEL,
+    MAX_TEXT,
     WAITING,
     FormNotFound,
     found_by_search,
@@ -135,6 +138,7 @@ from applai.texts.capture import (
     on_wttj_job,
     wttj_apply_url,
 )
+from applai.texts.form_reader import TAB_LEFT
 from applai.watch import ats_search, details, glassdoor, wttj
 from applai.watch.details import (
     LOGOS_DIR,
@@ -153,7 +157,6 @@ from applai.watch.google import describe_google_offer, jobs_search_url, on_googl
 from applai.watch.notion import applied_statuses
 from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
 
-MAX_TEXT = 20_000  # characters of a field's value
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
 
@@ -294,10 +297,6 @@ def _receive(
         session.commit()
     if described:
         later.add_task(_triage, engine, data_dir, watch.runner, offer_id)
-
-
-def utc(moment: datetime) -> datetime:
-    return moment.astimezone(UTC).replace(tzinfo=None)  # as the scans' times
 
 
 def _asked_again(request: Request, offer_id: int) -> bool:
@@ -778,8 +777,6 @@ def _fill_in_chrome(state: State) -> None:
     ask. Not in the demo, nor without the watch or applAI's address. A cap applAI cannot use
     stops that application with its code (fill_error); a form another run holds waits for the
     next ask."""
-    from applai.form import form_filler  # imported here: it imports this module
-
     if state.watch is None or state.address is None:
         return
     runner: AgentRunner = state.watch.runner
@@ -949,7 +946,6 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
 _LIFTED = (ApplicationState.VALIDATED, *ENDED_STATES)
-LOCK_FAILED, TAB_LEFT = filling.LOCK_FAILED, form_reader.TAB_LEFT
 
 
 class Lock(BaseModel):
