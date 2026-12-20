@@ -12,15 +12,8 @@ fails, reported by the extension or with no text, is asked for again only once t
 has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
 the offer is described from its alert's fields, then triaged.
 
-LinkedIn, JobTeaser and Welcome to the Jungle's job pages: an accepted offer's application has no
-form URL, its error says it waits
-for its page (texts.capture). It is listed for the extension (GET /apply-links), which fetches
-the offer page with the browser's session, clicking nothing, and sends back its HTML, or a
-failure. Code takes the form's URL from the page's Postuler link, or records an error asking
-the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
-is kept (409). A board's offer waiting for its Google Jobs search (google_waiting) is listed
-with that search's URL, read in a tab: its card's employer or ATS link is the form; with none,
-or a failure, the form is found as without the search (applai.texts.capture).
+The offer page that gives an accepted offer's form URL is listed (GET /apply-links) and answered
+here; its rules are applai.apply.apply_page's, the routes keep the HTTP.
 
 Once that answer ends the form's URL step, with a URL or none, the form_reader agent reads the
 form (applai.texts.form_reader, ADR 0013). The extension reads no form and clicks no « Postuler »:
@@ -90,6 +83,7 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Engine, func, select
@@ -98,6 +92,7 @@ from starlette.datastructures import State
 
 from applai import models
 from applai.agents import AgentRunner, AlreadyRunning
+from applai.apply import apply_page
 from applai.chrome.extension import (
     BROWSER_PREFIX,
     LockedTab,
@@ -125,18 +120,9 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError
 from applai.texts import form_reader
 from applai.texts.capture import (
-    GOOGLE_WAITING,
     MAX_FIELDS,
     MAX_LABEL,
     MAX_TEXT,
-    WAITING,
-    FormNotFound,
-    found_by_search,
-    jobteaser_apply_url,
-    landed,
-    linkedin_apply_url,
-    on_wttj_job,
-    wttj_apply_url,
 )
 from applai.texts.form_reader import TAB_LEFT
 from applai.watch import ats_search, details, glassdoor, wttj
@@ -148,12 +134,10 @@ from applai.watch.details import (
     cached_logo,
     describe_offer,
     keep_logo,
-    on_jobteaser,
-    on_linkedin,
     read_by_extension,
     to_read,
 )
-from applai.watch.google import describe_google_offer, jobs_search_url, on_google
+from applai.watch.google import describe_google_offer, on_google
 from applai.watch.notion import applied_statuses
 from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
 
@@ -628,78 +612,12 @@ class ApplyPageToRead(BaseModel):
     url: str
 
 
-def _waiting_apply_page(session: Session, application_id: int) -> Application:
-    """An application waiting for its LinkedIn or JobTeaser offer's page; 404, or 409 once not,
-    or by hand (applai.apply.by_hand)."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    if (
-        application.state != ApplicationState.CREATED
-        or application.form_url is not None
-        or application.form_url_error not in WAITING
-        or application.by_hand_at is not None
-    ):
-        raise HTTPException(409, f"Application {application_id} is not waiting for a page.")
-    return application
-
-
 @router.get("/apply-links")
 def apply_pages(request: Request) -> list[ApplyPageToRead]:
     """The LinkedIn, JobTeaser and Welcome to the Jungle offer pages whose Postuler link the
     extension is to fetch, once each: an answer, even a failure, ends the wait."""
     with Session(request.app.state.engine) as session:
-        waiting = session.execute(
-            select(Application, Offer)
-            .join(Offer, Offer.id == Application.offer_id)
-            .where(
-                Application.user_id == LOCAL_USER_ID,
-                Application.state == ApplicationState.CREATED,
-                Application.form_url.is_(None),
-                Application.form_url_error.in_(WAITING),
-                Application.by_hand_at.is_(None),  # no agent reads its form (applai.apply.by_hand)
-                Offer.closed_at.is_(None),  # the site closed it: its page has no link to use
-            )
-            .order_by(Application.id)
-        )
-        listed = [(a, o, a.form_url_error == GOOGLE_WAITING) for a, o in waiting]
-        return [
-            ApplyPageToRead(
-                application_id=a.id, url=jobs_search_url(o.title, o.company) if search else o.url
-            )
-            for a, o, search in listed
-            if search or on_linkedin(o.url) or on_jobteaser(o.url) or on_wttj_job(o.url)
-        ]
-
-
-def _search_waits(request: Request, application_id: int) -> bool:
-    """Whether the page waited for is the Google Jobs search of a board's offer; 404, 409."""
-    with Session(request.app.state.engine) as session:
-        return _waiting_apply_page(session, application_id).form_url_error == GOOGLE_WAITING
-
-
-def _waiting_search(session: Session, application_id: int) -> Application:
-    application = _waiting_apply_page(session, application_id)
-    if application.form_url_error != GOOGLE_WAITING:
-        raise HTTPException(409, f"Application {application_id} is not waiting for a search.")
-    return application
-
-
-def _searched(request: Request, application_id: int, html: str | None) -> None:
-    """Record the form found by a board's offer's Google Jobs search, or with none, or no page
-    (html None), as without it (texts.capture.found_by_search). A URL pasted meanwhile is kept
-    (409)."""
-    engine, watch = request.app.state.engine, request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    with Session(engine) as session:
-        offer = session.get_one(Offer, _waiting_search(session, application_id).offer_id)
-    # Read and followed outside any session: a slow page holds no database lock.
-    found, error = found_by_search(offer, html, watch.http)
-    with Session(engine) as session:
-        application = _waiting_search(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
+        return [ApplyPageToRead(application_id=i, url=u) for i, u in apply_page.waiting(session)]
 
 
 @router.post("/apply-links/{application_id}", status_code=204)
@@ -707,35 +625,15 @@ def apply_page_sent(
     application_id: int, body: PageSent, request: Request, later: BackgroundTasks
 ) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
-    if _search_waits(request, application_id):
-        _searched(request, application_id, body.html)
-        return _read_in_chrome(request, later, application_id)
-    watch: Watch | None = request.app.state.watch
-    with Session(request.app.state.engine) as session:
-        offer = session.get_one(Offer, _waiting_apply_page(session, application_id).offer_id)
-        offer_url = offer.url
-        is_closed = closed.read_in_browser(
-            session, offer, body.html, utc(request.app.state.clock())
+    state = request.app.state
+    try:
+        ended = apply_page.received(
+            state.engine, application_id, body.html, _http(state), utc(state.clock())
         )
-        session.commit()
-    if is_closed:
-        return  # the offer is closed on its site: no link is looked for, none is used
-    find = (
-        jobteaser_apply_url
-        if on_jobteaser(offer_url)
-        else wttj_apply_url
-        if on_wttj_job(offer_url)
-        else linkedin_apply_url
-    )
-    try:  # found and followed outside any session: a slow redirect holds no database lock
-        found, error = landed(find(offer_url, body.html), watch and watch.http), None
-    except FormNotFound as not_found:
-        found, error = None, str(not_found)
-    with Session(request.app.state.engine) as session:
-        application = _waiting_apply_page(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
-    _read_in_chrome(request, later, application_id)
+    except apply_page.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    if ended:
+        _read_in_chrome(request, later, application_id)
 
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
@@ -744,16 +642,18 @@ def apply_page_failed(
 ) -> None:
     """Record an offer page the extension could not fetch; a Google Jobs search that failed
     finds the form as without it."""
-    if _search_waits(request, application_id):
-        _searched(request, application_id, None)
-        return _read_in_chrome(request, later, application_id)
-    with Session(request.app.state.engine) as session:
-        application = _waiting_apply_page(session, application_id)
-        application.form_url_error = (
-            f"page_http:{body.status}" if body.status else "page_not_read:NotFetched"
-        )
-        session.commit()
+    state = request.app.state
+    try:
+        apply_page.failed(state.engine, application_id, body.status, _http(state))
+    except apply_page.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
     _read_in_chrome(request, later, application_id)
+
+
+def _http(state: State) -> httpx2.Client | None:
+    """The watch's HTTP client, none without the watch."""
+    watch: Watch | None = state.watch
+    return watch and watch.http
 
 
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
