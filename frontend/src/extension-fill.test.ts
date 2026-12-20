@@ -192,10 +192,14 @@ test("two overlapping fills: form.submit stays a no-op until the last ends, then
   expect(proto.submit).toBe(original);
 });
 
-test("a field the page re-renders during the fill returns not_held", async () => {
+test("a field the page re-renders empty during the fill returns not_held", async () => {
   northwind();
   const name = document.querySelector<HTMLInputElement>("#name")!;
-  name.addEventListener("input", () => name.replaceWith(name.cloneNode()));
+  name.addEventListener("input", () => {
+    const copy = name.cloneNode() as HTMLInputElement; // a clone keeps the value: this one lost it
+    copy.value = "";
+    name.replaceWith(copy);
+  });
 
   const filled = await fill(null, [ACTIONS[0]!], {});
 

@@ -180,7 +180,10 @@ export async function readForm(root, open = true, values = false) {
   const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
   const kindOf = (control) => widgets.has(control) ? "select"
     : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
-  const keyOf = (control) => `${kindOf(control)} ${control.name}`;
+  // Workday names a checkbox alike in every block: a group is its name in its closest box.
+  const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
+  const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
+  const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
 
@@ -198,7 +201,7 @@ export async function readForm(root, open = true, values = false) {
     if (type === "checkbox") return text(control.checked ? label : null);
     if (type === "month") {
       const [month, year] = [String(control.value ?? ""), String(yearOf(control).value ?? "")];
-      return text(month || year ? `${month}/${year}` : "");
+      return text(month || year ? `${month.padStart(2, "0")}/${year}` : ""); // Workday shows 3 for 03
     }
     return text(control.value);
   };
