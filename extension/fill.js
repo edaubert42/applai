@@ -117,7 +117,7 @@ export async function fillFields(root, actions, files) {
     return entries;
   };
   // The runs of fields of one add-another section, in blocks of size fields: a block ends before
-  // the run's first label comes again (applai.form.filling's).
+  // the run's first label comes again (applai.form.sections's).
   const runsOf = (entries) => {
     const holders = new Set(adds().map((b) => b.closest(SECTION))), runs = [];
     const holderOf = (node) => {
