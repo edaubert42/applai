@@ -47,10 +47,8 @@ to reviewed: the candidate checks it again first.
 
 Send lock (ADR 0011): its rules are applai.chrome.send_lock's; the routes /locks take its reports.
 
-Welcome to the Jungle's matches (watch.wttj): while a scan runs, GET /wttj-matches gives their
-first page until the extension answers, with a page's HTML or a failure; each page posted gives
-its new offers and the next page's URL, and a failure or a page with no card is recorded on the
-last scan. The extension reads them again at the next scan.
+Welcome to the Jungle's matches and the Google site: searches of offers posted only on an ATS
+are read while a scan runs (applai.pipeline.scan_reads).
 
 Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
 to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
@@ -58,11 +56,6 @@ the next; a page that is not the results is recorded on the last scan, and the s
 more. For a company with no file in logos/, the answer also names the logo of the card that gave
 the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
 to /glassdoor/logo, which keeps them unless the company has a logo by then.
-
-Offers posted only on an ATS (applai.watch.ats_search): while a scan runs, GET /ats-search gives
-the next Google site: search to read, POST /ats-search takes its results page's HTML (none: the
-tab did not load), adds each ATS offer not known yet, and answers the next; a blocked page is
-recorded on the last scan, which reads no more searches.
 
 Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -101,13 +94,14 @@ from applai.form.fill_queue import FORM_FILLER
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.models.base import utc
 from applai.offers import closed, reread
-from applai.offers.screening import screen_offer, screen_read_title
-from applai.offers.triage import retriage_offer, triage_offer
+from applai.offers.screening import screen_offer
+from applai.offers.triage import retriage_offer
 from applai.orchestrator import (
     FILL_AGAIN_STATES,
     ApplicationState,
     TransitionError,
 )
+from applai.pipeline import scan_reads
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError
 from applai.texts import form_reader
@@ -282,7 +276,7 @@ def _receive(
             raise HTTPException(409, str(error)) from None
         session.commit()
     if described:
-        later.add_task(_triage, engine, data_dir, watch.runner, offer_id)
+        later.add_task(scan_reads.triage, engine, data_dir, watch.runner, offer_id)
 
 
 def _asked_again(request: Request, offer_id: int) -> bool:
@@ -362,15 +356,6 @@ def _failed(session: Session, offer: Offer, error: str, now: datetime) -> bool:
     return True
 
 
-def _triage(engine: Engine, data_dir: Path, runner: AgentRunner, offer_id: int) -> None:
-    """Triage the offer; a failure, recorded in its trace, leaves it described for the scan.
-    An offer a scan is triaging already is left to it (AlreadyRunning)."""
-    with suppress(Exception):
-        profile = load_profile(data_dir)
-        if screen_read_title(engine, offer_id, profile) is None:
-            triage_offer(runner, engine, offer_id, profile)
-
-
 class MatchesToRead(BaseModel):
     url: str | None  # the first matches page, while the running scan waits for it
 
@@ -386,31 +371,11 @@ class MatchesRead(BaseModel):
     next_page: str | None  # none: the extension stops
 
 
-def _last_scan_errors(session: Session, errors: list[str]) -> int | None:
-    """Add errors to the last scan, running or not, where the owner sees them; its id."""
-    scan = session.scalar(select(Scan).where(Scan.user_id == LOCAL_USER_ID)
-                          .order_by(Scan.started_at.desc(), Scan.id.desc()).limit(1))  # fmt: skip
-    if scan is not None and errors:
-        # Once each: the scan may have written it too. Its end keeps them (applai.pipeline.scan).
-        scan.errors = list(dict.fromkeys([*scan.errors, *errors]))
-    return scan and scan.id
-
-
-def _matches_answered(request: Request, errors: list[str]) -> None:
-    """The extension answered for the matches (offers or a failure): it reads them again only at
-    the next scan."""
-    with SCAN_ERRORS_LOCK, Session(request.app.state.engine) as session, session.begin():
-        request.app.state.wttj_answered = _last_scan_errors(session, errors)
-
-
 @router.get("/wttj-matches")
 def wttj_matches(request: Request) -> MatchesToRead:
     """Welcome to the Jungle's matches page (applai.watch.wttj), to read once per scan, running or
     ended: the extension asks once a minute, after a short scan has ended."""
-    state = request.app.state
-    with Session(state.engine) as session:
-        last = _last_scan_errors(session, [])
-    due = state.watch is not None and last is not None and last != state.wttj_answered
+    due = scan_reads.matches_due(request.app.state)
     return MatchesToRead(url=wttj.page_url(1) if due else None)
 
 
@@ -422,38 +387,15 @@ def wttj_matches_sent(body: MatchesSent, request: Request, later: BackgroundTask
     watch: Watch | None = state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    page = wttj.read_matches(body.html)
-    with Session(state.engine) as session, session.begin():
-        added = wttj.add_matches(session, page.matches, utc(state.clock()))
-    missing = wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD
-    why = [] if page.matches or page.empty else [missing]
-    _matches_answered(request, why)
-    later.add_task(_take_matches, state, watch, added)
-    more = body.page < wttj.MAX_PAGES and not why
-    return MatchesRead(
-        new_offers=len(added), next_page=wttj.next_page(body.url, page.has_next) if more else None
-    )
+    added, next_page = scan_reads.receive_matches(state, body.html, body.page, body.url)
+    later.add_task(scan_reads.take_matches, state, watch, added)
+    return MatchesRead(new_offers=len(added), next_page=next_page)
 
 
 @router.post("/wttj-matches/failure", status_code=204)
 def wttj_matches_failed(request: Request) -> None:
     """The extension could not read the matches page: recorded on the last scan."""
-    _matches_answered(request, [wttj.NOT_READ])
-
-
-def _take_matches(state: State, watch: Watch, offer_ids: list[int]) -> None:
-    """Screen, read and triage the new offers as the scan does (read_new_offer: ADR 0018)."""
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened: the scan says why
-        return
-    errors: list[str] = []
-    for offer_id in offer_ids:
-        if state.read_new_offer(state.engine, state.data_dir, watch, profile, offer_id, errors):
-            _triage(state.engine, state.data_dir, watch.runner, offer_id)
-    if errors:
-        with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-            _last_scan_errors(session, errors)
+    scan_reads.matches_answered(request.app.state, [wttj.NOT_READ])
 
 
 class GlassdoorToRead(BaseModel):
@@ -491,12 +433,7 @@ def _glassdoor_next(request: Request) -> GlassdoorToRead:
     except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
         return GlassdoorToRead(company=None, url=None)
     with Session(state.engine) as session:
-        scan = session.scalar(
-            select(Scan)
-            .where(Scan.user_id == LOCAL_USER_ID)
-            .order_by(Scan.started_at.desc(), Scan.id.desc())
-            .limit(1)
-        )
+        scan = scan_reads.last_scan(session)
         running = state.watch is not None and scanner is not None and scanner.status().running
         company = None
         if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
@@ -524,7 +461,7 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
         card_logo = glassdoor.record(session, LOCAL_USER_ID, body.company,
                                      page if readable else None, utc(state.clock()))  # fmt: skip
         if not readable:
-            _last_scan_errors(session, [glassdoor.UNREADABLE])
+            scan_reads.add_errors(session, [glassdoor.UNREADABLE])
     kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
     wanted = card_logo if card_logo and not kept else None
     logo = GlassdoorLogo(company=body.company, url=wanted) if wanted else None
@@ -554,34 +491,11 @@ class AtsSearchSent(BaseModel):
     html: str | None = None  # none: the tab did not load
 
 
-def _ats_search_next(request: Request) -> AtsSearchToRead:
-    """The next search to read, while a scan runs: none once the scan was blocked, or read as
-    many as it may (applai.watch.ats_search)."""
-    state = request.app.state
-    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
-        return AtsSearchToRead(query=None, url=None)
-    with Session(state.engine) as session:
-        scan = session.scalar(
-            select(Scan)
-            .where(Scan.user_id == LOCAL_USER_ID)
-            .order_by(Scan.started_at.desc(), Scan.id.desc())
-            .limit(1)
-        )
-        running = state.watch is not None and scanner is not None and scanner.status().running
-        query = None
-        if running and scan is not None and ats_search.BLOCKED not in scan.errors:
-            now = utc(state.clock())
-            query = ats_search.next_query(session, profile, now, scan.started_at, LOCAL_USER_ID)
-    return AtsSearchToRead(query=query, url=query and ats_search.search_url(query))
-
-
 @router.get("/ats-search")
 def ats_search_asked(request: Request) -> AtsSearchToRead:
     """The Google site: search the extension reads next (applai.watch.ats_search)."""
-    return _ats_search_next(request)
+    query, url = scan_reads.next_search(request.app.state)
+    return AtsSearchToRead(query=query, url=url)
 
 
 @router.post("/ats-search")
@@ -595,18 +509,10 @@ def ats_search_sent(
     watch: Watch | None = state.watch
     if watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
-    found = ats_search.read_results(body.html) if body.html is not None else None
-    added: list[int] = []
-    now = utc(state.clock())
-    # Serialised: two posts of one page read the known offers in turn, and add each once.
-    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        if found is None:
-            _last_scan_errors(session, [ats_search.BLOCKED])
-        else:
-            added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
-            ats_search.record(session, LOCAL_USER_ID, body.query, now)
-    later.add_task(_take_matches, state, watch, added)
-    return _ats_search_next(request)
+    added = scan_reads.receive_search(state, body.query, body.html)
+    later.add_task(scan_reads.take_matches, state, watch, added)
+    query, url = scan_reads.next_search(state)
+    return AtsSearchToRead(query=query, url=url)
 
 
 class ApplyPageToRead(BaseModel):
