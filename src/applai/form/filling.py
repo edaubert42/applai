@@ -42,7 +42,7 @@ from applai.chrome.send_lock import LOCK_FAILED
 from applai.form import sections
 from applai.form.code_fields import FillAction, by_code, choice_fields, listed_fields, salary_fills
 from applai.form.fill_files import CV_PDF, LETTER_PDF
-from applai.form.sections import FillingError
+from applai.form.sections import FillingError as FillingError  # plan_fill's, re-exported
 from applai.form.workday import Entries, cv_entries, flat_plan, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
 from applai.orchestrator import ApplicationState
