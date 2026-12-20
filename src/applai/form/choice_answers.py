@@ -9,8 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
-from applai.models import Application, ChoiceAnswer
+from applai.models import Application, ChoiceAnswer, StreetAnswer
 from applai.orchestrator import FILL_AGAIN_STATES
+from applai.profile import Profile
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS
 
@@ -71,3 +72,26 @@ def answer(
         session.add(ChoiceAnswer(user_id=user_id, label=label, folded=folded, options=options))
     else:
         kept.label, kept.options = label, options
+
+
+def held(
+    session: Session, user_id: int, profile: Profile, values: list[str | list[str] | None]
+) -> dict[str, Any]:
+    """What Review reads of the base answers (applai.form.review_form): the profile's, and the
+    street_answer kept from Review (applai.form.street_answers), whose value one of the filled
+    fields' values is, compared folded: the form_filler types them, an address the identity
+    lacks among them, and a fill action records no source. No other goes to the model."""
+    shown = {
+        fold(v) for value in values for v in ([value] if isinstance(value, str) else value or [])
+    }
+    shown.discard("")
+    answers = {
+        name: answer.model_dump()
+        for name, answer in profile.base_answers.items()
+        if {fold(answer.fr), fold(answer.en)} & shown
+    }
+    found: dict[str, Any] = {"base_answers": answers} if answers else {}
+    street = session.scalars(select(StreetAnswer.value).where(StreetAnswer.user_id == user_id))
+    if (kept := street.first()) and fold(kept) in shown:
+        found["street_answer"] = kept
+    return found

@@ -102,6 +102,25 @@ test("a plan of 3 blocks on a page showing 1 fills each field of all 3, the firs
     ["From", "month", from], ...(to ? [["To", "month", to]] : [])]));
 });
 
+test("a plan of 3 blocks on a page showing 2, the first one current, fills all 3 in the server's layout", async () => {
+  northwind(2);
+  const now = document.getElementById("now-1") as HTMLInputElement; // a draft saved with a current job
+  now.checked = true;
+  now.dispatchEvent(new Event("change", { bubbles: true }));
+  expect((await shown()).map(([label]) => label)).toEqual([
+    "Job Title", "I currently work here", "From", "Job Title", "I currently work here", "From", "To"]);
+  // Block 1 has 3 fields (0-2), block 2 has 4 (3-6), the block added has 4 (7-10).
+  const first = BLOCKS.slice(0, 3);
+  const rest = BLOCKS.slice(3).map((action) => ({ ...action, field: action.field - 1 }));
+  const plan = [...first, ...rest];
+
+  expect(await fill(null, plan, {})).toEqual(plan.map(({ field }) => ({ field, result: "held" })));
+
+  expect(await shown()).toEqual(JOBS.flatMap(([title, from, to], n) => [
+    ["Job Title", "text", title], ["I currently work here", "checkbox", n ? null : "I currently work here"],
+    ["From", "month", from], ...(to ? [["To", "month", to]] : [])]));
+});
+
 test("a month the page refuses typed is set with its month picker, and held", async () => {
   northwind();
   const from: FillAction = { field: 2, label: "From", kind: "fill", value: "03/2021" };
