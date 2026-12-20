@@ -54,9 +54,9 @@ USER_AGENT = f"applAI/{version('applai')}"
 MAX_LOGO_BYTES = 1_000_000
 _LOGOS_LOCK = threading.Lock()  # a logo is looked for, then written, by one thread at a time
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
-# Workday answers applAI's requests HTTP 429 and Workable's pages have no text without script.
+# Workday: HTTP 429; Workable: no text without script; HelloWork: Cloudflare's challenge, 403.
 EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr",
-                   "myworkdayjobs.com", "workable.com")  # fmt: skip
+                   "myworkdayjobs.com", "workable.com", "hellowork.com")  # fmt: skip
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
 _BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
 MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (applai.api.browser)

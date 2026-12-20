@@ -142,6 +142,7 @@ test("a Google page is read in an inactive tab, where its jobs are drawn, never 
 for (const page of [
   "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100",
   "https://apply.workable.com/givre-energie/j/A1B2C3D4E5",
+  "https://www.hellowork.com/fr-fr/emplois/4242.html",
 ]) {
   test(`an ATS page drawn by script is read in an inactive tab, never fetched: ${new URL(page).host}`, async () => {
     assert.deepEqual(await readGoogle(undefined, page), [
