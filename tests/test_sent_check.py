@@ -202,8 +202,7 @@ def test_check_drops_a_suggested_title_correct_refuses_and_shows_one_it_accepts(
     engine: Engine, files: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ):
     def wrong(title: str) -> dict[str, str]:
-        return {"severity": "blocking", "field": "CV", "message": "Titre faux.",
-                "suggested_title": title}  # fmt: skip
+        return {"severity": "blocking", "field": "CV", "message": "Faux.", "suggested_title": title}
 
     with pytest.raises(SystemExit):
         _run("check", files, FakeBackend([review_ok(wrong("Data engineer H/F"), wrong("Data"))]))

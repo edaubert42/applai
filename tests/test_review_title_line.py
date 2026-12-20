@@ -39,8 +39,8 @@ def _cv_problem(suggested: str | None) -> dict[str, Any]:
 
 def _review(engine: Engine, data_dir: Path, app_id: int, *problems: dict[str, Any]) -> AgentSpec:
     """Review the application, the model finding problems: the spec the model got."""
-    backend = ScriptedBackend([_ok(list(problems))])
-    review_form(AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON)
+    backend, profile = ScriptedBackend([_ok(list(problems))]), load_profile(data_dir)
+    review_form(AgentRunner(backend), engine, data_dir, app_id, profile, lambda: NOON)
     return backend.specs[0]
 
 
@@ -52,8 +52,7 @@ def _shown(data_dir: Path, app_id: int) -> list[dict[str, Any]]:
 
 
 def test_the_reviews_title_line_rule_lists_every_reason_headline_problem_refuses():
-    refused = ["", "Data engineer Stage", "Data engineer Pivoine Analytics", "D" * 46, OFFER,
-               "IA Engineer"]  # fmt: skip
+    refused = ["", "Data Stage", "Data Pivoine Analytics", "D" * 46, OFFER, "IA Engineer"]
 
     reasons = {headline_problem(headline, "Pivoine Analytics") for headline in refused}
 
@@ -71,9 +70,8 @@ def test_a_suggested_title_headline_problem_refuses_is_dropped_and_the_message_s
 
     assert spec.json_schema["properties"]["problems"]["items"]["properties"]["suggested_title"]
     shown = _shown(data_dir, app_id)
-    assert shown == [{"severity": "blocking", "field": "CV",
-                      "message": f"{WRONG} Titre suggéré écarté, « Corriger » le refuse : "
-                                 f"{TWO_FORMS}."}]  # fmt: skip
+    why = f"Titre suggéré écarté, « Corriger » le refuse : {TWO_FORMS}."
+    assert shown == [{"severity": "blocking", "field": "CV", "message": f"{WRONG} {why}"}]
     assert OFFER not in shown[0]["message"]
     with Session(engine) as session:
         assert session.get_one(Application, app_id).state == "reviewed"
@@ -87,9 +85,8 @@ def test_a_suggested_title_headline_problem_accepts_is_shown_in_the_message(
 
     _review(engine, data_dir, app_id, _cv_problem(KEPT), _cv_problem(None))
 
-    assert [problem["message"] for problem in _shown(data_dir, app_id)] == [
-        f"{WRONG} Titre suggéré : « {KEPT} ».", WRONG,
-    ]  # fmt: skip
+    shown = [problem["message"] for problem in _shown(data_dir, app_id)]
+    assert shown == [f"{WRONG} Titre suggéré : « {KEPT} ».", WRONG]
 
 
 def test_a_title_line_kept_after_corriger_reaches_the_next_review_with_the_rule_it_passes(

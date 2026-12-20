@@ -194,9 +194,13 @@ _IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)
 _TOKEN = re.compile(r"\w+")
 # Why headline_problem refuses a headline, in the order it checks; Review's prompt lists them.
 HEADLINE_REFUSALS = (
-    "empty", "holds a contract word", "holds the company's name", f"over {HEADLINE_MAX} characters",
-    "holds two forms (H/F, (e), / or a middle dot)", "holds IA next to an English word",
-)  # fmt: skip
+    "empty",
+    "holds a contract word",
+    "holds the company's name",
+    f"over {HEADLINE_MAX} characters",
+    "holds two forms (H/F, (e), / or a middle dot)",
+    "holds IA next to an English word",
+)
 
 
 def headline_problem(headline: str, company: str) -> str | None:
