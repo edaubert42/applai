@@ -120,7 +120,7 @@ from applai.orchestrator import (
     TransitionError,
 )
 from applai.profile import Profile, ProfileError, load_profile
-from applai.settings import SettingsError, filling_agents_max, final_validation_max
+from applai.settings import SettingsError
 from applai.texts import form_reader
 from applai.texts.capture import (
     GOOGLE_WAITING,
@@ -769,18 +769,6 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
                    application_id, state.address, state.clock, state.draft)  # fmt: skip
 
 
-# The states of a filled form waiting for final validation: it caps the filling agents.
-TO_VALIDATE = (ApplicationState.FILLED, ApplicationState.REVIEWED, ApplicationState.FORM_CHECKED)
-
-
-class FillWait(BaseModel):
-    """The cap a waiting fill stands behind: its setting, how many fill its room, its maximum."""
-
-    cap: Literal["filling_agents_max", "final_validation_max"]
-    count: int
-    max: int
-
-
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
 
 
@@ -814,7 +802,7 @@ def _fill_in_chrome(state: State) -> None:
         started = False
         try:
             try:
-                room = _room_for_a_filler(runner, state.engine, state.data_dir, application_id)
+                room = fill_queue.room(runner, state.engine, state.data_dir, application_id)
             except SettingsError:
                 with Session(state.engine) as written, written.begin():
                     application = written.get_one(Application, application_id)
@@ -830,63 +818,6 @@ def _fill_in_chrome(state: State) -> None:
             if not started:
                 lock.release()  # whatever raised: no lock leaks, the next ask retries
         return
-
-
-def _room_for_a_filler(
-    runner: AgentRunner, engine: Engine, data_dir: Path, application_id: int
-) -> bool:
-    """Whether one more form_filler run on the application, its lock held, stays within
-    filling_agents_max runs and final_validation_max applications waiting for final
-    validation, runs included; a fill again's own application is counted once. The locks
-    are counted first: a run that ends in between has moved its application before."""
-    held = runner.held(FORM_FILLER)
-    with Session(engine) as session:
-        filled = _to_validate(session, application_id)
-    return _cap_reached(held - 1, filled, data_dir) is None
-
-
-def _to_validate(session: Session, application_id: int | None) -> int:
-    """How many applications wait for final validation, the one given not counted."""
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(Application)
-            .where(Application.user_id == LOCAL_USER_ID, Application.state.in_(TO_VALIDATE))
-            .where(Application.id != application_id)
-        )
-        or 0
-    )
-
-
-def _cap_reached(running: int, filled: int, data_dir: Path) -> FillWait | None:
-    """The cap one more run would break, else None: running runs hold their locks, filled
-    applications wait for final validation; a run counts on both, as _room_for_a_filler."""
-    at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
-    if running + 1 > at_once:
-        return FillWait(cap="filling_agents_max", count=running, max=at_once)
-    if running + 1 + filled > to_validate:
-        return FillWait(cap="final_validation_max", count=running + filled, max=to_validate)
-    return None
-
-
-def fill_waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> dict[int, FillWait]:
-    """The cap each application waiting for its fill in Chrome stands behind, by id; none for
-    one with room, one running, or when a setting is invalid (its fill_error says so)."""
-    held = sum(1 for agent in running.values() if agent == FORM_FILLER)
-    waiting = session.scalars(select(Application).where(Application.user_id == LOCAL_USER_ID))
-    waits: dict[int, FillWait] = {}
-    filled = _to_validate(session, None)
-    for application in waiting:
-        if not fill_queue.waiting(application) or running.get(application.id) == FORM_FILLER:
-            continue
-        own = application.state in TO_VALIDATE  # a fill again's own application counts once
-        try:
-            reached = _cap_reached(held, filled - own, data_dir)
-        except SettingsError:
-            continue
-        if reached is not None:
-            waits[application.id] = reached
-    return waits
 
 
 @router.post("/signed-in/{application_id}", status_code=204)

@@ -17,8 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import defaults
 from applai.control.supervisor import Blocked
-from applai.form.browser import TO_VALIDATE, FillWait
-from applai.form.fill_queue import FORM_FILLER, waiting
+from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -235,7 +234,7 @@ def board(
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
     blocked: the applications marked blocked, by id (applai.control.supervisor.blocked).
-    waiting_on: the cap each waiting fill stands behind, by id (applai.form.browser.fill_waits).
+    waiting_on: the cap each waiting fill stands behind, by id (applai.form.fill_queue.waits).
     sent_statuses: the Notion statuses that put an old workflow offer in sent
       (notion.applied_statuses); one without a status is archived, one with any other is a to-do,
       not listed.
