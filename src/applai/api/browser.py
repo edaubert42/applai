@@ -12,15 +12,8 @@ fails, reported by the extension or with no text, is asked for again only once t
 has started (a failure during a scan waits for the following one); after MAX_PAGE_FAILURES
 the offer is described from its alert's fields, then triaged.
 
-LinkedIn, JobTeaser and Welcome to the Jungle's job pages: an accepted offer's application has no
-form URL, its error says it waits
-for its page (texts.capture). It is listed for the extension (GET /apply-links), which fetches
-the offer page with the browser's session, clicking nothing, and sends back its HTML, or a
-failure. Code takes the form's URL from the page's Postuler link, or records an error asking
-the candidate to paste one. One answer ends the wait, never asked again; a URL pasted meanwhile
-is kept (409). A board's offer waiting for its Google Jobs search (google_waiting) is listed
-with that search's URL, read in a tab: its card's employer or ATS link is the form; with none,
-or a failure, the form is found as without the search (applai.texts.capture).
+The offer page that gives an accepted offer's form URL is listed (GET /apply-links) and answered
+here; its rules are applai.apply.apply_page's, the routes keep the HTTP.
 
 Once that answer ends the form's URL step, with a URL or none, the form_reader agent reads the
 form (applai.texts.form_reader, ADR 0013). The extension reads no form and clicks no « Postuler »:
@@ -47,15 +40,8 @@ to reviewed: the candidate checks it again first.
 
 Send lock (ADR 0011): its rules are applai.chrome.send_lock's; the routes /locks take its reports.
 
-Welcome to the Jungle's matches and the Google site: searches of offers posted only on an ATS
-are read while a scan runs (applai.pipeline.scan_reads).
-
-Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
-to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
-the next; a page that is not the results is recorded on the last scan, and the scan reads no
-more. For a company with no file in logos/, the answer also names the logo of the card that gave
-the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
-to /glassdoor/logo, which keeps them unless the company has a logo by then.
+Welcome to the Jungle's matches, the Google site: searches of offers posted only on an ATS and
+Glassdoor's ratings are read while a scan runs (applai.pipeline.scan_reads).
 
 Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -68,10 +54,10 @@ import binascii
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
+import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, func, select
@@ -79,8 +65,9 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai import models
-from applai.agents import AgentRunner, AlreadyRunning
+from applai.agents import AgentRunner
 from applai.api.form import _run_gate  # pyright: ignore[reportPrivateUsage]
+from applai.apply import apply_page
 from applai.chrome import send_lock
 from applai.chrome.extension import (
     BROWSER_PREFIX,
@@ -90,7 +77,7 @@ from applai.chrome.extension import (
     record_ask,
     record_extension_version,
 )
-from applai.form import fill_queue, form_filler, validation
+from applai.form import validation
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
 from applai.models.base import utc
@@ -99,42 +86,25 @@ from applai.offers.screening import screen_offer
 from applai.offers.triage import retriage_offer
 from applai.orchestrator import (
     FILL_AGAIN_STATES,
-    ApplicationState,
     TransitionError,
 )
 from applai.pipeline import scan_reads
+from applai.pipeline.filling import fill_next
 from applai.profile import Profile, ProfileError, load_profile
-from applai.settings import SettingsError
 from applai.texts import form_reader
-from applai.texts.capture import (
-    GOOGLE_WAITING,
-    MAX_FIELDS,
-    WAITING,
-    FormNotFound,
-    found_by_search,
-    jobteaser_apply_url,
-    landed,
-    linkedin_apply_url,
-    on_wttj_job,
-    wttj_apply_url,
-)
-from applai.watch import ats_search, details, glassdoor, wttj
+from applai.texts.capture import MAX_FIELDS
+from applai.watch import ats_search, details, wttj
 from applai.watch.details import (
-    LOGOS_DIR,
     MAX_LOGO_BYTES,
     MAX_PAGE_FAILURES,
     PageError,
-    cached_logo,
     describe_offer,
-    keep_logo,
-    on_jobteaser,
-    on_linkedin,
     read_by_extension,
     to_read,
 )
-from applai.watch.google import describe_google_offer, jobs_search_url, on_google
+from applai.watch.google import describe_google_offer, on_google
 from applai.watch.notion import applied_statuses
-from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
+from applai.watch.scan import Clock, Watch
 
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
@@ -422,30 +392,11 @@ class GlassdoorLogoSent(BaseModel):
     data: str = Field(max_length=4 * -(-MAX_LOGO_BYTES // 3))  # its bytes, in base64
 
 
-def _glassdoor_next(request: Request) -> GlassdoorToRead:
-    """The next company to read, while a scan runs: none once the scan found a page it could
-    not read, or read as many as it may (applai.watch.glassdoor)."""
-    state = request.app.state
-    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
-        return GlassdoorToRead(company=None, url=None)
-    with Session(state.engine) as session:
-        scan = scan_reads.last_scan(session)
-        running = state.watch is not None and scanner is not None and scanner.status().running
-        company = None
-        if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
-            screen, now = partial(screen_offer, profile=profile), utc(state.clock())
-            company = glassdoor.next_company(session, screen, now, scan.started_at, LOCAL_USER_ID)
-        session.commit()  # the offers screening set aside
-    return GlassdoorToRead(company=company, url=company and glassdoor.search_url(company))
-
-
 @router.get("/glassdoor")
 def glassdoor_asked(request: Request) -> GlassdoorToRead:
     """The company whose Glassdoor rating the extension reads next (applai.watch.glassdoor)."""
-    return _glassdoor_next(request)
+    company, url = scan_reads.next_company(request.app.state)
+    return GlassdoorToRead(company=company, url=url)
 
 
 @router.post("/glassdoor")
@@ -454,17 +405,10 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
     the last scan, whose other companies then wait. Answers the next company to read, and the
     logo of the card that gave the rating when the company has none in logos/ yet."""
     state = request.app.state
-    page = glassdoor.read_search(body.html) if body.html is not None else None
-    readable = page is not None and page.readable
-    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        card_logo = glassdoor.record(session, LOCAL_USER_ID, body.company,
-                                     page if readable else None, utc(state.clock()))  # fmt: skip
-        if not readable:
-            scan_reads.add_errors(session, [glassdoor.UNREADABLE])
-    kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
-    wanted = card_logo if card_logo and not kept else None
+    wanted = scan_reads.receive_rating(state, body.company, body.html)
     logo = GlassdoorLogo(company=body.company, url=wanted) if wanted else None
-    return GlassdoorRead(**_glassdoor_next(request).model_dump(), logo=logo)
+    company, url = scan_reads.next_company(state)
+    return GlassdoorRead(company=company, url=url, logo=logo)
 
 
 @router.post("/glassdoor/logo", status_code=204)
@@ -475,8 +419,7 @@ def glassdoor_logo(body: GlassdoorLogoSent, request: Request) -> None:
         content = base64.b64decode(body.data, validate=True)
     except binascii.Error:
         raise HTTPException(422, "not base64") from None
-    logos = request.app.state.data_dir / LOGOS_DIR
-    if not keep_logo(body.company, body.type.lower(), content, logos):
+    if not scan_reads.receive_logo(request.app.state, body.company, body.type, content):
         raise HTTPException(422, "not a logo")
 
 
@@ -519,78 +462,12 @@ class ApplyPageToRead(BaseModel):
     url: str
 
 
-def _waiting_apply_page(session: Session, application_id: int) -> Application:
-    """An application waiting for its LinkedIn or JobTeaser offer's page; 404, or 409 once not,
-    or by hand (applai.apply.by_hand)."""
-    application = session.get(Application, application_id)
-    if application is None or application.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    if (
-        application.state != ApplicationState.CREATED
-        or application.form_url is not None
-        or application.form_url_error not in WAITING
-        or application.by_hand_at is not None
-    ):
-        raise HTTPException(409, f"Application {application_id} is not waiting for a page.")
-    return application
-
-
 @router.get("/apply-links")
 def apply_pages(request: Request) -> list[ApplyPageToRead]:
     """The LinkedIn, JobTeaser and Welcome to the Jungle offer pages whose Postuler link the
     extension is to fetch, once each: an answer, even a failure, ends the wait."""
     with Session(request.app.state.engine) as session:
-        waiting = session.execute(
-            select(Application, Offer)
-            .join(Offer, Offer.id == Application.offer_id)
-            .where(
-                Application.user_id == LOCAL_USER_ID,
-                Application.state == ApplicationState.CREATED,
-                Application.form_url.is_(None),
-                Application.form_url_error.in_(WAITING),
-                Application.by_hand_at.is_(None),  # no agent reads its form (applai.apply.by_hand)
-                Offer.closed_at.is_(None),  # the site closed it: its page has no link to use
-            )
-            .order_by(Application.id)
-        )
-        listed = [(a, o, a.form_url_error == GOOGLE_WAITING) for a, o in waiting]
-        return [
-            ApplyPageToRead(
-                application_id=a.id, url=jobs_search_url(o.title, o.company) if search else o.url
-            )
-            for a, o, search in listed
-            if search or on_linkedin(o.url) or on_jobteaser(o.url) or on_wttj_job(o.url)
-        ]
-
-
-def _search_waits(request: Request, application_id: int) -> bool:
-    """Whether the page waited for is the Google Jobs search of a board's offer; 404, 409."""
-    with Session(request.app.state.engine) as session:
-        return _waiting_apply_page(session, application_id).form_url_error == GOOGLE_WAITING
-
-
-def _waiting_search(session: Session, application_id: int) -> Application:
-    application = _waiting_apply_page(session, application_id)
-    if application.form_url_error != GOOGLE_WAITING:
-        raise HTTPException(409, f"Application {application_id} is not waiting for a search.")
-    return application
-
-
-def _searched(request: Request, application_id: int, html: str | None) -> None:
-    """Record the form found by a board's offer's Google Jobs search, or with none, or no page
-    (html None), as without it (texts.capture.found_by_search). A URL pasted meanwhile is kept
-    (409)."""
-    engine, watch = request.app.state.engine, request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    with Session(engine) as session:
-        offer = session.get_one(Offer, _waiting_search(session, application_id).offer_id)
-    # Read and followed outside any session: a slow page holds no database lock.
-    found, error = found_by_search(offer, html, watch.http)
-    with Session(engine) as session:
-        application = _waiting_search(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
+        return [ApplyPageToRead(application_id=i, url=u) for i, u in apply_page.waiting(session)]
 
 
 @router.post("/apply-links/{application_id}", status_code=204)
@@ -598,35 +475,15 @@ def apply_page_sent(
     application_id: int, body: PageSent, request: Request, later: BackgroundTasks
 ) -> None:
     """Record the form's URL found in an offer page's HTML, or why there is none."""
-    if _search_waits(request, application_id):
-        _searched(request, application_id, body.html)
-        return _read_in_chrome(request, later, application_id)
-    watch: Watch | None = request.app.state.watch
-    with Session(request.app.state.engine) as session:
-        offer = session.get_one(Offer, _waiting_apply_page(session, application_id).offer_id)
-        offer_url = offer.url
-        is_closed = closed.read_in_browser(
-            session, offer, body.html, utc(request.app.state.clock())
+    state = request.app.state
+    try:
+        ended = apply_page.received(
+            state.engine, application_id, body.html, _http(state), utc(state.clock())
         )
-        session.commit()
-    if is_closed:
-        return  # the offer is closed on its site: no link is looked for, none is used
-    find = (
-        jobteaser_apply_url
-        if on_jobteaser(offer_url)
-        else wttj_apply_url
-        if on_wttj_job(offer_url)
-        else linkedin_apply_url
-    )
-    try:  # found and followed outside any session: a slow redirect holds no database lock
-        found, error = landed(find(offer_url, body.html), watch and watch.http), None
-    except FormNotFound as not_found:
-        found, error = None, str(not_found)
-    with Session(request.app.state.engine) as session:
-        application = _waiting_apply_page(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
-    _read_in_chrome(request, later, application_id)
+    except apply_page.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    if ended:
+        _read_in_chrome(request, later, application_id)
 
 
 @router.post("/apply-links/{application_id}/failure", status_code=204)
@@ -635,16 +492,18 @@ def apply_page_failed(
 ) -> None:
     """Record an offer page the extension could not fetch; a Google Jobs search that failed
     finds the form as without it."""
-    if _search_waits(request, application_id):
-        _searched(request, application_id, None)
-        return _read_in_chrome(request, later, application_id)
-    with Session(request.app.state.engine) as session:
-        application = _waiting_apply_page(session, application_id)
-        application.form_url_error = (
-            f"page_http:{body.status}" if body.status else "page_not_read:NotFetched"
-        )
-        session.commit()
+    state = request.app.state
+    try:
+        apply_page.failed(state.engine, application_id, body.status, _http(state))
+    except apply_page.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
     _read_in_chrome(request, later, application_id)
+
+
+def _http(state: State) -> httpx2.Client | None:
+    """The watch's HTTP client, none without the watch."""
+    watch: Watch | None = state.watch
+    return watch and watch.http
 
 
 def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
@@ -657,52 +516,6 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
         return
     later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
                    application_id, state.address, state.clock, state.draft)  # fmt: skip
-
-
-def _fill_in_chrome(state: State) -> None:
-    """Run the form_filler agent, in the background of an ask for the locks, on the first form
-    whose fill is planned and that no run holds, within the caps of applai.settings; one per
-    ask. Not in the demo, nor without the watch or applAI's address. A cap applAI cannot use
-    stops that application with its code (fill_error); a form another run holds waits for the
-    next ask."""
-    if state.watch is None or state.address is None:
-        return
-    runner: AgentRunner = state.watch.runner
-    with Session(state.engine) as session:
-        read = session.scalars(
-            select(Application)
-            .where(Application.user_id == LOCAL_USER_ID)
-            .where(
-                (Application.state == ApplicationState.ANSWERS_CHECKED)
-                | Application.fill_again_at.is_not(None)
-            )
-            .order_by(Application.id)
-        )
-        waiting = [a.id for a in read if fill_queue.waiting(a)]
-    for application_id in waiting:
-        try:
-            lock = runner.lock(FORM_FILLER, application_id=application_id)
-        except AlreadyRunning:
-            continue  # its run goes on: never two on one application
-        started = False
-        try:
-            try:
-                room = fill_queue.room(runner, state.engine, state.data_dir, application_id)
-            except SettingsError:
-                with Session(state.engine) as written, written.begin():
-                    application = written.get_one(Application, application_id)
-                    if fill_queue.waiting(application):
-                        application.fill_error = form_filler.SETTINGS
-                room = False
-            if room:
-                started = True  # the run holds the lock now, and releases it
-                form_filler.fill_in_chrome(state.engine, state.data_dir, runner, application_id,
-                                           state.address, lock, state.clock,
-                                           state.review)  # fmt: skip
-        finally:
-            if not started:
-                lock.release()  # whatever raised: no lock leaks, the next ask retries
-        return
 
 
 @router.post("/signed-in/{application_id}", status_code=204)
@@ -818,12 +631,12 @@ def _refused() -> Generator[None]:
 def locks(request: Request, later: BackgroundTasks) -> list[send_lock.Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
-    answer, which a start that fails never changes (_fill_in_chrome)."""
+    answer, which a start that fails never changes (applai.pipeline.filling)."""
     group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
     working = _agents_working(request)
     with Session(request.app.state.engine) as session:
         listed = send_lock.locks(session, group_tabs, working)
-    later.add_task(_fill_in_chrome, request.app.state)
+    later.add_task(fill_next, request.app.state)
     return listed
 
 
