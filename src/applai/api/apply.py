@@ -20,7 +20,7 @@ from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot
 from applai.form import browser, cv_headline, validation
-from applai.form.browser import FORM_FILLER
+from applai.form.fill_queue import FORM_FILLER
 from applai.form.filling import CV
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application

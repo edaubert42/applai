@@ -12,7 +12,7 @@ is blank: its schema lists each field's options and what it was sent, and any ot
 plan (fill_error), which stores nothing. Each pick is a "choose" action of the plan, and every
 one, blank included, is stored in fill_choices with the text it rests on, as the form_filler
 stores its own. A required choice left blank is asked in Review (applai.form.choice_answers),
-never picked by the form_filler on code's first fill (applai.form.form_filler.choices_left);
+never picked by the form_filler on code's first fill (applai.form.fill_queue.choices_left);
 the candidate's answer there is a "choose" action of the next fill, kept over any pick.
 """
 

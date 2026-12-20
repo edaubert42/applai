@@ -13,7 +13,7 @@ planned (applai.texts.choice_picker). A select of the phone's country code besid
 is the exception: code picks the option holding the profile's code (+33) and enters the phone
 without it. Read with no options (the page fills them in later), it is chosen by the code and
 the country's name, matched in the page, and the phone carries dial: not held, it is typed with
-its code. Code ticks a required privacy box (applai.form.consent). On a Workday form, with
+its code. Code ticks a required privacy box (applai.form.salary). On a Workday form, with
 workday.yaml in the data directory (applai.form.workday), code picks its rows, matched by each
 field's Workday label: one block of a section of schools, languages or certifications per row, the
 skills and the first step's choices outside sections; the form_filler picks each as written.
@@ -60,8 +60,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
-from applai.form.consent import consent_boxes
-from applai.form.salary import salary_fills
+from applai.form.salary import consent_boxes, salary_fills
 from applai.form.workday import (
     CHOICES,
     DEVICE,
