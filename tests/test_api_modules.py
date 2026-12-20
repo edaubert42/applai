@@ -7,7 +7,7 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "src" / "applai"
 MODULES = ["watch", "offers", "texts", "form", "apply", "applications", "control"]
 LIMIT = 500
-FROZEN = {"browser.py"}  # over it, frozen in tools/structure_baseline.txt until its rules move out
+FROZEN = {"browser.py"}  # over it, frozen in tools/structure_baseline.txt: may shrink, never grow
 
 
 @pytest.mark.parametrize(
