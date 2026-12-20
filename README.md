@@ -227,7 +227,7 @@ applAI runs locally, for one candidate.
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...
 │   ├── form/                 # filling in Chrome, review, final validation: filling, form_filler, validation, sent...
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, by_hand
-│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the scan's order (scan.py) and its schedule (scanner.py)
+│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the next fill (filling.py), the scan's order (scan.py) and its schedule (scanner.py)
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners

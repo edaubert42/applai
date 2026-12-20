@@ -97,7 +97,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai import models
-from applai.agents import AgentRunner, AlreadyRunning
+from applai.agents import AgentRunner
 from applai.chrome.extension import (
     BROWSER_PREFIX,
     LockedTab,
@@ -107,7 +107,7 @@ from applai.chrome.extension import (
     record_extension_version,
 )
 from applai.chrome.settings import allowed_hosts
-from applai.form import fill_queue, form_filler, validation
+from applai.form import validation
 from applai.form.fill_queue import FORM_FILLER
 from applai.form.filling import LOCK_FAILED
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin, OfferState, Scan
@@ -121,8 +121,8 @@ from applai.orchestrator import (
     ApplicationState,
     TransitionError,
 )
+from applai.pipeline.filling import fill_next
 from applai.profile import Profile, ProfileError, load_profile
-from applai.settings import SettingsError
 from applai.texts import form_reader
 from applai.texts.capture import (
     GOOGLE_WAITING,
@@ -771,52 +771,6 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
 _Text = Annotated[str, Field(max_length=MAX_TEXT)]
 
 
-def _fill_in_chrome(state: State) -> None:
-    """Run the form_filler agent, in the background of an ask for the locks, on the first form
-    whose fill is planned and that no run holds, within the caps of applai.settings; one per
-    ask. Not in the demo, nor without the watch or applAI's address. A cap applAI cannot use
-    stops that application with its code (fill_error); a form another run holds waits for the
-    next ask."""
-    if state.watch is None or state.address is None:
-        return
-    runner: AgentRunner = state.watch.runner
-    with Session(state.engine) as session:
-        read = session.scalars(
-            select(Application)
-            .where(Application.user_id == LOCAL_USER_ID)
-            .where(
-                (Application.state == ApplicationState.ANSWERS_CHECKED)
-                | Application.fill_again_at.is_not(None)
-            )
-            .order_by(Application.id)
-        )
-        waiting = [a.id for a in read if fill_queue.waiting(a)]
-    for application_id in waiting:
-        try:
-            lock = runner.lock(FORM_FILLER, application_id=application_id)
-        except AlreadyRunning:
-            continue  # its run goes on: never two on one application
-        started = False
-        try:
-            try:
-                room = fill_queue.room(runner, state.engine, state.data_dir, application_id)
-            except SettingsError:
-                with Session(state.engine) as written, written.begin():
-                    application = written.get_one(Application, application_id)
-                    if fill_queue.waiting(application):
-                        application.fill_error = form_filler.SETTINGS
-                room = False
-            if room:
-                started = True  # the run holds the lock now, and releases it
-                form_filler.fill_in_chrome(state.engine, state.data_dir, runner, application_id,
-                                           state.address, lock, state.clock,
-                                           state.review)  # fmt: skip
-        finally:
-            if not started:
-                lock.release()  # whatever raised: no lock leaks, the next ask retries
-        return
-
-
 @router.post("/signed-in/{application_id}", status_code=204)
 def signed_in(application_id: int, request: Request) -> None:
     """The tab a sign-in page kept shows no sign-in page any more: the capture or the fill it
@@ -1058,7 +1012,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[Lock]:
             for a in rows
             if a.lock_tab is not None and not _lifted(a)
         ]
-    later.add_task(_fill_in_chrome, request.app.state)
+    later.add_task(fill_next, request.app.state)
     return listed
 
 
