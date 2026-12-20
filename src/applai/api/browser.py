@@ -40,15 +40,8 @@ to reviewed: the candidate checks it again first.
 
 Send lock (ADR 0011): its rules are applai.chrome.send_lock's; the routes /locks take its reports.
 
-Welcome to the Jungle's matches and the Google site: searches of offers posted only on an ATS
-are read while a scan runs (applai.pipeline.scan_reads).
-
-Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
-to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
-the next; a page that is not the results is recorded on the last scan, and the scan reads no
-more. For a company with no file in logos/, the answer also names the logo of the card that gave
-the rating, on Glassdoor's media host, which answers only Chrome: the extension posts its bytes
-to /glassdoor/logo, which keeps them unless the company has a logo by then.
+Welcome to the Jungle's matches, the Google site: searches of offers posted only on an ATS and
+Glassdoor's ratings are read while a scan runs (applai.pipeline.scan_reads).
 
 Tabs: each minute the extension posts the URLs of the tabs of its "ApplAI" group, no other tab;
 Applications shows whether each filled form's tab is open (applai.applications). Without a
@@ -61,7 +54,6 @@ import binascii
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -105,21 +97,18 @@ from applai.texts.capture import (
     MAX_LABEL,
     MAX_TEXT,
 )
-from applai.watch import ats_search, details, glassdoor, wttj
+from applai.watch import ats_search, details, wttj
 from applai.watch.details import (
-    LOGOS_DIR,
     MAX_LOGO_BYTES,
     MAX_PAGE_FAILURES,
     PageError,
-    cached_logo,
     describe_offer,
-    keep_logo,
     read_by_extension,
     to_read,
 )
 from applai.watch.google import describe_google_offer, on_google
 from applai.watch.notion import applied_statuses
-from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch
+from applai.watch.scan import Clock, Watch
 
 MAX_URL = 4096  # characters of a tab's URL
 MAX_TABS = 500  # tabs posted at once
@@ -407,30 +396,11 @@ class GlassdoorLogoSent(BaseModel):
     data: str = Field(max_length=4 * -(-MAX_LOGO_BYTES // 3))  # its bytes, in base64
 
 
-def _glassdoor_next(request: Request) -> GlassdoorToRead:
-    """The next company to read, while a scan runs: none once the scan found a page it could
-    not read, or read as many as it may (applai.watch.glassdoor)."""
-    state = request.app.state
-    scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
-    try:
-        profile = load_profile(state.data_dir)
-    except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
-        return GlassdoorToRead(company=None, url=None)
-    with Session(state.engine) as session:
-        scan = scan_reads.last_scan(session)
-        running = state.watch is not None and scanner is not None and scanner.status().running
-        company = None
-        if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
-            screen, now = partial(screen_offer, profile=profile), utc(state.clock())
-            company = glassdoor.next_company(session, screen, now, scan.started_at, LOCAL_USER_ID)
-        session.commit()  # the offers screening set aside
-    return GlassdoorToRead(company=company, url=company and glassdoor.search_url(company))
-
-
 @router.get("/glassdoor")
 def glassdoor_asked(request: Request) -> GlassdoorToRead:
     """The company whose Glassdoor rating the extension reads next (applai.watch.glassdoor)."""
-    return _glassdoor_next(request)
+    company, url = scan_reads.next_company(request.app.state)
+    return GlassdoorToRead(company=company, url=url)
 
 
 @router.post("/glassdoor")
@@ -439,17 +409,10 @@ def glassdoor_sent(body: GlassdoorSent, request: Request) -> GlassdoorRead:
     the last scan, whose other companies then wait. Answers the next company to read, and the
     logo of the card that gave the rating when the company has none in logos/ yet."""
     state = request.app.state
-    page = glassdoor.read_search(body.html) if body.html is not None else None
-    readable = page is not None and page.readable
-    with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
-        card_logo = glassdoor.record(session, LOCAL_USER_ID, body.company,
-                                     page if readable else None, utc(state.clock()))  # fmt: skip
-        if not readable:
-            scan_reads.add_errors(session, [glassdoor.UNREADABLE])
-    kept = cached_logo(body.company, state.data_dir / LOGOS_DIR)
-    wanted = card_logo if card_logo and not kept else None
+    wanted = scan_reads.receive_rating(state, body.company, body.html)
     logo = GlassdoorLogo(company=body.company, url=wanted) if wanted else None
-    return GlassdoorRead(**_glassdoor_next(request).model_dump(), logo=logo)
+    company, url = scan_reads.next_company(state)
+    return GlassdoorRead(company=company, url=url, logo=logo)
 
 
 @router.post("/glassdoor/logo", status_code=204)
@@ -460,8 +423,7 @@ def glassdoor_logo(body: GlassdoorLogoSent, request: Request) -> None:
         content = base64.b64decode(body.data, validate=True)
     except binascii.Error:
         raise HTTPException(422, "not base64") from None
-    logos = request.app.state.data_dir / LOGOS_DIR
-    if not keep_logo(body.company, body.type.lower(), content, logos):
+    if not scan_reads.receive_logo(request.app.state, body.company, body.type, content):
         raise HTTPException(422, "not a logo")
 
 
