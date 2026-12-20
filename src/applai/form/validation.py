@@ -10,15 +10,27 @@ outside applAI, a send the candidate already made without it, or drops it,
 saying why with the offer's decline reasons or offer_closed. A drop is a correction at the
 full-application level unless the offer closing is its only reason, which says nothing about
 the answers or the form, or until the candidate rescues the application (rescue_application).
+The extension sends a validated application whose send is authorized (to_send): its send
+(record_extension_send) moves it to sent with the fields the tab showed (FieldShown); its
+failure (record_send_failure) clears the authorization, never retried blindly.
 Functions write in the caller's session and do not commit, except write_sent_in_background,
 which reads the sent application in its own session and writes it to Notion.
 """
 
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -37,7 +49,7 @@ from applai.form.review_form import (
 from applai.models import Application, Label, Offer, SendCorrection, StateChange
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
-from applai.texts.capture import MAX_FIELDS, MAX_LABEL
+from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.watch import notion
 from applai.watch.details import LOGOS_DIR, cached_logo
 
@@ -47,6 +59,30 @@ SEND_NOT_READ = "send_not_read"  # the tab was not read before the extension sen
 
 FORM_LEVEL, APPLICATION_LEVEL = "form", "application"
 type _FieldLabel = Annotated[str, Field(min_length=1, max_length=MAX_LABEL)]
+_Text = Annotated[str, Field(max_length=MAX_TEXT)]
+
+# Why the extension could not send: the application shows send_<reason>.
+type SendReason = Literal["no_tab", "captcha", "no_button", "not_confirmed", "not_sent"]
+
+
+class FieldShown(BaseModel):
+    """One field as the tab showed it just before the send (extension/forms.js readForm)."""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(max_length=MAX_LABEL)
+    value: _Text | list[_Text] | None = None
+    file: str | None = Field(None, max_length=MAX_LABEL)
+
+
+_SHOWN = TypeAdapter(Annotated[list[FieldShown], Field(max_length=MAX_FIELDS)])
+
+
+def shown_fields(raw: Any) -> list[dict[str, Any]] | None:
+    """The fields the tab showed, as posted; None when they cannot be kept: not read."""
+    if raw is not None:
+        with suppress(ValidationError):
+            return [field.model_dump() for field in _SHOWN.validate_python(raw)]
+    return None
 
 
 class NotFound(Exception):
@@ -62,7 +98,8 @@ class FormCheckedRequest(BaseModel):
 
 
 class Refused(Exception):
-    """« Tout est bon, envoyer » refused: code is shown as message.<code> on the screen."""
+    """« Tout est bon, envoyer » refused, its code shown as message.<code> on the screen; or
+    the extension's send, of an application not waiting for it (send_not_authorized)."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -223,6 +260,49 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
     )  # fmt: skip
 
 
+def to_send(session: Session, user_id: int) -> list[tuple[int, str]]:
+    """The id and form URL of each validated application with an active send authorization
+    and a form URL (ADR 0003)."""
+    rows = session.scalars(
+        select(Application)
+        .where(
+            Application.user_id == user_id,
+            Application.state == ApplicationState.VALIDATED,
+            Application.send_authorized_at.is_not(None),
+            Application.form_url.is_not(None),
+        )
+        .order_by(Application.id)
+    )
+    return [(app.id, app.form_url) for app in rows if app.form_url]
+
+
+def _waiting_send(session: Session, user_id: int, application_id: int) -> Application:
+    app = session.get(Application, application_id)
+    if app is None or app.user_id != user_id:
+        raise NotFound(application_id)
+    if app.state != ApplicationState.VALIDATED or app.send_authorized_at is None:
+        raise Refused("send_not_authorized")
+    return app
+
+
+def record_extension_send(session: Session, user_id: int, application_id: int, posted: Any) -> None:
+    """Record a form the extension submitted and saw confirmed: validated -> sent, with what
+    the candidate changed in the tab before (record_send_corrections, posted as FieldShown).
+    Raises NotFound, and Refused, recording nothing, unless it waits for that send."""
+    app = _waiting_send(session, user_id, application_id)
+    mark_sent(session, user_id, application_id)
+    record_send_corrections(session, app, posted)
+
+
+def record_send_failure(
+    session: Session, user_id: int, application_id: int, reason: SendReason
+) -> None:
+    """Record why the extension could not send, keeping the state, and clear its send
+    authorization so it is never retried blindly. Raises as record_extension_send."""
+    app = _waiting_send(session, user_id, application_id)
+    app.send_authorized_at, app.send_error = None, f"send_{reason}"
+
+
 def write_sent_in_background(
     database: Engine, data_dir: Path, application_id: int, *, base_url: str | None = None
 ) -> None:
@@ -264,13 +344,14 @@ def _text(value: str | list[str] | None) -> str:
 
 
 def record_send_corrections(
-    session: Session, app: Application, shown: list[dict[str, Any]] | None
+    session: Session, app: Application, posted: Any
 ) -> list[tuple[int, str, str, str | None]] | None:
     """Record what the candidate changed in the tab before the extension sent it: each field
     filled with a value (filled_fields), the n-th of its label in the form, against the n-th
-    the tab showed with it, a file input by its file name; a difference is a SendCorrection, a
-    field not found one with no value sent. A tab not read (shown None): send_read_error."""
-    if shown is None:
+    the tab showed with it (posted, as FieldShown), a file input by its file name; a difference
+    is a SendCorrection, a field not found one with no value sent. A tab not read (posted None,
+    or fields that cannot be kept, shown_fields): send_read_error."""
+    if (shown := shown_fields(posted)) is None:
         app.send_read_error = SEND_NOT_READ
         return None
     by_label: dict[str, list[dict[str, Any]]] = {}

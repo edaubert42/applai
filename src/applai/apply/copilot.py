@@ -41,10 +41,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
+from applai.form import validation
 from applai.form.cv_headline import title_line
 from applai.form.filling import CV, Slot, file_path, letter_language
 from applai.form.review_form import ReviewProblem
-from applai.form.validation import APPLICATION_LEVEL, SEND_NOT_READ, record_send_corrections
 from applai.models import (
     Application,
     CvChange,
@@ -432,12 +432,12 @@ def _review_note(application: Application) -> str | None:
 
 def record_sent(
     session: Session, user_id: int, application_id: int,
-    fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
+    posted: Any = None, *, read_error: bool = False,
 ) -> bool:  # fmt: skip
     """Record a candidate's copilot send, corrections and autonomy labels; idempotent if sent."""
     if (app := _send_target(session, user_id, application_id)) is None:
         return False
-    if fields is not None and not read_error:
+    if not read_error and (fields := validation.shown_fields(posted)) is not None:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     unread = read_error or app.send_read_error is not None  # this read, or an earlier click's
     # Review never holds the send back (ADR 0016): the trace says it, as of the first click.
@@ -447,7 +447,7 @@ def record_sent(
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
     shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
-    compared = record_send_corrections(session, app, shown)
+    compared = validation.record_send_corrections(session, app, shown)
 
     def add(level: str, decision: str, correction: bool = False, reasons: list[str] | None = None,
             **more: Any) -> None:  # fmt: skip
@@ -455,7 +455,7 @@ def record_sent(
                           level=level, decision=decision, reasons=reasons or [],
                           correction=correction, **more))  # fmt: skip
 
-    add(APPLICATION_LEVEL, "sent", reasons=noted)
+    add(validation.APPLICATION_LEVEL, "sent", reasons=noted)
     if compared is not None:
         by_field = {at: (filled, sent) for at, _, filled, sent in compared}
         query = select(DraftAnswer).where(DraftAnswer.application_id == app.id)
@@ -467,14 +467,14 @@ def record_sent(
                 decision = AnswerStatus.EDITED if changed else AnswerStatus.ACCEPTED
                 add(ANSWERS_LEVEL, decision, changed, diff=diff, answer_id=answer.id)
         corrected = any(s != f for _, _, f, s in compared) or app.copilot_by_hand_at is not None
-        add(APPLICATION_LEVEL, "validated", corrected)
+        add(validation.APPLICATION_LEVEL, "validated", corrected)
     session.flush()
     return True
 
 
 def mark_unconfirmed(
     session: Session, user_id: int, application_id: int, now: datetime,
-    fields: list[dict[str, Any]] | None = None, *, read_error: bool = False,
+    posted: Any = None, *, read_error: bool = False,
 ) -> None:  # fmt: skip
     """Note that the candidate clicked send without seeing a confirmation; keeps state. A failed
     read keeps the pages read so far but marks them incomplete (send_read_error) until a later
@@ -482,8 +482,8 @@ def mark_unconfirmed(
     if (app := _send_target(session, user_id, application_id)) is None:
         return
     if read_error:
-        app.send_read_error = SEND_NOT_READ
-    elif fields is not None:
+        app.send_read_error = validation.SEND_NOT_READ
+    elif (fields := validation.shown_fields(posted)) is not None:
         app.copilot_fields, app.send_read_error = _merge_fields(app.copilot_fields, fields), None
     app.copilot_send_unconfirmed_at = now
     app.copilot_send_note = app.copilot_send_note or _review_note(app)

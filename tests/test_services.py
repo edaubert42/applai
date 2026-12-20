@@ -17,12 +17,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import applai
-from applai.api.browser import SendReason
 from applai.app import create_app
 from applai.chrome.extension import shipped_extension_version
 from applai.control.services import Hint
 from applai.database import open_database
 from applai.form.review_form import CV_MISSING, CV_OTHER_DAY, LETTER_MISSING, UNFILLED
+from applai.form.validation import SendReason
 from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateChange
 from applai.offers.closed import failed_in_browser, read_in_browser
 from applai.offers.triage import TRIAGE_MODEL

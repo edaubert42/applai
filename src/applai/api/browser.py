@@ -91,13 +91,14 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai import models
 from applai.agents import AgentRunner, AlreadyRunning
+from applai.api.form import _run_gate  # pyright: ignore[reportPrivateUsage]
 from applai.chrome.extension import (
     BROWSER_PREFIX,
     LockedTab,
@@ -127,8 +128,6 @@ from applai.texts import form_reader
 from applai.texts.capture import (
     GOOGLE_WAITING,
     MAX_FIELDS,
-    MAX_LABEL,
-    MAX_TEXT,
     WAITING,
     FormNotFound,
     found_by_search,
@@ -768,9 +767,6 @@ def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: in
                    application_id, state.address, state.clock, state.draft)  # fmt: skip
 
 
-_Text = Annotated[str, Field(max_length=MAX_TEXT)]
-
-
 def _fill_in_chrome(state: State) -> None:
     """Run the form_filler agent, in the background of an ask for the locks, on the first form
     whose fill is planned and that no run holds, within the caps of applai.settings; one per
@@ -841,9 +837,6 @@ def signed_in(application_id: int, request: Request) -> None:
         session.commit()
 
 
-type SendReason = Literal["no_tab", "captcha", "no_button", "not_confirmed", "not_sent"]
-
-
 class SendToDo(BaseModel):
     application_id: int
     url: str
@@ -851,66 +844,29 @@ class SendToDo(BaseModel):
 
 class SendFailed(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reason: SendReason
-
-
-def _waiting_send(session: Session, application_id: int) -> Application:
-    app = session.get(Application, application_id)
-    if app is None or app.user_id != LOCAL_USER_ID:
-        raise HTTPException(404, "no such application")
-    if app.state != ApplicationState.VALIDATED or app.send_authorized_at is None:
-        raise HTTPException(409, f"Application {application_id} is not authorized to send.")
-    return app
+    reason: validation.SendReason
 
 
 @router.get("/sends")
 def sends(request: Request) -> list[SendToDo]:
     """Validated applications with an active send authorization and form URL (ADR 0003)."""
     with Session(request.app.state.engine) as session:
-        rows = session.scalars(
-            select(Application)
-            .where(
-                Application.user_id == LOCAL_USER_ID,
-                Application.state == ApplicationState.VALIDATED,
-                Application.send_authorized_at.is_not(None),
-                Application.form_url.is_not(None),
-            )
-            .order_by(Application.id)
-        )
-        return [SendToDo(application_id=a.id, url=a.form_url) for a in rows if a.form_url]
-
-
-class FieldShown(BaseModel):
-    """One field as the tab showed it just before the send (extension/forms.js readForm)."""
-
-    model_config = ConfigDict(extra="forbid")
-    label: str = Field(max_length=MAX_LABEL)
-    value: _Text | list[_Text] | None = None
-    file: str | None = Field(None, max_length=MAX_LABEL)
-
-
-_SHOWN = TypeAdapter(Annotated[list[FieldShown], Field(max_length=MAX_FIELDS)])
+        to_send = validation.to_send(session, LOCAL_USER_ID)
+    return [SendToDo(application_id=app_id, url=url) for app_id, url in to_send]
 
 
 class SendDone(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    fields: Any = None  # read in the tab before the send (FieldShown); none: not read
+    fields: Any = None  # read in the tab before the send (validation.FieldShown); none: not read
 
 
 class FieldsRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    fields: list[FieldShown] = Field(max_length=MAX_FIELDS)
+    fields: list[validation.FieldShown] = Field(max_length=MAX_FIELDS)
 
 
 class CopilotSend(SendDone):
     read_error: bool = False
-
-
-def parse_shown(raw: Any) -> list[dict[str, Any]] | None:
-    if raw is not None:
-        with suppress(ValidationError):
-            return [field.model_dump() for field in _SHOWN.validate_python(raw)]
-    return None
 
 
 @router.post("/sends/{application_id}", status_code=204)
@@ -921,15 +877,15 @@ def send_done(
     what the candidate changed in the tab before (validation.record_send_corrections), and
     write it back to Notion, as after every send (ADR 0006). Fields that cannot be kept are
     not read: the send is recorded all the same."""
-    shown = parse_shown(body.fields) if body is not None else None
+    fields = body.fields if body is not None else None
     state = request.app.state
-    with Session(state.engine) as session, session.begin():
-        application = _waiting_send(session, application_id)
-        try:
-            validation.mark_sent(session, LOCAL_USER_ID, application_id)
-        except TransitionError as error:
-            raise HTTPException(409, str(error)) from None
-        validation.record_send_corrections(session, application, shown)
+    with Session(state.engine) as session:
+        _run_gate(
+            session,
+            lambda: validation.record_extension_send(
+                session, LOCAL_USER_ID, application_id, fields
+            ),
+        )
     later.add_task(
         validation.write_sent_in_background, state.engine, state.data_dir, application_id
     )
@@ -938,10 +894,13 @@ def send_done(
 @router.post("/sends/{application_id}/failure", status_code=204)
 def send_failed(application_id: int, body: SendFailed, request: Request) -> None:
     """Record a send failure and clear send_authorized_at so it is never retried blindly."""
-    with Session(request.app.state.engine) as session, session.begin():
-        app = _waiting_send(session, application_id)
-        app.send_authorized_at = None
-        app.send_error = f"send_{body.reason}"
+    with Session(request.app.state.engine) as session:
+        _run_gate(
+            session,
+            lambda: validation.record_send_failure(
+                session, LOCAL_USER_ID, application_id, body.reason
+            ),
+        )
 
 
 # Final validation lifts the lock (ADR 0011): the send path is then the extension's (ADR 0003).
