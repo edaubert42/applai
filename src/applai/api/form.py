@@ -16,7 +16,7 @@ from applai.agents import AlreadyRunning, RunLock
 from applai.api.deps import _for_agents, _Session
 from applai.apply import by_hand, by_hand_check, copilot
 from applai.form import choice_answers, review_form, street_answers, validation
-from applai.form.filling import CV, LETTER_PREFIX, Slot, file_path, letter_language
+from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
 from applai.models.base import utc

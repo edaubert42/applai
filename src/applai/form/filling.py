@@ -33,11 +33,9 @@ website, it stays empty, for the candidate. With cv_sources in the profile, the
 CV is rendered for the offer
 (applai.texts.cv: its language, its contract, no photo) to the application's cv.pdf, tailored when
 CV tailoring kept something (applai.texts.cv_tailoring), and a source's CV that fails its checks
-fails Filling. Served, the CV is named CV_<first>_<last>.pdf, the letter
-Lettre_de_motivation_<first>_<last>.pdf, or Cover_letter_... in English. A file field asking
-for the candidate's photo gets cv/photo.jpg, served as Photo_<first>_<last>.jpg; with no such
-file the field gets no action. A failure is kept as the application's fill_error, for a retry
-by hand.
+fails Filling. The files' served names are in applai.form.fill_files. A file field asking
+for the candidate's photo gets cv/photo.jpg; with no such file the field gets no action. A
+failure is kept as the application's fill_error, for a retry by hand.
 On a form read page by page, a page code fills alone (by_code_only) is planned by code as it
 is posted, before the answers gate (applai.api.browser).
 No action sends anything (ADR 0003): the extension fills, attaches, and reports
@@ -55,12 +53,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from pypdf import PdfReader, PdfWriter
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.chrome.send_lock import LOCK_FAILED
+from applai.form.fill_files import CV, CV_PDF, LETTER_PDF, PHOTO
 from applai.form.salary import consent_boxes, salary_fills
 from applai.form.workday import (
     CHOICES,
@@ -88,8 +86,6 @@ from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
     CvError,
-    Lang,
-    cv_name,
     offer_language,
     render_cv,
     source_dump,
@@ -114,12 +110,6 @@ from applai.watch.scan import Clock, local_now
 AGENT = "filling"
 FILLING_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
 FILLING_EFFORT: Effort = "medium"
-CV = "cv"  # the file slots: CV, COVER_LETTER and PHOTO (file_path, the form_filler's uploads)
-PHOTO = "photo"
-type Slot = Literal["cv", "cover_letter", "photo"]
-LETTER_PDF = "cover_letter.pdf"  # in the application's directory
-LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
-CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 
 # Matched on folded labels, in this order; email and phone fields also by their type.
 _FIRST_NAME = re.compile(r"\b(prenom|first name|given name)\b")
@@ -798,43 +788,3 @@ def plan_in_background(
         return
     with suppress(Exception):  # recorded by plan_fill
         plan_fill(runner, database, data_dir, application_id, profile, clock)
-
-
-def combined_pdf(cv: Path, letter: Path, target: Path) -> None:
-    """Write the CV's pages then the letter's to target, one PDF."""
-    writer = PdfWriter()
-    for source in (cv, letter):
-        writer.append(PdfReader(source))
-    with target.open("wb") as written:
-        writer.write(written)
-
-
-def letter_language(offer: Offer, application: Application) -> Lang:
-    """The language the application's letter is laid out in: the one chosen in the extension,
-    else the offer's."""
-    return offer_language(
-        offer.title, offer.description, ("fr", "en"), application.copilot_language
-    )
-
-
-def file_path(
-    data_dir: Path, application_id: int, slot: Slot, letter_lang: Lang
-) -> tuple[Path, str] | None:
-    """The file of a slot with its name: the CV, the application's cover letter PDF, or the photo.
-
-    The CV is the one rendered for the application, or the profile's fixed one. All are
-    named after the candidate: CV_<first>_<last>.pdf, the letter's by its language
-    (letter_lang): Lettre_de_motivation_<first>_<last>.pdf or Cover_letter_<first>_<last>.pdf,
-    and Photo_<first>_<last>.jpg for cv/photo.jpg.
-    """
-    directory = data_dir / "applications" / str(application_id)
-    profile = load_profile(data_dir)
-    if slot == PHOTO:
-        path = data_dir / CV_DIR / PHOTO_FILE
-        name = cv_name(profile.identity, "Photo").removesuffix(".pdf") + ".jpg"
-        return (path, name) if path.is_file() else None
-    if slot == CV:
-        path = directory / CV_PDF if profile.cv_sources else cv_file(data_dir, profile)
-        return (path, cv_name(profile.identity)) if path and path.is_file() else None
-    path = directory / LETTER_PDF
-    return (path, cv_name(profile.identity, LETTER_PREFIX[letter_lang])) if path.is_file() else None

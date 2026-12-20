@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.form import review_form as review
 from applai.form import sent as kept
-from applai.form.filling import LETTER_PREFIX, Slot, letter_language
+from applai.form.fill_files import LETTER_PREFIX, Slot, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.models import Offer
 from applai.offers.contract import offer_contract_type

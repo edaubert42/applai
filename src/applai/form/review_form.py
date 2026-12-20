@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.form.choice_answers import asked
 from applai.form.cv_headline import source_line
-from applai.form.filling import CV, LETTER_PREFIX, PHOTO, Slot
+from applai.form.fill_files import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
 from applai.offers.triage import prompt_facts
@@ -245,7 +245,7 @@ def _empty(field: ReviewedField) -> bool:
     return not field.file if field.type == "file" else field.value in (None, "", [])
 
 
-# The start of each slot's file name, as Filling serves it (filling.cv_name).
+# The start of each slot's file name, as Filling serves it (fill_files.file_path).
 # A field taking one file holds both in CV_<the letter's name> (form_filler.BOTH).
 _LETTERS = [f"{prefix}_" for prefix in LETTER_PREFIX.values()]
 _NAMED = {CV: ("CV_",), COVER_LETTER: (*_LETTERS, *(f"CV_{name}" for name in _LETTERS))}

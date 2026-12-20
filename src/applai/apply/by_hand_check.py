@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner
 from applai.apply import by_hand
 from applai.form import review_form
-from applai.form.filling import CV, LETTER_PREFIX, Slot
+from applai.form.fill_files import CV, LETTER_PREFIX, Slot
 from applai.form.review_form import ReviewProblem
 from applai.form.sent import FILES, file_hash
 from applai.form.sent_check import check_read

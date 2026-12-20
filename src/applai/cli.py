@@ -35,7 +35,7 @@ from applai.chrome.extension import EXTENSION_DIR_VARIABLE, copy_extension
 from applai.database import DatabaseError, database_path, open_database
 from applai.demo import demo
 from applai.demo.demo_history import DemoHistoryError
-from applai.form.filling import Slot
+from applai.form.fill_files import Slot
 from applai.form.sent import SentError, keep
 from applai.form.sent_check import check
 from applai.models import LOCAL_USER_ID
