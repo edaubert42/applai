@@ -77,7 +77,7 @@ def asks(name: str, label: str) -> bool:
 
 def asks_figure(field: dict[str, Any]) -> bool:
     """Whether a field taking only a number asks the salary expected, outside an add-another
-    section: Filling gives it a figure (applai.form.salary), Drafting no answer."""
+    section: Filling gives it a figure (applai.form.code_fields), Drafting no answer."""
     return field["type"] == "number" and not field.get("section") and asks(SALARY, field["label"])
 
 

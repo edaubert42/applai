@@ -24,7 +24,7 @@ from test_filling import (  # type: ignore[import-not-found]
 from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
-from applai.form.filling import FILLING_MODEL, FillingError, by_code_only, plan_fill
+from applai.form.filling import FILLING_MODEL, FillingError, plan_fill
 from applai.models import Application
 from applai.profile import load_profile
 from applai.texts.drafting import drafted_fields
@@ -127,7 +127,6 @@ def test_section_fields_are_not_drafted_and_the_filling_agent_plans_them_from_th
     plan_fill(AgentRunner(no_run), engine, data_dir, without_sources, load_profile(data_dir))
 
     assert drafted_fields(FIELDS) == ([11], None)  # no open question at the answers gate
-    assert by_code_only(JOB) is False  # a page of them waits for the filling agent
     [spec] = backend.specs
     shown = ("Intitulé du poste", "Poste actuel", "Niveau", "Stagiaire data",
              "experience[1].roles[1]", "education[1]", "Licence de mathématiques")  # fmt: skip
@@ -223,9 +222,3 @@ def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whol
     assert served == []  # nothing is served, so nothing is filled
     assert _planned(engine, application_id) == EXPECTED  # the retry plans each block once
     assert _get(engine, application_id).fill_error is None
-
-
-def test_a_page_asking_how_the_candidate_heard_waits_for_drafting_where_the_source_is_known():
-    page: list[dict[str, Any]] = [{"label": "How did you hear about us?", "type": "text"}]
-
-    assert by_code_only(page) is False

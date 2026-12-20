@@ -3,7 +3,7 @@ form's choice fields are picked as it is planned, without the browser, so the fo
 only for what code could not hold.
 
 plan_fill (applai.form.filling) runs it with no tool (AgentRunner.run_agent, never in Chrome) on
-the choice fields the plan has no action for (applai.form.filling.choice_fields), each with its
+the choice fields the plan has no action for (applai.form.code_fields.choice_fields), each with its
 options as read, given what the form_filler's picking gets (choosing): the offer it knows
 (offer_known), the candidate's city, targets, base answers (the profile's, and the answers given
 in Review to the same questions, applai.form.choice_answers) and facts, and their employers, with

@@ -15,7 +15,8 @@ from test_filling import (  # type: ignore[import-not-found]
 )
 
 from applai.agents import AgentRunner, FakeBackend
-from applai.form.filling import FillAction, by_code, choice_fields, plan_fill
+from applai.form.code_fields import FillAction, by_code, choice_fields
+from applai.form.filling import plan_fill
 from applai.profile import Profile, load_profile
 
 DIAL = _field("Indicatif de pays", "select", ["Allemagne (+49)", "France (+33)", "Réunion (+262)"])

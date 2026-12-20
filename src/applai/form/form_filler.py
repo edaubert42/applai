@@ -14,7 +14,7 @@ the last, takes a screenshot and never sends. Its tab stays open, locked against
 final validation; the send path is unchanged. Its last browser call closes its tab group's blank
 tab, so the run leaves no group behind; a close refused or failed changes nothing of its result.
 
-It picks the form's choice fields (applai.form.filling.choice_fields) from the offer it knows
+It picks the form's choice fields (applai.form.code_fields.choice_fields) from the offer it knows
 (applai.texts.choice_picker.offer_known) and the candidate's city, targets, base answers and
 facts, and their employers, with whether the offer's company is one, as code compares names: each
 pick names what it rests on, or is blank, and is stored with the fill (fill_choices), beside the

@@ -112,7 +112,7 @@ class Salary(_Section):
     minimum: int  # yearly, gross
     currency: str
     # The one yearly figure a field taking only a number gets when the offer gives no range
-    # (applai.form.salary); none: that field stays empty.
+    # (applai.form.code_fields); none: that field stays empty.
     announced: int | None = None
 
 
