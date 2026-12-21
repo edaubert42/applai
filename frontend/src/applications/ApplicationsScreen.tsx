@@ -303,10 +303,10 @@ function ApplicationRow({
   // A sign-in page: « Ouvrir l'onglet » takes the candidate to the site, then « Reprendre » goes on.
   const [tabOpened, setTabOpened] = useState(false);
   const openTab = cause === "sign_in" && (retry === null || !tabOpened);
-  // A copilot tab that left its site: « Réessayer » runs the agent again in that tab.
-  // The reader's reason closes a row too: the page may have shown a passing error, so the read can run
+  // A copilot tab that left its site, or that Chrome never listed for the reader: « Réessayer » runs the agent
+  // again in that tab. The reader's reason closes a row too: the page may have shown a passing error, so the read can run
   // again; a site that closed its offer is final.
-  const retried = cause === "step_failed" || cause === "tab_left" || (cause === "closed" && !row.offer_closed && retry === "capture");
+  const retried = cause === "step_failed" || cause === "tab_left" || cause === "tab_unusable" || (cause === "closed" && !row.offer_closed && retry === "capture");
   const canRetry = retry !== null && (retried || cause === "captcha" || (cause === "sign_in" && tabOpened));
   const causeLine =
     cause === "questions_missing" || cause === "sentences_flagged"

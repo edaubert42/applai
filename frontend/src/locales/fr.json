@@ -268,6 +268,7 @@
   "applications.cause.captcha": "Le site demande de résoudre un captcha",
   "applications.cause.no_form": "Formulaire introuvable",
   "applications.cause.tab_left": "Onglet quitté pendant le remplissage",
+  "applications.cause.tab_unusable": "L’onglet n’a pas pu être utilisé pour lire le formulaire",
   "applications.cause.step_failed": "Une étape a échoué",
   "applications.cause.chrome": "Claude in Chrome n’est pas connecté",
   "applications.cause.open_tab": "Ouvrir l’onglet",

@@ -26,7 +26,7 @@ from applai.settings import SettingsError, extension_id
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.drafting import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
-from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT
+from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.trace import INTERRUPTED, OK, RUNNING
 from applai.watch.alerts import SOURCES
 from applai.watch.details import offer_removed, on_linkedin, read_by_extension
@@ -227,8 +227,8 @@ _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
 
 # What the page held (no form, a sign-in, a captcha), or the candidate did (sent the application
-# while the form_filler filled it): the agent worked, the application stops.
-_PAGE_OUTCOMES = (*KEPT, "no_form", MOVED_ON)
+# while the form_filler filled it), or Chrome kept its tab out of its group: the agent worked.
+_PAGE_OUTCOMES = (*KEPT, "no_form", MOVED_ON, TAB_UNUSABLE)
 
 
 def _worked(run: AgentRun) -> bool:

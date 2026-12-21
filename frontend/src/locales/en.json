@@ -268,6 +268,7 @@
   "applications.cause.captcha": "The site asks you to solve a captcha",
   "applications.cause.no_form": "Form not found",
   "applications.cause.tab_left": "Tab left during the fill",
+  "applications.cause.tab_unusable": "The tab could not be used to read the form",
   "applications.cause.step_failed": "A step failed",
   "applications.cause.chrome": "Claude in Chrome is not connected",
   "applications.cause.open_tab": "Open the tab",
