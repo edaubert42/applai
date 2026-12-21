@@ -12,7 +12,7 @@ const SAYS = { gone: "Fichier indisponible", down: "applAI ne répond pas : l'ap
 // loads again, or why there is none; rendered(slot) says applAI rendered that file again, so it loads
 // again; link(slot) opens its PDF in a tab.
 export function previewSection({ redraw, current }) {
-  let slot = null, reply = null, opens = 0, frame = null; // the file open, applAI's reply (null while asked), the openings begun, its iframe
+  let slot = null, reply = null, asked = false, opens = 0, frame = null; // the file open, applAI's reply, whether it was asked, the openings begun, its iframe
   const renders = {}; // how many times each file was rendered again since the panel opened
   const fileOf = (name) => current().files.find((f) => f.slot === name);
   const has = (name) => fileOf(name) !== undefined;
@@ -20,8 +20,7 @@ export function previewSection({ redraw, current }) {
   const open = async (name) => {
     if (!has(name)) return;
     const mine = ++opens;
-    [slot, reply] = [name, null];
-    redraw();
+    asked = true;
     let answer = "down";
     try {
       const got = await fetch(urlOf(fileOf(name)));

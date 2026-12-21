@@ -36,8 +36,8 @@ from applai.texts import drafting
 from applai.texts.adjust import kept_error
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.agent import prompt_edits, prompt_writing_rules
+from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.judge import judge_answers
-from applai.texts.drafting import DraftingError
 from applai.texts.gate.decision import NotFound
 
 # Where refill hands the page nothing and takes no lock.

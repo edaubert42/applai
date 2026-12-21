@@ -39,7 +39,7 @@ from applai.texts import correct, form_reader
 from applai.texts.capture import find_form
 from applai.texts.cv import cv_name
 from applai.texts.cv_generate import TitleRefused
-from applai.texts.drafting import DraftingError
+from applai.texts.draft.checks import DraftingError
 from applai.texts.gate.decision import GateRefused, NotFound
 from applai.texts.pdf.cv_source import CvError
 from applai.watch import notion

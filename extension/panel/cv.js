@@ -83,6 +83,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     opened = false;
     redraw();
   };
+  const ofOffer = ({ cv_headline: line, title: offer }) => Boolean(line) && offer.toLowerCase().includes(line.toLowerCase()); // not a title the candidate typed
   const editable = () => (current().cv_title_line ?? current().cv_intro) != null;
   const row = () => !preview.has("cv") && editable() && button("CV", open, "answer");
   const nodes = () => {
