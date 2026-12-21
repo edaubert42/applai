@@ -53,7 +53,7 @@ CARD = {
     "sells": None,
     "trains": None,
 }
-Answer = tuple[int, str] | type[httpx2.HTTPError]
+Answer = tuple[int, str] | type[httpx2.TransportError]
 
 
 class Env:

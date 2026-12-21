@@ -2,10 +2,11 @@
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.watch.details); so does an offer whose https page answered the scan 403, which the
-extension reads in a tab whatever its host (read_in_tab). Every minute the extension asks for them (applai.api.browser), fetches
-each page with the browser's session and sends its HTML back. Each offer is screened first, as
-the scan screens it; without the profile none is listed. A page received describes its offer as
-a page read over HTTP would, then the offer is triaged in the background, not at the next scan.
+extension reads in a tab whatever its host (read_in_tab). Every minute the extension asks for
+them (applai.api.browser), fetches each page with the browser's session and sends its HTML
+back. Each offer is screened first, as the scan screens it; without the profile none is
+listed. A page received describes its offer as a page read over HTTP would, then the offer is
+triaged in the background, not at the next scan.
 A page that fails, reported by the extension or with no text, is asked for again only once the
 next scan has started (a failure during a scan waits for the following one); after
 MAX_PAGE_FAILURES the offer is described from its alert's fields, then triaged.
@@ -27,6 +28,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -45,8 +47,8 @@ from applai.watch.details import (
     MAX_PAGE_FAILURES,
     PageError,
     describe_offer,
+    on_linkedin,
     read_by_extension,
-    read_in_tab,
     to_read,
 )
 from applai.watch.google import describe_google_offer, on_google
@@ -63,6 +65,26 @@ class Refused(Exception):
     def __init__(self, status: int, reason: str) -> None:
         self.status = status
         super().__init__(reason)
+
+
+class Page(NamedTuple):
+    """A page waiting for the extension; in_tab: read in a tab, whatever its host."""
+
+    offer_id: int
+    url: str
+    in_tab: bool
+
+
+def read_in_tab(offer: Offer) -> bool:
+    """Whether the extension reads an offer's page in a tab of the candidate's Chrome, whatever
+    its host: its https page answered HTTP 403 to applAI, a bot filter that serves Chrome. The
+    extension's own sites and LinkedIn keep their readers."""
+    url = offer.url
+    return (
+        offer.detail_error == details.page_answered(403)
+        and url.lower().startswith("https://")
+        and not (on_linkedin(url) or read_by_extension(url))
+    )
 
 
 def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
@@ -83,10 +105,9 @@ def _last_scan(session: Session) -> datetime | None:
     return session.scalar(started)
 
 
-def listed(state: State) -> list[tuple[int, str, bool]]:
-    """The pages waiting for the extension, as (offer id, URL, whether in a tab whatever its
-    host): the offers to describe, screened first, the asks to read again, the offers due for a
-    closing check."""
+def listed(state: State) -> list[Page]:
+    """The pages waiting for the extension: the offers to describe, screened first, the asks to
+    read again, the offers due for a closing check."""
     try:
         profile = load_profile(state.data_dir)
     except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
@@ -105,7 +126,7 @@ def listed(state: State) -> list[tuple[int, str, bool]]:
         again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
         checked = closed.due_in_browser(session, utc(state.clock()))
         checked = [o for o in checked if o.id not in again]
-        return [(o.id, o.url, read_in_tab(o)) for o in [*waiting, *asked, *checked]]
+        return [Page(o.id, o.url, read_in_tab(o)) for o in [*waiting, *asked, *checked]]
 
 
 def received(state: State, offer_id: int, html: str) -> Later | None:

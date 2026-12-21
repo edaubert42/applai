@@ -108,7 +108,7 @@ def test_ats_before_trusted_board_and_untrusted_never_requested(run: Any):
     pages = {ats: (200, "<main>Texte Lever.</main>"), ok: (200, "<main>Texte HW.</main>")}
     links = [("Jobijoba", bad), ("HelloWork", ok), ("Lever", ats)]
     offer, asked, review, listed, _ = run(links, pages, view="to_review", scanned=False)
-    assert listed == [{"offer_id": offer.id, "url": GOOGLE_URL}]
+    assert listed == [{"offer_id": offer.id, "url": GOOGLE_URL, "in_tab": False}]
     assert bad not in asked and ok not in asked and ats in asked
     assert (offer.state, offer.description) == ("triaged", "Texte Lever.")
     assert [(c["id"], c["full_text_read"]) for c in review] == [(offer.id, True)]

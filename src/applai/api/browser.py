@@ -1,12 +1,10 @@
-"""JobTeaser's, Welcome to the Jungle's, Google's, Workday's, Workable's and HelloWork's pages,
-and the applications' forms filled and sent, through the applAI extension in the candidate's own
-Chrome (ADR 0005).
+"""JobTeaser's, WTTJ's, Google's, Workday's, Workable's and HelloWork's pages, and the forms filled
+and sent, through the applAI extension in the candidate's own Chrome (ADR 0005).
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
-applai.watch.details). Every minute the extension asks for them, fetches each page with the
-browser's session and sends its HTML back; a page flagged in_tab, which answered applAI 403 on
-any https host, it reads in a tab. Only the extension's origin reaches the pages routes
-(applai.app.SameOriginWrites). The routes hold only HTTP: which pages are listed and how each
+applai.watch.details); each minute the extension asks for them and sends back each page read
+with the browser's session. Only its origin reaches the pages routes (SameOriginWrites in
+applai.app); the routes hold only HTTP: which pages are listed (in_tab among them) and how each
 page received is read are applai.offers.extension_pages's.
 
 The offer page that gives an accepted offer's form URL is listed (GET /apply-links) and answered
@@ -112,8 +110,7 @@ class BrowserStatus(BaseModel):
 def pages(request: Request) -> list[PageToRead]:
     """The pages waiting for the extension; the time of this ask is kept for the status."""
     record_ask(request)
-    listed = extension_pages.listed(request.app.state)
-    return [PageToRead(offer_id=i, url=u, in_tab=t) for i, u, t in listed]
+    return [PageToRead(**p._asdict()) for p in extension_pages.listed(request.app.state)]
 
 
 @router.post("/pages/{offer_id}", status_code=204)
