@@ -76,9 +76,7 @@ from applai.pipeline.filling import fill_next
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS
 from applai.watch import ats_search, wttj
-from applai.watch.details import (
-    MAX_LOGO_BYTES,
-)
+from applai.watch.page.logos import MAX_LOGO_BYTES
 from applai.watch.scan import Watch
 
 MAX_URL = 4096  # characters of a tab's URL

@@ -74,7 +74,8 @@ from applai.form.fill_files import (
 )
 from applai.form.fill_queue import FORM_FILLER, choices_left, form_filled, left_to_agent, waiting
 from applai.form.filling import with_saved
-from applai.form.review_form import SCREENSHOT, Review
+from applai.form.review.screen import SCREENSHOT
+from applai.form.review_form import Review
 from applai.form.street_answers import kept as kept_street
 from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
 from applai.form.unread_fields import checked, letter_page_read

@@ -29,9 +29,10 @@ from applai.form.code_fields import by_code
 from applai.form.filling import plan_fill
 from applai.models import DraftAnswer
 from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
-from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
+from applai.texts.correct import check_answers, decide
 from applai.texts.draft.fields import drafted_fields
 from applai.texts.drafting import draft_application
+from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"},
         {"field": 5, "label": "CV", "kind": "attach", "value": "cv"}]  # fmt: skip

@@ -60,10 +60,11 @@ from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, Appl
 from applai.profile import Diffusion, FactStatus, Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
+from applai.texts import drafting_base
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.draft.fields import drafted_fields, is_message, last_page, page_range
-from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer
+from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, question_of
 from applai.texts.drafting_judge import judge_answers
 
 AGENT = "drafting"
@@ -287,14 +288,16 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
 
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
     """A question as Drafting receives it, marked when its field is short or a message, or has
-    max_chars. An other textarea's is unmarked: its input, the demo's recordings' key, stays."""
-    question: dict[str, Any] = {"field": index, "label": field["label"]}
+    max_chars, with the candidate's instruction for this run, if any. An other textarea's is
+    unmarked: its input, the demo's recordings' key, stays."""
+    question: dict[str, Any] = {"field": index, "label": question_of(field)}
     if field["type"] in SHORT:
         question["type"] = "text"
     elif is_message(field):
         question["message"] = True
     if field.get("max_chars"):
         question["max_chars"] = field["max_chars"]
+    question |= {"instruction": field["instruction"]} if field.get("instruction") else {}
     return question
 
 
@@ -397,6 +400,8 @@ def drafting_spec(
         prompt += WRITTEN_PROMPT
     if any("max_chars" in question for question in sent["questions"]):
         prompt += CHARS_PROMPT
+    if any("instruction" in question for question in sent["questions"]):
+        prompt += drafting_base.INSTRUCTION_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=prompt, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -440,7 +445,8 @@ def draft_application(
 
     While Drafting runs on the application, another draft of it raises AlreadyRunning
     without calling the agent. lock is the caller's lock of Drafting on it, released at
-    the end; without it, this takes one.
+    the end; without it, this takes one. A field answered already keeps its answer: a question
+    the candidate pointed at after a failed Drafting (applai.apply.copilot_question).
     """
     if lock is None:
         lock = runner.lock(AGENT, application_id=application_id)
@@ -466,26 +472,20 @@ def _draft_application(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
-        letter_taken = (
-            session.scalar(
-                select(DraftAnswer.id).where(
-                    DraftAnswer.application_id == application_id,
-                    DraftAnswer.kind == COVER_LETTER,
-                )
-            )
-            is not None
-        )
+        kinds = select(DraftAnswer.field_index, DraftAnswer.kind)  # each answer's, a letter's
+        answered = dict(session.execute(kinds.filter_by(application_id=application_id)).all())
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language, copilot = application.copilot_language, application.copilot_at is not None
     # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
     # (applai.pipeline.cv_tailoring).
     cv_dir = data_dir if page is None and not copilot else None
+    questions, letter = drafted_fields(fields, page, COVER_LETTER in answered.values())
+    items = ([i for i in questions if i not in answered], None if letter in answered else letter)
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
-                           drafted_fields(fields, page, letter_taken), rules, edits,
-                           language)  # fmt: skip
+                           items, rules, edits, language)  # fmt: skip
     except Exception as error:
         _record(database, application_id, error)
         raise
@@ -544,23 +544,19 @@ def draft_items(
     with Session(database) as session:
         held = session.get_one(Offer, offer_id)
         trainee = offer_contract_type(held.title, held.contract, held.description) in TRAINEESHIPS
-    stipend = {i for i in questions if trainee and asks(SALARY, fields[i]["label"])}
+    words = {i: question_of(fields[i]) for i in questions}
+    stipend = {i for i in questions if trainee and asks(SALARY, words[i])}
     copied = {i: found for i in questions
-              if i not in stipend and (found := base_answer(fields[i]["label"], profile, language))
+              if i not in stipend and (found := base_answer(words[i], profile, language))
               and len(found[1]) <= (fields[i].get("max_chars") or len(found[1]))}  # fmt: skip
     rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
-                           label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
+                           label=words[i], kind=QUESTION, sentences=[], text=text,
                            base_answer=name, missing=None, edited_text=None, judge_issues=[],
                            formal=False)
             for i, (name, text) in copied.items()}  # fmt: skip
     for i in stipend:
-        row = DraftAnswer(
-            application_id=application_id,
-            agent_run_id=None,
-            field_index=i,
-            label=fields[i]["label"],
-            formal=False,
-        )
+        row = DraftAnswer(application_id=application_id, field_index=i, label=words[i])
+        row.formal = False  # and no run: agent_run_id stays None
         rows[i] = _missing(row, STIPEND, fields)
     asked = [i for i in questions if i not in rows]
     if asked or letter is not None:
@@ -605,7 +601,7 @@ def _draft_by_agent(
     rows: list[DraftAnswer] = []
     for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
         row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
-                          field_index=i, label=fields[i]["label"], formal=False)  # fmt: skip
+                          field_index=i, label=question_of(fields[i]), formal=False)  # fmt: skip
         if i in missing:
             rows.append(_missing(row, missing[i], fields))
             continue
@@ -678,13 +674,13 @@ def _check_structure(
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
-def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
+def words_limit(kind: str, field: dict[str, Any]) -> int | None:
     """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
     limit its label states. None for a short field, a message and the letter: their own
     rules hold."""
     if kind == COVER_LETTER or field["type"] in SHORT or is_message(field):
         return None
-    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
+    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", question_of(field)))
     stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]
     return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
 
@@ -718,11 +714,11 @@ def _check_length(
     database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
 ) -> None:
     """Refuse the run if an answer's text is over its field's max_chars, when it has one, or
-    over its _words_limit."""
+    over its words_limit."""
     if (limit := field.get("max_chars")) and len(text) > limit:
         problem = f"the answer has {len(text)} characters, more than {limit}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
-    if (most := _words_limit(kind, field)) and (count := len(text.split())) > most:
+    if (most := words_limit(kind, field)) and (count := len(text.split())) > most:
         problem = f"the answer has {count} words, more than {most}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 

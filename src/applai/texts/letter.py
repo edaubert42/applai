@@ -1,13 +1,13 @@
 """The cover letter as a one-page A4 PDF, laid out as a letter with the CV's font and colour.
 
-templates/letter.html.j2 and Chromium (texts.cv.print_pdf) render it. The header follows the
-CV's: the candidate's name, city and country, phone and e-mail, then their LinkedIn and GitHub
-when the profile's base answers give them. Then place and date in the offer's language, the
-company as recipient, with the offer's street address under its name when the page gave one,
-the subject with the offer's title without its gender marker and its reference if it gives
-one, then the checked letter (greeting, paragraphs, sign-off, name), justified. The name ending
-the sign-off stands a line below it, and a French letter keeps « : ; ! ? % », guillemets and the
-digits of 9 000 on their word's line.
+templates/letter.html.j2 and Chromium (texts.pdf.printing.print_pdf) render it. The header
+follows the CV's: the candidate's name, city and country, phone and e-mail, then their LinkedIn
+and GitHub when the profile's base answers give them. Then place and date in the offer's
+language, the company as recipient, with the offer's street address under its name when the
+page gave one, the subject with the offer's title without its gender marker and its reference
+if it gives one, then the checked letter (greeting, paragraphs, sign-off, name), justified. The
+name ending the sign-off stands a line below it, and a French letter keeps « : ; ! ? % »,
+guillemets and the digits of 9 000 on their word's line.
 """
 
 import re
@@ -18,7 +18,8 @@ from jinja2 import Environment, PackageLoader
 
 from applai.profile import Profile
 from applai.text import without_gender_marker
-from applai.texts.cv import Lang, RenderedCv, print_pdf
+from applai.texts.cv import Lang
+from applai.texts.pdf.printing import RenderedCv, print_pdf
 
 _MARGINS_MM = (20, 22, 20, 22)  # top, right, bottom, left
 _MONTHS = {
