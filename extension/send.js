@@ -3,8 +3,9 @@
 // Only the filled form's own submit is clicked: its fields are found on the page, with nothing kept
 // from the fill. Fields in several forms, the form with the
 // file input when only one has it; fields in no form, the page's only submit. A form with no submit,
-// its only plain button named as sending the application. Anything else, or a form with not exactly
-// one of them, clicks nothing; a bookmark or alert control is never clicked.
+// its only plain button named as sending the application; a form with several, the one so named.
+// Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
+// is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
@@ -36,7 +37,10 @@ export function submitForm(root = document) {
   };
   const image = [...root.querySelectorAll('input[type="image"]')].some((i) => i.form === form); // a submit too
   const plain = form && holding.size === 1 && !buttons.length && !image ? [...form.querySelectorAll('button[type="button"]')] : [];
-  const shownButtons = [...buttons, ...plain.filter(sends)].filter(visible);
+  // Several submits, one that clears the CV attached: only the one that names the application counts,
+  // though it cannot be clicked yet.
+  const named = form ? [...buttons, ...plain].filter(sends) : [];
+  const shownButtons = (named.length ? named : buttons).filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
