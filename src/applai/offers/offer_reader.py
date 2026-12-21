@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from applai.agents import AgentRunner, AgentSpec, Effort
-from applai.watch.details import read_page
+from applai.watch.page.content import read_page
 
 AGENT = "offer_reader"
 MODEL = "claude-haiku-5-5"  # as Triage's, pinned

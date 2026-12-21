@@ -23,7 +23,7 @@ from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult
-from applai.form.review_form import UNFILLED
+from applai.form.review.problems import UNFILLED
 from applai.models import Application, Offer
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")

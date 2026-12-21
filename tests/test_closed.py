@@ -20,7 +20,8 @@ from applai.form.review_form import read_review
 from applai.models import Application, Offer, StateChange
 from applai.offers.closed import due_in_browser
 from applai.pipeline.scan import run_scan
-from applai.watch.details import describe_offer, read_page
+from applai.watch.details import describe_offer
+from applai.watch.page.content import read_page
 from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
