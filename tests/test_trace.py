@@ -12,11 +12,11 @@ from applai.agents import (
     AgentResult,
     AgentRunner,
     AgentSpec,
-    ClaudeCLI,
     FailureKind,
     FakeBackend,
     Usage,
 )
+from applai.backends.claude_cli import ClaudeCLI
 from applai.models import AgentRun, Application, Offer
 from applai.trace import trace
 

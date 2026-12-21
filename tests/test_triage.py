@@ -10,16 +10,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AgentResult,
-    AgentRunner,
-    ClaudeCLI,
-    FailureKind,
-    FakeBackend,
-    Usage,
-)
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
+from applai.backends.claude_cli import ClaudeCLI
 from applai.models import AgentRun, Offer, StateChange, Triage
 from applai.offers.contract import offer_contract_type
 from applai.offers.review import View, cards
