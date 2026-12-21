@@ -1,5 +1,5 @@
 // The side panel's CV screen, opened by the overview's CV row: its PDF, the title line and the
-// intro of copilot's status, each in its box (« Modifier » once typed in), and what CV tailoring changed for the offer (the draft's, read only).
+// intro of copilot's status, and what CV tailoring changed for the offer (the draft's, read only).
 // « Garder » records the title accepted; « Modifier » posts the text typed: applAI checks it and
 // renders the CV again, then the panel attaches it as « Joindre ici » does; a refusal is shown and
 // nothing is attached. It sends nothing (ADR 0003).
@@ -9,7 +9,7 @@ const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformul
 const detail = (c) => (c.op === "reorder" ? c.new_items?.slice(0, 3).join(", ") : c.op === "drop" ? c.old_text : c.op === "reword" ? c.edited_text || c.new_text : ""); // under a change's words
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last,
-// draft: the draft read last, preview: the CV's PDF, files: attaches the CV and says
+// draft: the draft read last, preview: the CV's « Aperçu » and PDF, files: attaches the CV and says
 // how it went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
 // overview's CV row), none before; row() is that way in while the status lists no CV file.
 export function cvSection({ applicationId: id, call, redraw, current, draft, preview, files, back }) {

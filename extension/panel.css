@@ -41,7 +41,6 @@ button.answer.picked { border-color: var(--primary); }
 .changes { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .file > .note { grid-column: 1 / -1; } /* under the file's name, across the row */
 .files .open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border-radius: 0; background: none; color: var(--text); font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.files .open:hover { text-decoration: underline; }
 
 .ask label:not(.box) > textarea, .send textarea, .card textarea {
   padding: 8px;
