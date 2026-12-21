@@ -71,7 +71,8 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, ref
     opened = false;
     redraw();
   };
-  const row = () => !preview.has("cv") && (current().cv_title_line ?? current().cv_intro) != null && button("CV", open, "answer");
+  const editable = () => (current().cv_title_line ?? current().cv_intro) != null;
+  const row = () => !preview.has("cv") && editable() && button("CV", open, "answer");
   const nodes = () => {
     if (!opened) return [];
     const note = files.note("cv");
@@ -83,6 +84,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, ref
       ...section(title, "Titre du CV", current().cv_title_line, button("Garder", keepTitle), button("Modifier", editTitle, "start")),
       ...section(intro, "Intro du CV", current().cv_intro, button("Modifier", editIntro, "start")),
       ...changes(),
+      editable() && h("p", { class: "note" }, "Après un changement, le CV est refait en PDF et rejoint dans la page."),
     ];
   };
   return { nodes, row, open };
