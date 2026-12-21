@@ -213,8 +213,7 @@ def describe_offer(
         offer.detail_failed_at = datetime.now(UTC).replace(tzinfo=None)
         raise
     offer.description = details.description
-    if details.company:  # a Workday page often names a legal entity, not the brand
-        details = replace(details, company=workday_brand(target, details.company))
+    details = replace(details, company=details.company and workday_brand(target, details.company))
     if details.title and offer.title in ("", offer.url):
         offer.title = details.title
     for name in ("company", "location", "address", "contract", "salary", "work_mode",
