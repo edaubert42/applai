@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from copilot_pages import NO_COMPANY, POSTING, copilot
 from cv_tailoring import tailored_cv
 from demo_cv import FRENCH, demo_cv_sources, demo_headline, pdf_text
 from demo_profile import profile_without_cv_sources
@@ -19,7 +20,6 @@ from letters import padded
 from pivoine_filling import FORM, IDENTITY, filling_client
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_copilot import NO_COMPANY, POSTING, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
@@ -288,7 +288,7 @@ def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
 
     with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": html})
-        click = _copilot(client, url=URL, html=html)
+        click = copilot(client, url=URL, html=html)
 
     assert preview.status_code == 200
     assert preview.json()["refusal"] == {"status": status, "detail": click.json()["detail"]}
@@ -305,7 +305,7 @@ def test_a_language_with_no_cv_source_is_refused_by_the_click_in_french(
 
     with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": PAGE})
-        refused = _copilot(client, url=URL, language="en")
+        refused = copilot(client, url=URL, language="en")
 
     assert preview.json()["cv_languages"] == ["fr"]
     assert (refused.status_code, refused.json()["detail"]) == (
@@ -323,8 +323,8 @@ def test_a_click_keeps_the_letters_language_on_a_taken_over_application_with_one
         session.get_one(Offer, _get(engine, application_id).offer_id).description = ENGLISH
 
     with filling_client(data_dir) as client:
-        french = _copilot(client, url=URL, html=PAGE, language="fr")
-        english = _copilot(client, url=URL, html=PAGE, language="en")
+        french = copilot(client, url=URL, html=PAGE, language="fr")
+        english = copilot(client, url=URL, html=PAGE, language="en")
 
     assert (french.status_code, english.status_code) == (409, 422)
     assert "en anglais" in french.json()["detail"]

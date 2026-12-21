@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import chrome_filling as cf
+import chrome_hook_agent as ch
+import copilot_pages as tc
 import httpx2
 import pytest
-import test_chrome_hook as ch  # type: ignore[import-not-found]
-import test_copilot as tc  # type: ignore[import-not-found]
+from chrome_hook_agent import applai as applai  # fixture
 from chrome_reading import (
     CV,
     EXTENSION,
@@ -33,7 +34,6 @@ from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
 from applai.chrome.settings import STATE, hook_settings

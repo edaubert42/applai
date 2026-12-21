@@ -7,10 +7,11 @@ import subprocess
 import time
 from pathlib import Path
 
+import chrome_hook_agent as ch
 import httpx2
 import pytest
-import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
+from chrome_hook_agent import applai as applai  # fixture
 from chrome_reading import (
     CV,
     NAME,
@@ -25,7 +26,6 @@ from chrome_reading import (
 )
 from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
 
 from applai.texts import form_reader
 from applai.trace import trace

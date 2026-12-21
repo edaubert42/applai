@@ -1,7 +1,6 @@
 import itertools
 import json
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -9,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_cli import OUTPUT, FakeCLI, cli_reply
 from helpers import everything_said
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -47,73 +47,6 @@ SPEC = AgentSpec(
     json_schema=SCHEMA,
     input=f"Offer: Data engineer at Brindille Logistique, Lyon. Note: {SECRET}",
 )
-OUTPUT = {"score": 4, "reasons": ["Lyon", "data engineering"]}
-
-# Stands for `claude`: records its arguments, stdin and environment, then does what
-# scenario.json says.
-FAKE_CLI = """\
-import json, os, sys, time
-from pathlib import Path
-
-here = Path(__file__).parent
-scenario = json.loads((here / "scenario.json").read_text())
-call = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "env": dict(os.environ),
-        "cwd": os.getcwd()}
-(here / "calls").mkdir(exist_ok=True)
-(here / "calls" / f"{os.getpid()}.json").write_text(json.dumps(call))
-if scenario.get("hold"):
-    while not (here / "release" / str(os.getpid())).exists():
-        time.sleep(0.02)
-time.sleep(scenario.get("sleep", 0))
-print(call["stdin"], file=sys.stderr)  # a CLI's error may well quote its input
-print(scenario["stdout"])
-sys.exit(scenario.get("exit_code", 0))
-"""
-
-
-def _cli_reply(structured_output: object = OUTPUT, **changes: Any) -> str:
-    """What `claude -p --output-format json --json-schema` prints, trimmed to what is read."""
-    reply: dict[str, Any] = {
-        "type": "result",
-        "subtype": "success",
-        "is_error": False,
-        "duration_ms": 2345,
-        "result": "",
-        "structured_output": structured_output,
-        "total_cost_usd": 0.0123,
-        "usage": {
-            "input_tokens": 100,
-            "cache_creation_input_tokens": 20,
-            "cache_read_input_tokens": 3,
-            "output_tokens": 45,
-        },
-        "modelUsage": {
-            "claude-haiku-5-5": {"inputTokens": 123, "outputTokens": 45, "costUSD": 0.0123}
-        },
-    }
-    return json.dumps(reply | changes)
-
-
-class FakeCLI:
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-        self.executable = directory / "claude"
-        self.executable.write_text(f"#!{sys.executable}\n{FAKE_CLI}")
-        self.executable.chmod(0o755)
-        self.will(stdout=_cli_reply())
-
-    def will(self, **scenario: Any) -> None:
-        (self.directory / "scenario.json").write_text(json.dumps(scenario))
-
-    def calls(self) -> list[dict[str, Any]]:
-        return [json.loads(p.read_text()) for p in (self.directory / "calls").glob("*.json")]
-
-    def started(self) -> list[str]:
-        return [p.stem for p in (self.directory / "calls").glob("*.json")]
-
-    def release(self, pid: str) -> None:
-        (self.directory / "release").mkdir(exist_ok=True)
-        (self.directory / "release" / pid).touch()
 
 
 @pytest.fixture
@@ -252,12 +185,12 @@ def test_every_agent_pins_its_effort():
 @pytest.mark.parametrize(
     ("scenario", "settings", "kind"),
     [
-        ({"stdout": _cli_reply(result=SECRET), "exit_code": 1}, {}, "unknown"),
-        ({"stdout": _cli_reply(is_error=True, result=SECRET)}, {}, "unknown"),
-        ({"stdout": _cli_reply(), "sleep": 30}, {"timeout_s": 0.5}, "timeout"),
-        ({"stdout": _cli_reply({"score": SECRET, "reasons": []})}, {}, "schema_mismatch"),
-        ({"stdout": _cli_reply({"score": 4})}, {}, "schema_mismatch"),
-        ({"stdout": _cli_reply(None)}, {}, "unreadable_output"),
+        ({"stdout": cli_reply(result=SECRET), "exit_code": 1}, {}, "unknown"),
+        ({"stdout": cli_reply(is_error=True, result=SECRET)}, {}, "unknown"),
+        ({"stdout": cli_reply(), "sleep": 30}, {"timeout_s": 0.5}, "timeout"),
+        ({"stdout": cli_reply({"score": SECRET, "reasons": []})}, {}, "schema_mismatch"),
+        ({"stdout": cli_reply({"score": 4})}, {}, "schema_mismatch"),
+        ({"stdout": cli_reply(None)}, {}, "unreadable_output"),
         ({"stdout": f"Unexpected token in {SECRET}"}, {}, "unreadable_output"),
     ],
 )
@@ -387,7 +320,7 @@ def test_an_agent_in_chrome_given_a_working_directory_runs_there_with_the_read_t
 def test_an_agent_in_chrome_waits_up_to_900_s_and_a_longer_run_is_a_traced_timeout(
     cli: FakeCLI, tmp_path: Path
 ):
-    cli.will(stdout=_cli_reply(), sleep=30)
+    cli.will(stdout=cli_reply(), sleep=30)
     engine = open_database(tmp_path)
     offer_id = _offer(engine)
     runner = AgentRunner(ClaudeCLI(str(cli.executable), chrome_timeout_s=0.5))
@@ -466,7 +399,7 @@ class _NoChrome:
 
 
 def test_a_third_concurrent_run_waits_until_one_of_two_ends(cli: FakeCLI):
-    cli.will(stdout=_cli_reply(), hold=True)
+    cli.will(stdout=cli_reply(), hold=True)
     runner = _runner(cli, max_parallel_agents=2)
     results: list[AgentResult] = []
     threads = [

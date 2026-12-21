@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import chrome_filling as cf
+import chrome_hook_agent as ch
 import chrome_reading as listed
 import httpx2
 import pytest
-import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
+from chrome_hook_agent import applai as applai  # fixture
 from chrome_reading import (
     EXTENSION,
     FORM,
@@ -31,7 +32,6 @@ from chrome_reading import (
 )
 from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_chrome_hook import applai as applai  # type: ignore[import-not-found]  # fixture
 
 from applai.chrome.settings import STATE
 from applai.form import form_filler

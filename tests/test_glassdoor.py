@@ -10,11 +10,11 @@ from typing import Any
 
 import httpx2
 import pytest
+from extension_pages import CARD, EXTENSION, NOON, PAGE
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_browser import CARD, EXTENSION, NOON, PAGE
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app

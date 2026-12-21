@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import chrome_filling as cf
+import chrome_hook_agent as ch
 import httpx2
 import pytest
-import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
 from chrome_reading import (
     CV,

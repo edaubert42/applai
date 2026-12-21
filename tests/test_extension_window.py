@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from copilot_pages import NO_COMPANY
 from cv_tailoring import tailored_cv
 from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
@@ -22,7 +23,6 @@ from pivoine_filling import filling_client
 from playwright.sync_api import Page, Route
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_copilot import NO_COMPANY  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_copilot_choices import (  # type: ignore[import-not-found]
     DRAFTED,
     ENGLISH_PAGE,

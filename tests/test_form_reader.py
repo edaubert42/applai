@@ -34,10 +34,10 @@ from chrome_reading import (
 )
 from chrome_reading import engine as engine  # fixture
 from demo_profile import write_profile_without_cv_sources
+from fake_cli import FakeCLI, cli_reply
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
-from test_agents import FakeCLI, _cli_reply  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import (
     AgentError,
@@ -515,7 +515,7 @@ def test_a_cli_run_without_the_token_that_still_finds_no_chrome_shows_it_and_ret
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fictional-oauth-token")
     (tmp_path / "cli").mkdir()
     cli = FakeCLI(tmp_path / "cli")
-    cli.will(stdout=_cli_reply({"fields": [], "error": "chrome_not_connected", "reason": DOWN}))
+    cli.will(stdout=cli_reply({"fields": [], "error": "chrome_not_connected", "reason": DOWN}))
     application_id = add_application(engine)
     app = chrome_app(tmp_path, ClaudeCLI(str(cli.executable)))
 
