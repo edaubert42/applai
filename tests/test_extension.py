@@ -17,8 +17,8 @@ def test_the_extensions_loop_passes_its_tests():
     tests = [
         "background.test.js",
         "code_fill.test.js",
-        "apply_pages.test.js",
         "background/connection.test.js",
+        "background/reads.test.js",
         "background/send_lock.test.js",
         "background/tabs.test.js",
     ]

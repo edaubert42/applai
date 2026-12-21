@@ -1,5 +1,4 @@
-extension/background.js 563
-extension/background.test.js 1293
+extension/background.test.js 1086
 frontend/src/applications/ApplicationsScreen.test.tsx 1727
 frontend/src/applications/ApplicationsScreen.tsx 757
 frontend/src/review/ReviewScreen.test.tsx 1389

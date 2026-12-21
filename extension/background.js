@@ -3,7 +3,8 @@
 // authorized (ADR 0003). The form_filler agent, and on copilot code_fill.js, fill the forms. Setup: docs/extension.md.
 import { matchesDrawn, readForm, readHtml } from "./forms.js";
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
-import { framed, groupTab, loaded, reportTabs, sleep } from "./background/tabs.js";
+import { htmlOf, inTab, onHosts, readApplyPages, readPages } from "./background/reads.js";
+import { framed, groupTab, reportTabs, sleep } from "./background/tabs.js";
 import {
   clearLocksOnStartup, lastLocks, LOCK, lockAnswer, lockedTabs, lockEntry, lockLost, readingEntry, syncLocks, tabLeft,
 } from "./background/send_lock.js";
@@ -16,70 +17,6 @@ const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a long
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const DRAWN_WITHIN_MS = 15_000; // WTTJ's matches page, then its HTML is read as it is
 const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
-
-// Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
-// JobTeaser's, WTTJ's, Google's, Workday's, Workable's and HelloWork's, as the manifest's host permissions, and LinkedIn's offers already read once, which applAI asks for once a day to see if they closed.
-// Google, Workday, Workable and HelloWork draw their pages with JavaScript (a challenge for HelloWork's, a refusal for Workday's): read in an inactive tab instead.
-// A page that fails is reported:
-// applAI asks for it again only after its next scan, never every minute.
-export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
-  let pages;
-  try {
-    const asked = await applaiFetch(fetch, browser, "/api/browser/pages");
-    if (!asked.ok) return;
-    pages = await asked.json();
-  } catch {
-    return; // applAI is not running
-  }
-  for (const { offer_id, url } of pages) {
-    if (!onAllowedHost(url)) continue;
-    let path = "", body;
-    try {
-      if (drawnByScript(url)) {
-        body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
-      } else {
-        const page = await fetch(url, { credentials: "include" });
-        // A session that expired answers 200 with a sign-in page: that is a failure, not the offer.
-        if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
-        else [path, body] = ["/failure", { status: page.status }];
-      }
-    } catch {
-      [path, body] = ["/failure", {}]; // not fetched
-    }
-    await send(fetch, browser, `/api/browser/pages/${offer_id}${path}`, body);
-  }
-}
-
-// Ask applAI for the LinkedIn, JobTeaser and Welcome to the Jungle offer pages whose Postuler link
-// it needs, fetch each once with the browser's cookies (no click, no tab), send back its HTML, or
-// the failure: applAI never asks twice. A page redirected, to a sign-in, is a failure with no status. A board offer's
-// Google Jobs search, drawn by script, is read in an inactive tab instead, as readPages does.
-export async function readApplyPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
-  let pages;
-  try {
-    const asked = await applaiFetch(fetch, browser, "/api/browser/apply-links");
-    if (!asked.ok) return;
-    pages = await asked.json();
-  } catch {
-    return; // applAI is not running
-  }
-  for (const { application_id, url } of pages) {
-    if (!onApplyHost(url) && !onGoogle(url)) continue;
-    let path = "", body;
-    try {
-      if (onGoogle(url)) {
-        body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
-      } else {
-        const page = await fetch(url, { credentials: "include" });
-        if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
-        else [path, body] = ["/failure", page.ok ? {} : { status: page.status }];
-      }
-    } catch {
-      [path, body] = ["/failure", {}]; // not fetched
-    }
-    await send(fetch, browser, `/api/browser/apply-links/${application_id}${path}`, body);
-  }
-}
 
 // During a scan, applAI asks once for Welcome to the Jungle's matches, shown only when signed in.
 // Each page is read in an inactive tab, with the candidate's session, and its HTML posted; applAI
@@ -182,52 +119,6 @@ export async function readAtsSearch(fetch = globalThis.fetch, browser = globalTh
     const posted = await send(fetch, browser, "/api/browser/ats-search", { query: asked.query, html });
     asked = posted?.ok ? await posted.json().catch(() => null) : null;
   }
-}
-
-// Only a page it fetches, never a tab: these offer pages are not forms.
-function onApplyHost(url) {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === "https:" && [".linkedin.com", ".jobteaser.com", ".welcometothejungle.com"].some((host) => `.${hostname}`.endsWith(host));
-  } catch {
-    return false; // not a URL
-  }
-}
-
-// Whether a fetch was redirected to another host or path than the offer's; JobTeaser adds, or cuts, a slug.
-function leftTheOffer(page, url) {
-  if (!page.redirected) return false;
-  try {
-    const [to, from] = [new URL(page.url), new URL(url)];
-    const [path, base] = [to.pathname.replace(/\/$/, ""), from.pathname.replace(/\/$/, "")];
-    const rest = (long, short) => (short !== "" && long.startsWith(short) ? long.slice(short.length) : null);
-    // The same path, the offer's with a slug added, or with the end of its slug cut ("-x", never "/x": not
-    // a parent page): "/job-offers/12" is not "/job-offers/123-x", and the root is no prefix.
-    const added = /^[-/]/.test(rest(path, base) ?? ""), cut = /^-[^/]*$/.test(rest(base, path) ?? "");
-    return to.host !== from.host || !(path === base || added || cut);
-  } catch {
-    return true; // no readable final URL: do not trust the page
-  }
-}
-
-// Open url in an inactive applAI tab, run work there once it has loaded, then close the tab.
-async function inTab(url, browser, wait, work) {
-  if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
-  const tab = await browser.tabs.create({ url, active: false });
-  try {
-    await groupTab(tab, browser);
-    await loaded(tab, browser, wait);
-    return await framed(tab, browser, () => work(tab));
-  } finally {
-    await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
-  }
-}
-
-// Google's script draws the jobs after the page loads.
-async function htmlOf(tab, browser, wait) {
-  await wait(2000);
-  const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readHtml });
-  return read?.result ?? "";
 }
 
 // The matches page's script draws its cards well after the page loads: check every second, up to
@@ -450,31 +341,6 @@ function sameFormUrl(a, b) {
     const u1 = new URL(a), u2 = new URL(b);
     return u1.origin === u2.origin && u1.pathname.replace(/\/$/, "") === u2.pathname.replace(/\/$/, "") && u1.search === u2.search;
   } catch { return a === b; }
-}
-
-// Whether url is https on a host of the manifest's "https://*.host/*" patterns.
-function onHosts(url, patterns) {
-  try {
-    const { protocol, hostname } = new URL(url);
-    const hosts = patterns.map((pattern) => pattern.match(/^https:\/\/\*\.([^/]+)\/\*$/)?.[1]);
-    return protocol === "https:" && hosts.some((host) => host && `.${hostname}`.endsWith(`.${host}`));
-  } catch {
-    return false; // not a URL
-  }
-}
-
-const HOSTS = [".jobteaser.com", ".welcometothejungle.com", ".google.com", ".google.fr", ".myworkdayjobs.com", ".workable.com", ".hellowork.com", ".linkedin.com"]; // LinkedIn: to see if an offer closed
-const GOOGLE = ["https://*.google.com/*", "https://*.google.fr/*"];
-const onGoogle = (url) => onHosts(url, GOOGLE);
-const drawnByScript = (url) => onHosts(url, [...GOOGLE, "https://*.myworkdayjobs.com/*", "https://*.workable.com/*", "https://*.hellowork.com/*"]);
-
-function onAllowedHost(url) {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === "https:" && HOSTS.some((host) => `.${hostname}`.endsWith(host));
-  } catch {
-    return false; // not a URL
-  }
 }
 
 if (globalThis.chrome?.alarms) {
