@@ -6,7 +6,7 @@ import { openPanel } from "../../extension/panel.js";
 import { markField, markSlot } from "../../extension/panel/page.js";
 import {
   APPLAI, attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, TITLE, VARIANTS, WHY,
-} from "./extension-panel-fakes";
+} from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.useRealTimers();

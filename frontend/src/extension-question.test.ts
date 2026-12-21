@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error menu.js has no .d.ts, as code_fill.js
 import { addMenu, menuClicked } from "../../extension/background/menu.js";
 import { onAsk, openPanel } from "../../extension/panel.js";
-import { answer, DRAFT, setup, settle } from "./extension-panel-fakes";
+import { answer, DRAFT, setup, settle } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.unstubAllGlobals();
