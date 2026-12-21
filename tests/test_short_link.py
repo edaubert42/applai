@@ -197,7 +197,7 @@ def test_a_redirect_to_a_site_the_extension_does_not_read_changes_nothing(
     assert (errors, pages) == ([], [])
 
 
-def test_a_redirect_to_a_site_the_extension_does_not_read_and_refuses_still_fails(
+def test_a_short_link_landing_on_another_site_that_refuses_is_handed_over_at_the_landing_url(
     candidate_dir: Path, engine: Engine, network: Network
 ):
     network.redirects[SHORT] = OTHER_LANDING
@@ -208,12 +208,12 @@ def test_a_redirect_to_a_site_the_extension_does_not_read_and_refuses_still_fail
 
     offer = _offer(engine, offer_id)
     assert (offer.url, offer.state, offer.detail_error) == (
-        SHORT,
-        "new",
+        OTHER_LANDING,
+        "new",  # not read yet: no success
         "the page answered HTTP 403",
     )
-    assert errors == [f"Offer {offer_id}: its page was not read: the page answered HTTP 403."]
-    assert pages == [{"offer_id": offer_id, "url": SHORT, "in_tab": True}]  # test_read_in_tab
+    assert errors == []
+    assert pages == [{"offer_id": offer_id, "url": OTHER_LANDING, "in_tab": True}]
 
 
 def test_a_handed_over_offer_is_not_read_over_http_again_at_the_next_scan(

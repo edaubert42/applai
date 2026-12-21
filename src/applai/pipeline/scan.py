@@ -192,7 +192,7 @@ def read_new_offer(
                     if not not_http(session, offer):  # else set aside: nothing to read
                         describe_offer(session, offer, data_dir, watching_landing(watch.http, url))
                 except Landed as landed:  # the extension reads it, at the landing URL
-                    hand_over(session, offer, landed.url)
+                    hand_over(session, offer, landed.url, landed.refused)
                 except PageError as error:
                     if not offer_removed(str(error)):
                         # A 403 counts nothing: the extension reads it in a tab, and counts.
