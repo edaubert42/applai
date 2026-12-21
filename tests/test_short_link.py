@@ -154,6 +154,21 @@ def test_a_short_link_landing_on_a_site_the_extension_reads_is_handed_to_it(
     assert pages == [{"offer_id": offer_id, "url": LANDING}]
 
 
+@pytest.mark.parametrize("duplicate", [False, True], ids=["handed-over", "duplicate"])
+def test_an_offer_that_failed_before_loses_its_read_error_when_handed_over(
+    candidate_dir: Path, engine: Engine, network: Network, duplicate: bool
+):
+    network.pages[LANDING] = (403, PAGE)
+    if duplicate:
+        _add(engine, LANDING)
+    offer_id = _add(engine, SHORT, detail_error="HTTP 403")
+
+    errors, _ = _scan(candidate_dir, network)
+
+    assert _offer(engine, offer_id).detail_error is None
+    assert errors == []
+
+
 def test_a_short_link_whose_landing_url_is_another_offers_is_set_aside_as_a_duplicate(
     candidate_dir: Path, engine: Engine, network: Network
 ):

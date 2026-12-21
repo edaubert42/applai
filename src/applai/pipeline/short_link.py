@@ -52,3 +52,4 @@ def hand_over(session: Session, offer: Offer, url: str) -> None:
             session.flush()
     except IntegrityError:
         set_aside(session, offer, DUPLICATE)
+    offer.detail_error = None  # an earlier refusal no longer counts as a read error
