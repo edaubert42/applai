@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from applai.apply.copilot import Refused, cv_languages
+from applai.apply.copilot import Refused
 from applai.form.code_fields import salary_figure
 from applai.form.cv_headline import title_line
 from applai.models import Application, Offer
@@ -47,7 +47,7 @@ def infos(session: Session, user_id: int, application_id: int, data_dir: Path) -
     offer = session.get_one(Offer, application.offer_id)
     profile = load_profile(data_dir)
     language = offer_language(
-        offer.title, offer.description, cv_languages(data_dir), application.copilot_language
+        offer.title, offer.description, ("fr", "en"), application.copilot_language
     )
     rows = [
         Info(group="identity", key=key, value=value)

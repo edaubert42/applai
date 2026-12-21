@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import demo_cv_sources
 from pivoine_filling import data_dir as data_dir  # fixture
 from pivoine_filling import filling_client
 from sqlalchemy import Engine
@@ -84,6 +85,16 @@ def test_the_base_answers_come_in_the_offers_language_without_a_copilot_one(
     engine: Engine, data_dir: Path
 ):
     response = _infos(data_dir, _application(engine, description=ENGLISH))
+
+    assert _rows(response, "base_answers")["availability"] == "Available within one month."
+
+
+def test_the_base_answers_come_in_the_chosen_language_whatever_the_cv_sources(
+    engine: Engine, data_dir: Path
+):
+    demo_cv_sources(data_dir, "fr")
+
+    response = _infos(data_dir, _application(engine, language="en"))
 
     assert _rows(response, "base_answers")["availability"] == "Available within one month."
 
