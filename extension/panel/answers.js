@@ -25,7 +25,7 @@ const ICONS = { // inline, 16 px
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
-const copyButton = (copied, onclick) => {
+export const copyButton = (copied, onclick) => {
   const copy = h("button", { class: "copy", type: "button", title: "Copier", "aria-label": "Copier", onclick });
   const name = copied ? "check" : "copy";
   copy.innerHTML = `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;

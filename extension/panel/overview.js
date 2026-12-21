@@ -15,8 +15,9 @@ const filled = (field) => Array.isArray(field.value) ? field.value.length > 0 : 
 const plural = (n, word, ending) => `${n} ${word}${n > 1 ? "s" : ""} ${ending}${n > 1 ? "s" : ""}`;
 
 // What it shows (tabId, redraw: the panel's draw, answers(): the draft's answers, pick: opens one
-// alone): nodes() are its section, read() reads the page again, never rejecting.
-export function overviewSection({ tabId, redraw, answers, pick }) {
+// alone, infos(): opens « Mes infos »): nodes() are its section, entry() the row of « Mes infos »,
+// read() reads the page again, never rejecting.
+export function overviewSection({ tabId, redraw, answers, pick, infos }) {
   let fields = null, reads = 0; // the page's fields as last read, null when it was not read; the reads begun
   const read = async () => {
     const mine = ++reads;
@@ -50,5 +51,11 @@ export function overviewSection({ tabId, redraw, answers, pick }) {
       letters.length > 0 && rows(letters),
     ];
   };
-  return { nodes, read };
+  // The panel draws it last, under the files.
+  const entry = () => {
+    const row = button("Mes infos", infos, "answer");
+    row.append(h("span", { class: "note" }, "E-mail, téléphone, liens, salaire… à copier"));
+    return h("ul", { class: "entry" }, h("li", {}, row));
+  };
+  return { nodes, entry, read };
 }
