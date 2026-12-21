@@ -353,6 +353,7 @@ def signed_in(application_id: int, request: Request) -> None:
 class SendToDo(BaseModel):
     application_id: int
     url: str
+    tab_id: int | None  # the only tab to send it in; none: that tab closed
 
 
 class SendFailed(BaseModel):
@@ -365,7 +366,7 @@ def sends(request: Request) -> list[SendToDo]:
     """Validated applications with an active send authorization and form URL (ADR 0003)."""
     with Session(request.app.state.engine) as session:
         to_send = validation.to_send(session, LOCAL_USER_ID)
-    return [SendToDo(application_id=app_id, url=url) for app_id, url in to_send]
+    return [SendToDo(application_id=i, url=url, tab_id=tab) for i, url, tab in to_send]
 
 
 class SendDone(BaseModel):

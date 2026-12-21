@@ -61,7 +61,7 @@ async function sendFormsWith(
   await sendForms(
     async (url, init) => {
       calls.push([url, init]);
-      if (url === `${APPLAI}/api/browser/sends`) return Response.json(sends);
+      if (url === `${APPLAI}/api/browser/sends`) return Response.json(sends.map((s) => ({ tab_id: 7, ...s })));
       if (postStatus === null) throw new Error("down");
       return new Response(null, { status: postStatus });
     },
@@ -91,6 +91,20 @@ test("sendForms uses open tabs only, reports failures, and retries reporting wit
   const retry = await sendFormsWith([{ application_id: 26, url: LEVER }], { postStatus: 204, pending });
   assert.equal(retry.some(([k, , fn]) => k === "run" && fn === submitForm), false);
   assert.deepEqual(retry.at(-1), [`${APPLAI}/api/browser/sends/26`, { ...SENT, body: "{}" }]);
+});
+
+test("sendForms sends only in the tab of the last fill: another tab on the same form is never clicked", async () => {
+  const before = { id: 6, url: LEVER, status: "complete", windowId: 1, groupId: -1 }, last = { ...before, id: 7 };
+  const inTab = async (tabs, tab_id) => {
+    const log = await sendFormsWith([{ application_id: 37, url: LEVER, tab_id }], { tabs });
+    return [log.filter(([k, , fn]) => k === "run" && fn === submitForm).map(([, target]) => target.tabId), log.at(-1)];
+  };
+  const noTab = [`${APPLAI}/api/browser/sends/37/failure`, { ...SENT, body: JSON.stringify({ reason: "no_tab" }) }];
+
+  assert.deepEqual(await inTab([before, last], 7), [[7], [`${APPLAI}/api/browser/sends/37`, { ...SENT, body: "{}" }]]);
+  assert.deepEqual(await inTab([before], 7), [[], noTab]); // the last fill's tab closed, the one before open
+  assert.deepEqual(await inTab([before], null), [[], noTab]); // it closed before final validation
+  assert.deepEqual(await inTab([{ ...last, url: OFFER }], 7), [[], noTab]); // it left the form
 });
 
 test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {

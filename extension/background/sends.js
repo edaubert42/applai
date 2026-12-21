@@ -28,13 +28,14 @@ export async function sendForms(
     if (!asked.ok) return;
     sends = await asked.json();
   } catch { return; }
-  for (const { application_id, url } of sends) {
+  for (const { application_id, url, tab_id } of sends) {
     const key = sendReportKey(application_id);
     let report = pending.get(application_id) ?? (await browser.storage.local.get(key))[key];
     if (!report) {
       let path = "", body = {};
       try {
-        const tab = ((await browser.tabs.query({})) ?? []).find((t) => sameFormUrl(t.url, url));
+        // Another tab may show the same form: an earlier fill's, with answers changed since.
+        const tab = ((await browser.tabs.query({})) ?? []).find((t) => t.id === tab_id && sameFormUrl(t.url, url));
         if (!tab) [path, body] = ["/failure", { reason: "no_tab" }];
         else {
           await groupTab(tab, browser); // the candidate may have moved it out of the group
