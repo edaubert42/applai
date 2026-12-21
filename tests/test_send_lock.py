@@ -95,8 +95,54 @@ def test_final_validation_lifts_the_lock_and_the_send_authorization_is_served_to
     assert done.status_code == 204
     assert client.get("/api/browser/locks").json() == []
     assert client.get(f"/api/browser/locks/{app_id}").json()["status"] == "lifted"
-    assert client.get("/api/browser/sends").json() == [{"application_id": app_id, "url": FORM}]
+    to_send = [{"application_id": app_id, "url": FORM, "tab_id": TAB}]
+    assert client.get("/api/browser/sends").json() == to_send
     assert _lock(client, app_id) == 409  # a lifted application's agent takes no lock again
+
+
+def _authorize(client: TestClient, app_id: int, state: str) -> int:
+    return client.post(  # from applAI's own page
+        f"/api/applications/{app_id}/validate-and-authorize",
+        json={"state": state},
+        headers={"Origin": "http://127.0.0.1"},
+    ).status_code
+
+
+def test_a_form_filled_again_is_sent_in_its_last_agents_tab_not_in_the_one_before(
+    engine: Engine, client: TestClient
+):
+    """The first fill's tab may still be open, with answers the candidate changed since."""
+    app_id = _app(engine, "reviewed")
+    for tab in (TAB, NEXT_TAB):
+        assert [_lock(client, app_id, tab), _lock(client, app_id, tab, "/set")] == [204, 204]
+
+    assert _authorize(client, app_id, "reviewed") == 204
+
+    assert [s["tab_id"] for s in client.get("/api/browser/sends").json()] == [NEXT_TAB]
+
+
+def test_a_send_that_failed_is_authorized_again_for_the_same_tab(
+    engine: Engine, client: TestClient
+):
+    app_id = _app(engine, "reviewed")
+    assert [_lock(client, app_id), _authorize(client, app_id, "reviewed")] == [204, 204]
+    failed = client.post(f"/api/browser/sends/{app_id}/failure", json={"reason": "no_button"})
+    assert (failed.status_code, client.get("/api/browser/sends").json()) == (204, [])
+
+    assert _authorize(client, app_id, "validated") == 204
+
+    assert [s["tab_id"] for s in client.get("/api/browser/sends").json()] == [TAB]
+
+
+def test_a_form_whose_tab_closed_before_final_validation_has_no_tab_to_be_sent_in(
+    engine: Engine, client: TestClient
+):
+    app_id = _app(engine, "reviewed")
+    assert [_lock(client, app_id), _lock(client, app_id, then="/failure")] == [204, 204]
+
+    assert _authorize(client, app_id, "reviewed") == 204
+
+    assert [s["tab_id"] for s in client.get("/api/browser/sends").json()] == [None]
 
 
 def test_a_lifted_lock_says_when_its_application_ended_sent_or_dropped_and_its_hosts(

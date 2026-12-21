@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chrome_filling import filled_in_chrome
+from chrome_filling import TAB, filled_in_chrome
 from cv_tailoring import BULLETS, cv_change, tailored_cv
 from fake_notion import NOTION_YAML, TOKEN, FakeNotion
 from fake_notion import notion as notion  # fixture
@@ -86,7 +86,7 @@ def test_a_clean_fast_apply_application_passes_its_gates_and_the_extension_sends
     filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
     with fast_apply_client(data_dir) as client:
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
-        assert sends == [{"application_id": application_id, "url": FORM}]
+        assert sends == [{"application_id": application_id, "url": FORM, "tab_id": TAB}]
         assert client.post(f"/api/browser/sends/{application_id}",
                            headers=EXTENSION).status_code == 204  # fmt: skip
 

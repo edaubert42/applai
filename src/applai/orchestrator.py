@@ -196,6 +196,8 @@ def move(
     values: dict[str, Any] = {"state": str(to_state)}
     if lifts_lock:
         values["lock_tab"] = values["lock_set_at"] = None
+        if to_state == ApplicationState.VALIDATED:
+            values["send_tab"] = Application.lock_tab  # as it was: the form just checked is there
     result = session.execute(
         update(model)
         .where(model.id == item.id, model.state == from_state)
@@ -205,7 +207,7 @@ def move(
     if cast(CursorResult[Any], result).rowcount != 1:
         raise StaleStateError(item, from_state, to_state, actor, f"it is no longer in {from_state}")
     expired = (
-        ["state", "updated_at", "lock_tab", "lock_set_at"]
+        ["state", "updated_at", "lock_tab", "lock_set_at", "send_tab"]
         if lifts_lock
         else ["state", "updated_at"]
     )
