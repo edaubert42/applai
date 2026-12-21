@@ -16,6 +16,7 @@ const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase
 // open() ran; open() reads the rows, close() leaves the screen.
 export function infosSection({ applicationId: id, call, redraw }) {
   let rows = null, message = "", copied = null, timer = 0; // rows: null while the screen is not open
+  let opening = 0; // the last opening: a read begun before it, or before a close, is dropped
   const found = h("div", { class: "infos" });
   const box = h("input", { type: "search", placeholder: "Chercher", "aria-label": "Chercher", oninput: () => fill() });
   const copy = async (row) => {
@@ -42,21 +43,23 @@ export function infosSection({ applicationId: id, call, redraw }) {
     }), message && h("p", { class: "note" }, message));
   };
   const open = async () => {
+    const mine = ++opening;
     [rows, message, copied, box.value] = [[], "", null, ""];
     fill();
     redraw();
     try {
       const read = await call(`/api/browser/copilot/${id}/infos`);
-      if (rows === null) return; // left before the answer
+      if (mine !== opening) return;
       if (read.ok) rows = read.data;
       else message = `applAI a répondu ${read.status} : réessaie dans un instant.`;
     } catch {
-      if (rows === null) return;
+      if (mine !== opening) return;
       message = "applAI ne répond pas : réessaie dans un instant.";
     }
     fill();
   };
-  const close = () => { rows = null; clearTimeout(timer); redraw(); };
-  const nodes = () => rows === null ? [] : [button("‹ Tout", close), h("h2", {}, "Mes infos"), box, found];
+  const close = () => { opening++; rows = null; clearTimeout(timer); redraw(); };
+  const screen = [button("‹ Tout", close), h("h2", {}, "Mes infos"), box, found]; // the same nodes at each draw: the panel leaves them in place
+  const nodes = () => rows === null ? [] : screen;
   return { nodes, open };
 }

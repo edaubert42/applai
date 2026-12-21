@@ -20,7 +20,7 @@ const DRAFT = { application_id: 42, title: "Chargée de logistique", company: "N
 type Reply = { status: number; body: unknown } | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each read of the infos takes the next reply.
-function setup(infos: Reply[] = []) {
+function setup(infos: (Reply | Promise<Reply>)[] = []) {
   const reads: string[] = [];
   const fetch = vi.fn(async (url: string) => {
     const path = url.replace(APPLAI, "");
@@ -29,7 +29,7 @@ function setup(infos: Reply[] = []) {
     if (path === "/api/applications/42/draft") reply = { status: 200, body: DRAFT };
     if (path === "/api/browser/copilot/42/infos") {
       reads.push(path);
-      reply = infos.shift() ?? { status: 200, body: ROWS };
+      reply = await infos.shift() ?? { status: 200, body: ROWS };
     }
     if (reply === "unreachable") throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify(reply.body), { status: reply.status });
@@ -43,7 +43,7 @@ function setup(infos: Reply[] = []) {
   });
   document.body.innerHTML = '<div id="view"></div>';
   const view = document.getElementById("view") as HTMLElement;
-  const pick = (label: string) => [...view.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
+  const pick = (label: string) => [...view.querySelectorAll("button")].find((b) => b.firstChild?.textContent === label)?.click();
   const rows = () => [...view.querySelectorAll("li")].map((li) => li.textContent ?? "");
   const search = (text: string) => {
     const box = view.querySelector<HTMLInputElement>("input[type=search]") as HTMLInputElement;
@@ -61,7 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function opened(infos?: Reply[]) {
+async function opened(infos?: (Reply | Promise<Reply>)[]) {
   const tab = setup(infos);
   await openPanel(tab.view);
   await settle();
@@ -141,6 +141,35 @@ test("applAI not answering says so and lists nothing", async () => {
   const tab = await opened(["unreachable"]);
   expect(tab.view.textContent).toContain("applAI ne répond pas");
   expect(tab.rows()).toEqual([]);
+});
+
+test("the box keeps its focus when the panel draws again", async () => {
+  const tab = await opened();
+  const box = tab.view.querySelector<HTMLInputElement>("input[type=search]");
+  box?.focus();
+  window.dispatchEvent(new Event("focus")); // the page is read again, then the panel drawn
+  await settle();
+  expect(document.activeElement).toBe(box);
+});
+
+test("a read from an earlier opening, failing late, puts no error over the newer rows", async () => {
+  let answer: (reply: Reply) => void = () => {};
+  const tab = await opened([new Promise<Reply>((resolve) => { answer = resolve; })]);
+  tab.pick("‹ Tout");
+  await settle();
+  tab.pick("Mes infos");
+  await settle();
+  answer({ status: 500, body: {} });
+  await settle();
+  expect(tab.view.textContent).not.toContain("applAI a répondu 500");
+  expect(tab.rows().length).toBe(ROWS.length);
+});
+
+test("« Mes infos » ends the overview, with what it holds", async () => {
+  const tab = setup();
+  await openPanel(tab.view);
+  await settle();
+  expect(tab.view.lastElementChild?.textContent).toBe("Mes infosE-mail, téléphone, liens, salaire… à copier");
 });
 
 test("« ‹ Tout » comes back to the overview", async () => {

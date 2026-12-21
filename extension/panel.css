@@ -46,7 +46,12 @@ button.copy { padding: 4px; border: 0; background: none; color: var(--muted); cu
 .send textarea { flex: 1; }
 .entry { margin: 14px 0 0; padding: 0; list-style: none; }
 .infos-rows { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.infos-rows li { display: flex; align-items: center; gap: 8px; }
+.entry button.answer { position: relative; }
+.entry button.answer::after { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); }
+.entry .note { display: block; margin: 0; }
+.infos-rows li { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.infos-rows button.copy { padding: 6px; border: 1px solid var(--border); border-radius: 8px; }
+.infos-rows button.copy:has([data-icon="check"]) { border-color: var(--primary); color: var(--primary); }
 .info { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 input[type="search"] { width: 100%; padding: 8px 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--raised); color: var(--text); font: inherit; box-sizing: border-box; }
 .variants { display: flex; flex-direction: column; gap: 8px; }

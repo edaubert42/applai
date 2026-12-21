@@ -21,7 +21,12 @@ const NO_COPILOT = "Cet onglet n'est pas un onglet copilot : applAI n'y remplit 
 let latest = 0; // the last opening: a reply to an earlier one draws nothing
 export async function openPanel(view) {
   const mine = ++latest;
-  const show = (...nodes) => mine === latest && view.replaceChildren(...nodes.flat().filter(Boolean));
+  const show = (...nodes) => {
+    const next = nodes.flat().filter(Boolean);
+    // Nodes already shown stay put: taking the search box out and back would take its focus.
+    const shown = next.length === view.childNodes.length && next.every((node, n) => node === view.childNodes[n]);
+    if (mine === latest && !shown) view.replaceChildren(...next);
+  };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -69,7 +74,7 @@ function sections(show, tabId, first, draft) {
   const redraw = () => {
     const alone = [...list.nodes(), ...infos.nodes()];
     if (alone.length) show(alone);
-    else show(overview.nodes(), cvTitle.nodes(), files.nodes());
+    else show(overview.nodes(), cvTitle.nodes(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const list = answersSection({ ...shared, tabId, call, first: draft, back: () => overview.read() });
