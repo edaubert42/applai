@@ -36,7 +36,7 @@ from applai.profile import DATA_DIR_VARIABLE
 from applai.text import fold
 from applai.watch.alerts import REDIRECTED, SOURCES, AlertError, read_alert
 from applai.watch.ats import workday_offer
-from applai.watch.details import LOGOS_DIR, download_logo
+from applai.watch.page.logos import LOGOS_DIR, download_logo
 
 CLIENT_ID_VARIABLE = "APPLAI_MS_CLIENT_ID"
 TOKEN_FILE = "ms_token.json"
