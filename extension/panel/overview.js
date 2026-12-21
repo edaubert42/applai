@@ -15,8 +15,8 @@ const filled = (field) => Array.isArray(field.value) ? field.value.length > 0 : 
 const plural = (n, word, ending) => `${n} ${word}${n > 1 ? "s" : ""} ${ending}${n > 1 ? "s" : ""}`;
 
 // What it shows (tabId, redraw: the panel's draw, answers(): the draft's answers, pick: opens one
-// alone): nodes() are its section, read() reads the page again, never rejecting.
-export function overviewSection({ tabId, redraw, answers, pick }) {
+// alone, infos(): opens « Mes infos »): nodes() are its section, read() reads the page again, never rejecting.
+export function overviewSection({ tabId, redraw, answers, pick, infos }) {
   let fields = null, reads = 0; // the page's fields as last read, null when it was not read; the reads begun
   const read = async () => {
     const mine = ++reads;
@@ -48,6 +48,7 @@ export function overviewSection({ tabId, redraw, answers, pick }) {
       questions.length ? rows(questions) : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
       letters.length > 0 && h("h2", {}, "Lettre"),
       letters.length > 0 && rows(letters),
+      h("ul", { class: "entry" }, h("li", {}, button("Mes infos", infos, "answer"))),
     ];
   };
   return { nodes, read };

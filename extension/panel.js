@@ -4,11 +4,12 @@
 // files the form gets, read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), title.js (« Garder »,
-// « Modifier »), files.js (« Joindre ici »); page.js holds what runs in the page. This module
+// « Modifier »), files.js (« Joindre ici »), infos.js (« Mes infos »: the profile's values to copy); page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { filesSection } from "./panel/files.js";
+import { infosSection } from "./panel/infos.js";
 import { overviewSection } from "./panel/overview.js";
 import { titleSection } from "./panel/title.js";
 
@@ -66,13 +67,14 @@ async function follow(current, path, status, update) {
 function sections(show, tabId, first, draft) {
   let status = first;
   const redraw = () => {
-    const alone = list.nodes();
+    const alone = [...list.nodes(), ...infos.nodes()];
     if (alone.length) show(alone);
     else show(overview.nodes(), cvTitle.nodes(), files.nodes());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const list = answersSection({ ...shared, tabId, call, first: draft, back: () => overview.read() });
-  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
+  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick, infos: () => infos.open() });
+  const infos = infosSection({ ...shared, call });
   const files = filesSection({ ...shared, tabId });
   const cvTitle = titleSection({ ...shared, call, attach: files.attach });
   redraw();
