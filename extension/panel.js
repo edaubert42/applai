@@ -4,8 +4,8 @@
 // files the form gets, read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), title.js (« Garder »,
-// « Modifier »), files.js (« Joindre ici »); page.js holds what runs in the page. This module opens the panel, reads the status again while something is missing,
-// and draws the sections one under the other. It sends nothing (ADR 0003).
+// « Modifier »), files.js (« Joindre ici »); page.js holds what runs in the page. This module
+// opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { filesSection } from "./panel/files.js";

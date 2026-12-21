@@ -11,7 +11,7 @@ import { markField } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
 export const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
-export const same =(a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 

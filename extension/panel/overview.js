@@ -32,7 +32,8 @@ export function overviewSection({ tabId, redraw, answers, pick }) {
     if (typeof value !== "string" || !value.trim()) return "Pas dans la page";
     return same(value, shownOf(answer)) ? "Dans la page" : "Modifiée dans la page";
   };
-  const rows = (list) => h("ul", { class: "answers" }, list.map((answer) => h("li", {},
+  const dots = { "Dans la page": "in", "Modifiée dans la page": "edited", "Pas dans la page": "out" };
+  const rows = (list) => h("ul", { class: "answers" }, list.map((answer) => h("li", { class: `dot ${dots[stateOf(answer)] ?? ""}` },
     button(answer.label, () => pick(answer), "answer"), stateOf(answer) && h("p", { class: "note" }, stateOf(answer)))));
   const nodes = () => {
     const [letters, questions] = [answers().filter((a) => a.kind === "cover_letter"), answers().filter((a) => a.kind !== "cover_letter")];
@@ -40,8 +41,9 @@ export function overviewSection({ tabId, redraw, answers, pick }) {
     const done = (fields ?? []).filter(filled).length;
     return [
       fields && h("p", { class: "count" }, left.length ? `${plural(done, "champ", "rempli")} · ${left.length} pour toi` : plural(done, "champ", "rempli")),
+      fields && h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * done / ((done + left.length) || 1))}%` })),
       left.length > 0 && h("h2", {}, "Pour toi"),
-      left.length > 0 && h("ul", { class: "todo" }, left.map((field) => h("li", {}, button(field.label, () => outline(field.index), "answer")))),
+      left.length > 0 && h("ul", { class: "todo" }, left.map((field) => h("li", { class: "dot out" }, button(field.label, () => outline(field.index), "answer"), h("p", { class: "note" }, "Obligatoire · vide dans la page")))),
       h("h2", {}, "Réponses"),
       questions.length ? rows(questions) : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
       letters.length > 0 && h("h2", {}, "Lettre"),
