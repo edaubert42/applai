@@ -10,14 +10,16 @@ import { button, h } from "../popup.js";
 import { markField } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
-const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
-const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+export const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
+export const same =(a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, first: the draft read first):
-// nodes() are its section; refresh() reads the draft again, false when applAI does not answer.
-export function answersSection({ applicationId: id, tabId, call, redraw, first }) {
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, first: the draft read first,
+// back: reads the overview's page again): nodes() are the answer picked alone, none when no answer
+// is; answers() are the draft's and pick(a) picks one; refresh() reads the draft again, false when
+// applAI does not answer.
+export function answersSection({ applicationId: id, tabId, call, redraw, first, back }) {
   const box = h("textarea", { rows: 3 }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
@@ -50,13 +52,15 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first }
       h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
       h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; redraw(); }))),
     message && h("p", { class: "note" }, message));
-  const nodes = () => [
-    h("h2", {}, "Réponses"),
-    draft.answers.length
-      ? h("ul", { class: "answers" }, draft.answers.map((answer) => h("li", {},
-        button(answer.label, () => pick(answer), answer.id === picked ? "answer picked" : "answer"), answer.id === picked && asking(answer))))
-      : h("p", { class: "note" }, "Aucune réponse rédigée pour l'instant."),
-  ];
+  const nodes = () => {
+    const answer = draft.answers.find((a) => a.id === picked);
+    return answer ? [button("‹ Tout", leave), h("h2", {}, answer.label), asking(answer)] : [];
+  };
+  const leave = async () => { // the overview shows again, its page read again first
+    await back();
+    picked = null;
+    redraw();
+  };
   const pick = (answer) => {
     [picked, message, hand, versions] = [answer.id, "", null, null];
     forget();
@@ -123,5 +127,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first }
     if (before === edits && !running) draft = fresh.data;
     return true;
   };
-  return { nodes, refresh };
+  return { nodes, refresh, pick, answers: () => draft.answers };
 }
