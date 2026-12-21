@@ -36,14 +36,14 @@ header { display: flex; align-items: center; gap: 10px; }
 .brand { font-size: 15px; font-weight: 600; }
 .state { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); font-size: 12px; }
 
-.dot {
+i.dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: var(--status-green);
   box-shadow: 0 0 0 3px #4ade8033;
 }
-.dot.off { background: var(--status-red); box-shadow: 0 0 0 3px #ff6b6133; }
+i.dot.off { background: var(--status-red); box-shadow: 0 0 0 3px #ff6b6133; }
 #view { display: flex; flex-direction: column; gap: 12px; }
 
 .offer {

@@ -53,10 +53,11 @@ const kept = (key) => sessionStorage.getItem("s:" + key);
 globalThis.chrome = {
   runtime: {getManifest: () => ({version: "9.9.9"}), sendMessage: async (message) =>
     sessionStorage.setItem("worker", JSON.stringify(message))},
-  tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}]},
+  tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}],
+    onActivated: {addListener: () => {}}},
   sidePanel: {open: async (options) => sessionStorage.setItem("panel", JSON.stringify(options))},
   scripting: {executeScript: async () => [{result: sessionStorage.getItem("tabHtml") || %(html)s}]},
-  storage: {session: {
+  storage: {onChanged: {addListener: () => {}}, session: {
     get: async (key) => (kept(key) === null ? {} : {[key]: JSON.parse(kept(key))}),
     set: async (items) => Object.entries(items).forEach(
       ([key, value]) => sessionStorage.setItem("s:" + key, JSON.stringify(value))),
@@ -80,8 +81,9 @@ class Seen:
 def _window[T](
     client: TestClient, act: Callable[[Page, Seen], T], url: str = URL, html: str = PAGE,
     offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
+    file: str = "popup.html",
 ) -> T:  # fmt: skip
-    """Open the window on the tab at url showing html, as Chrome does: served at applAI's own
+    """Open the window (or the side panel, file) on the tab at url showing html, as Chrome does: served at applAI's own
     origin, its calls answered by the real app with the extension's Origin."""
     seen = Seen()
 
@@ -114,7 +116,7 @@ def _window[T](
             )
             context.route(f"{APPLAI}/**", serve)
             page = context.new_page()
-            page.goto(f"{APPLAI}/__popup/popup.html")
+            page.goto(f"{APPLAI}/__popup/{file}")
             return act(page, seen)
         finally:
             context.close()
@@ -667,6 +669,43 @@ def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
     row, voir = done["row"], done["voir"]
     assert voir["x"] + voir["width"] <= row["x"] + row["width"]
     assert done["cut"] == ["ellipsis", True] and done["page"]
+
+
+# The buttons and titles drawn over another one, and the buttons narrower than their words.
+CROWDED = """() => {
+  const all = [...document.querySelectorAll("#view :is(button, a, h2)")];
+  const boxes = all.map((e) => e.getBoundingClientRect());
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  return all.filter((e, i) => boxes.some((box, j) => i !== j && over(boxes[i], box))
+    || (!e.matches(".open") && e.scrollWidth > e.clientWidth + 1)).map((e) => e.textContent);
+}"""
+
+
+def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_its_words(
+    engine: Engine, data_dir: Path
+):
+    application_id = copilot_application(engine, FIELDS, "fr")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name="Joindre ici").first.wait_for()
+        rows = [page.locator(".answers li").count(), page.locator(".file").count()]
+        overview = page.evaluate(CROWDED)
+        page.get_by_role("button", name="Mes infos").click()
+        page.locator(".infos-rows li").first.wait_for()
+        titles = page.evaluate(
+            "() => [...document.querySelectorAll('.infos h2')].map((h) =>"
+            " h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom)"
+        )
+        return {"rows": rows, "overview": overview, "infos": page.evaluate(CROWDED), "gaps": titles}
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act, file="panel.html")
+
+    assert min(done["rows"]) >= 2  # an answer and the letter, the CV and the letter's PDF
+    assert done["overview"] == done["infos"] == []
+    assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
 
 def test_the_window_reopened_on_the_form_page_still_shows_the_application(

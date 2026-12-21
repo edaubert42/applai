@@ -21,7 +21,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
   let slots = [], slot = null, notes = {}, joining = null; // the page's file slots, the one picked, what each file says, the attach under way
   const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
   const rowOf = (f) => {
-    const row = file(f, button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
+    const row = file(f, h("div", { class: "actions" }, button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot))), notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
     if (f.slot === "cv") row.querySelector(".name").replaceChildren(button(f.name, openCv, "open")); // the CV's screen
     return row;
   };
