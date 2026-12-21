@@ -6,6 +6,7 @@
 import { button, h, head } from "../popup.js";
 
 const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformulé", drop: "Point retiré", intro: "Intro adaptée" };
+const detail = (c) => (c.op === "reorder" ? c.new_items?.slice(0, 3).join(", ") : c.op === "drop" ? c.old_text : c.op === "reword" ? c.edited_text || c.new_text : ""); // under a change's words
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last,
 // draft: the draft read last, preview: the CV's « Aperçu » and PDF, files: attaches the CV and says
@@ -63,10 +64,9 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
   const editTitle = () => post(title, "headline", { text: title.input.value.trim() }, "Titre modifié : le CV est refait.", noTitle);
   const editIntro = () => post(intro, "intro", { text: intro.input.value.trim() }, "Intro modifiée : le CV est refait.", "applAI ne répond pas : l'intro n'a pas changé.");
   // What CV tailoring changed that the CV holds: not a change rejected, nor an intro dropped to fit one page.
-  const changes = () => {
+  const held = () => {
     const { cv_changes: all, cv_warning: warning } = own ?? draft();
-    const held = all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning === "cv_intro_over_one_page"));
-    return held.length ? [h("h2", {}, "Ce qui a changé pour cette offre"), h("ul", { class: "changes" }, held.map((c) => h("li", {}, CHANGES[c.op])))] : [];
+    return all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning === "cv_intro_over_one_page"));
   };
   const open = () => {
     opened = true;
@@ -81,14 +81,15 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
   const row = () => !preview.has("cv") && editable() && button("CV", open, "answer");
   const nodes = () => {
     if (!opened) return [];
-    const note = files.note("cv");
+    const changes = held(), note = files.note("cv");
     return [
       head("CV adapté à l'offre", leave, preview.has("cv") && button("Aperçu", () => preview.open("cv"))),
       preview.has("cv") && preview.link("cv"),
       note && h("p", { class: "note" }, note),
       ...section(title, "Titre du CV", current().cv_title_line, button("Garder", keepTitle), button("Modifier", editTitle, "start")),
       ...section(intro, "Intro du CV", current().cv_intro, button("Modifier", editIntro, "start")),
-      ...changes(),
+      changes.length > 0 && h("h2", {}, "Ce qui a changé pour cette offre"),
+      changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, CHANGES[c.op], detail(c) && h("p", { class: "note" }, detail(c))))),
       editable() && h("p", { class: "note" }, "Après un changement, le CV est refait en PDF et rejoint dans la page."),
     ];
   };
