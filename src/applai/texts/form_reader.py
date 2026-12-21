@@ -19,7 +19,9 @@ is drafted. A failed run (Claude in Chrome not connected, a timeout, a result co
 moves nothing: the application keeps its state and its form's URL or error, and its
 form_agent_error says why (the run's outcome in the trace says it too); a run that ends with an
 error writes what the page showed in one French sentence, form_agent_reason, which the row shows
-instead of every other error. Only the candidate's
+instead of every other error. A failed copilot run whose tab Chrome never listed in its group,
+though it listed tabs, ends tab_unusable (form_agent_tab) whatever the agent said: Chrome
+answered. Its reason is the hook's last refusal, for the owner. Only the candidate's
 « Réessayer » runs the agent again (POST /api/applications/{id}/retry-capture), with a fresh
 hook state, so it opens a new tab. A paste is refused while the agent runs; a URL written
 meanwhile otherwise wins: nothing is stored.
@@ -64,11 +66,13 @@ FORM_READER_EFFORT: Effort = "medium"
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 TYPED = ("text", "email", "phone", "textarea", "file")  # the fields an application form holds
 CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reached no browser
+TAB_UNUSABLE = "tab_unusable"  # a copilot run Chrome answered, never listing its tab in its group
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
 MAX_REASON = 200  # the sentence a run with an error writes for the candidate's row
 # The code a failed run leaves on the application, by the run's outcome (else form_agent_failed).
 ERRORS = {
     CHROME_NOT_CONNECTED: "form_agent_chrome",
+    TAB_UNUSABLE: "form_agent_tab",
     "timeout": "form_agent_timeout",
     UNREADABLE: "form_agent_unreadable",
     "schema_mismatch": "form_agent_unreadable",
@@ -243,10 +247,11 @@ def _read(
         state = (settings.parent / STATE).read_text(encoding="utf-8")
     fields = _fields(result.output)
     if isinstance(fields, str):  # the run's outcome says why
+        reason = (result.output["reason"] or None) if result.output["error"] else None
+        fields, reason = _tab_unusable(state) or (fields, reason)
         with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = fields
         _keep(kept, state if fields in KEPT and copilot_tab is None else None)
-        reason = (result.output["reason"] or None) if result.output["error"] else None
         _record_error(engine, application_id, (code, form_url), fields, reason)
         return False
     _keep(kept, None)
@@ -262,6 +267,20 @@ def _read(
         )  # as the scans'
         move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
     return True
+
+
+def _tab_unusable(state: str) -> tuple[str, str | None] | None:
+    """The outcome and reason of a failed copilot run whose tab was never listed in its group,
+    though Chrome listed it tabs: the hook's last refusal says why; None for any other run."""
+    try:
+        hook = json.loads(state)
+        copilot, seen, listed = hook["copilot"], hook["context_seen"], hook["tab_listed"]
+        refused = hook.get("refused")
+    except (ValueError, TypeError, KeyError, AttributeError):  # unreadable: as the agent said
+        return None
+    if copilot is not True or seen is not True or listed is not False:
+        return None
+    return TAB_UNUSABLE, refused[:MAX_REASON] if isinstance(refused, str) else None
 
 
 def _carried_tab(state: Path, kept: Path, lock_tab: int | None) -> int | None:

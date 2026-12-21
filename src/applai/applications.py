@@ -61,7 +61,7 @@ def _agent_state(application: Application, running: str | None) -> AgentState | 
 
 Code = Literal[
     "questions_missing", "sentences_flagged", "sign_in", "captcha", "closed", "no_form", "cap",
-    "tab_left", "step_failed",
+    "tab_left", "tab_unusable", "step_failed",
 ]  # fmt: skip
 
 
@@ -198,11 +198,15 @@ def _cause(
         return Cause(code="sign_in")
     if a.form_agent_error == "form_agent_captcha":
         return Cause(code="captcha")
-    # a reason says what the page showed; a run that reached no browser saw no page
+    # a reason says what the page showed; a run that reached no browser, or no tab, saw no page
     if closed or (
-        created and a.form_agent_reason is not None and a.form_agent_error != "form_agent_chrome"
+        created
+        and a.form_agent_reason is not None
+        and a.form_agent_error not in ("form_agent_chrome", "form_agent_tab")
     ):
         return Cause(code="closed")
+    if created and a.form_agent_error == "form_agent_tab":
+        return Cause(code="tab_unusable")
     form = a.form_url_error
     if created and form and form not in WAITING and not reading and a.form_agent_error is None:
         return Cause(code="no_form")

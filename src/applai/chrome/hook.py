@@ -29,7 +29,8 @@ past final validation, every call is refused.
 
 A refusal exits 2 with its reason on stderr, which Claude Code shows to the agent instead of
 running the call. Anything unreadable (the call, the state file, applAI's answer) refuses too,
-and a refused call changes nothing but the record that applAI has the tab. The state file is
+and a refused call changes nothing but the record that applAI has the tab, and the last refusal
+(refused), which applAI reads once the run ends (applai.texts.form_reader). The state file is
 locked while a hook runs, as hooks may run at once.
 """
 
@@ -362,6 +363,13 @@ def _write(file: IO[str], state: object) -> None:
     json.dump(state, file)
 
 
+def _keep_refusal(args: list[str], refusal: str) -> None:
+    """Record the last refusal in the run's state, which applAI reads once the run ends; a state
+    that cannot be read keeps none."""
+    with suppress(Exception), _state(Path(args[0])) as state:
+        state["refused"] = refusal
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     try:
@@ -393,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
         if wait_for is not None:
             _wait_lock(*wait_for)
     except Refused as refusal:
+        _keep_refusal(args, str(refusal))
         print(refusal, file=sys.stderr)
         return REFUSED
     except Stopped as stop:  # the call is denied, and Claude Code stops the agent
