@@ -75,6 +75,74 @@ def test_a_filled_form_without_exactly_one_visible_submit_gets_no_click(buttons:
     assert clicked == []
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Envoyer ma candidature",
+        "Soumettre votre candidature",
+        "Submit application",
+        "Submit my application",
+    ],
+)
+def test_a_filled_form_with_no_submit_gets_its_plain_send_button_clicked(label: str):
+    others = '<button type="button">Parcourir</button><button type="button">Fermer</button>'
+    outside = '<button type="button">Postuler</button>'  # the offer's own, behind the form
+    result, clicked = _submit(f"{outside}{_apply(f'{others}<button type=button>{label}</button>')}")
+
+    assert result["ok"] is True
+    assert clicked == [label]
+
+
+@pytest.mark.parametrize(
+    "buttons",
+    [
+        '<button type="button">Envoyer ma candidature</button>' * 2,
+        '<button type="button">Envoyer</button>',  # what it sends is not said
+        '<button type="button">Submit application with LinkedIn</button>',
+        '<button type="button" disabled>Submit application</button>',
+        '<button type="button" hidden>Submit application</button>',
+        # a submit is there, though it cannot be clicked yet
+        '<button disabled>OK</button><button type="button">Submit application</button>',
+        '<input type="image" alt="OK"><button type="button">Submit application</button>',
+        '<button type="button" title="Submit application">Apply with LinkedIn</button>',
+        '<button type="button" aria-label="Apply with LinkedIn">Submit application</button>',
+    ],
+    ids=[
+        *["two", "vague", "elsewhere", "disabled", "hidden", "beside-a-submit", "beside-an-image"],
+        *["elsewhere-but-title", "elsewhere-by-label"],
+    ],
+)
+def test_a_plain_button_that_may_not_be_the_send_gets_no_click(buttons: str):
+    result, clicked = _submit(_apply(buttons))
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
+def test_a_plain_send_button_gets_no_click_beside_an_image_submit_tied_to_its_form():
+    plain = _apply('<button type="button">Submit application</button>')
+    result, clicked = _submit(plain + '<input type="image" alt="OK" form="apply">')
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
+def test_fields_in_two_forms_get_no_plain_button_clicked():
+    first = '<form><label>Mot-clé <input name="q"></label>'
+    first += '<button type="button">Submit application</button></form>'
+    result, clicked = _submit(first + '<form><label>Nom <input name="nom"></label></form>')
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
+def test_a_plain_send_button_out_of_the_filled_form_gets_no_click():
+    result, clicked = _submit(_apply("") + '<button type="button">Submit application</button>')
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
 def test_fields_in_no_form_get_the_one_submit_of_the_page_clicked():
     result, clicked = _submit(f'<div>{FIELDS}<button type="submit">Postuler</button></div>')
 

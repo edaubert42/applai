@@ -2,8 +2,9 @@
 // Chrome injects each function alone via executeScript, so every helper stays inside it.
 // Only the filled form's own submit is clicked: its fields are found on the page, with nothing kept
 // from the fill. Fields in several forms, the form with the
-// file input when only one has it; fields in no form, the page's only submit. Anything else, or a
-// form with not exactly one submit, clicks nothing; a bookmark or alert control is never clicked.
+// file input when only one has it; fields in no form, the page's only submit. A form with no submit,
+// its only plain button named as sending the application. Anything else, or a form with not exactly
+// one of them, clicks nothing; a bookmark or alert control is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
@@ -27,7 +28,15 @@ export function submitForm(root = document) {
   const buttons = holding.size !== 1 ? []
     : form ? [...root.querySelectorAll("button, input")].filter((b) => b.type === "submit" && b.form === form)
     : [...root.querySelectorAll(SUBMIT)];
-  const shownButtons = buttons.filter(visible);
+  // A form with no submit at all: its own plain button that names the application it sends (React sites).
+  const SENDS = /^(envoyer|soumettre|submit|send) ((ma|votre|la|my|your|the) )?(candidature|application)$/;
+  const sends = (el) => {
+    const said = labels(el).map(fold).filter(Boolean);
+    return said.length > 0 && said.every((l) => SENDS.test(l));
+  };
+  const image = [...root.querySelectorAll('input[type="image"]')].some((i) => i.form === form); // a submit too
+  const plain = form && holding.size === 1 && !buttons.length && !image ? [...form.querySelectorAll('button[type="button"]')] : [];
+  const shownButtons = [...buttons, ...plain.filter(sends)].filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
