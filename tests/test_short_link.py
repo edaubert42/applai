@@ -151,7 +151,7 @@ def test_a_short_link_landing_on_a_site_the_extension_reads_is_handed_to_it(
     )
     assert offer.description in (None, "")
     assert errors == []
-    assert pages == [{"offer_id": offer_id, "url": LANDING}]
+    assert pages == [{"offer_id": offer_id, "url": LANDING, "in_tab": False}]
 
 
 @pytest.mark.parametrize("duplicate", [False, True], ids=["handed-over", "duplicate"])
@@ -213,7 +213,7 @@ def test_a_redirect_to_a_site_the_extension_does_not_read_and_refuses_still_fail
         "the page answered HTTP 403",
     )
     assert errors == [f"Offer {offer_id}: its page was not read: the page answered HTTP 403."]
-    assert pages == []
+    assert pages == [{"offer_id": offer_id, "url": SHORT, "in_tab": True}]  # test_read_in_tab
 
 
 def test_a_handed_over_offer_is_not_read_over_http_again_at_the_next_scan(
@@ -226,7 +226,7 @@ def test_a_handed_over_offer_is_not_read_over_http_again_at_the_next_scan(
     errors, pages = _scan(candidate_dir, network)
 
     assert len(network.asked) == asked
-    assert (errors, pages) == ([], [{"offer_id": offer_id, "url": LANDING}])
+    assert (errors, pages) == ([], [{"offer_id": offer_id, "url": LANDING, "in_tab": False}])
 
 
 def test_two_overlapping_scans_redirecting_the_same_offer_leave_it_with_the_landing_url(

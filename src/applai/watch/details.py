@@ -14,7 +14,7 @@ An ATS offer whose page redirects to an address that is no offer (its company's 
 after Google kept indexing a closed one) is closed too.
 LinkedIn offers are left new: their reader is another one, through the candidate's LinkedIn MCP
 server. So are those of EXTENSION_SITES, whose pages the applAI extension reads in the
-candidate's Chrome.
+candidate's Chrome, and those whose https page answered 403, which it reads in a tab (read_in_tab).
 
 The logo is the posting's, else the page's og:image, else the site's icon, downloaded once per
 company into logos/ in the data directory; none found, the UI shows initials. A page of a job
@@ -185,6 +185,18 @@ def read_by_extension(url: str) -> bool:
     """Whether an offer's page is read by the applAI extension, not over HTTP (api.browser)."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
     return any(host == site or host.endswith(f".{site}") for site in EXTENSION_SITES)
+
+
+def read_in_tab(offer: Offer) -> bool:
+    """Whether the extension reads an offer's page in a tab of the candidate's Chrome, whatever
+    its host: its https page answered HTTP 403 to applAI, a bot filter that serves Chrome. The
+    extension's own sites and LinkedIn keep their readers."""
+    url = offer.url
+    return (
+        offer.detail_error == page_answered(403)
+        and url.lower().startswith("https://")
+        and not (on_linkedin(url) or read_by_extension(url))
+    )
 
 
 def describe_from_alert(session: Session, offer: Offer) -> None:

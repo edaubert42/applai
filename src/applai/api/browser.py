@@ -91,6 +91,7 @@ router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension
 class PageToRead(BaseModel):
     offer_id: int
     url: str
+    in_tab: bool  # read in a tab whatever its https host: it answered applAI 403
 
 
 class PageSent(BaseModel):
@@ -110,7 +111,8 @@ class BrowserStatus(BaseModel):
 def pages(request: Request) -> list[PageToRead]:
     """The pages waiting for the extension; the time of this ask is kept for the status."""
     record_ask(request)
-    return [PageToRead(offer_id=i, url=u) for i, u in extension_pages.listed(request.app.state)]
+    listed = extension_pages.listed(request.app.state)
+    return [PageToRead(offer_id=i, url=u, in_tab=t) for i, u, t in listed]
 
 
 @router.post("/pages/{offer_id}", status_code=204)

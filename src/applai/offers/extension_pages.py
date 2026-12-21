@@ -1,7 +1,8 @@
 """The offer pages the applAI extension reads: which are listed, how each page received is read.
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
-applai.watch.details). Every minute the extension asks for them (applai.api.browser), fetches
+applai.watch.details); so does an offer whose https page answered the scan 403, which the
+extension reads in a tab whatever its host (read_in_tab). Every minute the extension asks for them (applai.api.browser), fetches
 each page with the browser's session and sends its HTML back. Each offer is screened first, as
 the scan screens it; without the profile none is listed. A page received describes its offer as
 a page read over HTTP would, then the offer is triaged in the background, not at the next scan.
@@ -45,6 +46,7 @@ from applai.watch.details import (
     PageError,
     describe_offer,
     read_by_extension,
+    read_in_tab,
     to_read,
 )
 from applai.watch.google import describe_google_offer, on_google
@@ -69,7 +71,7 @@ def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
     return (
         offer.user_id == LOCAL_USER_ID
         and offer.state == OfferState.NEW
-        and read_by_extension(offer.url)
+        and (read_by_extension(offer.url) or read_in_tab(offer))
         and (failed is None or (last_scan is not None and last_scan > failed))
     )
 
@@ -81,9 +83,10 @@ def _last_scan(session: Session) -> datetime | None:
     return session.scalar(started)
 
 
-def listed(state: State) -> list[tuple[int, str]]:
-    """The pages waiting for the extension, as (offer id, URL): the offers to describe, screened
-    first, the asks to read again, the offers due for a closing check."""
+def listed(state: State) -> list[tuple[int, str, bool]]:
+    """The pages waiting for the extension, as (offer id, URL, whether in a tab whatever its
+    host): the offers to describe, screened first, the asks to read again, the offers due for a
+    closing check."""
     try:
         profile = load_profile(state.data_dir)
     except ProfileError:  # nothing is read unscreened (applai.pipeline.scan)
@@ -102,7 +105,7 @@ def listed(state: State) -> list[tuple[int, str]]:
         again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
         checked = closed.due_in_browser(session, utc(state.clock()))
         checked = [o for o in checked if o.id not in again]
-        return [(o.id, o.url) for o in [*waiting, *asked, *checked]]
+        return [(o.id, o.url, read_in_tab(o)) for o in [*waiting, *asked, *checked]]
 
 
 def received(state: State, offer_id: int, html: str) -> Later | None:

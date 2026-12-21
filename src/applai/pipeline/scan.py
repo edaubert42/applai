@@ -41,6 +41,7 @@ from applai.watch.details import (
     offer_removed,
     on_linkedin,
     read_by_extension,
+    read_in_tab,
     to_read,
 )
 from applai.watch.linkedin import Progress
@@ -194,7 +195,8 @@ def read_new_offer(
                     hand_over(session, offer, landed.url)
                 except PageError as error:
                     if not offer_removed(str(error)):
-                        if offer.origin == OfferOrigin.OLD_WORKFLOW:
+                        # A 403 counts nothing: the extension reads it in a tab, and counts.
+                        if offer.origin == OfferOrigin.OLD_WORKFLOW and not read_in_tab(offer):
                             page_failed(session, offer)  # stale: caught below
                         raise
                     offer.detail_error = None
@@ -202,6 +204,9 @@ def read_new_offer(
         except StaleStateError:
             return False  # rolled back as the session closes
         except PageError as error:  # recorded on the offer too: committed below
+            session.flush()  # the write lock: the extension's read of it commits before or after
+            if session.scalar(select(Offer.state).where(Offer.id == offer_id)) != offer.state:
+                return False  # the extension read it meanwhile: its read stays, ours rolls back
             errors.append(f"Offer {offer_id}: its page was not read: {error}.")
         except Exception as error:
             session.rollback()
