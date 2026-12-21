@@ -20,7 +20,7 @@ from applai.agents import AgentError, FailureKind
 from applai.app import create_app
 from applai.models import Application, Label, Offer, StateChange
 from applai.orchestrator import Actor, move
-from applai.texts.drafting import AGENT as DRAFTING
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.form_reader import AGENT as FORM_READER
 
 WHY: dict[str, Any] = {

@@ -34,7 +34,7 @@ from applai.app import create_app
 from applai.apply.by_hand import LETTER_LABEL, NOT_BY_HAND
 from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
 from applai.profile import load_profile
-from applai.texts.drafting import CHARS_PROMPT, WRITTEN_PROMPT, drafting_spec
+from applai.texts.draft.agent import CHARS_PROMPT, WRITTEN_PROMPT, drafting_spec
 from applai.watch.scan import Watch
 
 WHY = "Pourquoi Pivoine Analytics ?"

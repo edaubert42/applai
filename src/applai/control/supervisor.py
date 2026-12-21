@@ -58,8 +58,8 @@ from applai.orchestrator import ENDED_STATES, ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.pipeline.review import review_in_background
 from applai.texts.capture import WAITING
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
-from applai.texts.drafting import AGENT as DRAFTING
 from applai.watch.scan import Clock
 
 log = logging.getLogger(__name__)

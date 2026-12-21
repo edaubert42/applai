@@ -21,9 +21,9 @@ from applai.app import create_app
 from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.correct import judge_warnings
+from applai.texts.draft.agent import DRAFTING_MODEL
 from applai.texts.draft.fields import drafted_fields
 from applai.texts.drafting import (
-    DRAFTING_MODEL,
     DraftingError,
     draft_application,
     redraft_answer,

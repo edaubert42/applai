@@ -19,7 +19,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.models import Application, Offer
 from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
-from applai.texts.drafting import DRAFTING_MODEL
+from applai.texts.draft.agent import DRAFTING_MODEL
 
 URL = "https://jobs.lever.co/brightlake/4f2a-data-engineer"
 

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from applai.models import AgentRun, Application
 from applai.offers.triage import AGENT as TRIAGE
 from applai.orchestrator import SENT_STATES
-from applai.texts.drafting import AGENT as DRAFTING
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.trace import OK, RUNNING
 
 

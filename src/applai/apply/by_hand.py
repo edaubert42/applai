@@ -17,7 +17,7 @@ ADR 0003).
 Until then, generate() drafts its letter or a pasted question's answer, one at a time, with
 Drafting's rules (applai.texts.drafting.draft_items), each a field of its form_fields as no form was
 read, a question's within its max_chars, DEFAULT_CHARS when the candidate gives none. Each is
-sent the application's other texts, not to retell them (applai.texts.drafting.prompt_written). Its
+sent the application's other texts, not to retell them (applai.texts.draft.agent). Its
 DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
 """
 
@@ -42,6 +42,8 @@ from applai.text import GENDER_MARKER, names_company, slugify, without_gender_ma
 from applai.texts import drafting
 from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
 from applai.texts.cv import Lang, offer_language
+from applai.texts.draft.agent import AGENT as DRAFTING
+from applai.texts.draft.agent import prompt_edits, prompt_writing_rules, prompt_written
 from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus
 from applai.texts.drafting import DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
@@ -291,7 +293,7 @@ def generate(
     and any failure (a failed run, a fact it may not cite, a text too long), kept as its
     draft_error while its previous version, fields and language stay. No session is held open
     while the agents run."""
-    with runner.lock(drafting.AGENT, application_id=application_id):
+    with runner.lock(DRAFTING, application_id=application_id):
         with Session(database) as session:
             application = session.get(Application, application_id)
             if application is None or application.user_id != user_id:
@@ -302,9 +304,9 @@ def generate(
             sent = {"title": offer.title, "company": offer.company,
                     "description": offer.description}  # fmt: skip
             fields, index = _with_item(application.form_fields or [], item)
-            rules = drafting.prompt_writing_rules(session, user_id)
-            edits = drafting.prompt_edits(session, user_id)
-            written = drafting.prompt_written(session, application_id, index)
+            rules = prompt_writing_rules(session, user_id)
+            edits = prompt_edits(session, user_id)
+            written = prompt_written(session, application_id, index)
         letter = item.kind == COVER_LETTER
         items: tuple[list[int], int | None] = ([], index) if letter else ([index], None)
         try:

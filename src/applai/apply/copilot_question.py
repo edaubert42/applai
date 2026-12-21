@@ -34,6 +34,8 @@ from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.texts import drafting
 from applai.texts.adjust import kept_error
+from applai.texts.draft.agent import AGENT as DRAFTING
+from applai.texts.draft.agent import prompt_edits, prompt_writing_rules
 from applai.texts.drafting import DraftingError
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.gate.decision import NotFound
@@ -67,7 +69,7 @@ def ask(
     """Draft the answer to the question for its box, and store both (this module's docstring).
     Raises NotFound, Refused, BadField and AlreadyRunning before any run; AgentError and
     DraftingError after it, kept as draft_error. No session is held open while the agents run."""
-    with runner.lock(drafting.AGENT, application_id=application_id):
+    with runner.lock(DRAFTING, application_id=application_id):
         with Session(database) as session:
             application = session.get(Application, application_id)
             if application is None or application.user_id != LOCAL_USER_ID:
@@ -76,8 +78,8 @@ def ask(
             o = session.get_one(Offer, application.offer_id)
             sent = {"title": o.title, "company": o.company, "description": o.description}
             fields = list(application.form_fields or [])
-            rules = drafting.prompt_writing_rules(session, LOCAL_USER_ID)
-            edits = drafting.prompt_edits(session, LOCAL_USER_ID)
+            rules = prompt_writing_rules(session, LOCAL_USER_ID)
+            edits = prompt_edits(session, LOCAL_USER_ID)
             language, ids = application.copilot_language, (o.id, application_id)
         words = {"question": question.label, "instruction": question.instruction}
         fields[read] = fields[read] | {k: v for k, v in words.items() if v}  # this run's

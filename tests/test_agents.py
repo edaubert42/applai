@@ -147,7 +147,7 @@ def test_a_spec_requires_a_valid_effort():
 
 def test_drafting_command_passes_opus_and_high_effort():
     from applai.profile import load_profile
-    from applai.texts.drafting import drafting_spec
+    from applai.texts.draft.agent import drafting_spec
 
     profile = load_profile(Path(__file__).parents[1] / "demo" / "candidate")
     spec = drafting_spec(
@@ -168,7 +168,8 @@ def test_every_agent_pins_its_effort():
     from applai.form import sections
     from applai.form.review import agent
     from applai.offers import triage
-    from applai.texts import cv_tailoring, drafting, drafting_judge, form_reader
+    from applai.texts import cv_tailoring, drafting_judge, form_reader
+    from applai.texts.draft import agent as drafting
 
     assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-5", "high")
     assert (cv_tailoring.CV_TAILORING_MODEL, cv_tailoring.CV_TAILORING_EFFORT) == (

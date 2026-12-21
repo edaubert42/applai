@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, FakeBackend
 from applai.models import WritingRule
 from applai.profile import load_profile
-from applai.texts.drafting import SYSTEM_PROMPT, draft_application
+from applai.texts.draft.agent import SYSTEM_PROMPT
+from applai.texts.drafting import draft_application
 
 CORDIALEMENT = "Écrire « Cordialement, » quand l'offre tutoie."
 
