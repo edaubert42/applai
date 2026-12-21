@@ -16,7 +16,7 @@ from applai.offers.review import Card
 from applai.pipeline.scanner import Scanner
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
-from applai.watch.details import LOGOS_DIR, cached_logo
+from applai.watch.page.logos import LOGOS_DIR, cached_logo
 
 
 def _session(request: Request) -> Iterator[Session]:

@@ -4,7 +4,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 // @ts-expect-error code_fill.js has no .d.ts: the extension's modules are capped (tests/test_structure.py)
 import { attachFile } from "../../extension/code_fill.js";
-import { markField, markSlot, openPanel } from "../../extension/panel.js";
+import { openPanel } from "../../extension/panel.js";
+import { markField, markSlot } from "../../extension/panel/page.js";
 
 const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 

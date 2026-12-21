@@ -20,17 +20,17 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.apply import by_hand
-from applai.form import review_form
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot
+from applai.form.review import agent
 from applai.form.review.problems import ReviewProblem
 from applai.form.sent import FILES, file_hash
 from applai.form.sent_check import check_read
 from applai.models import Application, Offer
 from applai.profile import Profile
-from applai.texts.correct import NotFound
 from applai.texts.cv import Lang, cv_name
 from applai.texts.cv_generate import Contract, generate_cv
 from applai.texts.drafting import COVER_LETTER, drafts_open
+from applai.texts.gate.decision import NotFound
 
 CHECKED_DIR, MADE = "checked", "made.json"  # in the application's directory
 
@@ -73,7 +73,7 @@ def check(
     them when no problem blocks. Under the Review agent's lock: AlreadyRunning while a check runs.
     Raises NotFound, NotByHand, TitleRefused and CvError (generate_cv), LetterTooLong, and
     SentError when the Review agent fails: then nothing is recorded nor kept."""
-    with runner.lock(review_form.AGENT, application_id=application_id):
+    with runner.lock(agent.AGENT, application_id=application_id):
         with Session(engine) as session:
             application = session.get(Application, application_id)
             if application is None or application.user_id != user_id:

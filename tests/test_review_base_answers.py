@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
-from applai.form.review_form import REVIEW_MODEL
+from applai.form.review.agent import REVIEW_MODEL
 from applai.models import AgentRun, Application, Offer, StreetAnswer
 from applai.watch.scan import Watch
 

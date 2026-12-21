@@ -48,9 +48,9 @@ from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import without_gender_marker
-from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo
 from applai.watch.mail import same_offer as same_company_and_title
 from applai.watch.match.offer import same_company_and_role, same_offer
+from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR, cached_logo
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
 CONFIG_FILE = "notion.yaml"

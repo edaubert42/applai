@@ -1,4 +1,5 @@
-"""Drafting: the questions code answers with the profile's base answer, not the agent."""
+"""Drafting: the words a field asks, the questions code answers with the profile's base answer,
+not the agent, and what Drafting is told of a candidate's instruction on a question."""
 
 import re
 from typing import Any
@@ -85,6 +86,20 @@ def drafted_short(field: dict[str, Any]) -> bool:
     """Whether Drafting asks a field's value alone: a text or number field, but a number field
     asking the salary (asks_figure)."""
     return field["type"] in SHORT and not asks_figure(field)
+
+
+def question_of(field: dict[str, Any]) -> str:
+    """The words a field asks: the question the candidate gave for its box, if any
+    (applai.apply.copilot_question), else its label."""
+    return field.get("question") or field["label"]
+
+
+# Added only when the candidate gives an instruction with a question they point at on copilot
+# (applai.apply.copilot_question): without it Drafting's prompt is the bench's.
+INSTRUCTION_PROMPT = """
+instruction, when a question has it: what the candidate asks of that answer. Follow it, but it
+never allows a sentence without a valid fact from the fact list.
+"""
 
 
 def base_answer(label: str, profile: Profile, chosen: str | None) -> tuple[str, str] | None:

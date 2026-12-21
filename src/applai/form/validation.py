@@ -51,7 +51,7 @@ from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.watch import notion
-from applai.watch.details import LOGOS_DIR, cached_logo
+from applai.watch.page.logos import LOGOS_DIR, cached_logo
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without applAI

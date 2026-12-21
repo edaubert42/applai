@@ -29,6 +29,7 @@ from applai.texts import drafting as d
 from applai.texts.adjust import Refill, kept_error
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 
 VARIANTS, KEPT = 3, 2  # the versions asked, and the fewest an ask keeps
 VARIANTS_PROMPT = """
@@ -73,12 +74,12 @@ class On:
 
 def _open_answer(session: Session, on: On) -> tuple[Application, DraftAnswer]:
     """The application and its answer, whose texts are open. Raises NotFound and GateRefused."""
-    application = c._application(session, on.user_id, on.application_id)
+    application = owned_application(session, on.user_id, on.application_id)
     answer = session.get(DraftAnswer, on.answer_id)
     if answer is None or answer.application_id != application.id:
-        raise c.NotFound(on.answer_id)
+        raise NotFound(on.answer_id)
     if not d.drafts_open(application, copilot=True):
-        raise c.GateRefused(f"Application {application.id} is {application.state}: texts closed.")
+        raise GateRefused(f"Application {application.id} is {application.state}: texts closed.")
     c.refuse_earlier(session, application, answer)
     return application, answer
 
@@ -177,7 +178,7 @@ def _view(version: dict[str, Any], profile: Profile) -> Variant:
     sentences = [
         c.Sentence(
             text=d.sentence_text(s["text"]),
-            facts=[c.CitedFact(id=i, text=facts.get(i)) for i in s["facts"]],
+            facts=[CitedFact(id=i, text=facts.get(i)) for i in s["facts"]],
         )
         for s in version["sentences"]
     ]
@@ -199,7 +200,7 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
         application, answer = _open_answer(session, on)
         stored = (application.answer_variants or {}).get(str(on.answer_id))
         if stored is None or not 0 <= n < len(stored["versions"]):
-            raise c.GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
+            raise GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
         version, before = stored["versions"][n], answer.edited_text or answer.text
         offer = session.get_one(Offer, application.offer_id)  # read before the first write
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}

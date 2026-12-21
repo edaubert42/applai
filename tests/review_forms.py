@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, Usage
 from applai.app import create_app
-from applai.form.review_form import REVIEW_MODEL
+from applai.form.review.agent import REVIEW_MODEL
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.watch.scan import Watch
 

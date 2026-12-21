@@ -46,7 +46,8 @@ from applai.offers.retriage import (
     retriage_offers,
 )
 from applai.profile import DATA_DIR_VARIABLE, Profile, ProfileError, load_profile
-from applai.texts.cv import CvError, render_cv
+from applai.texts.cv import render_cv
+from applai.texts.pdf.cv_source import CvError
 from applai.watch.details import watch_client
 from applai.watch.linkedin import COMMAND_VARIABLE
 from applai.watch.mail import CLIENT_ID_VARIABLE, Mailbox, MailError, read_alerts
