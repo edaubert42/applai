@@ -241,6 +241,9 @@ function progress(tab, card, first) {
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
       status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
       reviewed,
+      // The rows code filled that no option of the site holds (option_missing), with the labels tried.
+      status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, "Absent de ce site"),
+        h("ul", {}, status.missing.map((m) => h("li", {}, `${m.label} : aucun de ${m.tried.map((t) => `« ${t} »`).join(", ")} sur ce site`)))),
       typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
       status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
       sent && h("p", { class: "sent" }, "Envoyée"),

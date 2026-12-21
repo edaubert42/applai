@@ -9,7 +9,8 @@
 // button: clicked, then its option; radio, checkbox: clicked; file input: a DataTransfer of the files
 // (files[slot]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
 // search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
-// written as the value clicked. An add-another section the actions name more blocks of than it
+// written as the value clicked; not found, each of its alternatives in order, up to the first found.
+// An add-another section the actions name more blocks of than it
 // shows gets its « Add » clicked until it holds them. A one-page form's flat experience or education
 // block that refuses its values gets the block before it saved first, once: the button between
 // them labelled to save or add (« Enregistrer »), never a submit nor one holding « valider »; with
@@ -212,6 +213,11 @@ export async function fillFields(root, actions, files) {
     return type === "checkbox" ? list.length > 0 : (list[0] ?? null);
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // A search list's rows, each with its alternatives in order (applai.form.workday.site_rows).
+  const triedOf = (action) => [action.value].flat().map(String).map((row, i) => [row, ...(action.alternatives?.[i] ?? [])]);
+  // What holds: a search list with alternatives shows one label of each row; any other field, what is wanted.
+  const holds = (entry, action, wanted) => entry.multi && action.alternatives
+    ? triedOf(action).every((labels) => labels.some((l) => shownOf(entry).includes(l))) : same(shownOf(entry), wanted);
 
   const Ev = win.Event ?? Event;
   const typeIn = (el, text, events = ["input", "change", "blur"]) => {
@@ -345,12 +351,14 @@ export async function fillFields(root, actions, files) {
   const act = async (entry, action, wanted) => {
     const { node, widget, options, type, multi } = entry;
     if (multi) {
-      let missing = null; // each row searched, a row not found does not stop the next
-      for (const label of [action.value].flat().map(String).filter((l) => !shownOf(entry).includes(l))) {
-        const why = await search(widget, label);
+      let missing = null; // each row searched, then its alternatives till one is found; a row not found does not stop the next
+      for (const tried of triedOf(action).filter((labels) => !labels.some((l) => shownOf(entry).includes(l)))) {
+        let why = null;
+        for (const label of tried) if (!(why = await search(widget, label))) break;
         missing ??= why;
       }
-      return missing;
+      // Some row found: the field is part held, not absent from the site.
+      return missing && triedOf(action).some((labels) => labels.some((l) => shownOf(entry).includes(l))) ? "not_held" : missing;
     }
     if (widget) return pick(widget, wanted);
     if (action.kind === "attach") attach(node, attached(action.field));
@@ -378,9 +386,9 @@ export async function fillFields(root, actions, files) {
       (entry.widget?.input && !entry.multi)) return "not_held";
     const wanted = wantOf(entry, action);
     if (wanted === undefined) return "not_held";
-    if (action.kind !== "attach" && same(shownOf(entry), wanted)) return "held"; // a file of the same name may be an older one
+    if (action.kind !== "attach" && holds(entry, action, wanted)) return "held"; // a file of the same name may be an older one
     // A node the page re-rendered is detached: what it shows is not what the page shows.
-    return (await act(entry, action, wanted)) ?? ((entry.options?.[0] ?? entry).node.isConnected && same(shownOf(entry), wanted) ? "held" : "not_held");
+    return (await act(entry, action, wanted)) ?? ((entry.options?.[0] ?? entry).node.isConnected && holds(entry, action, wanted) ? "held" : "not_held");
   };
 
   // While it runs, every submit and any click on a send or next control is cancelled, before the
@@ -445,7 +453,7 @@ export async function fillFields(root, actions, files) {
     for (const [i, action] of actions.entries()) {
       const entry = fresh(now, i);
       if (results[i].result !== "not_held" || !entry || action.kind === "attach") continue;
-      if (same(shownOf(entry), wantOf(entry, action))) results[i].result = "held";
+      if (holds(entry, action, wantOf(entry, action))) results[i].result = "held";
     }
     return results;
   } finally {

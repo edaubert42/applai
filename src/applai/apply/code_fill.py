@@ -53,7 +53,8 @@ again. The actions and reports are those of the form's last page, at their index
 fields to fill (a page turned keeps its reports); a read of an earlier page is answered wait. A
 plan that failed is planned again at the next post, answered done. A page showing a send
 control with nothing left is answered done, and the form moves to filled, then is reviewed, at
-that post and not at a report.
+that post and not at a report. An action no option holds (option_missing) counts as held there,
+its field stored empty and unfilled (#1128).
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
 refill, in the transaction that replaces it: the next post sends it again.
@@ -86,6 +87,7 @@ from applai.form.fill_queue import (
     code_fills_first,
     form_filled,
     left_to_agent,
+    option_missing,
     page_keys,
     waiting,
 )
@@ -411,10 +413,7 @@ def known_actions(
     text = (offer.title, offer.description, offer.contract)
     flat = flat_actions(fields, data_dir, profile, text, app.copilot_language)
     actions = [a for a in by_code(fields, {}, profile, False) if a.field not in chosen]
-    actions += [
-        FillAction(field=i, label=fields[i]["label"], kind="choose", value=value)
-        for i, value in chosen.items()
-    ] + flat
+    actions += [*chosen.values(), *flat]
     return sorted(actions, key=lambda action: action.field)
 
 
@@ -497,4 +496,5 @@ def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str
             entry["value"] = value[0] if len(value) == 1 else value  # a list of rows: each one
         else:
             entry["value"] = value
-    return sorted(filled.values(), key=lambda entry: entry["field"])
+    gone = {a["field"]: {"value": None, "unfilled": "option_missing"} for a in option_missing(app)}
+    return sorted((e | gone.get(e["field"], {}) for e in filled.values()), key=lambda e: e["field"])

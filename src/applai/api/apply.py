@@ -24,7 +24,7 @@ from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
 from applai.form.fill_files import CV
-from applai.form.fill_queue import FORM_FILLER
+from applai.form.fill_queue import FORM_FILLER, Missing, missing_rows
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
@@ -262,17 +262,25 @@ def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead
     return OfferRead(title=found[0], company=found[1])
 
 
+class CopilotStatus(copilot.Status):
+    """copilot's status, with the rows code filled that no option of the site holds (#1128)."""
+
+    missing: list[Missing]
+
+
 @router.get("/browser/copilot")
 def copilot_status(
     url: str, session: _Session, request: Request,
     company: str | None = None, title: str | None = None,
-) -> copilot.Status:  # fmt: skip
-    """Where the application of the offer at url, else of this company and title, stands, and
-    the files its fill plan attaches, each with the URL that serves it; 404 when the offer has
-    no application."""
+) -> CopilotStatus:  # fmt: skip
+    """Where the application of the offer at url, else of this company and title, stands, the
+    files its fill plan attaches, each with the URL that serves it, and the rows the site lacks
+    (missing_rows); 404 when the offer has no application."""
     data_dir = request.app.state.data_dir
     try:
-        return copilot.status(session, LOCAL_USER_ID, url, data_dir, company, title)
+        status = copilot.status(session, LOCAL_USER_ID, url, data_dir, company, title)
+        missing = missing_rows(session.get_one(Application, status.application_id))
+        return CopilotStatus(**dict(status), missing=missing)
     except copilot.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
     except (ProfileError, CvError) as error:  # their messages quote no value

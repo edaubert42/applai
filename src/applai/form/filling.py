@@ -108,8 +108,8 @@ def flat_actions(
     with suppress(CvError):
         planned = flat_plan(fields, data_dir, profile, offer, language, workday_rows(data_dir))
         return [
-            FillAction(field=i, label=fields[i]["label"], kind=kind, value=value)
-            for i, (kind, value) in planned.items()
+            FillAction(field=i, label=fields[i]["label"], kind=kind, value=value, alternatives=more)
+            for i, (kind, value, more) in planned.items()
         ]
     return []
 
@@ -199,9 +199,7 @@ def plan_fill(
             for i, figure in salary_fills(fields, profile.targets.salary, offer).items()
         ]
         chosen = listed_fields(fields, rows) if rows else {}
-        actions = [a for a in actions if a.field not in chosen] + [
-            FillAction(field=i, label=fields[i]["label"], kind="choose", value=rows_chosen)
-            for i, rows_chosen in chosen.items()]  # fmt: skip
+        actions = [a for a in actions if a.field not in chosen] + list(chosen.values())
         flat = flat_actions(fields, data_dir, profile, offer_text, language)
         actions += flat
         found = sections.found(fields, rows, profile.cv_sources)
