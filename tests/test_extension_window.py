@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, Usage
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Label, Offer
-from applai.texts.cv import run_in_chromium
+from applai.texts.pdf.printing import run_in_chromium
 
 EXTENSION = Path(__file__).parents[1] / "extension"
 APPLAI = "http://127.0.0.1:8000"

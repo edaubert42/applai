@@ -36,7 +36,6 @@ from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
     Lang,
-    RenderedCv,
     offer_contract,
     offer_language,
     render_cv,
@@ -50,6 +49,7 @@ from applai.texts.pdf.cv_source import (
     source_dump,
     source_headlines,
 )
+from applai.texts.pdf.printing import RenderedCv
 
 AGENT = "cv_tailoring"
 CV_TAILORING_MODEL = "claude-opus-5-5"  # pinned, like Drafting
