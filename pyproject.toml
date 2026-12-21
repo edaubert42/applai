@@ -66,6 +66,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 "src/applai/apply/by_hand_check.py" = ["PLR0913"]
 "src/applai/apply/copilot.py" = ["PLR0913"]
 "src/applai/apply/copilot_send.py" = ["PLR0913"]
+"src/applai/apply/copilot_status.py" = ["PLR0913"]
 "src/applai/apply/fast_apply.py" = ["C901"]
 "src/applai/backup.py" = ["PLC0415"]
 "src/applai/chrome/hook.py" = ["C901"]

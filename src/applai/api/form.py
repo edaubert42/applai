@@ -261,7 +261,7 @@ def application_file(
             return FileResponse(
                 kept, media_type="application/pdf", content_disposition_type="inline"
             )
-        if slot != CV:  # the CV is shown even when the site keeps its own (copilot.status)
+        if slot != CV:  # the CV is shown even when the site keeps its own (copilot_status)
             raise HTTPException(404, f"The fill plan attaches no {slot}.")
     try:
         offer = session.get_one(Offer, application.offer_id)
