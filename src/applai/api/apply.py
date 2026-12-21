@@ -373,9 +373,7 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     """« Garder » in the side panel: the CV's title line accepted, one label, once."""
     s = request.app.state
     try:
-        cv_headline.keep(
-            s.watch.runner if s.watch else None, s.engine, LOCAL_USER_ID, application_id
-        )
+        cv_headline.keep(s.watch and s.watch.runner, s.engine, LOCAL_USER_ID, application_id)
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
