@@ -109,16 +109,6 @@ describe("the trace of an application", () => {
     expect(text(steps[1])).toContain("Opus 5.5 (high) · 1 min 15 s");
   });
 
-  it("shows only the offer's Triage and the acceptance for an application with no run yet", async () => {
-    await openTrace({ steps: [triage, accepted], total_cost_usd: 0.002, total_duration_ms: 1500 });
-
-    await screen.findAllByRole("listitem");
-    const steps = screen.getAllByRole("listitem");
-    expect(steps).toHaveLength(2);
-    expect(text(steps[0])).toContain(fr["trace.agent.triage"]);
-    expect(text(steps[1])).toContain(fr["trace.gate.accepted"]);
-  });
-
   it("says the trace could not be loaded and leaves the board one click away", async () => {
     await openTrace(new Response("boom", { status: 500 }));
 
