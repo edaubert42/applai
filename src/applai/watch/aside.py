@@ -12,6 +12,7 @@ CLOSED = (
     "closed"  # the rule of an offer the site closed (applai.watch.details, applai.offers.closed)
 )
 UNREADABLE = "unreadable"  # the rule of an old workflow offer whose page cannot be read
+DUPLICATE = "duplicate"  # the rule of a short link whose landing URL is another offer's
 
 
 def set_aside(session: Session, offer: Offer, rule: str) -> None:

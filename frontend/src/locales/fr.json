@@ -184,6 +184,7 @@
   "screened.rule.training": "poste de formateur",
   "screened.rule.board": "annonce publiée uniquement sur des sites non fiables",
   "screened.rule.unreadable": "page illisible",
+  "screened.rule.duplicate": "même offre qu’une autre",
   "screened.rescue": "Repêcher",
   "applications.error": "Les candidatures n’ont pas pu être chargées.",
   "applications.drop_failed": "Abandon non enregistré : réessayez.",
