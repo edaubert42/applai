@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from applai.agents import AgentResult, Usage
 from applai.form.code_fields import by_code
 from applai.profile import load_profile
-from applai.texts.drafting import drafted_fields
+from applai.texts.draft.fields import drafted_fields
 
 PHOTO: dict[str, Any] = {"label": "Photo", "type": "file", "required": False, "options": []}
 PHOTO_NAME = "Photo_Jeanne_Dupont.jpg"

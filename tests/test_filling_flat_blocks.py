@@ -25,7 +25,7 @@ from workday_filling import filled_by_field, form_filler_input, planned_by_field
 from applai.agents import FakeBackend
 from applai.form.review.problems import UNFILLED
 from applai.form.workday import workday_rows
-from applai.texts.drafting import drafted_fields
+from applai.texts.draft.fields import drafted_fields
 
 REQUIRED = ("Formation : Niveau d'études", "Formation : Commentaire")
 LEVELS = ["Bac+3", "Bac+5", "Bac+8"]

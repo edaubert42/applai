@@ -21,7 +21,8 @@ from applai.orchestrator import FILL_AGAIN_STATES
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import offer_language
-from applai.texts.drafting import COVER_LETTER, CV_LABEL, STREET, is_photo
+from applai.texts.draft.fields import CV_LABEL, STREET, is_photo
+from applai.texts.drafting import COVER_LETTER
 from applai.texts.letter import letter_subject
 
 # The problems code finds, each blocking; the page words them ("message.<code>").
@@ -50,7 +51,7 @@ class ReviewedField(BaseModel):
     file: list[str] = []  # the names of the files it holds
     unfilled: str | None = None
     slots: list[Slot] = []  # the files Filling attaches to it, in order: the CV, then the letter
-    # What Drafting answered here (applai.texts.drafting.drafted_fields); set by read_review only.
+    # What Drafting answered here (applai.texts.draft.fields); set by read_review only.
     drafted: Literal["question", "letter"] | None = None
     asked: bool = False  # a street no source fills: the candidate answers it; set by read_review
 

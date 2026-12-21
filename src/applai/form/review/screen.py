@@ -14,7 +14,7 @@ from applai.form.fill_files import Slot
 from applai.form.review.problems import ReviewedField, ReviewProblem, merged_fields, street_asked
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, Offer, SendCorrection
-from applai.texts.drafting import drafted_fields
+from applai.texts.draft.fields import drafted_fields
 
 SCREENSHOT = "filled.png"
 

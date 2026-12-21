@@ -26,15 +26,14 @@ from applai.agents import AgentError, AgentRunner, Backend
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.profile import Profile, load_profile
 from applai.text import names_company
+from applai.texts.draft.fields import drafted_fields, is_message
 from applai.texts.drafting import (
     COVER_LETTER,
     DRAFTING_MODEL,
     QUESTION,
     answer_text,
     citation_problem,
-    drafted_fields,
     drafting_spec,
-    is_message,
     letter_problem,
     paragraphed,
     rendered,
