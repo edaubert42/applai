@@ -28,7 +28,7 @@ from applai.app import create_app
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.text import word_diff
-from applai.texts.correct import CV_LEVEL
+from applai.texts.gate.cv import CV_LEVEL
 from applai.watch.scan import Watch
 
 MINE = (

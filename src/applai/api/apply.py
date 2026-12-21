@@ -39,6 +39,7 @@ from applai.texts.capture import find_form
 from applai.texts.cv import CvError, cv_name
 from applai.texts.cv_generate import TitleRefused
 from applai.texts.drafting import DraftingError
+from applai.texts.gate.decision import GateRefused, NotFound
 from applai.watch import notion
 from applai.watch.scan import Watch
 
@@ -373,9 +374,9 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     s = request.app.state
     try:
         cv_headline.keep(s.watch and s.watch.runner, s.engine, LOCAL_USER_ID, application_id)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -391,9 +392,9 @@ def edit_cv_intro(
     s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body.text)
     try:
         cv_headline.edit_intro(s.watch and s.watch.runner, s.engine, s.data_dir, profile, edit)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
@@ -411,7 +412,7 @@ def generate_text(
     engine = request.app.state.engine
     try:
         by_hand.generate(watch.runner, engine, LOCAL_USER_ID, application_id, body, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
     except by_hand.NotByHand:
         raise HTTPException(409, by_hand.NOT_BY_HAND) from None
@@ -465,7 +466,7 @@ def check_by_hand(
     try:
         return by_hand_check.check(s.watch.runner, s.engine, s.data_dir, LOCAL_USER_ID,
                                    application_id, body, profile, s.clock().date())  # fmt: skip
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
     except by_hand.NotByHand:
         raise HTTPException(409, by_hand.NOT_BY_HAND) from None
