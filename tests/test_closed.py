@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.applications import board
-from applai.form.review_form import read_review
+from applai.form.review.screen import read_review
 from applai.models import Application, Offer, StateChange
 from applai.offers.closed import due_in_browser
 from applai.pipeline.scan import run_scan

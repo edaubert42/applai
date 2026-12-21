@@ -35,7 +35,7 @@ from sqlalchemy import Engine
 
 from applai.chrome.settings import STATE
 from applai.form import form_filler
-from applai.form.review_form import SCREENSHOT
+from applai.form.review.screen import SCREENSHOT
 from applai.texts import form_reader
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
