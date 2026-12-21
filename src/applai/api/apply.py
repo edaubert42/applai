@@ -149,8 +149,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     that agent runs on it. CV tailoring starts here, first, on one not drafted yet or whose last
     tailoring failed; skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo,
     and to any page but the extension's. With code_fill, no form_reader starts here: the
-    extension's first read decides.
-    """
+    extension's first read decides."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
