@@ -39,7 +39,6 @@ from applai.headline import headline_problem
 from applai.models import AgentRun, Application
 from applai.profile import Diffusion, Fact, FactStatus, load_profile
 from applai.settings import SettingsError
-from applai.texts.cv import source_dump
 from applai.texts.cv_tailoring import (
     AGENT,
     CV_TAILORING_MODEL,
@@ -49,6 +48,7 @@ from applai.texts.cv_tailoring import (
     tailor_cv,
 )
 from applai.texts.drafting import draft_application
+from applai.texts.pdf.cv_source import source_dump
 
 NEVER = Fact(id="F6", text="Travaille chez Ortie Conseil.", status=FactStatus.VALIDATED,
              diffusion=Diffusion.NEVER)  # fmt: skip

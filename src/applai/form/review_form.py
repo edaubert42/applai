@@ -30,7 +30,6 @@ from applai.models import Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
-from applai.texts.cv import CvError
 from applai.texts.drafting import (
     COVER_LETTER,
     AnswerStatus,
@@ -39,6 +38,7 @@ from applai.texts.drafting import (
     last_page,
     page_range,
 )
+from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Clock
 
 # A gate the caller hands Review: it runs with the open session, on the application just moved

@@ -1,14 +1,15 @@
 """A CV made on demand from Settings, outside any application: the candidate's title, contract,
 language and photo choice. The headline is the title and the contract's suffix (render_cv); the
-intro is the contract's (applai.texts.cv.contract_intro). Nothing is stored: the PDF is returned,
-named as the CV attached to an application."""
+intro is the contract's (texts.pdf.cv_source.contract_intro). Nothing is stored: the PDF is
+returned, named as the CV attached to an application."""
 
 from pathlib import Path
 from typing import Literal
 
 from applai.headline import headline_problem
 from applai.profile import Profile, cv_source_file
-from applai.texts.cv import CvError, Lang, cv_name, render_cv
+from applai.texts.cv import Lang, cv_name, render_cv
+from applai.texts.pdf.cv_source import CvError
 
 Contract = Literal["permanent", "internship", "apprenticeship"]
 
