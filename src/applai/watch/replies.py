@@ -57,6 +57,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
 from applai.text import names_company
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
+from applai.watch.notion import write_refusal_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
 REPLY_AGENT = "mail_reply"
@@ -112,8 +113,6 @@ def read_replies(
 ) -> list[str]:  # fmt: skip
     """Check the replies not read yet for refusals and acknowledgments; the errors, "sender:
     error", of those left unread for the next run."""
-    from applai.watch.notion import write_refusal_in_background  # notion -> drafting -> scan
-
     with Session(engine) as session:
         last = session.scalar(select(func.max(MailRead.received_at)).where(
             MailRead.user_id == user_id, MailRead.kind == REPLY

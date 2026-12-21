@@ -156,6 +156,26 @@ def test_a_failed_tailoring_is_shown_the_fill_goes_on_untailored_and_a_retry_cli
     assert HEADLINE in retried
 
 
+def test_a_retry_click_tailoring_the_cv_again_keeps_the_intro_the_candidate_typed(
+    tmp_path: Path, engine: Engine
+):
+    mine = "Ingénieure data, je bâtis des pipelines sûrs pour la logistique."
+    backend = Models(tailoring=[FAILED, TAILORED])
+
+    with chrome_client(tmp_path, backend) as client:
+        aid = start_code_fill(client)
+        post_form(client, aid)  # the tailoring failed: the fill goes on untailored
+        edited = client.post(f"/api/applications/{aid}/cv/intro", json={"text": mine})
+        assert start_code_fill(client) == aid  # the retry
+        retried = _cv(client, aid)
+
+    assert edited.status_code == 200, edited.text
+    application = get_application(engine, aid)
+    assert (application.cv_error, application.cv_headline) == (None, HEADLINE)
+    assert sorted(statuses(engine, CvChange, aid)) == ["accepted", "edited"]
+    assert mine in retried and HEADLINE in retried
+
+
 def test_a_click_retrying_drafting_and_tailoring_tailors_first_and_drafting_plans_after_it(
     tmp_path: Path, engine: Engine
 ):

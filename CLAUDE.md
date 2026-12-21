@@ -60,12 +60,12 @@ Target image for a frontend issue (optional):
 
 | Agent | Normal | `hard` |
 |---|---|---|
-| Coder | Sonnet 5.5, effort high | Opus 5.5, effort high |
-| Answerer (coder's questions) | Sonnet 5.5, effort medium | Opus 5.5, effort high |
-| Reviewer | Sonnet 5.5, effort medium | Opus 5.5, effort high |
-| Fixer (`@claude`) | Sonnet 5.5, effort medium | Opus 5.5, effort high |
-| Fixer (red CI) | Sonnet 5.5, effort medium | Sonnet 5.5, effort medium |
-| Fixer (review) | 1st failed review: Sonnet 5.5, medium | 2nd: Opus 5.5, high, and the PR becomes `hard` |
-| Learner (merged PR with findings) | Sonnet 5.5, effort medium | Sonnet 5.5, effort medium |
+| Coder | Sonnet 5.6, effort high | Opus 5.6, effort high |
+| Answerer (coder's questions) | Sonnet 5.6, effort medium | Opus 5.6, effort high |
+| Reviewer | Sonnet 5.6, effort medium | Opus 5.6, effort high |
+| Fixer (`@claude`) | Sonnet 5.6, effort medium | Opus 5.6, effort high |
+| Fixer (red CI) | Sonnet 5.6, effort medium | Sonnet 5.6, effort medium |
+| Fixer (review) | 1st failed review: Sonnet 5.6, medium | 2nd: Opus 5.6, high, and the PR becomes `hard` |
+| Learner (merged PR with findings) | Sonnet 5.6, effort medium | Sonnet 5.6, effort medium |
 
 `gh pr edit` fails on this repository; edit a PR's title or description with `python3 tools/edit_pr.py <n> --title <title> --body-file <file>`. Agents never close or merge a PR: say what blocks you in a PR comment instead.

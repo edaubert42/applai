@@ -34,7 +34,7 @@ class MailRead(Base):
 class CompanyRating(Base):
     """A company's Glassdoor rating, kept once per company (applai.watch.glassdoor).
 
-    names are the folded names the company goes by (watch.notion.company_names). The rating and
+    names are the folded names the company goes by (watch.match.offer.company_names). The rating and
     its page are none when Glassdoor has no such company; due_at is when it is read again.
     """
 

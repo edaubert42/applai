@@ -384,14 +384,19 @@ def tailor_cv(
 
 
 def store(session: Session, application: Application, tailored: Tailored | None) -> None:
-    """Replace what the application keeps of tailoring, none for the untailored CV."""
-    session.execute(delete(CvChange).where(CvChange.application_id == application.id))
+    """Replace what the application keeps of tailoring, none for the untailored CV. A tailoring
+    keeps the candidate's own intro (edited, applai.form.cv_headline) in place of the agent's."""
+    of_it = CvChange.application_id == application.id
+    mine = select(CvChange.id).where(of_it, CvChange.op == "intro", CvChange.status == "edited")
+    kept = session.scalar(mine) if tailored else None
+    session.execute(delete(CvChange).where(of_it, CvChange.id != kept if kept else of_it))
     application.cv_headline = tailored.headline if tailored else None
     application.cv_photo = tailored.photo if tailored else None
     application.cv_photo_reason = tailored.photo_reason if tailored else None
     for change in tailored.changes if tailored else []:
-        change.user_id, change.application_id = application.user_id, application.id
-        session.add(change)
+        if kept is None or change.op != "intro":
+            change.user_id, change.application_id = application.user_id, application.id
+            session.add(change)
 
 
 def _stored(database: Engine, application_id: int) -> Tailored | None:
@@ -442,14 +447,15 @@ def title_line_problem(
 
 
 def tailored_pdf(
-    database: Engine, data_dir: Path, application_id: int, chosen: Chosen
+    database: Engine, data_dir: Path, application_id: int, chosen: Chosen, strict: bool = False
 ) -> bytes | None:
     """The tailored CV's PDF, or None for the untailored CV; its warning on the application.
 
     The CV has the changes the candidate accepted or edited. Over one page with them, it has the
     contract's intro instead of the adapted one, and the application warns of it; still over
     one page, it is a failure (CvError) the candidate reads. Failing another check, the
-    tailoring is dropped and the application warns of it.
+    tailoring is dropped and the application warns of it. strict, for the intro the candidate
+    just typed (applai.form.cv_headline), falls back to neither: CvError says why, nothing stored.
     """
     stored = _stored(database, application_id)
     if stored is None:
@@ -459,10 +465,14 @@ def tailored_pdf(
     if over and any(change.op == "intro" for change in stored.changes):
         stored.changes = [change for change in stored.changes if change.op != "intro"]
         (rendered, _), warning = _render(data_dir, chosen, stored), INTRO_OVER_ONE_PAGE
+        if strict and rendered is not None and rendered.checks.pages == 1:
+            raise CvError(INTRO_OVER_ONE_PAGE)
     if rendered is not None and rendered.checks.pages > 1:
         raise CvError(OVER_ONE_PAGE)
     if rendered is None or rendered.checks.problems:  # the warning names the failed check
         failed = "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
+        if strict:
+            raise CvError(f"{UNTAILORED}: {failed}")
         rendered, warning = None, f"{UNTAILORED}: {failed}"
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)

@@ -688,7 +688,7 @@ def notion() -> Iterator[FakeNotion]:
 def notion_setup(data_dir: Path, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch) -> FakeNotion:
     (data_dir / "notion.yaml").write_text(NOTION_YAML)
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", "fictional-token")
-    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
     return notion
 
 

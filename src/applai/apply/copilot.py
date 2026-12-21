@@ -1,18 +1,17 @@
 """Copilot's start (ADR 0014): the offer the candidate has open, sent by the extension with the
 language and photo they chose, becomes an application.
 
-start() finds the offer by its URL (applai.watch.notion.same_offer: a LinkedIn job id, else the same
-origin, path and query), else by its company and title (applai.watch.mail.same_offer), those of the
-page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it, origin
-manual, read from the tab's page (a page with no company is refused: duplicates and the quota
-need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
-offer already sent, by applAI or in the old workflow's Notion (applied_statuses), naming it, and
-a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
-(applai.offers.quota): a full quota is refused. The click then accepts the offer as the candidate's
-decision, a label at the offer level, with no triage; an application already in progress is
-taken over instead, never duplicated, and keeps its state. Either way it records the click, its
-tab and the choices. A language the profile has no CV source for is refused. The caller starts
-form capture and Drafting, or resumes them.
+start() finds the offer by its URL (watch.match.offer.same_offer: a LinkedIn job id, else the same
+origin, path and query), else by its company and title (watch.mail.same_offer), those of the
+page's JSON-LD or the Offer reader's (offers.offer_reader), or creates it, origin manual, read from
+the tab's page (a page with no company is refused: duplicates and the quota need it at once);
+CLICKS keeps two clicks from creating one offer twice. It refuses the same offer already sent, by
+applAI or in the old workflow's Notion (applied_statuses), naming it, and a dropped application (it
+is over). Another offer of the same company is company_limits.yaml's job (offers.quota): a full
+quota is refused. The click then accepts the offer as the candidate's decision, a label at the
+offer level, with no triage; an application in progress is taken over instead, never duplicated,
+keeping its state. Either way it records the click, its tab and the choices. A language the profile
+has no CV source for is refused. The caller starts form capture and Drafting, or resumes them.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
 applai.pipeline), and the click on an application already drafted does too: the candidate checks
@@ -24,8 +23,7 @@ blocking problem, says so in its send's label (ADR 0016).
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
 refusal it would answer. After it, status() says where the application stands, its Review and,
-once its fill is planned, the files it attaches, each with the URL that serves it.
-"""
+once its fill is planned, the files it attaches, each with the URL that serves it."""
 
 import threading
 from collections.abc import Collection
@@ -42,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
 from applai.form import validation
-from applai.form.cv_headline import title_line
+from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
 from applai.form.review.problems import ReviewProblem
 from applai.models import (
@@ -64,8 +62,9 @@ from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.texts.cv import Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
-from applai.watch import mail, notion
+from applai.watch import mail
 from applai.watch.details import PageError, describe_offer
+from applai.watch.match.offer import same_offer
 from applai.watch.page.content import Details, read_page
 
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
@@ -162,6 +161,7 @@ class Status(BaseModel):
     send_read_error: str | None = None
     cv_error: str | None = None  # why the CV tailoring started at the click failed
     cv_title_line: str | None = None  # applai.form.cv_headline.title_line
+    cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
@@ -206,8 +206,7 @@ def start(
 
     Writes in the caller's session and does not commit. Raises Duplicate, Refused, and
     applai.offers.quota's QuotaFull and QuotaError, or the orchestrator's TransitionError; then the
-    caller rolls back and nothing is kept. Logos are downloaded with http.
-    """
+    caller rolls back and nothing is kept. Logos are downloaded with http."""
     same, applications, offer = _known(session, user_id, click.url, _identity(_read(click)))
     application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
@@ -296,8 +295,8 @@ def status(
     company: str | None = None, title: str | None = None,
 ) -> Status:  # fmt: skip
     """Where the application of the offer at url, else of this company and title, stands, and
-    the files its fill plan attaches, and its CV's title line. Raises Refused (404) when the offer
-    has no application, and ProfileError."""
+    the files its fill plan attaches, its CV's title line and intro. Raises Refused (404) when
+    the offer has no application, and ProfileError."""
     identity = mail.same_offer(company, title) if company and title else None
     _, applications, offer = _known(session, user_id, url, identity)
     application = applications.get(offer.id) if offer else None
@@ -305,8 +304,9 @@ def status(
         raise Refused(404, NO_APPLICATION)
     files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
-                  cv_title_line=title_line(data_dir, application, offer),
-                  state=application.state, send_read_error=application.send_read_error,
+                  cv_title_line=title_line(data_dir, application, offer), state=application.state,
+                  cv_intro=shown_intro(session, data_dir, application, offer),
+                  send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
                   fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
@@ -536,7 +536,7 @@ def _known(
     oldest; none for an unknown offer."""
     known = select(Offer.id, Offer.url, Offer.company, Offer.title)
     rows = session.execute(known.where(Offer.user_id == user_id)).all()
-    ids = [offer_id for offer_id, known, _, _ in rows if notion.same_offer(known, url)]
+    ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
     if not ids and identity is not None:
         ids = [offer_id for offer_id, _, company, title in rows
                if mail.same_offer(company, title) == identity]  # fmt: skip

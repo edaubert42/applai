@@ -14,9 +14,9 @@ const ATTACHED = {
   not_held: "La page n'a pas pris le fichier : choisis l'emplacement de nouveau.",
 };
 
-// What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last):
-// nodes() are its section, readSlots() reads the page's slots, attach(f) attaches the file f.
-export function filesSection({ applicationId: id, tabId, redraw, current }) {
+// What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
+// preview: opens a file's « Aperçu »): nodes() are its section, readSlots() reads the page's slots, attach(f) attaches the file f.
+export function filesSection({ applicationId: id, tabId, redraw, current, preview }) {
   let slots = [], slot = null, notes = {}, joining = false; // the page's file slots, the one picked, what each file says
   const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
   const nodes = () => {
@@ -24,7 +24,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current }) {
     return [
       h("h2", {}, "Fichiers transmis"),
       status.files.length ? h("ul", { class: "files" }, status.files.map((f) => file(f,
-        button("Joindre ici", () => attach(f)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+        button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot])))) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
       status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
       slots.length > 0 && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
         slots.map((s) => button(s.label, () => useSlot(s), s === slot ? "answer picked" : "answer"))),

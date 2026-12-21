@@ -35,8 +35,8 @@ export function markField(root, label, mark) {
 
 // Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
 // helpers as fill.js has them), outlined and scrolled to when mark is true, the one outlined before put
-// back; whether the field at that index is a file input.
-export function markSlot(root, index, mark) {
+// back; whether the field at that index is a file input (any field when any is true).
+export function markSlot(root, index, mark, any = false) {
   root ??= document;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"], KEY = "applaiOutline";
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
@@ -67,7 +67,7 @@ export function markSlot(root, index, mark) {
     if (!(["radio", "checkbox"].includes(c.type) && !widgets.has(c) && c.name && sharing.get(keyOf(c)) > 1)) return true;
     return !seen.has(keyOf(c)) && Boolean(seen.add(keyOf(c)));
   });
-  const slot = entries[index]?.matches('input[type="file"]') ? entries[index] : null;
+  const slot = any || entries[index]?.matches('input[type="file"]') ? entries[index] ?? null : null;
   if (mark) {
     for (const old of root.querySelectorAll("[data-applai-outline]")) {
       old.style.outline = old.dataset[KEY];

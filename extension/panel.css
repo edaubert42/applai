@@ -1,6 +1,17 @@
 /* The side panel (panel.js): the window's look (popup.css), as wide as Chrome draws the panel. */
 body { width: auto; }
-.answers { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.answers, .todo { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.count { margin: 0 0 12px; font-weight: 600; }
+.bar { height: 6px; margin: 0 0 14px; border-radius: 3px; background: var(--border); }
+.bar span { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
+li.dot { position: relative; }
+li.dot::before { content: ""; position: absolute; top: 14px; left: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+li.dot.in::before { background: var(--primary); }
+li.dot.edited::before { background: #d9a400; }
+li.dot.out::before { background: #c0392b; }
+li.dot button.answer { padding-left: 24px; }
+button.answer::after { content: "›"; float: right; color: var(--muted); }
+.answers .note, .todo .note { margin: 2px 14px 0; }
 
 button.answer {
   width: 100%;
@@ -25,5 +36,18 @@ button.answer.picked { border-color: var(--primary); }
   font: inherit;
   resize: vertical;
 }
-.text { white-space: pre-wrap; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.preview { width: 100%; height: calc(100vh - 170px); min-height: 320px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); } /* the room left under the header */
+.text, .current p { white-space: pre-wrap; }
+.shown { display: flex; align-items: flex-start; gap: 8px; }
+.current { flex: 1; }
+.current p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; }
+button.copy { padding: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.meta { display: flex; justify-content: space-between; margin: 0; }
+.send { display: flex; align-items: flex-end; gap: 8px; }
+.send textarea { flex: 1; }
 .variants { display: flex; flex-direction: column; gap: 8px; }
+.card { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; }
+.card.ticked { border-color: var(--primary); }
+.card textarea { width: 100%; box-sizing: border-box; }
+.ask label.tick { flex-direction: row; align-items: center; gap: 6px; }

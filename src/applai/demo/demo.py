@@ -73,7 +73,7 @@ from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 from applai.texts.pdf.cv_source import CvError
 from applai.trace import utc_now
 from applai.watch.glassdoor import REREAD_AFTER
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 from applai.watch.scan import Watch, local_now
 
 OFFERS = DEMO_DIR / "offers"

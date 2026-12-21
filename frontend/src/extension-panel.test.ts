@@ -43,7 +43,7 @@ const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["j
 type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -57,7 +57,12 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   const statusReads: string[] = [], titled: unknown[] = []; // the title's posts: (path, body)
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
-    if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
+    if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
+      const next = letters.shift();
+      if (next === "unreachable") throw new TypeError("Failed to fetch");
+      return new Response(next === "ok" ? new Uint8Array([37, 80, 68, 70]) : null, { status: next === "ok" ? 200 : 404 });
+    }
+    if (path.split("?")[0] === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
       return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
     }
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
@@ -118,7 +123,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   };
   const woken = () => chrome.runtime.sendMessage.mock.calls.map(([message]) => message);
   const select = (text: string) => { // the candidate drags the mouse over a passage of the text shown
-    const node = (view.querySelector(".current") as HTMLElement).firstChild as Text;
+    const node = [...view.querySelectorAll(".current p")].find((p) => p.textContent?.includes(text))?.firstChild as Text;
     const range = document.createRange();
     range.setStart(node, node.data.indexOf(text));
     range.setEnd(node, node.data.indexOf(text) + text.length);
@@ -131,7 +136,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
 
 const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
 const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
-const joindre = (tab: ReturnType<typeof setup>, n = 0) => tab.view.querySelectorAll<HTMLButtonElement>(".file button")[n]?.click();
+const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
 
 const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
 
@@ -153,6 +158,8 @@ test("a copilot tab with two answers and a letter: three questions listed; a cli
   await settle();
   expect(tab.field("team").style.outline).not.toBe("");
   expect([tab.field("why").style.outline, tab.field("letter").style.outline]).toEqual(["", ""]);
+  tab.pick("‹ Tout"); // an answer is shown alone: back to the overview, then another
+  await settle();
   tab.pick("Lettre de motivation");
   await settle();
   expect([tab.field("team").style.outline, tab.field("letter").style.outline === ""]).toEqual(["", false]);
@@ -249,7 +256,7 @@ test("a field typed in by hand: both texts shown, nothing posted; the page chang
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
 });
 
-test("the second paragraph selected: « Seulement ce passage » shows and « Ajuster » posts that passage alone; nothing selected, the whole text", async () => {
+test("the second paragraph selected: « Seulement ce passage » shows and « Réécrire tout le texte » posts that passage alone; nothing selected, the whole text", async () => {
   const tab = setup();
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
@@ -257,13 +264,13 @@ test("the second paragraph selected: « Seulement ce passage » shows and « Aju
   expect(tab.view.textContent).not.toContain("Seulement ce passage");
   tab.select(SECOND);
   expect(tab.view.textContent).toContain("Seulement ce passage");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus chaleureux.", keep: false, only_passage: true }] }]);
   expect(tab.woken()).toHaveLength(1);
 
   tab.remark("Plus court.");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] });
 });
@@ -276,9 +283,124 @@ test("a passage selected, then « Seulement ce passage » unticked: the whole te
   tab.select(SECOND);
   const only = [...tab.view.querySelectorAll("label")].find((l) => l.textContent === "Seulement ce passage");
   (only?.querySelector("input") as HTMLInputElement).click();
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] }]);
+});
+
+const THREE = `${"A".repeat(100)}\n\n${"B".repeat(100)}\n\n${"C".repeat(208)}`; // 412 characters, three paragraphs
+const longer = (edited: string | null = null) => ({ ...DRAFT, answers: [{ ...DRAFT.answers[0], text: THREE, edited_text: edited }, ...DRAFT.answers.slice(1)] });
+
+test("an answer of three paragraphs shows three paragraphs, its count, and whether the page shows it as it is", async () => {
+  const tab = setup({ draft: longer() });
+  await openPanel(tab.view);
+  tab.field("why").value = THREE;
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+
+  expect([...tab.view.querySelectorAll(".current p")].map((p) => p.textContent)).toEqual(THREE.split("\n\n"));
+  expect(tab.view.textContent).toContain("412 caractères · 3 paragraphes");
+  expect(tab.view.textContent).toContain("Identique à la page");
+  tab.field("why").value = "Autre chose.";
+  tab.pick("‹ Tout");
+  await settle();
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  expect(tab.view.textContent).toContain("Modifiée dans la page");
+  expect(tab.view.textContent).not.toContain("Identique à la page");
+});
+
+const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal("navigator", { clipboard: { writeText } });
+const icon = (tab: ReturnType<typeof setup>) => tab.view.querySelector<HTMLButtonElement>("button.copy")?.querySelector("svg")?.getAttribute("data-icon");
+
+test("the copy button puts the text shown (the edited one first) in the clipboard, shows a check for 1.5 s, then the icon again", async () => {
+  const written: string[] = [];
+  clipboard(async (text) => { written.push(text); });
+  const tab = setup({ draft: longer("Mon texte édité.") });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  vi.useFakeTimers();
+  const copy = tab.view.querySelector<HTMLButtonElement>("button.copy");
+  expect([copy?.title, copy?.getAttribute("aria-label"), icon(tab)]).toEqual(["Copier", "Copier", "copy"]);
+  copy?.click();
+  await later(100);
+
+  expect(written).toEqual(["Mon texte édité."]);
+  expect(icon(tab)).toBe("check");
+  await later(1500);
+  expect(icon(tab)).toBe("copy");
+});
+
+test("a copy Chrome refuses says so and shows no check; a retry writes once more", async () => {
+  const written: string[] = [];
+  clipboard(async (text) => { written.push(text); if (written.length === 1) throw new DOMException("denied", "NotAllowedError"); });
+  const tab = setup();
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  tab.view.querySelector<HTMLButtonElement>("button.copy")?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Chrome a refusé la copie");
+  expect(icon(tab)).toBe("copy");
+
+  tab.view.querySelector<HTMLButtonElement>("button.copy")?.click();
+  await settle();
+  expect(written).toEqual([WHY, WHY]);
+  expect(icon(tab)).toBe("check");
+  expect(tab.view.textContent).not.toContain("Chrome a refusé la copie");
+});
+
+test("« Plus court » posts one remark by that name on the whole text, on the passage selected, and posts nothing while Drafting runs", async () => {
+  let answered: (reply: { status: number; body: unknown }) => void = () => {};
+  const tab = setup({ rewrites: [new Promise((resolve) => { answered = resolve; })] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  tab.remark("Un mot à moi.");
+  const court = tab.buttons("Plus court")[0];
+  court?.click();
+  court?.click(); // a second click while Drafting runs posts nothing
+  await settle();
+  tab.buttons("Plus concret")[0]?.click();
+  expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court", keep: false, only_passage: false }] }]);
+  expect((tab.view.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Un mot à moi.");
+  answered({ status: 200, body: DRAFT });
+  await settle();
+  expect(tab.woken()).toHaveLength(1);
+
+  tab.select(SECOND);
+  tab.buttons("Plus personnel")[0]?.click();
+  await settle();
+  expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus personnel", keep: false, only_passage: true }] });
+});
+
+test("« Plus court » on a field typed in by hand shows both texts and posts nothing until « Remplacer »", async () => {
+  const tab = setup();
+  await openPanel(tab.view);
+  tab.field("why").value = "Ma propre réponse, tapée dans la page.";
+  tab.pick("Pourquoi Northwind ?");
+  tab.buttons("Plus court")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Ma propre réponse, tapée dans la page.");
+  expect([tab.posted, tab.woken()]).toEqual([[], []]);
+  tab.buttons("Remplacer")[0]?.click();
+  await settle();
+  expect(tab.posted).toEqual([{ remarks: [{ answer_id: 0, passage: WHY, text: "Plus court", keep: false, only_passage: false }] }]);
+});
+
+test("a quick remark refused shows applAI's message and posts again on a retry; the box keeps its text", async () => {
+  const tab = setup({ rewrites: [{ status: 409, body: { detail: "Application 42 is sent, not drafted." } }] });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  tab.remark("Un mot à moi.");
+  tab.buttons("Plus concret")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Application 42 is sent, not drafted.");
+  expect([tab.woken(), (tab.view.querySelector("textarea") as HTMLTextAreaElement).value]).toEqual([[], "Un mot à moi."]);
+  tab.buttons("Plus concret")[0]?.click();
+  await settle();
+  expect(tab.posted).toHaveLength(2);
+  expect(tab.woken()).toHaveLength(1);
 });
 
 test("« 3 variantes » asks with the box as instruction, shows three texts; « Choisir » on the second posts pick 1 and wakes the loop", async () => {
@@ -298,6 +420,8 @@ test("« 3 variantes » asks with the box as instruction, shows three texts; « 
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
   expect(tab.view.querySelectorAll(".variants")).toHaveLength(0);
 
+  tab.pick("‹ Tout"); // an answer is shown alone: back to the overview, then another
+  await settle();
   tab.pick("Pourquoi Northwind ?"); // an empty box asks with no instruction
   tab.remark("");
   tab.buttons("3 variantes")[0]?.click();
@@ -660,4 +784,217 @@ test("« Garder » posts the keep once, a second click while applAI answers post
   expect(tab.titled).toEqual([["/api/applications/42/cv/headline/keep", null]]);
   expect(tab.view.textContent).toContain("Titre gardé.");
   expect(attaches(tab)).toBe(0);
+});
+
+// The overview: what the page shows, read in the page itself (readForm with values).
+const FIVE = `<form>
+  <label for="a">Prénom</label><input id="a" value="Camille">
+  <label for="b">Nom</label><input id="b" value="Martin">
+  <label for="c">Ville</label><input id="c" value="Lyon">
+  <label for="d">Téléphone *</label><input id="d" required>
+  <label for="e">Site web</label><input id="e">
+  <button type="submit">Envoyer</button></form>`;
+const rows = (tab: ReturnType<typeof setup>) => [...tab.view.querySelectorAll(".answers > li")].map((li) => li.textContent);
+const focusing = async () => { window.dispatchEvent(new Event("focus")); await settle(); };
+
+test("the overview counts what the page shows and lists the required field left empty; a click outlines it", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+
+  expect(tab.view.querySelector(".count")?.textContent).toBe("3 champs remplis · 1 pour toi");
+  const left = [...tab.view.querySelectorAll(".todo button")];
+  expect(left.map((b) => b.textContent)).toEqual(["Téléphone"]);
+  (left[0] as HTMLButtonElement).click();
+  await settle();
+  expect(tab.page.getElementById("d")?.style.outline).not.toBe("");
+  expect(tab.page.getElementById("e")?.style.outline).toBe("");
+});
+
+test("the panel taking the focus reads the page again: the field filled drops out; a failed read shows no count, the next one the count", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+  (tab.page.getElementById("d") as HTMLInputElement).value = "0600 00 00 00";
+  await focusing();
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+  expect(tab.view.querySelector(".todo")).toBeNull();
+
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  tab.chrome.scripting.executeScript.mockRejectedValue(new Error("Cannot access"));
+  await focusing();
+  expect(tab.view.querySelector(".count")).toBeNull(); // not the stale count
+  tab.chrome.scripting.executeScript.mockImplementation(run);
+  await focusing();
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+});
+
+test("two reads overlap: the older one, answered last, does not put its page back", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  tab.chrome.scripting.executeScript.mockImplementation(async (call) => {
+    const read = await run(call);
+    if (call.func.name === "readForm" && reads++ === 0) await held; // the first read waits with its old page
+    return read;
+  });
+  window.dispatchEvent(new Event("focus"));
+  await settle();
+  (tab.page.getElementById("d") as HTMLInputElement).value = "0600 00 00 00";
+  await focusing();
+  release();
+  await settle();
+
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+});
+
+test("each answer is a row, said in the page, modified in the page or not in the page; the letter has its own", async () => {
+  const tab = setup();
+  tab.field("team").value = "Autre texte.";
+  tab.field("letter").value = "";
+  await openPanel(tab.view);
+  await settle();
+
+  expect(rows(tab)).toEqual(["Pourquoi Northwind ?Dans la page", "Une réussite en équipe ?Modifiée dans la page", "Lettre de motivationPas dans la page"]);
+  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Titre du CV", "Fichiers transmis"]);
+});
+
+test("a click on a row shows that answer alone, « Ajuster » works there, « ‹ Tout » shows the overview read again", async () => {
+  const tab = setup();
+  await openPanel(tab.view);
+  await settle();
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+
+  expect(tab.view.querySelector(".answers")).toBeNull();
+  expect(tab.view.textContent).not.toContain("Une réussite en équipe ?");
+  tab.remark("Plus court");
+  tab.buttons("Ajuster")[0]?.click();
+  await settle();
+  expect(tab.posted).toHaveLength(1);
+
+  tab.field("why").value = "Un autre texte.";
+  tab.buttons("‹ Tout")[0]?.click();
+  await settle();
+  expect(rows(tab)[0]).toBe("Pourquoi Northwind ?Modifiée dans la page");
+});
+
+test("on a page Chrome does not script, the overview lists the answers and the files, and no count", async () => {
+  const tab = setup({ html: FIVE });
+  tab.chrome.scripting.executeScript.mockRejectedValue(new Error("Cannot access"));
+  await openPanel(tab.view);
+  await settle();
+
+  expect(tab.view.querySelector(".count")).toBeNull();
+  expect(rows(tab)).toEqual(["Pourquoi Northwind ?", "Une réussite en équipe ?", "Lettre de motivation"]);
+  expect(fileNames(tab)).toEqual(["CV Camille Martin.pdf", "Lettre Northwind.pdf"]);
+});
+
+test("markSlot with any outlines the field at that index, whatever its type", () => {
+  const page = document.implementation.createHTMLDocument("Northwind");
+  page.body.innerHTML = `<form><input type="text" name="t"><input type="file" name="cv"></form>`;
+  const [text] = [...page.querySelectorAll<HTMLInputElement>('input[type="text"]')];
+
+  expect(markSlot(page, 0, true, true)).toBe(true);
+  expect(text?.style.outline).not.toBe("");
+});
+
+// The preview: a file's PDF inside the panel, in place of the screen's content.
+const frame = (tab: ReturnType<typeof setup>) => tab.view.querySelector("iframe");
+const LETTER_URL = `${APPLAI}/api/applications/42/files/cover_letter`;
+const FIT = "#toolbar=0&navpanes=0&view=FitH";
+
+test("« Aperçu » on the letter's screen shows its PDF in place of the paragraphs; « Fermer l'aperçu » brings them back, the remark kept", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  tab.remark("Plus chaleureuse");
+  tab.pick("Aperçu");
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+  const open = tab.view.querySelector<HTMLAnchorElement>("a[target=_blank]");
+  expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
+  expect(tab.view.textContent).not.toContain(SECOND);
+  const shown = tab.view.firstChild;
+  await focusing(); // the page is read again: the preview is not drawn again, which would reload it
+  expect(tab.view.firstChild).toBe(shown);
+  tab.pick("Fermer l'aperçu");
+  await settle();
+
+  expect(frame(tab)).toBeNull();
+  expect(tab.view.textContent).toContain(SECOND);
+  expect((tab.view.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Plus chaleureuse");
+  expect([tab.clicked, tab.submitted]).toEqual([[], []]);
+});
+
+test("each file of « Fichiers transmis » has « Aperçu », which takes the screen's place; no file yet, no preview", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  await settle();
+  expect(tab.buttons("Aperçu")).toHaveLength(2);
+  tab.buttons("Aperçu")[0]?.click();
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(`${APPLAI}/api/applications/42/files/cv${FIT}`);
+  expect(tab.view.querySelector(".answers")).toBeNull();
+  tab.pick("Fermer l'aperçu");
+  await settle();
+  expect(tab.view.querySelector(".answers")).not.toBeNull();
+
+  const none = setup({ status: { ...STATUS, files: [] } });
+  await openPanel(none.view);
+  await settle();
+  none.pick("Lettre de motivation");
+  expect([none.buttons("Aperçu"), frame(none)]).toEqual([[], null]);
+  none.pick("‹ Tout");
+  await settle();
+  expect([none.view.textContent?.includes("Les fichiers ne sont pas encore prêts."), none.buttons("Aperçu"), frame(none)]).toEqual([true, [], null]);
+});
+
+test("a file applAI no longer serves says « Fichier indisponible », a down applAI says so; neither shows a frame, and a retry loads it", async () => {
+  const tab = setup({ letters: ["gone", "unreachable", "ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  for (const said of ["Fichier indisponible", "applAI ne répond pas"]) {
+    tab.pick("Aperçu");
+    await settle();
+    expect(tab.view.textContent).toContain(said);
+    expect([frame(tab), tab.view.textContent?.includes("Ouvrir le PDF")]).toEqual([null, false]);
+    tab.pick("Fermer l'aperçu");
+    await settle();
+  }
+
+  tab.pick("Aperçu");
+  await settle();
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+});
+
+test("« Modifier » on the CV's title line loads its preview again; a title refused leaves it as it was", async () => {
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
+  const src = async () => {
+    tab.buttons("Aperçu")[0]?.click();
+    await settle();
+    const read = frame(tab)?.getAttribute("src");
+    tab.pick("Fermer l'aperçu");
+    await settle();
+    return read;
+  };
+  await openPanel(tab.view);
+  await settle();
+  const before = await src();
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier"); // refused
+  await settle();
+  expect(await src()).toBe(before);
+
+  tab.pick("Modifier");
+  await settle();
+  await settle();
+  const after = await src();
+  expect([typeof after, after === before]).toEqual(["string", false]);
 });
