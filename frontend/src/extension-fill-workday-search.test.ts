@@ -132,6 +132,14 @@ test("a row's alternatives are searched in order, the first row found held; none
   expect(picked("study")).toEqual(["Mathematics"]);
 });
 
+test("a search list with one row found and one missing is not_held, never option_missing", async () => {
+  northwind();
+  const skills: FillAction = { field: 0, label: SKILLS, kind: "choose", value: ["Python", "Rust"] };
+
+  expect(await fill(null, [skills], {})).toEqual([{ field: 0, result: "not_held" }]);
+  expect(picked("skills")).toEqual(["Python"]);
+});
+
 test("readForm reads a search list as a select with no option, and clicks nothing in it", async () => {
   const site = northwind();
 

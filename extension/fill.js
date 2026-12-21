@@ -357,7 +357,8 @@ export async function fillFields(root, actions, files) {
         for (const label of tried) if (!(why = await search(widget, label))) break;
         missing ??= why;
       }
-      return missing;
+      // Some row found: the field is part held, not absent from the site.
+      return missing && triedOf(action).some((labels) => labels.some((l) => shownOf(entry).includes(l))) ? "not_held" : missing;
     }
     if (widget) return pick(widget, wanted);
     if (action.kind === "attach") attach(node, attached(action.field));
