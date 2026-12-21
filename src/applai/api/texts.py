@@ -24,6 +24,8 @@ from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import COVER_LETTER, DraftingError, redraft_answer, redraft_short_letter
 from applai.texts.gate import cv as gate_cv
+from applai.texts.gate import rewrite as gate_rewrite
+from applai.texts.gate import writing_rules as rules
 from applai.texts.gate.decision import AnswerDecision, AnswerRequest, GateRefused, NotFound
 from applai.watch.scan import Watch
 
@@ -293,7 +295,7 @@ def set_letter_formal(
 @router.post("/applications/{application_id}/rewrite")
 def rewrite_answers(
     application_id: int,
-    body: correct.RewriteRequest,
+    body: gate_rewrite.RewriteRequest,
     profile: _Profile,
     request: Request,
 ) -> correct.Draft:
@@ -301,14 +303,14 @@ def rewrite_answers(
     remark's passage alone; on copilot past drafted, the page gets it (code_fill.refill)."""
     watch, engine = _watch(request), request.app.state.engine
     try:
-        return correct.rewrite(
+        return gate_rewrite.rewrite(
             watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
         )
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning) as error:
         raise HTTPException(409, str(error)) from None
-    except correct.InvalidPassage as error:
+    except gate_rewrite.InvalidPassage as error:
         raise HTTPException(422, str(error)) from None
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
@@ -463,28 +465,26 @@ def generated_cv(
 
 
 @router.get("/writing-rules")
-def list_writing_rules(session: _Session) -> list[correct.WritingRuleView]:
+def list_writing_rules(session: _Session) -> list[rules.WritingRuleView]:
     """The candidate's writing rules, newest first."""
-    return correct.writing_rules(session, LOCAL_USER_ID)
+    return rules.writing_rules(session, LOCAL_USER_ID)
 
 
 @router.post("/writing-rules", status_code=201)
-def create_writing_rule(
-    body: correct.WritingRuleUpdate, session: _Session
-) -> correct.WritingRuleView:
+def create_writing_rule(body: rules.WritingRuleUpdate, session: _Session) -> rules.WritingRuleView:
     """Add a general writing rule, one tied to no application."""
     with session.begin():
-        return correct.add_writing_rule(session, LOCAL_USER_ID, body)
+        return rules.add_writing_rule(session, LOCAL_USER_ID, body)
 
 
 @router.patch("/writing-rules/{rule_id}")
 def update_writing_rule(
-    rule_id: int, body: correct.WritingRuleUpdate, session: _Session
-) -> correct.WritingRuleView:
+    rule_id: int, body: rules.WritingRuleUpdate, session: _Session
+) -> rules.WritingRuleView:
     """Edit the text of one writing rule of the candidate."""
     try:
         with session.begin():
-            return correct.edit_writing_rule(session, LOCAL_USER_ID, rule_id, body)
+            return rules.edit_writing_rule(session, LOCAL_USER_ID, rule_id, body)
     except NotFound:
         raise HTTPException(404, "no such writing rule") from None
 
@@ -494,6 +494,6 @@ def remove_writing_rule(rule_id: int, session: _Session) -> None:
     """Delete one writing rule of the candidate."""
     try:
         with session.begin():
-            correct.delete_writing_rule(session, LOCAL_USER_ID, rule_id)
+            rules.delete_writing_rule(session, LOCAL_USER_ID, rule_id)
     except NotFound:
         raise HTTPException(404, "no such writing rule") from None
