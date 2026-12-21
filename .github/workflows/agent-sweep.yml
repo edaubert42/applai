@@ -104,7 +104,7 @@ jobs:
           allow_fork_prs: "false"
           allowed_bots: github-actions[bot]
           claude_args: |
-            --model claude-sonnet-5-5
+            --model claude-sonnet-5-6
             --effort low
             --max-turns 1
             --permission-mode default

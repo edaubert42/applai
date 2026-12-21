@@ -76,7 +76,7 @@ jobs:
           additional_permissions: |
             actions: read
           claude_args: |
-            --model ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'high' || 'medium' }}
             --max-turns 60
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*),Bash(gh run list:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
@@ -168,7 +168,7 @@ jobs:
           additional_permissions: |
             actions: read
           claude_args: |
-            --model claude-sonnet-5-5
+            --model claude-sonnet-5-6
             --effort medium
             --max-turns 40
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh run view:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
@@ -285,7 +285,7 @@ jobs:
           restrict_untrusted_prs: "false"
           # Escalation: Sonnet at medium after the first failed review, Opus at high after the second.
           claude_args: |
-            --model ${{ steps.verdicts.outputs.count == 2 && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ steps.verdicts.outputs.count == 2 && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.verdicts.outputs.count == 2 && 'high' || 'medium' }}
             --max-turns 50
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
@@ -369,7 +369,7 @@ jobs:
           restrict_untrusted_prs: "false"
           # Like the review fixer: Sonnet at medium, Opus at high on a `hard` PR.
           claude_args: |
-            --model ${{ steps.target.outputs.hard == 'true' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ steps.target.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.target.outputs.hard == 'true' && 'high' || 'medium' }}
             --max-turns 50
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
