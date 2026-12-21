@@ -40,6 +40,8 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+export const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label); // the side panel's
+
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
   if (body !== undefined) headers["Content-Type"] = "application/json";
