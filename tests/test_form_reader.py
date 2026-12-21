@@ -39,12 +39,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AlreadyRunning,
-    ClaudeCLI,
-    FailureKind,
-)
+from applai.agents import AgentError, AlreadyRunning, FailureKind
+from applai.backends.claude_cli import ClaudeCLI
 from applai.control import supervisor
 from applai.models import Application, Offer, StateChange, Supervision
 from applai.orchestrator import Actor, move

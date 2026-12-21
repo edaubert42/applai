@@ -1,7 +1,6 @@
 frontend/src/applications/ApplicationsScreen.test.tsx 1226
 frontend/src/applications/ApplicationsScreen.tsx 520
 frontend/src/review/ReviewScreen.test.tsx 1389
-src/applai/agents.py 606
 src/applai/apply/copilot.py 608
 src/applai/api/browser.py 518
 src/applai/texts/correct.py 559

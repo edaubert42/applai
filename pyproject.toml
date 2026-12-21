@@ -140,7 +140,7 @@ layers = [
     "applai.chrome",
     "applai.offers",
     "applai.watch",
-    "applai.models : applai.database : applai.settings : applai.profile : applai.orchestrator : applai.agents : applai.trace : applai.text : applai.backup",
+    "applai.models : applai.database : applai.settings : applai.profile : applai.orchestrator : applai.agents : applai.backends : applai.trace : applai.text : applai.backup",
 ]
 unmatched_ignore_imports_alerting = "error"
 ignored_imports = [
