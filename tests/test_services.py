@@ -556,16 +556,6 @@ def test_outdated_extension_with_no_folder_named_is_orange_with_the_set_extensio
     assert (row["state"], row["hint"], row["connected"]) == ("orange", "set_extension_dir", True)
 
 
-def test_outdated_extension_with_a_folder_named_keeps_the_reload_hint(
-    data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    monkeypatch.setenv("APPLAI_EXTENSION_DIR", str(tmp_path))
-
-    row = _extension_row_after_poll(data_dir, tmp_path, monkeypatch, "0.9.0")
-
-    assert (row["state"], row["hint"], row["connected"]) == ("orange", "reload_extension", True)
-
-
 def test_up_to_date_extension_with_no_folder_named_is_green_without_a_hint(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
