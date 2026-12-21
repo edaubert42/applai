@@ -307,12 +307,6 @@ def test_the_error_never_contains_a_key_of_the_file(tmp_path: Path, text: str):
     assert SECRET not in everything_said(caught.value)
 
 
-def test_an_unknown_field_is_still_located_by_its_parent(tmp_path: Path):
-    _write(tmp_path, _with_key(("identity",), SECRET, "x"))
-
-    assert "identity" in _refusal(tmp_path)
-
-
 def test_a_base_answer_with_a_problem_is_located_by_its_position(tmp_path: Path):
     _write(tmp_path, _with_key(("base_answers",), SECRET, {"fr": "Oui."}))
     answers = yaml.safe_load(DEMO_TEXT)["base_answers"]

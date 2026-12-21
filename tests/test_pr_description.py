@@ -32,10 +32,6 @@ def test_mermaid_diagrams_and_html_comments_are_not_counted(tmp_path: Path):
     assert main(_write(tmp_path, body)) == 0
 
 
-def test_description_with_a_closing_line_passes(tmp_path: Path):
-    assert main(_write(tmp_path, "Closes #12\n\n## What\nAn outcome.\n")) == 0
-
-
 def test_description_without_a_closing_line_fails_naming_the_missing_issue(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):

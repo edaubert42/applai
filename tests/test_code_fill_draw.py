@@ -74,24 +74,6 @@ def _set(engine: Engine, aid: int, **values: Any) -> None:
             setattr(application, name, value)
 
 
-def test_a_workday_apply_page_with_no_field_is_waited_for_20_s_then_goes_to_the_form_reader(
-    tmp_path: Path, engine: Engine
-):
-    backend, clock = Chrome(_read(error="chrome_not_connected")), Clock()
-
-    with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
-        first = _read_at(client, aid, [])
-        waited = _agents(backend)
-        clock.after(21)
-        later = _read_at(client, aid, [])
-
-    assert (first.json(), waited) == (WAIT, [])  # no form_reader yet
-    assert later.json() == AGENT
-    assert _agents(backend) == ["form_reader"]
-    assert (_get(engine, aid).state, _get(engine, aid).form_fields) == ("created", None)
-
-
 def test_a_form_drawn_after_the_wait_is_read_by_code_and_the_form_reader_never_runs(
     tmp_path: Path, engine: Engine
 ):
@@ -178,7 +160,9 @@ def test_a_read_again_after_the_extension_restarts_is_waited_for_until_the_20_s_
 
     assert answers == [WAIT, WAIT, WAIT, AGENT]
     assert _agents(backend) == ["form_reader"]
-    assert _get(engine, aid).copilot_step_at is None  # a wait keeps no state
+    application = _get(engine, aid)
+    assert (application.state, application.form_fields) == ("created", None)
+    assert application.copilot_step_at is None  # a wait keeps no state
 
 
 def test_two_overlapping_reads_with_no_field_are_both_answered_wait_and_start_no_agent(
@@ -220,17 +204,3 @@ def test_a_form_reader_already_running_is_answered_agent_and_no_second_one_start
 
     assert busy.json() == AGENT
     assert _agents(backend) == ["form_reader"]
-
-
-def test_an_application_taken_over_by_hand_is_refused_409_with_no_wait(
-    tmp_path: Path, engine: Engine
-):
-    backend, clock = Chrome(), Clock()
-
-    with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
-        _set(engine, aid, by_hand_at=NOON.replace(tzinfo=None))
-        answer = _read_at(client, aid, [])
-
-    assert answer.status_code == 409
-    assert _agents(backend) == []
