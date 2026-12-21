@@ -8,7 +8,7 @@ form_captured with its draft_error. Only those facts reach the agent. A question
 gets what the facts do not say in place of sentences: it is stored with no text, missing, for the
 candidate to write (applai.texts.correct). A question on the salary expected, the start date, where
 the candidate lives, a work permit, or their current company or position is not sent: code copies
-the profile's base answer, which cites no fact (applai.texts.drafting_base), when it has one; but a
+the profile's base answer, which cites no fact (applai.texts.draft.base), when it has one; but a
 salary question on an internship or apprenticeship offer is missing, copied from nothing. Filling
 answers a number field asking the salary (asks_figure). An answer's kinds, statuses, text and
 length limits are applai.texts.draft.answer's: a run that misses a limit is refused. The cover
@@ -16,7 +16,7 @@ letter follows the candidate's base letter in its language, when the profile has
 says whether the company is very formal (a draft without that answer is refused as malformed).
 The language the candidate chose in the extension (copilot), Drafting receives as an input, and
 writes in. Then the judge checks
-each sentence against its facts (applai.texts.drafting_judge); its warnings are kept, never
+each sentence against its facts (applai.texts.draft.judge); its warnings are kept, never
 blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
@@ -59,9 +59,9 @@ from applai.texts.draft.answer import (
     letter_problem,
     paragraphed,
 )
+from applai.texts.draft.base import SALARY, asks, base_answer, question_of
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
-from applai.texts.drafting_base import SALARY, asks, base_answer, question_of
-from applai.texts.drafting_judge import judge_answers
+from applai.texts.draft.judge import judge_answers
 
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 # The outcome of a run whose letter code refused for its structure; past runs have

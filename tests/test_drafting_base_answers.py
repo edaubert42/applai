@@ -17,9 +17,9 @@ from applai.app import create_app
 from applai.models import Application, DraftAnswer, Offer
 from applai.profile import BaseAnswer, Profile, load_profile
 from applai.texts.draft.agent import DRAFTING_MODEL
+from applai.texts.draft.base import base_answer
+from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import DraftingError, draft_application
-from applai.texts.drafting_base import base_answer
-from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"

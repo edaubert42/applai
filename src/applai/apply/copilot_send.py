@@ -14,7 +14,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.apply.copilot import Refused, review_state
+from applai.apply.copilot import Refused
+from applai.apply.copilot_status import review_state
 from applai.form import validation
 from applai.models import Application, DraftAnswer, Label
 from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move

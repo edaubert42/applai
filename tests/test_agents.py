@@ -168,8 +168,9 @@ def test_every_agent_pins_its_effort():
     from applai.form import sections
     from applai.form.review import agent
     from applai.offers import triage
-    from applai.texts import cv_tailoring, drafting_judge, form_reader
+    from applai.texts import cv_tailoring, form_reader
     from applai.texts.draft import agent as drafting
+    from applai.texts.draft import judge as drafting_judge
 
     assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-5", "high")
     assert (cv_tailoring.CV_TAILORING_MODEL, cv_tailoring.CV_TAILORING_EFFORT) == (

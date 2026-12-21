@@ -15,7 +15,7 @@ A link field (LinkedIn, GitHub) Drafting leaves to identity is filled from the b
 the same name, a field labelled « Site web » alone (or website) from the github one; with none,
 or for a portfolio or a company's website, it stays empty, for the candidate.
 
-A number field the salary base question asks (applai.texts.drafting_base.asks_figure), outside
+A number field the salary base question asks (applai.texts.draft.base.asks_figure), outside
 an add-another section, gets a yearly figure in digits alone (salary_fills); any other number
 field is a short field, as a text one. When the offer's salary or its
 description gives a yearly range in euros, the figure is the profile's targets.salary.minimum
@@ -45,6 +45,7 @@ from applai.models import Offer
 from applai.profile import Identity, Profile, Salary
 from applai.text import fold
 from applai.texts.draft.answer import COVER_LETTER
+from applai.texts.draft.base import asks_figure
 from applai.texts.draft.fields import (
     COUNTRY,
     POSTAL_CODE,
@@ -54,7 +55,6 @@ from applai.texts.draft.fields import (
     is_photo,
     shared_file,
 )
-from applai.texts.drafting_base import asks_figure
 from applai.texts.flat_blocks import flat_indices
 
 # Matched on folded labels, in this order; email and phone fields also by their type.

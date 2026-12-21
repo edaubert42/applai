@@ -21,8 +21,7 @@ filled, and the send stays the candidate's click, recorded by applai.apply.copil
 
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
-refusal it would answer. After it, status() says where the application stands, its Review and,
-once its fill is planned, the files it attaches, each with the URL that serves it."""
+refusal it would answer."""
 
 import threading
 from collections.abc import Collection
@@ -38,9 +37,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
-from applai.form.cv_headline import shown_intro, title_line
-from applai.form.fill_files import CV, Slot, file_path, letter_language
-from applai.form.review.problems import ReviewProblem
 from applai.models import (
     Application,
     CvChange,
@@ -57,7 +53,6 @@ from applai.orchestrator import SENT_STATES, Actor, ApplicationState
 from applai.profile import ProfileError, load_profile
 from applai.texts.correct import close_gate
 from applai.texts.cv import Lang, offer_language
-from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.draft.answer import AnswerStatus
 from applai.watch import mail
 from applai.watch.details import PageError, describe_offer
@@ -66,11 +61,9 @@ from applai.watch.page.content import Details, read_page
 
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
 UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."
-NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
 TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI »."
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
-type ReviewState = Literal["running", "done", "failed"]
 # Held by a click from its read of the known offers to its commit (applai.api.apply): two clicks on
 # one new offer, at one URL or at two, would each create it.
 CLICKS = threading.Lock()
@@ -132,41 +125,6 @@ class Preview(BaseModel):
     work_mode: str | None
 
 
-class File(BaseModel):
-    """A file of the application; attached is whether the fill plan attaches it (the CV may
-    not be: the site keeps its own); warning is CV tailoring's code (cv_untailored...)."""
-
-    slot: Slot
-    name: str
-    url: str
-    warning: str | None
-    attached: bool
-
-
-class Status(BaseModel):
-    offer_id: int
-    application_id: int
-    state: str
-    location: str | None = None  # this, work_mode and contract: the offer's
-    work_mode: str | None = None
-    contract: str | None = None
-    files: list[File]  # none before the fill is planned
-    filled: int | None  # the actions of the fill plan; none before it is planned
-    send_unconfirmed: bool = False
-    fill_error: str | None = None
-    by_hand: bool = False
-    sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
-    send_read_error: str | None = None
-    cv_error: str | None = None  # why the CV tailoring started at the click failed
-    cv_title_line: str | None = None  # applai.form.cv_headline.title_line
-    cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
-    language: str | None  # the choices of the click; none: copilot never took it
-    photo: str | None
-    failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
-    review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
-    problems: list[ReviewProblem] = []  # Review's, blocking ones first
-
-
 class Duplicate(Exception):
     """The same offer was already sent: the earlier one, its application none for a Notion row."""
 
@@ -205,7 +163,7 @@ def start(
     Writes in the caller's session and does not commit. Raises Duplicate, Refused, and
     applai.offers.quota's QuotaFull and QuotaError, or the orchestrator's TransitionError; then the
     caller rolls back and nothing is kept. Logos are downloaded with http."""
-    same, applications, offer = _known(session, user_id, click.url, _identity(_read(click)))
+    same, applications, offer = known(session, user_id, click.url, _identity(_read(click)))
     application = _taken(session, same, applications, offer, applied_statuses)
     created = application is None
     languages: list[Lang]
@@ -262,7 +220,7 @@ def preview(
     """What a click on the page would do, creating nothing. Raises ProfileError and
     applai.offers.quota's QuotaError, as the click does."""
     read = _read(page)
-    same, applications, offer = _known(session, user_id, page.url, _identity(read))
+    same, applications, offer = known(session, user_id, page.url, _identity(read))
     application = applications.get(offer.id) if offer else None
     refusal = None
     try:
@@ -288,35 +246,6 @@ def preview(
     )
 
 
-def status(
-    session: Session, user_id: int, url: str, data_dir: Path,
-    company: str | None = None, title: str | None = None,
-) -> Status:  # fmt: skip
-    """Where the application of the offer at url, else of this company and title, stands, and
-    the files its fill plan attaches, its CV's title line and intro. Raises Refused (404) when
-    the offer has no application, and ProfileError."""
-    identity = mail.same_offer(company, title) if company and title else None
-    _, applications, offer = _known(session, user_id, url, identity)
-    application = applications.get(offer.id) if offer else None
-    if application is None:
-        raise Refused(404, NO_APPLICATION)
-    files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
-    return Status(offer_id=application.offer_id, application_id=application.id,
-                  location=offer.location, work_mode=offer.work_mode, contract=offer.contract,
-                  cv_title_line=title_line(data_dir, application, offer), state=application.state,
-                  cv_intro=shown_intro(session, data_dir, application, offer),
-                  send_read_error=application.send_read_error,
-                  filled=None if application.fill_plan is None else len(application.fill_plan),
-                  send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
-                  fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
-                  by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
-                  language=application.copilot_language, photo=application.copilot_photo,
-                  failed=_failed(application), review=review_state(application),
-                  problems=sorted((ReviewProblem.model_validate(p)
-                                   for p in application.review_problems or []),
-                                  key=lambda p: p.severity != "blocking"))  # fmt: skip
-
-
 def _read(page: PageRequest) -> Details:
     """What the page says of its offer; with no company in it (no JSON-LD), the title and the
     company the Offer reader read in it, when the window sends them."""
@@ -337,26 +266,6 @@ def _card(offer: Offer | None, read: Details) -> dict[str, str | None]:
     return {name: getattr(source, name) for name in names}
 
 
-def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:
-    """The step of the application's start whose last run failed, the first one."""
-    if application.form_agent_error:
-        return "read"
-    if application.draft_error and application.state == ApplicationState.FORM_CAPTURED:
-        return "draft"
-    return "fill" if application.fill_error else None
-
-
-def review_state(application: Application) -> ReviewState | None:
-    """Where Review of a filled form stands: failed (review_error, for a retry), done (its
-    problems), else running; none before the form is filled, once it is sent, and for a fill
-    stored before Review ran on copilot (no fill counted, migration 0057): it never will."""
-    if application.state != ApplicationState.FILLED or application.fill_count == 0:
-        return None
-    if application.review_error is not None:
-        return "failed"
-    return "running" if application.review_problems is None else "done"
-
-
 def cv_languages(data_dir: Path) -> list[Lang]:
     """The languages a CV can be sent in: those the profile has a CV source for, both with a
     fixed CV. Raises ProfileError."""
@@ -364,30 +273,7 @@ def cv_languages(data_dir: Path) -> list[Lang]:
     return cast(list[Lang], list(sources.paths())) if sources else ["fr", "en"]
 
 
-def _files(data_dir: Path, application: Application, offer: Offer) -> list[File]:
-    """The files the application's fill plan attaches, and its CV when the plan does not (the
-    site keeps its own), served by applai.api.form; a CV the candidate's choices did not tailor says
-    so (applai.texts.cv_tailoring.tailored_pdf)."""
-    plan = application.fill_plan or []
-    attached = {a["value"] for a in plan if a.get("kind") == "attach"}
-    files: list[File] = []
-    for slot in cast(list[Slot], [CV, "cover_letter"]):
-        if slot != CV and slot not in attached:
-            continue
-        found = file_path(data_dir, application.id, slot, letter_language(offer, application))
-        if found is None:
-            continue
-        warning = None
-        if slot == CV:
-            untailored = application.cv_photo is None and load_profile(data_dir).cv_sources
-            warning = application.cv_warning or (UNTAILORED if untailored else None)
-        url = f"/api/applications/{application.id}/files/{slot}"
-        files.append(File(slot=slot, name=found[1], url=url, warning=warning,
-                          attached=slot in attached))  # fmt: skip
-    return files
-
-
-def _known(
+def known(
     session: Session, user_id: int, url: str, identity: str | None = None
 ) -> tuple[list[Offer], dict[int, Application], Offer | None]:
     """The user's offers that are the offer at url (same_offer), else those with its identity
