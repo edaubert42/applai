@@ -372,9 +372,7 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     """« Garder » in the side panel: the CV's title line accepted, one label, once."""
     s = request.app.state
     try:
-        cv_headline.keep(
-            s.watch.runner if s.watch else None, s.engine, LOCAL_USER_ID, application_id
-        )
+        cv_headline.keep(s.watch and s.watch.runner, s.engine, LOCAL_USER_ID, application_id)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
@@ -389,12 +387,10 @@ def edit_cv_intro(
     profile: _Profile,
     request: Request,
 ) -> correct.Draft:
-    """The candidate's own intro on copilot (applai.form.cv_headline): the draft. 409 when it
-    is refused, empty or taking the CV over one page among them, or a render fails."""
+    """The candidate's own intro on copilot: the draft. 409 when refused or a render fails."""
     s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body.text)
     try:
-        runner = s.watch.runner if s.watch else None
-        cv_headline.edit_intro(runner, s.engine, s.data_dir, profile, edit)
+        cv_headline.edit_intro(s.watch and s.watch.runner, s.engine, s.data_dir, profile, edit)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
