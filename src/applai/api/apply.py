@@ -146,10 +146,12 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
     form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
-    that agent runs on it. CV tailoring starts here, first, on one not drafted yet or whose last
-    tailoring failed; skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo,
-    and to any page but the extension's. With code_fill, no form_reader starts here: the
-    extension's first read decides."""
+    that agent runs on it. A filled one whose tab closed, or whose fill again failed, is filled
+    again in the click's tab, by the form_filler.
+    CV tailoring starts here, first, on one not drafted yet or whose last tailoring failed;
+    skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo, and to any page
+    but the extension's. With code_fill, no form_reader starts here: the extension's first read
+    decides."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
@@ -185,18 +187,13 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
             _start_reader(started.application_id, session, request, later, in_kept_tab=False)
     elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
         _start_drafting(application, session, request, later)
-    elif application.state == ApplicationState.ANSWERS_CHECKED and application.fill_error:
+    elif copilot.fill_failed(application):
         try:
             with watch.runner.lock(FORM_FILLER, application_id=application.id):
-                application.fill_error = application.fill_failed_at = None
-                application.fill_plan = application.fill_fields = None
-                application.code_fill_reports = None  # the new plan is not code's first fill
-                application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
-                application.copilot_send_note = None
+                replan = copilot.clear_failed_fill(application, now)
                 session.commit()
         except AlreadyRunning:
             raise HTTPException(409, f"Application {application.id} is being filled.") from None
-        replan = True
     passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
         session, application
     )  # taken over at its answers gate: the click passes it

@@ -11,6 +11,7 @@ from chrome_filling import CV_NAME, fill_client, opens_its_tab
 from chrome_reading import CV, EXTENSION, NAME, Chrome, add_application, get_application
 from chrome_reading import WHY as WHY_FIELD
 from chrome_reading import engine as engine  # fixture
+from code_filling import read_locks
 from copilot_sending import (
     PAGE1,
     PAGE2,
@@ -22,11 +23,13 @@ from copilot_sending import (
     sending_app,
 )
 from copilot_sending import env as env  # fixture
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, Usage
-from applai.models import Application, Label, SendCorrection
+from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.form.fill_queue import FORM_FILLER
+from applai.models import Application, Label, Offer, SendCorrection
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
@@ -153,7 +156,8 @@ def _retry(tmp_path: Path, engine: Engine, saved: Any, backend: Chrome) -> tuple
 def _fills(*values: str) -> AgentResult:
     """The form_filler's answer: the name and the answer filled as given."""
     usage = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
-    fields = [{**FILLED[0], "value": values[0]}, {**FILLED[1], "value": values[1]}, FILLED[2]]
+    cv = {**FILLED[2], "file": [CV_NAME]}  # a list, as the agent's schema wants it
+    fields = [{**FILLED[0], "value": values[0]}, {**FILLED[1], "value": values[1]}, cv]
     return AgentResult(output={"fields": fields, "error": None, "unread_fields": []}, usage=usage)
 
 
@@ -170,6 +174,109 @@ def test_a_retry_fills_the_saved_values_and_the_drafted_answer_of_a_field_never_
     assert actions[2]["kind"] == "attach"
     kept = get_application(engine, app_id)
     assert (kept.state, kept.fill_plan, kept.copilot_saved) == ("filled", PLAN, SAVED)
+
+
+# « Remplir avec applAI » once the tab of a filled form is closed: filled again in the new tab.
+NEW_TAB = 900
+
+
+def _closed(tmp_path: Path, engine: Engine, client: TestClient) -> int:
+    """A copilot form filled from PLAN whose tab the extension reported closed."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    app_id = add_application(
+        engine,
+        state="filled",
+        form_fields=[NAME, WHY_FIELD, CV_FIELD],
+        fill_plan=PLAN,
+        filled_fields=FILLED,
+        read_in_chrome_at=now,
+        copilot_at=now,
+        copilot_tab_id=812,
+        lock_tab=812,
+        lock_set_at=now,
+        fill_count=1,
+        copilot_language="fr",
+        copilot_photo="auto",
+        copilot_saved=SAVED,
+        copilot_send_unconfirmed_at=now,
+    )
+    (tmp_path / "applications" / str(app_id)).mkdir(parents=True)
+    (tmp_path / "applications" / str(app_id) / "cv.pdf").write_bytes(b"%PDF-1.4 the CV")
+    closed = client.post(
+        f"/api/browser/locks/{app_id}/failure", json={"tab_id": 812}, headers=EXTENSION
+    )
+    assert closed.status_code == 204
+    application = get_application(engine, app_id)
+    assert (application.copilot_tab_id, application.fill_error) == (None, "fill_lock_failed")
+    return app_id
+
+
+def _click(engine: Engine, client: TestClient, app_id: int) -> int:
+    with Session(engine) as session:
+        url = session.get_one(Offer, session.get_one(Application, app_id).offer_id).url
+    body = {"url": url, "html": "", "tab_id": NEW_TAB, "language": "fr", "photo": "auto"}
+    return client.post("/api/browser/copilot", json=body, headers=EXTENSION).status_code
+
+
+def _filling(engine: Engine, client: TestClient, app_id: int) -> tuple[bool, str | None]:
+    with Session(engine) as session:
+        url = session.get_one(Offer, session.get_one(Application, app_id).offer_id).url
+    status = client.get("/api/browser/copilot", params={"url": url}, headers=EXTENSION).json()
+    return status["filling_again"], status["failed"]
+
+
+def test_a_click_on_a_filled_form_whose_tab_is_closed_fills_it_again_in_the_new_tab(
+    tmp_path: Path, engine: Engine
+) -> None:
+    during = opens_its_tab(engine)
+    backend = Chrome(
+        AgentError("form_filler", FailureKind.TIMEOUT),
+        _fills("Jeanne Dupont-Martin", WHY),
+        during=during,
+    )
+    with fill_client(tmp_path, backend) as client:
+        app_id = _closed(tmp_path, engine, client)
+        assert _filling(engine, client, app_id) == (False, "fill")
+
+        assert _click(engine, client, app_id) == 202
+        asked = get_application(engine, app_id)
+        assert (asked.state, asked.copilot_tab_id, asked.fill_error) == ("filled", NEW_TAB, None)
+        assert asked.copilot_send_unconfirmed_at is not None  # « Je l'ai envoyée » stays offered
+        assert _filling(engine, client, app_id) == (True, None)
+        read_locks(client)  # the extension's ask starts the agent, which times out
+
+        failed = get_application(engine, app_id)
+        assert (failed.state, failed.fill_count) == ("filled", 1)
+        assert _filling(engine, client, app_id) == (True, "fill")  # shown, and nothing runs again
+        read_locks(client)
+        assert len(backend.specs) == 1
+
+        assert _click(engine, client, app_id) == 202  # a second click fills it, once
+        read_locks(client)
+        read_locks(client)
+
+        runs = [json.loads(s.input) for s in backend.specs if s.name == "form_filler"]
+        assert [run["tab_id"] for run in runs] == [NEW_TAB, NEW_TAB]
+        assert runs[1]["actions"][0]["value"] == "Jeanne Dupont-Martin"  # the candidate's edit wins
+        filled = get_application(engine, app_id)
+        assert (filled.state, filled.fill_count, filled.fill_error) == ("filled", 2, None)
+        assert filled.copilot_send_unconfirmed_at is not None
+        assert _filling(engine, client, app_id) == (False, None)
+
+
+def test_a_click_while_the_form_filler_holds_the_form_is_refused_and_changes_nothing(
+    tmp_path: Path, engine: Engine
+) -> None:
+    with fill_client(tmp_path, Chrome()) as client:
+        app_id = _closed(tmp_path, engine, client)
+        app: Any = client.app
+
+        with app.state.watch.runner.lock(FORM_FILLER, application_id=app_id):
+            assert _click(engine, client, app_id) == 409
+
+    kept = get_application(engine, app_id)
+    assert (kept.copilot_tab_id, kept.fill_error) == (None, "fill_lock_failed")
+    assert kept.fill_again_at is None
 
 
 def test_an_edit_kept_across_a_retry_is_still_a_correction_against_the_draft_at_the_send(
