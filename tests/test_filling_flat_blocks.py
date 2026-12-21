@@ -16,19 +16,10 @@ from chrome_filling import (
 )
 from chrome_reading import Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
+from code_filling import code_fill_client, fill_actions, post_form, start_code_fill
 from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine
-from test_code_fill import (  # type: ignore[import-not-found]
-    _client as _copilot,  # pyright: ignore[reportPrivateUsage]
-)
-from test_code_fill import (
-    _fills as _fill_actions,  # pyright: ignore[reportPrivateUsage]
-)
-from test_code_fill import (
-    _post,  # pyright: ignore[reportPrivateUsage]
-    _start,  # pyright: ignore[reportPrivateUsage]
-)
 from workday_filling import filled_by_field, form_filler_input, planned_by_field, shown_report
 
 from applai.agents import FakeBackend
@@ -139,10 +130,10 @@ def _reviewed(tmp_path: Path, engine: Engine, fields: list[dict[str, Any]], repo
 def test_code_plans_every_field_of_a_flat_experience_and_education_block_on_any_site(
     tmp_path: Path, candidate: Engine
 ):
-    with _copilot(tmp_path, FakeBackend([])) as client:
-        answer = _post(client, _start(client), FORM)
+    with code_fill_client(tmp_path, FakeBackend([])) as client:
+        answer = post_form(client, start_code_fill(client), FORM)
 
-    assert _fill_actions(answer) == EXPECTED  # « Ville » of the school: no value, no city of hers
+    assert fill_actions(answer) == EXPECTED  # « Ville » of the school: no value, no city of hers
     assert drafted_fields(FORM) == ([], None)  # none is a question for Drafting
 
 
@@ -213,11 +204,11 @@ def test_a_workday_yaml_applai_cannot_read_is_a_500_on_any_site_and_the_form_is_
 ):
     (tmp_path / "workday.yaml").write_text("education: [school")
 
-    with _copilot(tmp_path, FakeBackend([])) as client:
-        aid = _start(client)
-        refused = _post(client, aid, FORM)
+    with code_fill_client(tmp_path, FakeBackend([])) as client:
+        aid = start_code_fill(client)
+        refused = post_form(client, aid, FORM)
         (tmp_path / "workday.yaml").write_text(SCHOOL)
-        retried = _post(client, aid, FORM)
+        retried = post_form(client, aid, FORM)
 
     assert refused.status_code == 500 and "workday.yaml" in refused.text
     assert retried.status_code == 200 and len(retried.json()["actions"]) == 11

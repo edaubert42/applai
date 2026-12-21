@@ -12,21 +12,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chrome_reading import chrome_app
+from chrome_reading import EXTENSION, chrome_app, get_application
+from code_filling import FORM, NOON, URL, post_form, start_code_fill
 from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_code_fill import (  # type: ignore[import-not-found]
-    EXTENSION,
-    FORM,
-    NOON,
-    URL,
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _post,  # pyright: ignore[reportPrivateUsage]
-    _start,  # pyright: ignore[reportPrivateUsage]
-)
 from test_copilot_gate import DRAFTED, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_cv_tailoring import BULLETS, _change, _tailored, _text  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_fast_apply_gates import SUPPORTED  # type: ignore[import-not-found]
@@ -126,8 +118,8 @@ def _while_drafting(
 ) -> Any:
     """Click, then post the form's read: what look sees while Drafting's run is held."""
     with _client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
-        aid = _start(client)
-        read = pool.submit(_post, client, aid)
+        aid = start_code_fill(client)
+        read = pool.submit(post_form, client, aid)
         try:
             assert backend.reached[DRAFTING].wait(10)
             seen = look(client, aid)
@@ -146,13 +138,13 @@ def _overlapping(
     """Click with tailoring held, post the form's read, and once Drafting passed the answers
     gate: the application and what during sees, before tailoring is freed."""
     with _client(tmp_path, backend) as client, ThreadPoolExecutor(2) as pool:
-        click = pool.submit(_start, client)
+        click = pool.submit(start_code_fill, client)
         try:
             assert backend.reached[TAILORING].wait(10)
             with Session(engine) as session:
                 aid = session.scalars(select(Application.id)).one()
-            read = pool.submit(_post, client, aid)
-            _until(lambda: _get(engine, aid).state == "answers_checked")
+            read = pool.submit(post_form, client, aid)
+            _until(lambda: get_application(engine, aid).state == "answers_checked")
             seen = during(client, aid, read)
         finally:
             backend.free[TAILORING].set()
@@ -179,11 +171,11 @@ def test_tailoring_and_drafting_overlapping_lose_neither_runs_data_and_the_plan_
     def waiting(_: TestClient, aid: int, read: "Future[Any]") -> bool:
         with pytest.raises(TimeoutError):  # the plan waits for the tailoring
             read.result(3)
-        return _get(engine, aid).fill_plan is None
+        return get_application(engine, aid).fill_plan is None
 
     aid, (waited, served) = _overlapping(tmp_path, engine, _Models(TAILORING), waiting)
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert waited and application.fill_plan
     assert (application.state, application.cv_headline, application.cv_photo) == (
         "answers_checked",
@@ -202,19 +194,19 @@ def test_a_failed_tailoring_is_shown_the_fill_goes_on_untailored_and_a_retry_cli
     backend = _Models(tailoring=[FAILED, TAILORED])
 
     with _client(tmp_path, backend) as client:
-        aid = _start(client)
-        _post(client, aid)  # Drafting, the gate and the plan, with the untailored CV
+        aid = start_code_fill(client)
+        post_form(client, aid)  # Drafting, the gate and the plan, with the untailored CV
         status = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION)
         untailored = _cv(client, aid)
-        failed = _get(engine, aid)
-        assert _start(client) == aid  # the retry
+        failed = get_application(engine, aid)
+        assert start_code_fill(client) == aid  # the retry
         retried = _cv(client, aid)
 
     assert (status.json()["state"], status.json()["cv_error"]) == ("answers_checked", str(FAILED))
     assert (failed.draft_error, failed.cv_photo, failed.fill_plan is not None) == (None, None, True)
     assert HEADLINE not in untailored
     assert [backend.names.count(name) for name in (TAILORING, DRAFTING)] == [2, 1]
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert (application.cv_error, application.cv_headline) == (None, HEADLINE)
     assert _statuses(engine, CvChange, aid) == ["accepted"]
     assert HEADLINE in retried
@@ -227,12 +219,14 @@ def test_a_click_retrying_drafting_and_tailoring_tailors_first_and_drafting_plan
     backend.results[DRAFTING].appendleft(AgentError(DRAFTING, FailureKind.OVERLOADED))
 
     with _client(tmp_path, backend) as client:
-        aid = _start(client)
-        _post(client, aid)  # Drafting fails too
-        failed = _get(engine, aid)
-        assert _start(client) == aid  # its tasks: tailoring, then Drafting, which waits for it
+        aid = start_code_fill(client)
+        post_form(client, aid)  # Drafting fails too
+        failed = get_application(engine, aid)
+        assert (
+            start_code_fill(client) == aid
+        )  # its tasks: tailoring, then Drafting, which waits for it
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert (failed.cv_error, failed.state) == (str(FAILED), "form_captured")
     assert (application.state, application.draft_error, application.cv_error) == (
         "answers_checked",
@@ -249,16 +243,19 @@ def test_a_second_click_while_the_cv_is_tailored_starts_no_second_run(
     backend = _Models(TAILORING)
 
     with _client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
-        first = pool.submit(_start, client)
+        first = pool.submit(start_code_fill, client)
         try:
             assert backend.reached[TAILORING].wait(10)
-            second = _start(client)
+            second = start_code_fill(client)
         finally:
             backend.free[TAILORING].set()
         assert first.result(30) == second
 
     assert backend.names == [TAILORING]
-    assert (_get(engine, second).cv_headline, _get(engine, second).cv_error) == (HEADLINE, None)
+    assert (
+        get_application(engine, second).cv_headline,
+        get_application(engine, second).cv_error,
+    ) == (HEADLINE, None)
 
 
 def test_a_reopen_while_the_early_tailoring_runs_is_refused_by_its_lock(
@@ -272,7 +269,7 @@ def test_a_reopen_while_the_early_tailoring_runs_is_refused_by_its_lock(
 
     assert reopened == 409
     assert backend.names.count(TAILORING) == 1
-    assert (_get(engine, aid).state, HEADLINE in served) == ("answers_checked", True)
+    assert (get_application(engine, aid).state, HEADLINE in served) == ("answers_checked", True)
 
 
 def test_a_reopen_after_a_failed_tailoring_tailors_again_and_clears_its_error(
@@ -281,11 +278,11 @@ def test_a_reopen_after_a_failed_tailoring_tailors_again_and_clears_its_error(
     backend = _Models(tailoring=[FAILED, TAILORED])
 
     with _client(tmp_path, backend) as client:
-        aid = _start(client)
-        _post(client, aid)
+        aid = start_code_fill(client)
+        post_form(client, aid)
         reopened = client.post(f"/api/applications/{aid}/reopen-answers").status_code
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert reopened == 204
     assert (application.state, application.cv_error) == ("drafted", None)
     assert application.cv_headline == HEADLINE
@@ -305,10 +302,10 @@ def test_a_click_taking_over_an_application_not_drafted_yet_tailors_its_cv(
     backend = _Models()
 
     with _client(tmp_path, backend) as client:
-        aid = _start(client)
+        aid = start_code_fill(client)
 
     assert backend.names == [TAILORING]
-    assert _get(engine, aid).cv_headline == HEADLINE
+    assert get_application(engine, aid).cv_headline == HEADLINE
     assert _statuses(engine, CvChange, aid) == ["accepted"]
 
 
@@ -320,7 +317,10 @@ def test_outside_copilot_drafting_still_tailors_the_cv(tmp_path: Path, engine: E
     draft_application(AgentRunner(backend), engine, aid, load_profile(tmp_path), tmp_path)
 
     assert [spec.name for spec in backend.specs] == [DRAFTING, JUDGE, TAILORING]
-    assert (_get(engine, aid).state, _get(engine, aid).cv_headline) == ("drafted", HEADLINE)
+    assert (get_application(engine, aid).state, get_application(engine, aid).cv_headline) == (
+        "drafted",
+        HEADLINE,
+    )
     assert _statuses(engine, CvChange, aid) == ["pending"]
 
 
@@ -329,7 +329,7 @@ def test_a_restart_during_the_early_tailoring_keeps_its_cv_error_beside_the_stag
 ):
     def restart(_: TestClient, aid: int, __: "Future[Any]") -> Application:
         interrupt_runs(engine)
-        return _get(engine, aid)
+        return get_application(engine, aid)
 
     backend = _Models(TAILORING)
     _, (stopped, _) = _overlapping(tmp_path, engine, backend, restart)
@@ -352,7 +352,7 @@ def test_a_restart_during_draftings_tailoring_outside_copilot_leaves_no_cv_error
         try:
             assert backend.reached[TAILORING].wait(10)
             interrupt_runs(engine)
-            stopped = _get(engine, aid)
+            stopped = get_application(engine, aid)
         finally:
             backend.free[TAILORING].set()
         drafting.result(30)
