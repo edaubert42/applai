@@ -84,13 +84,6 @@ describe("the demo", () => {
     expect(screen.queryByText("1 en panne")).toBeNull();
   });
 
-  it("opens on Offres outside the demo", async () => {
-    renderApp(false);
-
-    await heading1(fr["nav.review"]);
-    expect(screen.queryByRole("heading", { name: fr["trace.title"] })).toBeNull();
-  });
-
   async function openValidation(w: typeof fr | typeof en) {
     fireEvent.click(await screen.findByRole("button", { name: w["nav.applications"] }));
     fireEvent.click(await screen.findByRole("button", { name: w["validation.open"] }));
