@@ -709,7 +709,14 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
             page.locator(row).first.click()
             page.locator(".head").wait_for()
             crowded[name] = [*page.evaluate(CROWDED), *page.locator("header:visible").all()]
-            page.get_by_role("button", name="‹ Tout").click()
+            # Each remark box shows where to type: its own border, or its frame's.
+            borders = page.evaluate("""() => {
+              const width = (e) => e && getComputedStyle(e).borderTopWidth;
+              const boxes = [...document.querySelectorAll('.ask textarea')];
+              return boxes.map((e) => [width(e), width(e.closest('.box, .send, .card'))]);
+            }""")
+            assert all("1px" in pair for pair in borders), name
+            page.locator(".back").first.click()
             page.locator(".answers li").first.wait_for()
         page.get_by_role("button", name="Mes infos").click()
         page.locator(".infos-rows li").first.wait_for()
@@ -733,7 +740,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
     assert done["header"] == ["applAI", "copilote"]
     assert done["card"][1:] == ["Data engineer", "Brightlake", "CDI"]  # after its initials
     assert done["note"] == "BUTTON"
-    assert done["crowded"] == dict.fromkeys(done["crowded"], [])
+    assert done["crowded"] == {key: [] for key in done["crowded"]}
     assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
 

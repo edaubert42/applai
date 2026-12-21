@@ -3,9 +3,9 @@
 // candidate, its drafted answers and its letter by their question and the files the form gets,
 // read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
-// answers.js (one answer alone, or the letter: « Ajuster », « 3 variantes », « Remplacer »), cv.js
-// (the CV's screen: its PDF, title line, intro, what changed), files.js (« Joindre ici »), preview.js
-// (a file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
+// answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
+// screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (a
+// file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
 // question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js);
 // page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
@@ -32,13 +32,13 @@ export async function openPanel(view, given = null) {
   const show = (...nodes) => {
     if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
-    // A node already in its place stays there: taken out and back, a box loses its focus and a PDF loads again.
-    next.forEach((node, n) => {
-      const there = view.childNodes[n];
-      if (!there) view.append(node);
-      else if (there !== node) there.replaceWith(node);
-    });
-    while (view.childNodes.length > next.length) view.lastChild.remove();
+    // A node drawn again stays in the page: taken out and back, a box loses its focus and a PDF loads again.
+    for (const node of [...view.childNodes]) if (!next.includes(node)) node.remove();
+    let at = view.firstChild;
+    for (const node of next) {
+      if (node === at) at = at.nextSibling;
+      else view.insertBefore(node, at);
+    }
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {

@@ -17,19 +17,23 @@ export function previewSection({ redraw, current }) {
   const fileOf = (name) => current().files.find((f) => f.slot === name);
   const has = (name) => fileOf(name) !== undefined;
   const urlOf = (f) => APPLAI + f.url + (renders[f.slot] ? `?rendered=${renders[f.slot]}` : "");
-  const open = async (name) => {
-    if (!has(name)) return;
+  const load = async () => {
     const mine = ++opens;
     asked = true;
     let answer = "down";
     try {
-      const got = await fetch(urlOf(fileOf(name)));
+      const got = await fetch(urlOf(fileOf(slot)));
       got.body?.cancel().catch(() => {}); // the PDF is the frame's to read, not this check's
       answer = got.ok ? "ok" : "gone";
     } catch { /* applAI is down: said below */ }
     if (mine !== opens) return; // another opening meanwhile
     reply = answer;
     redraw();
+  };
+  const open = (name) => {
+    opens++;
+    [slot, reply, asked] = [name, null, false];
+    redraw(); // nodes() loads it, now or once the status lists it
   };
   const rendered = (name) => {
     renders[name] = (renders[name] ?? 0) + 1;
@@ -38,6 +42,7 @@ export function previewSection({ redraw, current }) {
   const link = (name) => h("a", { class: "voir", href: urlOf(fileOf(name)), target: "_blank", rel: "noopener" }, "Ouvrir le PDF");
   const nodes = (name) => {
     if (!has(name)) return [];
+    if (slot === name && !asked) load();
     if (slot !== name || reply !== "ok") return [h("p", { class: "note" }, SAYS[slot === name ? reply : null] ?? "Chargement de l'aperçu…")];
     const src = urlOf(fileOf(name)) + FIT;
     if (frame?.getAttribute("src") !== src) frame = h("iframe", { class: "preview", src, title: fileOf(name).name });

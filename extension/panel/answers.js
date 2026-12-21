@@ -100,7 +100,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   };
   if (focusing) window.removeEventListener("focus", focusing);
   window.addEventListener("focus", (focusing = () => { const answer = draft.answers.find((a) => a.id === picked); if (answer) readPage(answer, false); }));
-  const copyText = async (answer) => {
+  const copy = async (answer) => {
     clearTimeout(timer);
     message = "";
     try {
@@ -130,7 +130,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     (current = h("div", { class: cards ? "current" : "current box" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
     h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphe${parts.length > 1 ? "s" : ""}`),
       onPage !== null && (same(onPage, shownOf(answer)) ? h("span", { class: "same" }, "Identique à la page") : h("span", {}, "Modifiée dans la page"))),
-    !cards && h("div", { class: "actions" }, copyButton(copied, () => copyText(answer)), variants),
+    !cards && h("div", { class: "actions" }, copyButton(copied, () => copy(answer)), variants),
     !cards && quick,
     scope,
     cards ? h("label", {}, WHOLE, box) : h("div", { class: "send" }, box, !running && iconButton("send", "Ajuster", () => adjust(answer), "start")),
@@ -151,12 +151,12 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
     if (!answer) return [];
-    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copy = () => copyButton(copied, () => copyText(answer));
+    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copying = copyButton(copied, () => copy(answer));
     const sides = filed && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
-    if (!filed || !reading) return [head(answer.label, leave, cardsOf(answer) && copy()), sides, asking(answer)];
+    if (!filed || !reading) return [head(answer.label, leave, cardsOf(answer) && copying), sides, asking(answer)];
     const { again: attach, note } = join("cover_letter");
     return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"),
-      h("div", { class: "actions" }, preview.link("cover_letter"), copy(), button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
+      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
   };
   const read = (pdf) => {
     reading = pdf;
