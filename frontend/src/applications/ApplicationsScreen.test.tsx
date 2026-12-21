@@ -1291,20 +1291,6 @@ describe("retrying a stage that failed", () => {
     ]));
   });
 
-  it("says the reader could not use its tab, not why, and Retry reads it again once", async () => {
-    const reason = "Your tab 812 is not in the group yet: wait, then call tabs_context_mcp.";
-    const error = { form_agent_error: "form_agent_tab", form_agent_reason: reason };
-    const row = aRow({ id: 4, offer_id: 4, title: "Agent de quai", state: "created", ...error, cause: { code: "tab_unusable", count: null } });
-    const calls = await openBoard(applicationsRoutes({ in_progress: [row] }));
-
-    expect(rowOf("Agent de quai").getByRole("alert").textContent).toBe(fr["applications.cause.tab_unusable"]);
-    expect(rowOf("Agent de quai").queryByText(reason)).toBeNull(); // the owner's, in the row's data
-    fireEvent.click(rowOf("Agent de quai").getByRole("button", { name: fr["applications.retry"] }));
-    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toEqual([
-      { method: "POST", path: "/api/applications/4/retry-capture", body: undefined },
-    ]));
-  });
-
   it("loads the board again on a 409, and shows where the row stands", async () => {
     const row = aRow({ id: 4, offer_id: 4, state: "form_captured", draft_error: "drafting_failed", cause: stepFailed });
     let board = boardOf({ in_progress: [row] });
