@@ -30,7 +30,7 @@ from applai.watch.notion import (
 def client(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
-    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
     notion.rows = [notion_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Candidature envoyée")]
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend")
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -221,7 +221,7 @@ def test_a_failed_notion_write_keeps_it_refused_shows_and_a_retry_writes_once(
     if failure == "500":
         notion.write_answer = (500, {"object": "error", "message": "upstream-secret"})
     else:
-        monkeypatch.setattr("applai.watch.notion.TIMEOUT_SECONDS", 0.2)
+        monkeypatch.setattr("applai.notion.client.TIMEOUT_SECONDS", 0.2)
         notion.on_query = lambda: time.sleep(1)
 
     assert _refuse(client, app_id) == 204

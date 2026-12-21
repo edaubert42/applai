@@ -247,7 +247,7 @@ def _notion_row(
     """The ledger holds a row of the application, as the old workflow wrote it."""
     (tmp_path / "notion.yaml").write_text(NOTION_YAML, encoding="utf-8")
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
-    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
     notion.rows = [notion_row(url, "Data Engineer", "Brindille", "Candidature envoyée")]
 
 

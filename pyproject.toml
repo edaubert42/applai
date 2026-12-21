@@ -80,6 +80,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 "src/applai/form/sent.py" = ["PLR0913"]
 "src/applai/form/sent_check.py" = ["C901", "PLR0913"]
 "src/applai/form/validation.py" = ["PLR0913"]
+"src/applai/notion/client.py" = ["PLR0913"]
 "src/applai/offers/quota.py" = ["PLR0913"]
 "src/applai/offers/reread.py" = ["PLR0913"]
 "src/applai/offers/screening.py" = ["PLC0415", "PLR0913"]
@@ -141,7 +142,7 @@ layers = [
     "applai.chrome",
     "applai.offers",
     "applai.watch",
-    "applai.models : applai.database : applai.settings : applai.profile : applai.orchestrator : applai.agents : applai.backends : applai.trace : applai.text : applai.backup",
+    "applai.models : applai.database : applai.settings : applai.profile : applai.orchestrator : applai.agents : applai.backends : applai.notion : applai.trace : applai.text : applai.backup",
 ]
 unmatched_ignore_imports_alerting = "error"
 ignored_imports = [
