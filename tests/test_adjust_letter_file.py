@@ -107,9 +107,10 @@ def _variants(client: TestClient, engine: Engine, aid: int) -> str:
     return f"/api/applications/{aid}/answers/{stored_answer(engine, aid, 7).id}/variants"
 
 
+@pytest.mark.parametrize("late", ["held", "not_held"])  # reported of the old file, once replaced
 @pytest.mark.parametrize("only_passage", [False, True])
 def test_a_rewritten_letter_is_rendered_again_with_no_lock_held_and_the_next_post_attaches_it_alone(
-    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch, only_passage: bool
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch, only_passage: bool, late: str
 ):
     new = redrafted(7, *paragraph(4)) if only_passage else _drafted("cover_letter", NEW)
     backend = Chrome(*lettered(), LookupError("review"), *new)
@@ -128,7 +129,7 @@ def test_a_rewritten_letter_is_rendered_again_with_no_lock_held_and_the_next_pos
         assert OLD in _served(client, aid)
         monkeypatch.setattr(PRINT, printing)
         rewrite = _rewrite(client, aid, only_passage=only_passage)
-        report_fills(client, aid, {7: "held"})  # late, of the old file
+        report_fills(client, aid, {7: late})
         served, attached = _served(client, aid), _attached(client, aid)
         report_fills(client, aid, {7: "held"})
         after = post_form(client, aid, FILED)

@@ -212,8 +212,8 @@ def code_filled(
                 raise HTTPException(422, f"No action fills field {unknown[0]}.")
             reports = {keys[on[report.field]]: report.outcome for report in kept}
             old = app.code_fill_reports or {}
-            # held, of a file replaced since: the loop reads again before it gets the new one
-            reports = {k: v for k, v in reports.items() if v != "held" or NEW_FILE + k not in old}
+            # of a file replaced since, whatever it says: the next post hands out the new one
+            reports = {k: v for k, v in reports.items() if NEW_FILE + k not in old}
             app.code_fill_reports = old | reports
             filled = not filling and _filled_whole(app)
             if filled:
