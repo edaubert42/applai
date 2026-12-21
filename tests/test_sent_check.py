@@ -16,7 +16,7 @@ from text_pdf import text_pdf
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.cli import main
 from applai.database import open_database
-from applai.form.review_form import REVIEW_MODEL
+from applai.form.review.agent import REVIEW_MODEL
 from applai.models import AgentRun, Application, Offer
 
 OFFER_URL = "https://jobs.example.org/pivoine/data-engineer-stage"
