@@ -3,6 +3,8 @@
 import re
 from urllib.parse import unquote, urlsplit
 
+from applai.text import fold
+
 # Career-page host suffixes of the 25 supported ATS platforms (Taleo through Jobaffinity).
 ATS_DOMAINS = frozenset({
     "taleo.net", "myworkdayjobs.com", "myworkdaysite.com", "successfactors.com", "sapsf.com",
@@ -76,6 +78,21 @@ def workday_company(url: str) -> str:
     if name.lower() in _GENERIC_SITES:
         return ""
     return name.title() if name.islower() else name
+
+
+def workday_brand(url: str, name: str) -> str:
+    """The brand a Workday offer's site spells when the page's name (often a legal entity) holds
+    a run of words that, compacted and folded, equals the site's name (title case when it is all
+    capitals); else name."""
+    site = fold(workday_company(url)).replace(" ", "")
+    words = name.split()
+    if site:
+        for start in range(len(words)):
+            for end in range(start + 1, len(words) + 1):
+                run = " ".join(words[start:end])
+                if fold(run).replace(" ", "") == site:
+                    return run.title() if run.isupper() else run
+    return name
 
 
 def is_ats_host(host: str) -> bool:
