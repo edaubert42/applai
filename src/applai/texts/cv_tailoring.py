@@ -35,16 +35,18 @@ from applai.profile import Diffusion, Fact, FactStatus, Profile, cv_source_file
 from applai.texts.cv import (
     CV_DIR,
     PHOTO_FILE,
-    Change,
-    CvError,
     Lang,
     RenderedCv,
-    bullet,
-    contract_intro,
-    listed,
     offer_contract,
     offer_language,
     render_cv,
+)
+from applai.texts.pdf.cv_source import (
+    Change,
+    CvError,
+    bullet,
+    contract_intro,
+    listed,
     source_dump,
     source_headlines,
 )

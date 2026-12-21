@@ -10,7 +10,8 @@ from pdf_fonts import embedded_fonts
 from pypdf import PdfReader
 
 from applai.cli import main
-from applai.texts.cv import CvError, render_cv
+from applai.texts.cv import render_cv
+from applai.texts.pdf.cv_source import Change, CvError
 
 NO_BREAK_SPACE = chr(0xA0)
 
@@ -206,3 +207,13 @@ def test_the_same_cv_rendered_twice_is_printed_once(data_dir: Path) -> None:
     first = render_cv(data_dir, "fr", "permanent")
 
     assert render_cv(data_dir, "fr", "permanent") is first
+
+
+def test_a_change_whose_old_text_the_source_no_longer_has_is_refused_with_its_path_and_no_pdf(
+    data_dir: Path,
+) -> None:
+    path = "experience[0].bullets[0]"
+    reword = Change("reword", path, old="A bullet the source does not hold", new="Reworded")
+
+    with pytest.raises(CvError, match=re.escape(path)):
+        render_cv(data_dir, "fr", "permanent", changes=[reword])
