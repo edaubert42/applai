@@ -16,16 +16,10 @@ from pivoine_filling import (
     stored_application,
     stored_plan,
 )
+from review_forms import CLEAN_FILLED, FIELDS, ok_reply
+from review_forms import form_application as _filled
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_review_form import (  # type: ignore[import-not-found]
-    CLEAN_FILLED,
-    FIELDS,
-    _ok,  # pyright: ignore[reportPrivateUsage]
-)
-from test_review_form import (  # type: ignore[import-not-found]
-    _application as _filled,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.form.filling import plan_fill
@@ -92,7 +86,7 @@ def test_without_an_announced_figure_the_number_field_stays_empty_and_review_blo
     fields = [*FIELDS[:3], SALARY]
     filled = [*CLEAN_FILLED[:3], {"field": 3, "value": ""}]
     application_id = _filled(engine, fields=fields, filled=filled)
-    runner, profile = AgentRunner(FakeBackend([_ok([])])), load_profile(data_dir)
+    runner, profile = AgentRunner(FakeBackend([ok_reply([])])), load_profile(data_dir)
     problems = review_form(runner, engine, data_dir, application_id, profile, lambda: NOON)
     assert ("blocking", SALARY["label"], "required_empty") in [
         (p.severity, p.field, p.message) for p in problems

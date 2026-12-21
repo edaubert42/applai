@@ -9,21 +9,21 @@ from pathlib import Path
 
 import pytest
 from chrome_filling import filled_in_chrome
-from pivoine_filling import NOON
-from pivoine_filling import data_dir as data_dir  # fixture
-from sqlalchemy import Engine, text
-from sqlalchemy.exc import IntegrityError
-from test_copilot_gate import _agents  # type: ignore[import-not-found]
-from test_fast_apply_gates import (  # type: ignore[import-not-found]
+from drafted_copilot import agents_run
+from fast_apply_forms import (
     CLEAN,
     FIELDS,
     FILLED,
     PLAN,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fast_applying,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _moves,  # pyright: ignore[reportPrivateUsage]
+    application_of,
+    fast_apply_client,
+    fast_applying,
+    moves,
 )
+from pivoine_filling import NOON
+from pivoine_filling import data_dir as data_dir  # fixture
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor
@@ -47,9 +47,7 @@ GATE_PASSED = [
 
 def _filled(engine: Engine) -> int:
     """A clean fast-apply application, filled: the form gate would pass it."""
-    return _fast_applying(
-        engine, "filled", form_fields=FIELDS, filled_fields=FILLED, fill_plan=PLAN
-    )
+    return fast_applying(engine, "filled", form_fields=FIELDS, filled_fields=FILLED, fill_plan=PLAN)
 
 
 def test_review_with_nothing_handed_in_moves_to_reviewed_and_authorizes_nothing(
@@ -62,10 +60,10 @@ def test_review_with_nothing_handed_in_moves_to_reviewed_and_authorizes_nothing(
         runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON
     )
 
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)
     assert (application.fast_apply_stopped, application.review_problems) == (None, [])
-    assert _moves(engine, application_id) == [("filled", "reviewed", "review")]
+    assert moves(engine, application_id) == [("filled", "reviewed", "review")]
 
 
 def test_a_form_gate_that_raises_keeps_its_error_authorizes_nothing_and_a_retry_reviews_once(
@@ -81,38 +79,41 @@ def test_a_form_gate_that_raises_keeps_its_error_authorizes_nothing_and_a_retry_
             runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON
         )
 
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert (application.state, application.review_error) == ("filled", "IntegrityError")
     assert (application.send_authorized_at, application.review_problems) == (None, None)
-    assert _moves(engine, application_id) == []
+    assert moves(engine, application_id) == []
 
     with engine.begin() as connection:
         connection.execute(text("DROP TRIGGER refuse_authorized"))
-    with _client(data_dir, CLEAN) as client:  # the candidate's Retry
+    with fast_apply_client(data_dir, CLEAN) as client:  # the candidate's Retry
         assert client.post(f"/api/applications/{application_id}/review").status_code == 202
 
-    assert _moves(engine, application_id) == GATE_PASSED
-    application = _get(engine, application_id)
+    assert moves(engine, application_id) == GATE_PASSED
+    application = application_of(engine, application_id)
     assert application.review_error is None
     assert application.send_authorized_at == NOON.replace(tzinfo=None)
-    assert _agents(engine, application_id) == ["review", "review"]  # the failed one and the retry
+    assert agents_run(engine, application_id) == [
+        "review",
+        "review",
+    ]  # the failed one and the retry
 
 
 def test_after_the_form_filler_fills_in_chrome_review_passes_the_form_gate(
     data_dir: Path, engine: Engine
 ):
-    application_id = _fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
+    application_id = fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
 
     filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
 
-    assert _moves(engine, application_id)[-3:] == GATE_PASSED
-    assert _get(engine, application_id).send_authorized_at is not None
+    assert moves(engine, application_id)[-3:] == GATE_PASSED
+    assert application_of(engine, application_id).send_authorized_at is not None
 
 
 def test_after_the_demo_replays_a_fill_review_passes_the_form_gate(
     data_dir: Path, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    application_id = _fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
+    application_id = fast_applying(engine, "answers_checked", form_fields=FIELDS, fill_plan=PLAN)
     recorded = tmp_path / demo_fill.fill_key(PLAN)
     states = [
         {"field": f["field"], "file": "CV_Jeanne_Dupont.pdf"} if "file" in f else f for f in FILLED
@@ -124,12 +125,12 @@ def test_after_the_demo_replays_a_fill_review_passes_the_form_gate(
 
     demo_fill.replay_fill(engine, data_dir, runner, application_id, lambda: NOON)
 
-    assert _moves(engine, application_id)[-3:] == GATE_PASSED
-    assert _get(engine, application_id).send_authorized_at is not None
+    assert moves(engine, application_id)[-3:] == GATE_PASSED
+    assert application_of(engine, application_id).send_authorized_at is not None
 
 
 def _by_the_candidate(engine: Engine, data_dir: Path, application_id: int) -> None:
-    with _client(data_dir, CLEAN) as client:
+    with fast_apply_client(data_dir, CLEAN) as client:
         assert client.post(f"/api/applications/{application_id}/review").status_code == 202
 
 
@@ -145,11 +146,11 @@ def test_a_retried_review_still_passes_the_form_gate(
     application_id = _filled(engine)
     failed = AgentRunner(FakeBackend([AgentError("review", FailureKind.UNKNOWN)]))
     review_in_background(engine, data_dir, failed, application_id, lambda: NOON)
-    assert _get(engine, application_id).review_error == "agent review failed: unknown"
+    assert application_of(engine, application_id).review_error == "agent review failed: unknown"
 
     retry(engine, data_dir, application_id)
 
-    assert _moves(engine, application_id) == GATE_PASSED
-    application = _get(engine, application_id)
+    assert moves(engine, application_id) == GATE_PASSED
+    application = application_of(engine, application_id)
     assert (application.review_error, application.fast_apply_stopped) == (None, None)
     assert application.send_authorized_at is not None

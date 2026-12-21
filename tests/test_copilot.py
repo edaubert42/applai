@@ -3,12 +3,13 @@ or creates it, refuses a duplicate or a full quota, accepts it for the candidate
 capture and Drafting. In the real app on a real database; the models are mocked."""
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from chrome_reading import Chrome, chrome_app, form_read
+from copilot_pages import EXTENSION, NO_COMPANY, NOON, PAGE, URL, copilot
 from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
@@ -22,23 +23,6 @@ from applai.orchestrator import Actor, move
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.form_reader import AGENT as FORM_READER
 
-EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
-EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
-NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-URL = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer"  # its own form
-POSTING: dict[str, Any] = {
-    "@context": "https://schema.org",
-    "@type": "JobPosting",
-    "title": "Data engineer",
-    "description": "<p>Pivoine Analytics aide les bibliothèques à prêter mieux.</p>",
-    "hiringOrganization": {"@type": "Organization", "name": "Pivoine Analytics"},
-}
-PAGE = (
-    f'<html><head><script type="application/ld+json">{json.dumps(POSTING)}</script></head>'
-    "<body><main><p>Pivoine Analytics aide les bibliothèques à prêter mieux.</p></main></body>"
-    "</html>"
-)
-NO_COMPANY = "<html><head><title>Data engineer</title></head><body><p>Missions</p></body></html>"
 WHY: dict[str, Any] = {
     "label": "Pourquoi nous ?", "type": "textarea", "required": True, "options": []}  # fmt: skip
 FAILED = AgentError("form_reader", FailureKind.TIMEOUT)
@@ -47,11 +31,6 @@ FAILED = AgentError("form_reader", FailureKind.TIMEOUT)
 @pytest.fixture
 def engine(scanned_engine: Engine) -> Engine:
     return scanned_engine
-
-
-def _copilot(client: TestClient, url: str = URL, html: str = PAGE, **choices: Any) -> Any:
-    body = {"url": url, "html": html, "tab_id": 812, "language": "fr", "photo": "auto"} | choices
-    return client.post("/api/browser/copilot", json=body, headers=EXTENSION)
 
 
 def _client(tmp_path: Path, backend: Chrome) -> TestClient:
@@ -96,7 +75,7 @@ def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_b
     backend = Chrome(form_read(WHY))
 
     with _client(tmp_path, backend) as client:
-        started = _copilot(client, language="en", photo="without")
+        started = copilot(client, language="en", photo="without")
 
     assert started.status_code == 202
     with Session(engine) as session:
@@ -129,8 +108,8 @@ def test_a_page_with_no_company_answers_404_no_offer_in_french_and_creates_nothi
     tmp_path: Path, engine: Engine, html: str
 ):
     with _client(tmp_path, Chrome()) as client:
-        refused = _copilot(client, html=html)
-        again = _copilot(client, html=html)
+        refused = copilot(client, html=html)
+        again = copilot(client, html=html)
 
     assert (refused.status_code, again.status_code) == (404, 404)
     assert "ni offre ni entreprise" in refused.json()["detail"]
@@ -160,7 +139,7 @@ def test_the_same_offer_already_sent_answers_409_naming_the_earlier_application(
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
     with _client(tmp_path, Chrome()) as client:
-        refused = _copilot(client, url=clicked)
+        refused = copilot(client, url=clicked)
 
     application_id = _application(engine).id if sent else None
     assert refused.status_code == 409
@@ -177,7 +156,7 @@ def test_another_offer_of_the_same_company_already_sent_is_allowed(tmp_path: Pat
     _offer(engine, ANALYST, "accepted", "sent", title="Data analyst")
 
     with _client(tmp_path, Chrome(FAILED)) as client:
-        started = _copilot(client)
+        started = copilot(client)
 
     assert started.status_code == 202
     assert _count(engine, Application) == 2
@@ -194,7 +173,7 @@ def test_a_full_quota_answers_409_as_the_decision_does_and_creates_nothing(
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
     with _client(tmp_path, Chrome()) as client:
-        refused = _copilot(client)
+        refused = copilot(client)
         decided = client.post(f"/api/offers/{triaged}/decision", json={"decision": "interested"})
 
     assert (refused.status_code, decided.status_code) == (409, 409)
@@ -209,7 +188,7 @@ def test_a_to_do_old_workflow_offer_without_a_description_is_read_from_the_page_
     offer_id = _offer(engine, URL, "new", origin="old_workflow", notion_status="A postuler ASAP")
 
     with _client(tmp_path, Chrome(FAILED)) as client:
-        started = _copilot(client)
+        started = copilot(client)
 
     assert started.status_code == 202
     with Session(engine) as session:
@@ -234,10 +213,10 @@ def test_a_page_with_no_text_refuses_the_click_on_an_old_workflow_offer_and_acce
     empty = "<html><body></body></html>"
 
     with _client(tmp_path, Chrome(FAILED)) as client:
-        refused = _copilot(client, html=empty)
-        again = _copilot(client, html=empty)
+        refused = copilot(client, html=empty)
+        again = copilot(client, html=empty)
         assert (_count(engine, Application), _count(engine, Label)) == (0, 0)
-        retried = _copilot(client)  # a retry on a readable page still works
+        retried = copilot(client)  # a retry on a readable page still works
 
     assert (refused.status_code, again.status_code) == (422, 422)
     assert "n'a pas pu lire" in refused.json()["detail"]
@@ -251,7 +230,7 @@ def test_a_declined_offer_is_accepted_again_by_a_new_label(tmp_path: Path, engin
     offer_id = _offer(engine, URL, "declined")
 
     with _client(tmp_path, Chrome(FAILED)) as client:
-        started = _copilot(client)
+        started = copilot(client)
 
     assert started.status_code == 202
     with Session(engine) as session:
@@ -270,7 +249,7 @@ def test_a_dropped_application_answers_409_with_its_date_and_nothing_moves(
         session.scalars(select(StateChange)).one().changed_at = datetime(2026, 11, 3, 9, 0)
 
     with _client(tmp_path, Chrome()) as client:
-        refused = _copilot(client)
+        refused = copilot(client)
 
     assert (refused.status_code, refused.json()["detail"]) == (
         409, "Candidature abandonnée le 03/11/2026.")  # fmt: skip
@@ -287,7 +266,7 @@ def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     backend = Chrome()
 
     with _client(tmp_path, backend) as client:
-        started = _copilot(client)
+        started = copilot(client)
 
     application = _application(engine, offer_id)
     assert started.status_code == 202
@@ -323,9 +302,9 @@ def test_another_language_on_an_application_in_progress_is_refused_and_changes_n
 ):
     offer_id = _offer(engine, URL, "accepted", "filled")
     with _client(tmp_path, Chrome()) as client:
-        first = _copilot(client, language="fr", photo="without")
-        second = _copilot(client, language="en", photo="auto")
-        retry = _copilot(client, language="fr", photo="without")
+        first = copilot(client, language="fr", photo="without")
+        second = copilot(client, language="en", photo="auto")
+        retry = copilot(client, language="fr", photo="without")
 
     application = _application(engine, offer_id)
     assert (first.status_code, retry.status_code) == (202, 202)
@@ -340,9 +319,9 @@ def test_a_click_keeps_the_language_an_application_taken_over_was_drafted_in(
     drafted = _offer(engine, URL, "accepted", "drafted")  # no copilot language: drafted in fr
     created = _offer(engine, f"{URL}-2", "accepted", "created")  # nothing drafted yet
     with _client(tmp_path, Chrome()) as client:
-        other = _copilot(client, language="en")
-        same = _copilot(client, language="fr", photo="without")
-        chosen = _copilot(client, url=f"{URL}-2", language="en")
+        other = copilot(client, language="en")
+        same = copilot(client, language="fr", photo="without")
+        chosen = copilot(client, url=f"{URL}-2", language="en")
 
     assert (other.status_code, same.status_code, chosen.status_code) == (409, 202, 202)
     assert "en français" in other.json()["detail"]
@@ -359,12 +338,12 @@ def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under
     app = chrome_app(tmp_path, backend, clock=lambda: NOON)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        first = _copilot(client)
+        first = copilot(client)
         failed = _application(engine)
         with app.state.watch.runner.lock(FORM_READER, application_id=failed.id):
-            held = _copilot(client)
+            held = copilot(client)
         held_error = _application(engine).form_agent_error
-        again = _copilot(client)
+        again = copilot(client)
 
     assert (first.status_code, failed.state, failed.form_agent_error) == (
         202, "created", "form_agent_timeout")  # fmt: skip
@@ -383,12 +362,12 @@ def test_a_failed_drafting_is_recorded_and_a_new_call_drafts_again_under_its_loc
     app = chrome_app(tmp_path, backend, clock=lambda: NOON)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _copilot(client)  # read, then Drafting fails: there is no profile yet
+        copilot(client)  # read, then Drafting fails: there is no profile yet
         failed = _application(engine)
         write_profile_without_cv_sources(tmp_path)
         with app.state.watch.runner.lock(DRAFTING, application_id=failed.id):
-            held = _copilot(client)
-        again = _copilot(client)
+            held = copilot(client)
+        again = copilot(client)
 
     assert (failed.state, failed.draft_error is not None) == ("form_captured", True)
     assert held.status_code == 409
@@ -404,7 +383,7 @@ def test_the_demo_refuses_the_route_and_a_web_page_cannot_reach_it(tmp_path: Pat
     app = create_app(tmp_path, frontend_dir=tmp_path / "no-frontend", demo=True)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        demo = _copilot(client)
+        demo = copilot(client)
         body = {"url": URL, "html": PAGE, "tab_id": 1, "language": "fr", "photo": "auto"}
         page = client.post("/api/browser/copilot", json=body,
                            headers={"Origin": "http://127.0.0.1"})  # fmt: skip
@@ -424,7 +403,7 @@ def test_two_rows_of_one_offer_without_the_exact_url_take_over_the_one_with_an_a
     backend = Chrome()
 
     with _client(tmp_path, backend) as client:
-        started = _copilot(client, "https://www.linkedin.com/jobs/view/3999000111/?trk=x")
+        started = copilot(client, "https://www.linkedin.com/jobs/view/3999000111/?trk=x")
 
     application = _application(engine, started_id)
     assert started.status_code == 202
@@ -443,7 +422,7 @@ def test_a_variant_row_with_an_application_wins_over_the_exact_url_row_without_o
                         "accepted", state)  # fmt: skip
 
     with _client(tmp_path, Chrome()) as client:
-        answer = _copilot(client, exact)
+        answer = copilot(client, exact)
 
     application = _application(engine, started_id)
     assert answer.status_code == status

@@ -1,4 +1,5 @@
-"""Fail when a source file, a test file or a folder of modules grows past its cap.
+"""Fail when a source file, a test file or a folder of modules grows past its cap, or a test file
+imports from another test file.
 
 Caps: 500 lines for a source file under src/applai, tools, frontend/src or extension (migrations
 excluded); 1,000 lines for a test file (`tests/`, `*.test.*`); 15 modules in a folder of src/applai,
@@ -9,9 +10,14 @@ What is over a cap when this check was built is listed in tools/structure_baseli
 `path number` per line: a listed path is frozen at its number, and its line goes once the path is
 under its cap or gone. Lowering a number never fails.
 
+A file under tests/ that imports from a `test_*.py` module (`from test_x import`, `import test_x`)
+fails with its path and line: what tests share lives in `tests/conftest.py`, `tests/helpers.py` or
+a module of its domain that is not a test file.
+
 Usage: python3 tools/structure.py [ROOT]   (default: this repository)
 """
 
+import ast
 import os
 import sys
 from pathlib import Path
@@ -27,6 +33,7 @@ NO_FOLDER_CAP = "src/applai/migrations/versions"
 SKIPPED_DIRS = {"node_modules", "__pycache__"}
 BASELINE = "tools/structure_baseline.txt"
 ADVICE = "split it, or put the new code in a module of its stage"
+TEST_IMPORT_ADVICE = "move what it shares to tests/conftest.py, tests/helpers.py or a domain module"
 
 
 def _is_test(path: str) -> bool:
@@ -90,9 +97,34 @@ def problems(root: Path) -> list[str]:
     return found
 
 
+def imports_of_tests(root: Path) -> list[str]:
+    """Each import of a `test_*` module in a file under tests/: `path:line: message`."""
+    found: list[str] = []
+    for path in _code_files(root):
+        if not path.startswith("tests/") or not path.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse((root / path).read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                modules = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            else:
+                continue
+            found += [
+                f"{path}:{node.lineno}: imports from {module}, a test file: {TEST_IMPORT_ADVICE}."
+                for module in modules
+                if module.split(".")[0].startswith("test_")
+            ]
+    return found
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[0]) if argv else Path(__file__).resolve().parents[1]
-    found = problems(root)
+    found = problems(root) + imports_of_tests(root)
     for line in found:
         print(line)
     return 1 if found else 0

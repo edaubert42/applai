@@ -211,6 +211,30 @@ def test_lowering_a_listed_number_never_fails(tree: Path, capsys: pytest.Capture
     assert _run(tree, capsys)[0] == 0
 
 
+@pytest.mark.parametrize("statement", ["from test_scan import SCAN", "import test_scan as ts"])
+def test_a_test_file_importing_from_another_test_file_fails_and_names_the_file_and_the_line(
+    tree: Path, capsys: pytest.CaptureFixture[str], statement: str
+):
+    _write(tree, "tests/test_scan.py", 3)
+    (tree / "tests" / "test_mail.py").write_text(f"import json\n{statement}\n")
+
+    code, out = _run(tree, capsys)
+
+    assert code == 1
+    assert "tests/test_mail.py:2" in out
+    assert "test_scan" in out
+    assert "test_scan.py:" not in out
+
+
+def test_a_test_file_importing_from_a_helper_module_passes(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+):
+    _write(tree, "tests/scan_setup.py", 3)
+    (tree / "tests" / "test_mail.py").write_text("from scan_setup import SCAN\nimport json\n")
+
+    assert _run(tree, capsys) == (0, "")
+
+
 def test_the_repository_passes():
     assert main([str(ROOT)]) == 0
 

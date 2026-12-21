@@ -12,11 +12,11 @@ import httpx2
 import pytest
 import yaml
 from demo_profile import profile_without_cv_sources
+from extension_pages import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_browser import CARD, EXTENSION, EXTENSION_ID, NOON, PAGE
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app

@@ -5,10 +5,10 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
+from extension_pages import CARD, EXTENSION, NOON, PAGE, POSTING
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -22,36 +22,12 @@ from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
-NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
-EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
-EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 JOBTEASER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer"
 WTTJ = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris"
 WORKDAY = "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100"
 WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
 HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"
 SITE = "https://jobs.example.org/pivoine-analytics/data-engineer"
-POSTING = {
-    "@context": "https://schema.org",
-    "@type": "JobPosting",
-    "description": "<p>Givre Énergie mesure ses réseaux de chaleur. Python et SQL.</p>",
-    "hiringOrganization": {"@type": "Organization", "name": "Givre Énergie"},
-    "jobLocation": {"@type": "Place", "address": {"addressLocality": "Paris"}},
-    "employmentType": "FULL_TIME",
-    "baseSalary": {"currency": "EUR", "value": {"minValue": 45000, "maxValue": 52000}},
-}
-PAGE = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
-CARD = {
-    "score": 78,
-    "tags": {tag: {"text": "Non précisé", "verdict": "?"}
-             for tag in ("location", "work_mode", "contract", "experience", "salary")},
-    "about": "Givre Énergie mesure ses réseaux de chaleur.",
-    "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": [{"text": "Data engineering", "topic": "job"}],
-    "cons": [],
-    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": "cdi",
-    "seniority": None, "hands_on": None, "sells": None, "trains": None,
-}  # fmt: skip
 
 
 @pytest.fixture

@@ -9,9 +9,9 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from extension_pages import CARD
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_browser import CARD
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.models import Offer, OfferOrigin

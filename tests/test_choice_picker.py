@@ -27,8 +27,8 @@ from code_filling import (
     state_moves,
 )
 from code_filling import engine as engine  # fixture
+from reviewed_choices import REVIEWED
 from sqlalchemy import Engine
-from test_validation_choices import REVIEWED  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
 from applai.offers.triage import prompt_facts

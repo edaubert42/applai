@@ -11,19 +11,19 @@ from chrome_filling import CV_NAME, fill_client, opens_its_tab
 from chrome_reading import CV, EXTENSION, NAME, Chrome, add_application, get_application
 from chrome_reading import WHY as WHY_FIELD
 from chrome_reading import engine as engine  # fixture
-from sqlalchemy import Engine, func, select
-from sqlalchemy.orm import Session
-from test_copilot_send import (  # type: ignore[import-not-found]
+from copilot_sending import (
     PAGE1,
     PAGE2,
     WHY,
     Env,
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _levels,  # pyright: ignore[reportPrivateUsage]
-    _post,  # pyright: ignore[reportPrivateUsage]
-    _review,  # pyright: ignore[reportPrivateUsage]
+    autonomy_levels,
+    copilot_post,
+    review_of,
+    sending_app,
 )
-from test_copilot_send import env as env  # type: ignore[import-not-found]  # fixture
+from copilot_sending import env as env  # fixture
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Label, SendCorrection
@@ -50,50 +50,52 @@ def _counts(engine: Engine) -> list[int]:
 
 def test_an_edited_value_is_stored_for_its_field_and_counts_as_no_correction(env: Env) -> None:
     _, engine, _, client, _ = env
-    app_id, _ = _app(engine)
+    app_id, _ = sending_app(engine)
     edited = {"label": "Pourquoi Brightlake ?", "value": EDITED}
     again = {"label": "Ville", "value": "Lyon 2e"}  # the next minute: the same page, edited again
 
-    assert _post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
-    assert _post(client, app_id, "saved", {"fields": [edited, PAGE2[1]]}) == 204
-    assert _post(client, app_id, "saved", {"fields": [PAGE1[0], again, PAGE1[2]]}) == 204
+    assert copilot_post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
+    assert copilot_post(client, app_id, "saved", {"fields": [edited, PAGE2[1]]}) == 204
+    assert copilot_post(client, app_id, "saved", {"fields": [PAGE1[0], again, PAGE1[2]]}) == 204
 
     page1, page2 = [PAGE1[0], again, PAGE1[2]], [edited, PAGE2[1]]
     assert _saved(engine, app_id) == [{"fields": [_shown(f) for f in page1]},
                                       {"fields": [_shown(f) for f in page2]}]  # fmt: skip
-    rev = _review(client, app_id)
+    rev = review_of(client, app_id)
     assert (rev["state"], rev["send_corrections"], rev["send_read_error"]) == ("filled", [], None)
-    assert _counts(engine) == [0, 0] and _levels(client)["answers"] == (0, 0)
+    assert _counts(engine) == [0, 0] and autonomy_levels(client)["answers"] == (0, 0)
 
 
 def test_a_saved_value_is_a_correction_only_when_the_send_reads_it(env: Env) -> None:
     _, engine, _, client, _ = env
-    read, unread = _app(engine)[0], _app(engine)[0]
+    read, unread = sending_app(engine)[0], sending_app(engine)[0]
     for app_id in (read, unread):
-        assert _post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
+        assert copilot_post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
     assert _counts(engine) == [0, 0]
 
-    assert _post(client, read, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *PAGE2]}) == 204
-    assert _post(client, unread, "sent", {"read_error": True}) == 204  # saved, but never read
+    assert copilot_post(client, read, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *PAGE2]}) == 204
+    assert (
+        copilot_post(client, unread, "sent", {"read_error": True}) == 204
+    )  # saved, but never read
 
-    assert _review(client, read)["send_corrections"] == [
+    assert review_of(client, read)["send_corrections"] == [
         {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"}]  # fmt: skip
-    assert _review(client, unread)["send_corrections"] == []
-    assert _review(client, unread)["send_read_error"] == "send_not_read"
-    assert _levels(client)["application"] == (1, 1)  # the unread one counts at no level
+    assert review_of(client, unread)["send_corrections"] == []
+    assert review_of(client, unread)["send_read_error"] == "send_not_read"
+    assert autonomy_levels(client)["application"] == (1, 1)  # the unread one counts at no level
 
 
 def test_a_save_that_is_refused_keeps_what_was_saved_before(env: Env) -> None:
     _, engine, _, client, _ = env
-    app_id, _ = _app(engine)
-    assert _post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
+    app_id, _ = sending_app(engine)
+    assert copilot_post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
     before = _saved(engine, app_id)
 
     huge = {"label": "Ville", "value": "x" * 20_001}
-    assert _post(client, app_id, "saved", {"fields": [huge]}) == 422  # too long: refused
-    assert _post(client, app_id, "saved", {"fields": "Lyon"}) == 422
+    assert copilot_post(client, app_id, "saved", {"fields": [huge]}) == 422  # too long: refused
+    assert copilot_post(client, app_id, "saved", {"fields": "Lyon"}) == 422
     foreign = {"label": "Rechercher", "value": "emploi"}  # a field of another page: not the form's
-    assert _post(client, app_id, "saved", {"fields": [foreign]}) == 204
+    assert copilot_post(client, app_id, "saved", {"fields": [foreign]}) == 204
 
     assert _saved(engine, app_id) == before
 
@@ -101,11 +103,14 @@ def test_a_save_that_is_refused_keeps_what_was_saved_before(env: Env) -> None:
 def test_only_a_filled_copilot_form_saves_and_a_form_already_sent_keeps_nothing(env: Env) -> None:
     _, engine, _, client, _ = env
     body = {"fields": [PAGE1[0], LYON, PAGE1[2]]}
-    plain, waiting = _app(engine, copilot=False)[0], _app(engine, "answers_checked")[0]
-    sent = _app(engine)[0]
-    assert _post(client, sent, "sent", {"fields": []}) == 204
+    plain, waiting = (
+        sending_app(engine, copilot=False)[0],
+        sending_app(engine, "answers_checked")[0],
+    )
+    sent = sending_app(engine)[0]
+    assert copilot_post(client, sent, "sent", {"fields": []}) == 204
 
-    codes = [_post(client, app_id, "saved", body) for app_id in (plain, waiting, sent, 9999)]
+    codes = [copilot_post(client, app_id, "saved", body) for app_id in (plain, waiting, sent, 9999)]
 
     assert codes == [409, 409, 204, 404]  # the page's last save follows its confirmation
     assert [_saved(engine, app_id) for app_id in (plain, waiting, sent)] == [None] * 3
@@ -113,9 +118,9 @@ def test_only_a_filled_copilot_form_saves_and_a_form_already_sent_keeps_nothing(
 
 def test_a_form_the_candidate_finishes_by_hand_saves_too(env: Env) -> None:
     _, engine, _, client, _ = env
-    app_id, _ = _app(engine, "answers_checked", fill_error="fill_agent_failed")
-    assert _post(client, app_id, "by-hand") == 204
-    assert _post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
+    app_id, _ = sending_app(engine, "answers_checked", fill_error="fill_agent_failed")
+    assert copilot_post(client, app_id, "by-hand") == 204
+    assert copilot_post(client, app_id, "saved", {"fields": [PAGE1[0], LYON, PAGE1[2]]}) == 204
     assert _saved(engine, app_id)[0]["fields"][1] == _shown(LYON)
 
 
@@ -188,13 +193,15 @@ def test_an_edit_kept_across_a_retry_is_still_a_correction_against_the_draft_at_
 
 def test_a_send_of_pages_holding_more_than_the_cap_is_still_compared(env: Env) -> None:
     _, engine, _, client, _ = env
-    app_id, _ = _app(engine)
+    app_id, _ = sending_app(engine)
     filler = [{"label": f"Champ {i}", "value": "x"} for i in range(300)]
     other = [{"label": f"Autre {i}", "value": "y"} for i in range(300)]
-    assert _post(client, app_id, "unconfirmed", {"fields": [*PAGE2, *other]}) == 204
+    assert copilot_post(client, app_id, "unconfirmed", {"fields": [*PAGE2, *other]}) == 204
 
-    assert _post(client, app_id, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *filler]}) == 204
+    assert (
+        copilot_post(client, app_id, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *filler]}) == 204
+    )
 
-    rev = _review(client, app_id)  # 603 fields over two pages: compared, not "not read"
+    rev = review_of(client, app_id)  # 603 fields over two pages: compared, not "not read"
     assert (rev["state"], rev["send_read_error"]) == ("sent", None)
     assert {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"} in rev["send_corrections"]

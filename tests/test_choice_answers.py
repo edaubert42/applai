@@ -20,12 +20,9 @@ from chrome_filling import (
 from chrome_reading import CV, NAME, Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
+from reviewed_choices import REVIEWED, authorize
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_validation_choices import (  # type: ignore[import-not-found]
-    REVIEWED,
-    _authorize,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult
 from applai.models import ChoiceAnswer
@@ -74,7 +71,7 @@ def test_a_required_choice_left_blank_is_asked_in_review_with_its_options_and_bl
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
 
     # Asked: the required field left blank, with its own options; not the optional one.
     assert [(c["field"], c["asked"]) for c in review["choices"]] == [
@@ -94,11 +91,11 @@ def test_the_answer_fills_its_field_on_fill_again_and_unblocks_the_form(
         plan_fill(client, application_id)
         ask_for_fills(client)
         answered = _answer(client, application_id, 3, REFUSE)
-        still = _authorize(client, application_id).json()["detail"]  # the page is not filled yet
+        still = authorize(client, application_id).json()["detail"]  # the page is not filled yet
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     sent = json.loads(backend.specs[2].input)  # the second form_filler run's
     assert (answered, still, again) == (204, "validation_required_empty", 204)
@@ -151,7 +148,7 @@ def test_an_answer_off_the_fields_options_is_refused_and_stores_nothing(
         refused = _answer(client, application_id, 3, options)  # not its own, two, none
         not_asked = _answer(client, application_id, 2, ["CDD"])  # optional
         review = client.get(f"/api/applications/{application_id}/review").json()
-        blocked = _authorize(client, application_id).json()["detail"]
+        blocked = authorize(client, application_id).json()["detail"]
         stored = _answers(engine)
         retried = _answer(client, application_id, 3, REFUSE)
 
@@ -208,7 +205,7 @@ def test_an_answer_given_during_a_fill_blocks_until_a_fill_puts_it_on_the_page(
         client.post(f"/api/applications/{application_id}/fill-again")
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
 
     assert [p["field"] for p in review["problems"]] == [CONSENT["label"]]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
@@ -227,7 +224,7 @@ def test_answering_again_once_authorized_ends_the_send_authorization(
         _answer(client, application_id, 3, REFUSE)
         client.post(f"/api/applications/{application_id}/fill-again")
         ask_for_fills(client)
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
         changed = _answer(client, application_id, 3, ["J'accepte"])  # the page shows REFUSE
         review = client.get(f"/api/applications/{application_id}/review").json()
 

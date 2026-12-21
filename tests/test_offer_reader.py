@@ -12,11 +12,11 @@ from typing import Any
 
 import httpx2
 import pytest
+from copilot_pages import EXTENSION, EXTENSION_ID, NOON
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_copilot import EXTENSION, EXTENSION_ID, NOON  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app

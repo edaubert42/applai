@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import chrome_filling as cf
+import chrome_hook_agent as ch
+import copilot_tab_hook as ct
 import httpx2
 import pytest
-import test_chrome_hook as ch  # type: ignore[import-not-found]
-import test_copilot_tab as ct  # type: ignore[import-not-found]
 from chrome_reading import (
     CV,
     EXTENSION,
@@ -79,20 +79,22 @@ def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_t
 
     def during(settings: Path) -> None:
         run = len(backend.hooks)
-        ct._hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111, shot=run == 3)
+        ct.run_hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111, shot=run == 3)
         if run == 2:
             _leaves_in_run(seen, url, settings)
 
     backend = Chrome(form_read(NAME, CV), cf.filled_result(), cf.filled_result(), during=during)
     app = chrome_app(tmp_path, backend, clock=lambda: NOON)
     with served_app(app) as url:
-        aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
+        aid = ct.post_to_app(url, "/api/browser/copilot", ct.tab_body(), True).json()[
+            "application_id"
+        ]
         got = lambda: get_application(engine, aid)  # noqa: E731
         wait_until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
         httpx2.get(f"{url}{LOCKS}", headers=EXTENSION)
-        wait_until(lambda: got().fill_error is not None and ct._idle(app, FORM_FILLER, aid))
+        wait_until(lambda: got().fill_error is not None and ct.agent_idle(app, FORM_FILLER, aid))
         stopped, row, lock_after = got(), _row(url, aid), _lock_of(url, aid)
-        retry = ct._post(url, f"/api/applications/{aid}/fill")
+        retry = ct.post_to_app(url, f"/api/applications/{aid}/fill")
         wait_until(lambda: _lock_of(url, aid) is None and got().state == "filled")
 
     hosts = backend.hooks[1]["state"]["hosts"]
@@ -103,7 +105,7 @@ def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_t
         "answers_checked", "fill_tab_left", None)  # fmt: skip
     assert (stopped.copilot_tab_id, stopped.lock_tab, lock_after) == (TAB, None, None)
     assert row["cause"] == {"code": "tab_left", "count": None}
-    in_tab = ct._in_tab(backend)
+    in_tab = ct.runs_in_tab(backend)
     assert retry.status_code == 202 and len(in_tab) == 3  # nothing filled twice
     inputs = [json.loads(spec.input) for spec in in_tab[1:]]
     assert [i["tab_id"] for i in inputs] == [TAB, TAB]
@@ -119,18 +121,22 @@ def test_copilot_tab_leaving_the_site_during_capture_stops_it_and_retry_reads_th
 
     def during(settings: Path) -> None:
         run = len(backend.hooks)
-        ct._hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111)
+        ct.run_hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111)
         if run == 1:
             _leaves_in_run(seen, url, settings)
 
     backend = Chrome(form_read(NAME, CV), form_read(NAME, CV), during=during)
     app = chrome_app(tmp_path, backend, clock=lambda: NOON)
     with served_app(app) as url:
-        aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
+        aid = ct.post_to_app(url, "/api/browser/copilot", ct.tab_body(), True).json()[
+            "application_id"
+        ]
         got = lambda: get_application(engine, aid)  # noqa: E731
-        wait_until(lambda: got().fill_error is not None and ct._idle(app, form_reader.AGENT, aid))
+        wait_until(
+            lambda: got().fill_error is not None and ct.agent_idle(app, form_reader.AGENT, aid)
+        )
         stopped, row = got(), _row(url, aid)
-        retry = ct._post(url, f"/api/applications/{aid}/retry-capture")
+        retry = ct.post_to_app(url, f"/api/applications/{aid}/retry-capture")
         wait_until(lambda: got().form_fields is not None)
 
     assert seen["lock"]["hosts"] == ["jobs.lever.co"]
