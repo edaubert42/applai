@@ -39,7 +39,7 @@ function setup(infos: (Reply | Promise<Reply>)[] = []) {
   });
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("chrome", {
-    runtime: { getManifest: () => ({ version: "0.4.52" }), sendMessage: vi.fn(async () => undefined) },
+    runtime: { getManifest: () => ({ version: "0.4.53" }), sendMessage: vi.fn(async () => undefined) },
     tabs: { query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }] },
     storage: { session: { get: async () => ({}) } },
     scripting: { executeScript: vi.fn(async () => []) }, // a page Chrome does not script

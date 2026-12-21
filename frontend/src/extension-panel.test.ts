@@ -43,7 +43,7 @@ const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["j
 type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -57,7 +57,12 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   const statusReads: string[] = [], titled: unknown[] = []; // the title's posts: (path, body)
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
-    if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
+    if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
+      const next = letters.shift();
+      if (next === "unreachable") throw new TypeError("Failed to fetch");
+      return new Response(next === "ok" ? new Uint8Array([37, 80, 68, 70]) : null, { status: next === "ok" ? 200 : 404 });
+    }
+    if (path.split("?")[0] === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
       return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
     }
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
@@ -131,7 +136,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
 
 const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
 const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
-const joindre = (tab: ReturnType<typeof setup>, n = 0) => tab.view.querySelectorAll<HTMLButtonElement>(".file button")[n]?.click();
+const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
 
 const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
 
@@ -896,4 +901,100 @@ test("markSlot with any outlines the field at that index, whatever its type", ()
 
   expect(markSlot(page, 0, true, true)).toBe(true);
   expect(text?.style.outline).not.toBe("");
+});
+
+// The preview: a file's PDF inside the panel, in place of the screen's content.
+const frame = (tab: ReturnType<typeof setup>) => tab.view.querySelector("iframe");
+const LETTER_URL = `${APPLAI}/api/applications/42/files/cover_letter`;
+const FIT = "#toolbar=0&navpanes=0&view=FitH";
+
+test("« Aperçu » on the letter's screen shows its PDF in place of the paragraphs; « Fermer l'aperçu » brings them back, the remark kept", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  tab.remark("Plus chaleureuse");
+  tab.pick("Aperçu");
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+  const open = tab.view.querySelector<HTMLAnchorElement>("a[target=_blank]");
+  expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
+  expect(tab.view.textContent).not.toContain(SECOND);
+  const shown = tab.view.firstChild;
+  await focusing(); // the page is read again: the preview is not drawn again, which would reload it
+  expect(tab.view.firstChild).toBe(shown);
+  tab.pick("Fermer l'aperçu");
+  await settle();
+
+  expect(frame(tab)).toBeNull();
+  expect(tab.view.textContent).toContain(SECOND);
+  expect((tab.view.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Plus chaleureuse");
+  expect([tab.clicked, tab.submitted]).toEqual([[], []]);
+});
+
+test("each file of « Fichiers transmis » has « Aperçu », which takes the screen's place; no file yet, no preview", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  await settle();
+  expect(tab.buttons("Aperçu")).toHaveLength(2);
+  tab.buttons("Aperçu")[0]?.click();
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(`${APPLAI}/api/applications/42/files/cv${FIT}`);
+  expect(tab.view.querySelector(".answers")).toBeNull();
+  tab.pick("Fermer l'aperçu");
+  await settle();
+  expect(tab.view.querySelector(".answers")).not.toBeNull();
+
+  const none = setup({ status: { ...STATUS, files: [] } });
+  await openPanel(none.view);
+  await settle();
+  none.pick("Lettre de motivation");
+  expect([none.buttons("Aperçu"), frame(none)]).toEqual([[], null]);
+  none.pick("‹ Tout");
+  await settle();
+  expect([none.view.textContent?.includes("Les fichiers ne sont pas encore prêts."), none.buttons("Aperçu"), frame(none)]).toEqual([true, [], null]);
+});
+
+test("a file applAI no longer serves says « Fichier indisponible », a down applAI says so; neither shows a frame, and a retry loads it", async () => {
+  const tab = setup({ letters: ["gone", "unreachable", "ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  for (const said of ["Fichier indisponible", "applAI ne répond pas"]) {
+    tab.pick("Aperçu");
+    await settle();
+    expect(tab.view.textContent).toContain(said);
+    expect([frame(tab), tab.view.textContent?.includes("Ouvrir le PDF")]).toEqual([null, false]);
+    tab.pick("Fermer l'aperçu");
+    await settle();
+  }
+
+  tab.pick("Aperçu");
+  await settle();
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+});
+
+test("« Modifier » on the CV's title line loads its preview again; a title refused leaves it as it was", async () => {
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
+  const src = async () => {
+    tab.buttons("Aperçu")[0]?.click();
+    await settle();
+    const read = frame(tab)?.getAttribute("src");
+    tab.pick("Fermer l'aperçu");
+    await settle();
+    return read;
+  };
+  await openPanel(tab.view);
+  await settle();
+  const before = await src();
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier"); // refused
+  await settle();
+  expect(await src()).toBe(before);
+
+  tab.pick("Modifier");
+  await settle();
+  await settle();
+  const after = await src();
+  expect([typeof after, after === before]).toEqual(["string", false]);
 });
