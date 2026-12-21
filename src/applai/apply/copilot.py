@@ -537,7 +537,7 @@ def _known(
     oldest; none for an unknown offer."""
     known = select(Offer.id, Offer.url, Offer.company, Offer.title)
     rows = session.execute(known.where(Offer.user_id == user_id)).all()
-    ids = [offer_id for offer_id, known, _, _ in rows if notion.same_offer(known, url)]
+    ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
     if not ids and identity is not None:
         ids = [offer_id for offer_id, _, company, title in rows
                if mail.same_offer(company, title) == identity]  # fmt: skip
