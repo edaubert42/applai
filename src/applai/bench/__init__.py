@@ -8,7 +8,8 @@ applai.bench drafting runs the Drafting bench (applai.bench.drafting).
 import argparse
 from collections.abc import Sequence
 
-from applai.agents import Backend, ClaudeCLI
+from applai.agents import Backend
+from applai.backends.claude_cli import ClaudeCLI
 from applai.bench.drafting import run_drafting_bench
 from applai.bench.triage import BenchError, run_triage_bench
 from applai.offers.triage import TRIAGE_MODEL

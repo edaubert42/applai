@@ -8,16 +8,8 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AgentResult,
-    AgentRunner,
-    AgentSpec,
-    FailureKind,
-    ReplayBackend,
-    Usage,
-    recording_key,
-)
+from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
+from applai.backends.replay import ReplayBackend, recording_key
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile, load_profile
 from applai.texts.drafting import draft_application, drafting_spec
