@@ -10,11 +10,14 @@
 // loop (code_fill.js), which puts the new text in the page. applAI hands the new text to the loop's
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
 // nothing is posted before « Remplacer ».
+import { readForm } from "../forms.js";
 import { button, h } from "../popup.js";
-import { markField } from "./page.js";
+import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
 export const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
+// The answer's field among those readForm lists: the nth under its own label (label: a question asked, if one was).
+export const fieldOf = (answer, fields) => fields.filter((f) => f.label === (answer.field_label ?? answer.label))[answer.field_nth ?? 0];
 export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 const WHOLE = "Retour sur tout le texte (facultatif)"; // the box of a text shown as cards
@@ -38,7 +41,7 @@ let focusing = null; // the one « focus » listener, likewise
 // What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
 // « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
 // answer picked alone, none when no answer is; answers() are the draft's and pick(a) picks one;
-// refresh() reads the draft again, false when applAI does not answer.
+// refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
 export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
@@ -46,8 +49,13 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   let onPage = null, copied = false, timer = 0; // onPage: the text of the picked answer's field in the page; copied: the check shows
   const ticked = new Set(), notes = new Map(); // the paragraphs ticked, and each one's remark box (kept while unticked)
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
-  const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
+  const run = (func, ...args) => chrome.scripting.executeScript({ target: { tabId }, func, args: [null, ...args] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
+  const inPage = async (answer, mark) => {
+    const fields = await run(readForm, false, true) ?? [], field = fieldOf(answer, fields);
+    if (mark) await run(markSlot, fields.indexOf(field), true, true);
+    return typeof field?.value === "string" ? field : null;
+  };
   // The stretch of the text a selection covers: the cards' « § n » labels and boxes are no part of it.
   const covered = (range, text) => {
     let at = 0, from = null, to = 0;
@@ -216,10 +224,10 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     forget();
   }, true, unchanged));
   // The draft read again, unless the candidate changed an answer since it began.
-  const refresh = async () => {
-    const before = edits, fresh = await call(`/api/applications/${id}/draft`);
+  const refresh = async (given = null) => {
+    const before = given ? ++edits : edits, fresh = given ? { ok: true, data: given } : await call(`/api/applications/${id}/draft`);
     if (!fresh.ok) return false;
-    if (before === edits && !running) {
+    if (before === edits && (given || !running)) {
       const [was, is] = [draft, fresh.data].map((d) => d.answers.find((a) => a.id === picked));
       // Ticks, remarks and « Remplacer » are about the old text's paragraphs.
       if (was && is && shownOf(was) !== shownOf(is)) { forget(); [message, hand] = ["", null]; }

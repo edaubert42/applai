@@ -30,6 +30,7 @@ async function startWorker(held, heldSearch) {
     tabGroups: { query: async () => [] },
     storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     scripting: { executeScript: async () => [] },
+    contextMenus: { removeAll: async () => {}, create() {}, onClicked: { addListener: (f) => { listeners.menu = f; } } },
     runtime: {
       id: "applai-extension",
       onMessage: { addListener: (f) => { listeners.message = f; } },

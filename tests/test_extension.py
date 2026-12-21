@@ -37,7 +37,9 @@ def test_the_extension_may_read_a_form_on_every_ats_the_finder_knows():
     assert allowed <= set(manifest["host_permissions"])
     # No tabs, cookies or debugger. storage: a click's unreported result survives a restart.
     # tabGroups: the tabs the extension uses are grouped as "ApplAI". sidePanel: the answers' panel.
-    assert manifest["permissions"] == ["alarms", "scripting", "sidePanel", "storage", "tabGroups"]
+    # contextMenus: « applAI : rédiger la réponse » on a box of the page.
+    perms = ["alarms", "contextMenus", "scripting", "sidePanel", "storage", "tabGroups"]
+    assert manifest["permissions"] == perms
 
 
 def test_the_extension_may_read_a_form_a_board_hosts_itself():

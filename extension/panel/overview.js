@@ -6,7 +6,7 @@
 // count and no state. It posts nothing and sends nothing (ADR 0003).
 import { readForm } from "../forms.js";
 import { button, h } from "../popup.js";
-import { same, shownOf } from "./answers.js";
+import { fieldOf, same, shownOf } from "./answers.js";
 import { markSlot } from "./page.js";
 
 let watching = null; // the one « focus » listener: a panel opened again takes the place of the last
@@ -29,7 +29,7 @@ export function overviewSection({ tabId, redraw, answers, pick, infos }) {
   const outline = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true, true] }).catch(() => {});
   const stateOf = (answer) => {
     if (!fields) return null;
-    const value = fields.find((field) => field.label === answer.label)?.value;
+    const value = fieldOf(answer, fields)?.value;
     if (typeof value !== "string" || !value.trim()) return "Pas dans la page";
     return same(value, shownOf(answer)) ? "Dans la page" : "Modifiée dans la page";
   };
