@@ -244,12 +244,10 @@ def short_cover_letter(
     profile: _Profile,
     request: Request,
 ) -> correct.Answer:
-    """Draft a cover letter again in 150 to 200 words, while the candidate waits.
-
-    Refuses non-cover-letter answers and applications not in drafted (409). On Drafting failure
-    (502), including a letter over 200 words or its field's max_chars, the earlier letter stays
-    unchanged.
-    """
+    """Draft a cover letter again in 150 to 200 words, while the candidate waits. Refuses
+    non-cover-letter answers and applications not in drafted (409). On Drafting failure (502),
+    including a letter over 200 words or its field's max_chars, the earlier letter stays
+    unchanged."""
     watch = _watch(request)
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
