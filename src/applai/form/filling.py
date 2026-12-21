@@ -39,9 +39,11 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
 from applai.chrome.send_lock import LOCK_FAILED
+from applai.database import hold_write_lock
 from applai.form import sections
 from applai.form.code_fields import FillAction, by_code, choice_fields, listed_fields, salary_fills
 from applai.form.fill_files import CV_PDF, LETTER_PDF
+from applai.form.fill_queue import planned_reports
 from applai.form.sections import FillingError as FillingError  # plan_fill's, re-exported
 from applai.form.workday import Entries, cv_entries, flat_plan, workday_rows
 from applai.models import Application, DraftAnswer, Offer, StateChange
@@ -246,12 +248,14 @@ def plan_fill(
                               str(error) if known else type(error).__name__)  # fmt: skip
         raise
     with Session(database) as session, session.begin():
+        hold_write_lock(session)  # a report kept meanwhile is re-keyed, not lost
         application = session.get_one(Application, application_id)
         moved = _last_move(session, application_id) != read_at  # reopened and checked again
         if application.state != ApplicationState.ANSWERS_CHECKED or moved:
             raise _Moved(f"Application {application_id} moved while it was planned.")
         application.fill_plan = [action.model_dump(exclude_none=True) for action in actions]
         application.fill_fields = to_fill
+        application.code_fill_reports = planned_reports(application)  # by the fields to fill
         if picked is not None:
             application.fill_choices = picked
         if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said

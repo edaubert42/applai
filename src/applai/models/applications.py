@@ -54,8 +54,9 @@ class Application(Base):
     # The date of the CV card LinkedIn selected, as reported (YYYY-MM-DD), when not the last
     # fill's day: another application's CV (applai.form.fill_files), blocking in Review.
     fill_cv_date: Mapped[str | None]
-    # Code fill (applai.apply.code_fill): each action's last report, by its field's index (held,
-    # option_missing, not_held); none before the first.
+    # Code fill (applai.apply.code_fill): each action's last report (held, option_missing,
+    # not_held), by "<page>:<its field's index among the page's fields to fill>"
+    # (applai.form.fill_queue.page_keys); none before the first.
     code_fill_reports: Mapped[dict[str, str] | None] = mapped_column(JSON)
     # Review (form.review_form): problems found on the filled form, and the run that checked it.
     review_problems: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)

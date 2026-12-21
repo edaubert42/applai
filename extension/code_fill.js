@@ -195,7 +195,8 @@ export async function codeFill(
       const files = await filesOf(applicationId, actions, fetch, browser);
       const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, actions, files] });
       if (!Array.isArray(filled?.result)) return;
-      const report = { tab_id: tabId, actions: filled.result.map(({ field, result }) => ({ field, outcome: result })) };
+      // with each action's label: one answered before the plan added blocks, posted after it, applAI drops
+      const report = { tab_id: tabId, actions: filled.result.map(({ field, result }, i) => ({ field, label: actions[i].label, outcome: result })) };
       if (!(await send(fetch, browser, `/api/browser/code-fills/${applicationId}/filled`, report))?.ok) return;
     } catch {
       return; // a page Chrome does not script, a file not served: the next start reads again

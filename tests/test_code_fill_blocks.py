@@ -24,8 +24,8 @@ from test_code_fill import (  # type: ignore[import-not-found]
     Chrome,
     _client,  # pyright: ignore[reportPrivateUsage]
     _field,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
     _filler_inputs,  # pyright: ignore[reportPrivateUsage]
+    _fills,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
     _locks,  # pyright: ignore[reportPrivateUsage]
     _overlapping,  # pyright: ignore[reportPrivateUsage]
@@ -119,9 +119,9 @@ def _planned(client: TestClient, engine: Engine) -> int:
 def _carry(client: TestClient, aid: int, fill: Any, outcomes: dict[int, str] | None = None) -> Any:
     """Report each action of a fill (an answer, or its actions) as the extension does: its
     field, its label and what it gave, held unless outcomes says otherwise."""
-    given = fill if isinstance(fill, list) else fill.json()["actions"]
+    given: list[dict[str, Any]] = fill.json()["actions"] if hasattr(fill, "json") else fill
     outcome = outcomes or {}
-    actions = [
+    actions: list[dict[str, Any]] = [
         {"field": a["field"], "label": a["label"], "outcome": outcome.get(a["field"], "held")}
         for a in given
     ]

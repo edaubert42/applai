@@ -153,7 +153,7 @@ test("Workday: fill, turn, fill, turn, done: 2 pages filled, the next control cl
   assert.deepEqual(readsOf(fake), [[one, false], [one, false], [two, false], [two, false], [review, true]]);
   assert.deepEqual(fake.of("click").map(([, text]) => text), ["Enregistrer et continuer", "Suivant"]);
   assert.deepEqual(fake.of("fill").map(([, fields]) => fields), [[0], [0]]);
-  assert.deepEqual(fake.filled(), Array(2).fill({ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }));
+  assert.deepEqual(fake.filled(), [FIRST, WHY].map(({ label }) => ({ tab_id: 7, actions: [{ field: 0, label, outcome: "held" }] })));
   assert.deepEqual(fake.of("wait"), [["wait", 2000], ["wait", 2000]]); // the next page, after each click
 });
 
@@ -172,7 +172,7 @@ test("Workday: turn on a page with « Submit » and no next control clicks nothi
   const missing = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit"]] }]);
   await missing.run();
   assert.deepEqual([missing.of("click"), missing.filled().map(({ actions }) => actions)], [[], [
-    [{ field: 0, outcome: "held" }], [{ field: 0, outcome: "not_held" }], // the page never saved: its values are not held
+    [{ field: 0, label: "Prénom", outcome: "held" }], [{ field: 0, outcome: "not_held" }], // the page never saved: its values are not held
   ]]);
   const sends = onWorkday([FILL(FIRST), TURN, FILL(EMAIL)], [{ fields: [FIELDS[0]], controls: [["Submit", "pageFooterNextButton"]] }]);
   await sends.run();
@@ -187,7 +187,7 @@ test("Workday: the same page read three times in a row stops the loop: its third
   assert.equal(fake.of("click").length, 2);
   assert.deepEqual([fake.of("read").length, readsOf(fake).length], [12, 3]); // each refusal read after 4 waits for the page
   assert.deepEqual(fake.filled(), [ // what was still empty, once; then the form_filler takes over
-    { tab_id: 7, actions: [{ field: 0, outcome: "held" }] }, { tab_id: 7, actions: [{ field: 0, outcome: "not_held" }] },
+    { tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }, { tab_id: 7, actions: [{ field: 0, outcome: "not_held" }] },
   ]);
   assert.deepEqual(fake.answers, [FILL(EMAIL)]);
 });
@@ -243,8 +243,8 @@ test("fill, wait, fill, done: two fills run in the tab, each reported to /filled
     [[2], { cv: { name: "Camille_Martin_CV.pdf", type: "application/pdf", base64: "JVBERg==" } }],
   ]);
   assert.deepEqual(fake.filled(), [
-    { tab_id: 7, actions: [{ field: 0, outcome: "held" }, { field: 1, outcome: "not_held" }] },
-    { tab_id: 7, actions: [{ field: 2, outcome: "held" }] },
+    { tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }, { field: 1, label: "E-mail", outcome: "not_held" }] },
+    { tab_id: 7, actions: [{ field: 2, label: "CV", outcome: "held" }] },
   ]);
   assert.deepEqual(fake.of("wait"), [["wait", 2000]]);
 });
@@ -273,7 +273,7 @@ test("follow: the tab goes to the step's URL, nothing is clicked, and the form r
   assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
   assert.deepEqual(fake.of("wait"), [["wait", 2000], ["wait", 500]]); // read once the page loaded
   assert.deepEqual([fake.of("click"), fake.of("google").filter(([, click]) => click)], [[], []]);
-  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }]);
 });
 
 test("follow after a wait: the tab locked meanwhile is moved, its locks read again first", async () => {
@@ -283,7 +283,7 @@ test("follow after a wait: the tab locked meanwhile is moved, its locks read aga
   await fake.run();
 
   assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
-  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }]);
 });
 
 test("follow off the lock's hosts, in a tab not locked for code, or that Chrome cannot move: it stops, nothing else runs", async () => {
@@ -331,7 +331,7 @@ test("applAI unreachable mid-loop: it stops, posts nothing as filled; the next a
   await resumeCodeFills(null, fake.fetch, fake.chrome, fake.wait, fake.known); // the minute's alarm
   assert.deepEqual(fake.of("fill").map(([, fields]) => fields), [[0, 1], [0, 1]]);
   assert.deepEqual(fake.typed, [0, 1]); // the fields already held their values
-  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }, { field: 1, outcome: "held" }] }]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }, { field: 1, label: "E-mail", outcome: "held" }] }]);
 });
 
 test("a tab closed mid-loop is reported as a lock failure, one gone off the hosts, still open, is not; nothing is posted as filled", async () => {
@@ -424,7 +424,7 @@ test("a Workday-like sign-in page: google clicks its control once, sign_in click
   fake.signIn.gone = true; // signed in: the form shows
   await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, known);
   assert.equal(fake.of("/api/browser/code-fills/42").at(-2)[1].google_sign_in, false);
-  assert.deepEqual([fake.signIn.google.clicks, fake.filled()], [1, [{ tab_id: 7, actions: [{ field: 0, outcome: "held" }] }]]);
+  assert.deepEqual([fake.signIn.google.clicks, fake.filled()], [1, [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }]]);
 });
 
 test("a tab on accounts.google.com: the loop runs no script in it", async () => {
