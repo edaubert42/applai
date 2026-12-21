@@ -36,9 +36,10 @@ from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError
 from applai.texts import correct, form_reader
 from applai.texts.capture import find_form
-from applai.texts.cv import CvError, cv_name
+from applai.texts.cv import cv_name
 from applai.texts.cv_generate import TitleRefused
 from applai.texts.drafting import DraftingError
+from applai.texts.pdf.cv_source import CvError
 from applai.watch import notion
 from applai.watch.scan import Watch
 

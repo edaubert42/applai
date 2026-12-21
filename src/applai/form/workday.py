@@ -24,9 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from applai.profile import Profile, load_data_file
 from applai.text import fold
-from applai.texts.cv import source_dump
 from applai.texts.cv_tailoring import chosen_source
 from applai.texts.flat_blocks import flat_blocks
+from applai.texts.pdf.cv_source import source_dump
 
 WORKDAY_FILE = "workday.yaml"
 MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types

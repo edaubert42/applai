@@ -24,11 +24,12 @@ from applai.models import Application, Label, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import correct
-from applai.texts.cv import HEADLINE_SUFFIXES, CvError, source_dump
+from applai.texts.cv import HEADLINE_SUFFIXES
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring import chosen_source
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import AnswerStatus
+from applai.texts.pdf.cv_source import CvError, source_dump
 
 KEPT = "headline kept"  # the note of « Garder »'s label: a CV change's accepted label has none
 

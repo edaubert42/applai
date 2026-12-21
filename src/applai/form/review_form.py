@@ -36,7 +36,7 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import FILL_AGAIN_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
-from applai.texts.cv import CvError, offer_language
+from applai.texts.cv import offer_language
 from applai.texts.drafting import (
     COVER_LETTER,
     CV_LABEL,
@@ -49,6 +49,7 @@ from applai.texts.drafting import (
     page_range,
 )
 from applai.texts.letter import letter_subject
+from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Clock
 
 AGENT, REVIEW_MODEL, SCREENSHOT = "review", "claude-sonnet-5-5", "filled.png"
@@ -183,9 +184,8 @@ class FormReview(BaseModel):
     cv_warning: str | None = None  # of the CV Filling rendered (applai.texts.cv_tailoring)
     sent_files: list[Slot] = []  # the PDFs kept of an application sent outside (applai.form.sent)
     answers: SentAnswers | None = None  # likewise, the answers sent
-    # Fast apply (ADR 0012): when it was turned on, in UTC, and the code of what stopped it.
-    fast_apply_at: datetime | None = None
-    fast_apply_stopped: str | None = None
+    fast_apply_at: datetime | None = None  # Fast apply (ADR 0012): when it was turned on, in UTC
+    fast_apply_stopped: str | None = None  # the code of what stopped it
 
     @field_serializer("fast_apply_at")
     def _utc(self, value: datetime | None) -> str | None:

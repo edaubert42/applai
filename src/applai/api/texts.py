@@ -18,11 +18,12 @@ from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.texts import correct, form_reader, variants
 from applai.texts.capture import landed
-from applai.texts.cv import CvError, Lang
+from applai.texts.cv import Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import COVER_LETTER, DraftingError, redraft_answer, redraft_short_letter
+from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
