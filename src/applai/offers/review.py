@@ -35,6 +35,7 @@ from applai.offers.earlier import earlier_offers
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
 from applai.orchestrator import Actor, move
+from applai.watch.aside import UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
 from applai.watch.notion import SENT_STATUS, company_names
@@ -138,6 +139,9 @@ class Card(BaseModel):
     pros: list[dict[str, Any]] | None = None  # text and topic; no topic before #779
     cons: list[dict[str, Any]] | None = None
     rule: str | None = None  # the rule that screened the offer out
+    rule_error: str | None = (
+        None  # the last error that made it unreadable (applai.watch.unreadable)
+    )
     full_text_read: bool = True  # else described from its alert's fields (applai.api.browser)
     can_reread: bool = False  # the button "Relire l'offre" shows (applai.offers.reread)
     rereading: bool = False  # the extension has been asked and has not answered
@@ -252,6 +256,7 @@ def _card(offer: Offer, triage: Triage | None, can_reread: bool = False) -> Card
     card.full_text_read = offer.page_failures < MAX_PAGE_FAILURES and not from_alert
     if offer.state == OfferState.SCREENED_OUT:
         card.rule = offer.screened_rule
+        card.rule_error = offer.detail_error if card.rule == UNREADABLE else None
     if triage is not None:
         card = card.model_copy(update=triage.card())
     return card

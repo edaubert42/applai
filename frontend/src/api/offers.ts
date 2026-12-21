@@ -76,6 +76,7 @@ export interface Card {
   pros: Pro[] | null;
   cons: Con[] | null;
   rule: string | null;
+  rule_error: string | null; // the last error of an offer set aside as unreadable
   full_text_read: boolean; // false: described from its job alert only
   can_reread: boolean; // the button "Relire l'offre" shows
   rereading: boolean; // the extension was asked and has not answered
