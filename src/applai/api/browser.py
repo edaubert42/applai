@@ -4,7 +4,8 @@ Chrome (ADR 0005).
 
 Those sites refuse applAI's requests, so the scan leaves their offers new (EXTENSION_SITES in
 applai.watch.details). Every minute the extension asks for them, fetches each page with the
-browser's session and sends its HTML back. Only the extension's origin reaches the pages routes
+browser's session and sends its HTML back; a page flagged in_tab, which answered applAI 403 on
+any https host, it reads in a tab. Only the extension's origin reaches the pages routes
 (applai.app.SameOriginWrites). The routes hold only HTTP: which pages are listed and how each
 page received is read are applai.offers.extension_pages's.
 

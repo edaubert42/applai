@@ -1,5 +1,6 @@
 // The offer pages the worker reads with the candidate's session, fetched or in an inactive tab; a host off
-// the manifest's, or a page that left the offer, is refused. background.js's scan reads use inTab and onHosts.
+// the manifest's (unless applAI flags the page in_tab), or a page that left the offer, is refused.
+// background.js's scan reads use inTab and onHosts.
 import { readHtml } from "../forms.js";
 import { applaiFetch, send } from "./connection.js";
 import { framed, groupTab, loaded, sleep } from "./tabs.js";
@@ -7,6 +8,8 @@ import { framed, groupTab, loaded, sleep } from "./tabs.js";
 // Ask applAI for the pages to read, fetch each with the browser's cookies, send back its HTML.
 // JobTeaser's, WTTJ's, Google's, Workday's, Workable's and HelloWork's, as the manifest's host permissions, and LinkedIn's offers already read once, which applAI asks for once a day to see if they closed.
 // Google, Workday, Workable and HelloWork draw their pages with JavaScript (a challenge for HelloWork's, a refusal for Workday's): read in an inactive tab instead.
+// A page applAI flags in_tab, on any https host, answered applAI 403 (a bot filter that serves Chrome, after its
+// challenge): read in an inactive tab too, and a failure when the tab ends off the offer (a sign-in, another host).
 // A page that fails is reported:
 // applAI asks for it again only after its next scan, never every minute.
 export async function readPages(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
@@ -18,11 +21,13 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
   } catch {
     return; // applAI is not running
   }
-  for (const { offer_id, url } of pages) {
-    if (!onAllowedHost(url)) continue;
+  for (const { offer_id, url, in_tab } of pages) {
+    if (!onAllowedHost(url) && !(in_tab === true && onHttps(url))) continue;
     let path = "", body;
     try {
-      if (drawnByScript(url)) {
+      if (in_tab === true) {
+        body = { html: await inTab(url, browser, wait, (tab) => offerHtmlOf(tab, url, browser, wait), onHttps) };
+      } else if (drawnByScript(url)) {
         body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
       } else {
         const page = await fetch(url, { credentials: "include" });
@@ -94,9 +99,10 @@ function leftTheOffer(page, url) {
   }
 }
 
-// Open url in an inactive applAI tab, run work there once it has loaded, then close the tab.
-export async function inTab(url, browser, wait, work) {
-  if (!onHosts(url, browser.runtime.getManifest().host_permissions)) throw new Error("not_allowed");
+// Open url in an inactive applAI tab, run work there once it has loaded, then close the tab. allowed: on the
+// manifest's explicit hosts, unless the caller says otherwise.
+export async function inTab(url, browser, wait, work, allowed = (u) => onHosts(u, browser.runtime.getManifest().host_permissions)) {
+  if (!allowed(url)) throw new Error("not_allowed");
   const tab = await browser.tabs.create({ url, active: false });
   try {
     await groupTab(tab, browser);
@@ -112,6 +118,22 @@ export async function htmlOf(tab, browser, wait) {
   await wait(2000);
   const [read] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: readHtml });
   return read?.result ?? "";
+}
+
+// The HTML of an offer's tab, read as htmlOf does, unless the tab ended off the offer (leftTheOffer): then it throws.
+async function offerHtmlOf(tab, url, browser, wait) {
+  const html = await htmlOf(tab, browser, wait);
+  const { url: at } = await browser.tabs.get(tab.id);
+  if (leftTheOffer({ redirected: true, url: at }, url)) throw new Error("left_the_offer");
+  return html;
+}
+
+function onHttps(url) {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false; // not a URL
+  }
 }
 
 // Whether url is https on a host of the manifest's "https://*.host/*" patterns.

@@ -175,6 +175,63 @@ test("a Google tab that does not load is reported as a page that was not fetched
   ]);
 });
 
+const COMPANY = "https://carrieres.pivoine.example.org/offres/data-engineer"; // off the fixed hosts
+
+// readPages with these pages listed, in a Chrome whose tabs end at landed (the offer's URL by default).
+async function readListed(listed, landed = (url) => url) {
+  const calls = [];
+  const chrome = chromeWith(calls);
+  const get = chrome.tabs.get, opened = new Map();
+  chrome.tabs.create = async (options) => calls.push(["open", options]) && opened.set(3, options.url) && { id: 3, windowId: 1, groupId: -1 };
+  chrome.tabs.get = async (id) => ({ ...(await get(id)), url: landed(opened.get(id)) });
+  chrome.scripting.executeScript = async ({ target, func }) =>
+    func === readHtml ? calls.push(["run", target]) && [{ result: DRAWN }] : [];
+  await readPages(
+    async (url, init) => {
+      calls.push([url, init]);
+      return url === `${APPLAI}/api/browser/pages` ? Response.json(listed) : new Response(null, { status: 204 });
+    },
+    chrome,
+    async () => {},
+  );
+  return plain(calls);
+}
+
+test("a page applAI flags in_tab is read in an inactive tab whatever its https host, and its HTML posted", async () => {
+  assert.deepEqual(await readListed([{ offer_id: 7, url: COMPANY, in_tab: true }]), [
+    [`${APPLAI}/api/browser/pages`, ASKED],
+    ["open", { url: COMPANY, active: false }],
+    ["run", { tabId: 3 }],
+    ["close", 3],
+    [`${APPLAI}/api/browser/pages/7`, { ...SENT, body: JSON.stringify({ html: DRAWN }) }],
+  ]);
+});
+
+test("a page off the fixed hosts without the in_tab flag, or not https, is never read", async () => {
+  const listed = [
+    { offer_id: 7, url: COMPANY },
+    { offer_id: 8, url: COMPANY, in_tab: false },
+    { offer_id: 9, url: COMPANY.replace("https:", "http:"), in_tab: true },
+    { offer_id: 10, url: "file:///etc/passwd", in_tab: true },
+    { offer_id: 11, url: "not a url", in_tab: true },
+  ];
+
+  assert.deepEqual(await readListed(listed), [[`${APPLAI}/api/browser/pages`, ASKED]]);
+});
+
+test("a tab flagged in_tab that ends off the offer is a failure, its HTML never posted", async () => {
+  for (const landed of [
+    "https://carrieres.pivoine.example.org/connexion", // a sign-in page of the site
+    "https://www.example.org/offres/data-engineer", // another host
+    undefined, // a URL Chrome does not give
+  ]) {
+    assert.deepEqual((await readListed([{ offer_id: 7, url: COMPANY, in_tab: true }], () => landed)).slice(-2), [
+      ["close", 3],
+      [`${APPLAI}/api/browser/pages/7/failure`, { ...SENT, body: JSON.stringify({}) }],
+    ]);
+  }
+});
+
 test("a page answering 200 without a redirect, or redirected within the offer's path, posts its HTML", async () => {
   const html = JSON.stringify({ html: "<html>Connexion</html>" });
   for (const calls of [await readRedirected(OFFER, false), await readRedirected(`${OFFER}/`)]) {
