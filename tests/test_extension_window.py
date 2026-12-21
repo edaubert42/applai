@@ -699,7 +699,25 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
           const box = document.querySelector(".answers li").getBoundingClientRect();
           return document.elementFromPoint(box.left + 30, box.bottom - 5).tagName;
         }""")
-        overview = page.evaluate(CROWDED)
+        crowded = {"overview": page.evaluate(CROWDED)}
+        opened = {
+            "cv": ".files button",
+            "answer": ".answers button",
+            "letter": ".answers >> nth=1 >> button",
+        }
+        for name, row in opened.items():
+            page.locator(row).first.click()
+            page.locator(".head").wait_for()
+            crowded[name] = [*page.evaluate(CROWDED), *page.locator("header:visible").all()]
+            # Each remark box shows where to type: its own border, or its frame's.
+            borders = page.evaluate("""() => {
+              const width = (e) => e && getComputedStyle(e).borderTopWidth;
+              const boxes = [...document.querySelectorAll('.ask textarea')];
+              return boxes.map((e) => [width(e), width(e.closest('.box, .send, .card'))]);
+            }""")
+            assert all("1px" in pair for pair in borders), name
+            page.locator("button.back").click()
+            page.locator(".answers li").first.wait_for()
         page.get_by_role("button", name="Mes infos").click()
         page.locator(".infos-rows li").first.wait_for()
         titles = page.evaluate(
@@ -711,8 +729,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
             "header": header,
             "card": card,
             "note": note,
-            "overview": overview,
-            "infos": page.evaluate(CROWDED),
+            "crowded": crowded | {"infos": page.evaluate(CROWDED)},
             "gaps": titles,
         }
 
@@ -723,7 +740,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
     assert done["header"] == ["applAI", "copilote"]
     assert done["card"][1:] == ["Data engineer", "Brightlake", "CDI"]  # after its initials
     assert done["note"] == "BUTTON"
-    assert done["overview"] == done["infos"] == []
+    assert done["crowded"] == {key: [] for key in done["crowded"]}
     assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
 

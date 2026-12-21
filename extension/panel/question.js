@@ -6,7 +6,7 @@
 // (code_fill.js), which puts the answer in the box. A box the read does not list, or a file field, is
 // refused before any post. It clicks nothing in the page and sends nothing (ADR 0003).
 import { readForm } from "../forms.js";
-import { button, h } from "../popup.js";
+import { button, h, head } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -61,12 +61,12 @@ export function questionSection({ applicationId: id, tabId, call, redraw, back }
     chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
     await leave(draft);
   };
-  const nodes = () => shown ? [button("‹ Tout", () => leave()), h("h2", {}, "Nouvelle réponse"), h("div", { class: "ask" },
+  const nodes = () => shown ? [head("Nouvelle réponse", () => leave()), h("div", { class: "ask" },
     box === undefined && h("p", { class: "note" }, "Lecture de la page…"),
     box && [
-      h("label", {}, "Question comprise · corrige-la si besoin", question),
-      h("label", {}, "Une consigne ? (facultatif)", instruction),
-      running ? h("p", { class: "note" }, "Rédaction en cours…") : h("div", { class: "actions" }, button("Rédiger et remplir", write, "start")),
+      h("label", { class: "box" }, "Question comprise · corrige-la si besoin", question),
+      h("label", { class: "box" }, "Une consigne ? (facultatif)", instruction),
+      running ? h("p", { class: "note" }, "Rédaction en cours…") : button("Rédiger et remplir", write, "start"),
       h("p", { class: "note" }, "Ajoutée à la candidature : elle reste dans « Réponses », même si tu recharges la page."),
     ],
     message && h("p", { class: "note" }, message))] : [];
