@@ -107,7 +107,7 @@ def test_a_refused_title_is_a_422_with_its_reason_and_nothing_is_rendered(
 ):
     rendered: list[str] = []
 
-    def spy(html: str) -> None:
+    def spy(html: str, margins_mm: tuple[int, int, int, int]) -> None:
         rendered.append(html)
 
     monkeypatch.setattr(cv, "print_pdf", spy)

@@ -17,9 +17,9 @@ from applai.models import Application, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import ProfileError, load_profile
 from applai.settings import SettingsError, cv_reword_bullets
-from applai.texts.cv import CvError
 from applai.texts.cv_tailoring import AGENT, ask, store
 from applai.texts.drafting import AnswerStatus
+from applai.texts.pdf.cv_source import CvError
 
 WAIT_S = 0.2
 _NOT_DRAFTED = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED)
