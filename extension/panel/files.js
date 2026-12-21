@@ -20,7 +20,13 @@ const ATTACHED = {
 // slots, attach(f) attaches the file f, attachNew(f) the one rendered again, note(slot) how it went.
 export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, openCv }) {
   let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
-  const renewed = new Set(); // the files rendered again that the page has not taken yet: what it holds is the old one
+  // The files rendered again that the page has not taken yet: what it holds is the old one. Kept in
+  // chrome.storage.session, one key a file, for the next opening of the panel.
+  const renewed = new Set(), keyOf = (slot) => `copilot-renewed:${tabId}:${id}:${slot}`;
+  const renew = async (slot, is) => {
+    renewed[is ? "add" : "delete"](slot);
+    await (is ? chrome.storage.session.set({ [keyOf(slot)]: true }) : chrome.storage.session.remove(keyOf(slot))).catch(() => {}); // kept in this opening
+  };
   // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
   const slots = () => (page() ?? []).map(({ label, type, file }, index) => ({ label, type, file, index })).filter((s) => s.type === "file");
   const slotOf = (all) => all.find((s) => s.index === picked?.index && s.label === picked.label) ?? (all.length === 1 ? all[0] : null);
@@ -54,6 +60,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     ];
   };
   const readSlots = async () => {
+    for (const { slot } of current().files) if ((await chrome.storage.session.get(keyOf(slot)))[keyOf(slot)]) renewed.add(slot);
     await reread();
     const slot = slotOf(slots());
     if (slot) await mark(slot.index);
@@ -73,7 +80,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
-      if (reply === "attached") renewed.delete(f.slot);
+      if (reply === "attached") await renew(f.slot, false);
       notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
       await reread();
     }
@@ -84,12 +91,14 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     joining = join(f).finally(() => { joining = null; });
     await joining;
   };
-  // A file rendered again waits for the attach under way, then goes: it is never dropped.
+  // A file rendered again waits for the attach under way, then goes: it is never dropped. That attach
+  // may have put the old one: the file is marked again after it.
   const attachNew = async (f) => {
     delete notes[f.slot];
-    renewed.add(f.slot);
+    renew(f.slot, true);
     redraw();
     while (joining) await joining;
+    await renew(f.slot, true);
     await attach(f);
   };
   return { nodes, readSlots, attach, attachNew, note: (name) => notes[name] };
