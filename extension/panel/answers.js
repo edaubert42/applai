@@ -40,7 +40,7 @@ let focusing = null; // the one « focus » listener, likewise
 
 // What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
 // « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
-// answer picked alone, none when no answer is; answers() are the draft's and pick(a) picks one;
+// answer picked alone, none when no answer is; draft() is the draft and pick(a) picks an answer;
 // refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
 export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
@@ -235,5 +235,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     }
     return true;
   };
-  return { nodes, refresh, pick, answers: () => draft.answers, draft: () => draft };
+  return { nodes, refresh, pick, draft: () => draft };
 }

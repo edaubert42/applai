@@ -40,12 +40,12 @@ from applai.texts.draft.agent import (
 )
 from applai.texts.draft.answer import (
     COVER_LETTER,
-    LETTER_WORDS,
     AnswerStatus,
     answer_text,
     paragraphed,
     sentence_text,
 )
+from applai.texts.draft.checks import DraftingError, _run_id, check
 from applai.texts.draft.judge import judge_answers
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
@@ -129,11 +129,11 @@ def ask(
             with Session(database) as session, session.begin():
                 application = session.get_one(Application, on.application_id)
                 if not d.drafts_open(application, copilot=True):
-                    raise d.DraftingError(f"Application {on.application_id} was closed meanwhile.")
+                    raise DraftingError(f"Application {on.application_id} was closed meanwhile.")
                 variants = application.answer_variants or {}
                 application.answer_variants = variants | {str(on.answer_id): stored}
                 application.draft_error = kept_error(application)
-        except (AgentError, d.DraftingError) as error:
+        except (AgentError, DraftingError) as error:
             _record(database, on, error)
             raise
     return [_view(version, profile) for version in stored["versions"]]
@@ -171,22 +171,19 @@ def _drafted(
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
-    run_id = d._run_id(result.run_id)
+    run_id = _run_id(result.run_id)
     kept, dropped = list[DraftAnswer](), list[str]()
     for n, version in enumerate(result.output["variants"], 1):
         sentences = paragraphed(version) if letter else version
         text = answer_text(kind, fields[index], sentences, sent, profile, lang, formal)
         try:  # each check marks the run's outcome with its refusal
-            d._check_citations(database, run_id, [sentences], profile)
-            if letter:
-                d._check_structure(database, run_id, sentences, LETTER_WORDS)
-            d._check_length(database, run_id, kind, fields[index], text)
-        except d.DraftingError as error:
+            check(database, run_id, profile, [(kind, fields[index], sentences, text)])
+        except DraftingError as error:
             dropped.append(f"variant {n}: {error}")
             continue
         kept.append(DraftAnswer(sentences=sentences, kind=kind, field_index=index, text=text))
     if len(kept) < KEPT:
-        raise d.DraftingError("; ".join(dropped))
+        raise DraftingError("; ".join(dropped))
     if dropped:  # the run kept the rest: a part refused, as CV tailoring's
         with Session(database) as session, session.begin():
             session.get_one(AgentRun, run_id).outcome = f"{REFUSED}: " + "; ".join(dropped)
@@ -260,9 +257,7 @@ def _store_picked(
         application, answer, stored, text = _picked(session, on, profile)  # before the first write
         version, before = stored["versions"][on.variant], answer.edited_text or answer.text
         if (answer.text, answer.edited_text, answer.status) != seen:
-            raise d.DraftingError(
-                f"Answer {on.answer_id} was changed while its variant was picked."
-            )
+            raise DraftingError(f"Answer {on.answer_id} was changed while its variant was picked.")
         answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
         answer.text = text
         answer.judge_issues = version["judge_issues"]

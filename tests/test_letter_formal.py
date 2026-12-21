@@ -23,7 +23,8 @@ from applai.form.filling import plan_fill
 from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import load_profile
 from applai.texts.correct import check_answers, decide, set_formal
-from applai.texts.drafting import DraftingError, draft_application, redraft_short_letter
+from applai.texts.draft.checks import DraftingError
+from applai.texts.drafting import draft_application, redraft_short_letter
 from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 from applai.watch.scan import Watch
 

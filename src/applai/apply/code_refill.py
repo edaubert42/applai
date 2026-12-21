@@ -26,7 +26,7 @@ from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import Profile
 from applai.texts.adjust import FileNotReady
 from applai.texts.draft.answer import COVER_LETTER, AnswerStatus
-from applai.texts.drafting import DraftingError
+from applai.texts.draft.checks import DraftingError
 
 # Where the page is handed nothing: the plan to come reads the text.
 EARLY = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
