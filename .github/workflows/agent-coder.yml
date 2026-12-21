@@ -110,7 +110,7 @@ jobs:
           allowed_bots: github-actions[bot]
           # Model per task: `hard` issues get Opus, others Sonnet; both at effort high.
           claude_args: |
-            --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort high
             --max-turns ${{ steps.ready.outputs.hard == 'true' && 150 || 120 }}
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*),Bash(rm:*),Bash(mkdir:*),Bash(printf:*),Bash(printenv:*)"
@@ -181,7 +181,7 @@ jobs:
           # github-actions[bot]. Only this repository's workflows can do that, and only on main (job condition).
           allowed_bots: github-actions[bot]
           claude_args: |
-            --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.ready.outputs.hard == 'true' && 'high' || 'medium' }}
             --max-turns 25
             --allowedTools "Read,Write,Glob,Grep,Bash(gh issue view:*),Bash(gh issue comment:*),Bash(uv run playwright install:*),Bash(uv run python tools/screenshot.py:*)"
