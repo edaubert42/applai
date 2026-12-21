@@ -161,11 +161,11 @@ def clear_failed_fill(application: Application, now: datetime) -> bool:
     """Forget a failed fill (fill_failed), for a new one in the click's tab: a filled form's keeps
     its plan, asked again at now of the form_filler. Whether it is to be planned again instead."""
     application.fill_error = application.fill_failed_at = None
-    application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
-    application.copilot_send_note = None
-    if application.state == ApplicationState.FILLED:
+    if application.state == ApplicationState.FILLED:  # a send not confirmed stays asked about
         application.fill_again_at = now
         return False
+    application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+    application.copilot_send_note = None
     application.fill_plan = application.fill_fields = None
     application.code_fill_reports = None  # the new plan is not code's first fill
     return True

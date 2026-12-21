@@ -241,7 +241,7 @@ def test_a_click_on_a_filled_form_whose_tab_is_closed_fills_it_again_in_the_new_
         assert _click(engine, client, app_id) == 202
         asked = get_application(engine, app_id)
         assert (asked.state, asked.copilot_tab_id, asked.fill_error) == ("filled", NEW_TAB, None)
-        assert asked.copilot_send_unconfirmed_at is None  # of the closed tab's send
+        assert asked.copilot_send_unconfirmed_at is not None  # « Je l'ai envoyée » stays offered
         assert _filling(engine, client, app_id) == (True, None)
         read_locks(client)  # the extension's ask starts the agent, which times out
 
@@ -260,6 +260,7 @@ def test_a_click_on_a_filled_form_whose_tab_is_closed_fills_it_again_in_the_new_
         assert runs[1]["actions"][0]["value"] == "Jeanne Dupont-Martin"  # the candidate's edit wins
         filled = get_application(engine, app_id)
         assert (filled.state, filled.fill_count, filled.fill_error) == ("filled", 2, None)
+        assert filled.copilot_send_unconfirmed_at is not None
         assert _filling(engine, client, app_id) == (False, None)
 
 
