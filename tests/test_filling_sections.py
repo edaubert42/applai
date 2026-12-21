@@ -27,7 +27,7 @@ from applai.form.filling import FillingError, plan_fill
 from applai.form.sections import FILLING_MODEL
 from applai.models import Application
 from applai.profile import load_profile
-from applai.texts.drafting import drafted_fields
+from applai.texts.draft.fields import drafted_fields
 
 WORK, SCHOOL = "Expérience professionnelle", "Formation"
 

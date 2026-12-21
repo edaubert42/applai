@@ -5,12 +5,14 @@
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
 // screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (« Aperçu »: a
-// file's PDF in place of the screen); page.js holds what runs in the page. This module
+// file's PDF in place of the screen), infos.js (« Mes infos »: the profile's values to copy);
+// page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
+import { infosSection } from "./panel/infos.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 
@@ -22,7 +24,12 @@ const NO_COPILOT = "Cet onglet n'est pas un onglet copilot : applAI n'y remplit 
 let latest = 0; // the last opening: a reply to an earlier one draws nothing
 export async function openPanel(view) {
   const mine = ++latest;
-  const show = (...nodes) => mine === latest && view.replaceChildren(...nodes.flat().filter(Boolean));
+  const show = (...nodes) => {
+    const next = nodes.flat().filter(Boolean);
+    // Nodes already shown stay put: taking the search box out and back would take its focus.
+    const shown = next.length === view.childNodes.length && next.every((node, n) => node === view.childNodes[n]);
+    if (mine === latest && !shown) view.replaceChildren(...next);
+  };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -68,16 +75,17 @@ async function follow(current, path, status, update) {
 function sections(show, tabId, first, draft) {
   let status = first;
   const redraw = () => {
-    const alone = [...list.nodes(), ...cv.nodes()];
+    const alone = [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
     if (preview.showing()) { // a file's PDF, in place of the screen
       if (!preview.drawn()) show(preview.nodes());
     } else if (alone.length) show(alone);
-    else show(overview.nodes(), cv.row(), files.nodes());
+    else show(overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const preview = previewSection(shared);
   const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
-  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
+  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick, infos: () => infos.open() });
+  const infos = infosSection({ ...shared, call });
   const files = filesSection({ ...shared, tabId, preview, openCv: () => cv.open() });
   const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
   redraw();
