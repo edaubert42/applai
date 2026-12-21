@@ -1,11 +1,11 @@
-// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab:
-// fake tabs run its page function on a page of their own, a fake applAI answers its routes.
+// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab
+// (tests/extension-panel-fakes.ts); its CV screen is tested in extension-cv.test.ts.
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
 import { markField, markSlot } from "../../extension/panel/page.js";
 import {
-  APPLAI, attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, TITLE, VARIANTS, WHY,
+  APPLAI, attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY,
 } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
@@ -560,98 +560,6 @@ test("an answer rewritten while the panel reads the draft is not put back by tha
   expect(tab.view.querySelector(".current")?.textContent).toBe("Texte ajusté.");
 });
 
-const titleBox = (tab: ReturnType<typeof setup>) => tab.view.querySelector<HTMLInputElement>("input.title");
-const typeTitle = (tab: ReturnType<typeof setup>, text: string) => {
-  const box = titleBox(tab) as HTMLInputElement;
-  box.value = text;
-  box.dispatchEvent(new Event("input"));
-};
-const attaches = (tab: ReturnType<typeof setup>) => tab.woken().filter((m) => (m as { type: string }).type === "applai-attach").length;
-const REFUSED = { status: 409, body: { detail: "The headline holds a contract word." } };
-const UNRENDERED = { status: 409, body: { detail: "The CV could not be rendered: cv_over_one_page" } };
-
-test("the CV's title line from copilot's status shows in its box, followed till typed in; none in the status, no title", async () => {
-  vi.useFakeTimers();
-  let status: unknown = { ...STATUS, filled: null, cv_title_line: "Responsable logistique" }; // the source's line
-  const tab = setup({ status: () => status });
-  await openPanel(tab.view);
-  expect(tab.view.textContent).toContain("Titre du CV");
-  expect(titleBox(tab)?.value).toBe("Responsable logistique");
-
-  status = { ...STATUS, filled: null }; // CV tailoring ended
-  await later(2000);
-  expect(titleBox(tab)?.value).toBe(TITLE);
-  typeTitle(tab, "Chargée des flux");
-  status = { ...STATUS, filled: null, cv_title_line: "Autre" };
-  await later(2000);
-  expect(titleBox(tab)?.value).toBe("Chargée des flux");
-
-  const none = setup({ status: { ...STATUS, cv_title_line: null } });
-  await openPanel(none.view);
-  expect([none.view.textContent?.includes("Titre du CV"), titleBox(none)]).toEqual([false, null]);
-});
-
-test("« Modifier » posts the text typed; applAI renders the CV again and the panel attaches it to the CV slot, once", async () => {
-  const tab = setup({ html: FILE_PAGE("CV") });
-  await openPanel(tab.view);
-  await settle();
-  typeTitle(tab, "  Chargée des flux ");
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-
-  expect(tab.titled).toEqual([["/api/applications/42/cv/headline", { text: "Chargée des flux" }]]);
-  expect(tab.view.textContent).toContain("Titre modifié");
-  expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
-  expect([attaches(tab), tab.clicked, tab.submitted]).toEqual([1, [], []]);
-});
-
-test("a title refused by a rule shows applAI's reason; nothing is attached and the box keeps the text", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
-  await openPanel(tab.view);
-  typeTitle(tab, "Stage - Chargée de logistique");
-  tab.pick("Modifier");
-  await settle();
-
-  expect(tab.view.textContent).toContain("The headline holds a contract word.");
-  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([[], 0]);
-  expect(titleBox(tab)?.value).toBe("Stage - Chargée de logistique");
-});
-
-test("a render that fails shows the failure, attaches nothing; the same edit again posts once more and attaches once", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [UNRENDERED, "unreachable"] });
-  await openPanel(tab.view);
-  typeTitle(tab, "Chargée des flux");
-  tab.pick("Modifier");
-  await settle();
-  expect(tab.view.textContent).toContain("cv_over_one_page");
-  tab.pick("Modifier");
-  await settle();
-  expect(tab.view.textContent).toContain("applAI ne répond pas : le titre n'a pas changé.");
-  expect(attaches(tab)).toBe(0);
-
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-  expect(tab.titled).toHaveLength(3);
-  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([["CV_Camille_Martin.pdf"], 1]);
-});
-
-test("« Garder » posts the keep once, a second click while applAI answers posts nothing; nothing is attached", async () => {
-  let answer: (reply: { status: number; body: unknown }) => void = () => {};
-  const kept = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [kept] });
-  await openPanel(tab.view);
-  tab.pick("Garder");
-  tab.pick("Garder"); // still answering: no button, nothing posted
-  answer({ status: 204, body: null });
-  await settle();
-
-  expect(tab.titled).toEqual([["/api/applications/42/cv/headline/keep", null]]);
-  expect(tab.view.textContent).toContain("Titre gardé.");
-  expect(attaches(tab)).toBe(0);
-});
-
 // The overview: what the page shows, read in the page itself (readForm with values).
 const FIVE = `<form>
   <label for="a">Prénom</label><input id="a" value="Camille">
@@ -726,7 +634,7 @@ test("each answer is a row, said in the page, modified in the page or not in the
   await settle();
 
   expect(rows(tab)).toEqual(["Pourquoi Northwind ?Dans la page", "Une réussite en équipe ?Modifiée dans la page", "Lettre de motivationPas dans la page"]);
-  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Titre du CV", "Fichiers transmis"]);
+  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Fichiers transmis"]); // the title is on the CV's screen
 });
 
 test("a click on a row shows that answer alone, « Ajuster » works there, « ‹ Tout » shows the overview read again", async () => {
@@ -838,29 +746,4 @@ test("a file applAI no longer serves says « Fichier indisponible », a down app
   tab.pick("Aperçu");
   await settle();
   expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
-});
-
-test("« Modifier » on the CV's title line loads its preview again; a title refused leaves it as it was", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
-  const src = async () => {
-    tab.buttons("Aperçu")[0]?.click();
-    await settle();
-    const read = frame(tab)?.getAttribute("src");
-    tab.pick("Fermer l'aperçu");
-    await settle();
-    return read;
-  };
-  await openPanel(tab.view);
-  await settle();
-  const before = await src();
-  typeTitle(tab, "Chargée des flux");
-  tab.pick("Modifier"); // refused
-  await settle();
-  expect(await src()).toBe(before);
-
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-  const after = await src();
-  expect([typeof after, after === before]).toEqual(["string", false]);
 });

@@ -235,5 +235,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     }
     return true;
   };
-  return { nodes, refresh, pick, answers: () => draft.answers };
+  return { nodes, refresh, pick, answers: () => draft.answers, draft: () => draft };
 }

@@ -24,7 +24,7 @@ export const VARIANTS = [variant("Une version courte."), variant("Une version ch
 export const answer = (id: number, kind: string, label: string, text: string) =>
   ({ id, kind, field_index: id, label, text, edited_text: null, sentences: [], status: "accepted" });
 export const DRAFT = {
-  application_id: 42, title: "Chargée de logistique", company: "Northwind", state: "filled",
+  application_id: 42, title: "Chargée de logistique", company: "Northwind", state: "filled", cv_warning: null, cv_changes: [],
   answers: [answer(0, "question", "Pourquoi Northwind ?", WHY), answer(1, "question", "Une réussite en équipe ?", TEAM),
     answer(2, "cover_letter", "Lettre de motivation", LETTER)],
 };
@@ -33,7 +33,8 @@ export const FILES = [
   { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
 ];
 export const TITLE = "Chargée de logistique"; // the CV's tailored title line
-export const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE };
+export const INTRO = "Six ans de logistique, dont trois à piloter un entrepôt."; // its intro
+export const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE, cv_intro: INTRO };
 
 export const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
   <button type="submit">Envoyer</button></form>`;
@@ -53,7 +54,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
   page.addEventListener("submit", () => submitted.push("submit"), true);
   const posted: unknown[] = [];
   const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
-  const statusReads: string[] = [], titled: unknown[] = []; // the title's posts: (path, body)
+  const statusReads: string[] = [], titled: unknown[] = []; // the title's and the intro's posts: (path, body)
   const questioned: unknown[] = []; // the questions' posts
   const session: Record<string, unknown> = {}; // chrome.storage.session, its listeners told of each set
   const listeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
@@ -86,7 +87,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
       chosen.push(`${init?.method} ${path}`);
       reply = picks.shift() ?? { status: 200, body: DRAFT };
     }
-    if (path.startsWith("/api/applications/42/cv/headline")) {
+    if (/^\/api\/applications\/42\/cv\/(headline|intro)/.test(path)) {
       titled.push([path, init?.body === undefined ? null : JSON.parse(String(init.body))]);
       reply = titles.shift() ?? (path.endsWith("/keep") ? { status: 204, body: null } : { status: 200, body: DRAFT });
     }

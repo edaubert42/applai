@@ -1,22 +1,23 @@
 // The side panel beside a copilot tab's page, opened from the extension's window (popup.js). It
 // opens on an overview of the application: what the page shows filled and what is left to the
-// candidate, its drafted answers and its letter by their question, the CV's title line and the
-// files the form gets, read from the route the Correct screen reads and from copilot's status.
+// candidate, its drafted answers and its letter by their question and the files the form gets,
+// read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
-// answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), title.js (« Garder »,
-// « Modifier »), files.js (« Joindre ici »), preview.js (« Aperçu »: a file's PDF in place of the
-// screen), infos.js (« Mes infos »: the profile's values to copy), question.js (« Nouvelle réponse »,
-// which the menu's click on a box opens it on: background/menu.js); page.js holds what runs in the page. This module
+// answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
+// screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (« Aperçu »: a
+// file's PDF in place of the screen), infos.js (« Mes infos »: the profile's values to copy),
+// question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js);
+// page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { QUESTION } from "./background/menu.js";
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
+import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
 import { infosSection } from "./panel/infos.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
-import { titleSection } from "./panel/title.js";
 
 const POLL_MS = 2000;
 const ENDED = ["sent", "dropped"];
@@ -77,24 +78,24 @@ async function follow(current, path, status, update) {
   }
 }
 
-// The overview, the CV's title and the files, one under the other, or the answer picked alone, or
+// The overview and the files, one under the other, or the answer picked or the CV's screen alone, or
 // « Nouvelle réponse » on the menu's ask; what draws them again when the status is read.
 function sections(show, tabId, first, draft, ask) {
   let status = first;
   const redraw = () => {
-    const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...infos.nodes()];
+    const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
     if (preview.showing()) { // a file's PDF, in place of the screen
       if (!preview.drawn()) show(preview.nodes());
     } else if (alone.length) show(alone);
-    else show(overview.nodes(), cvTitle.nodes(), files.nodes(), overview.entry());
+    else show(overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const preview = previewSection(shared);
   const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
   const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick, infos: () => infos.open() });
   const infos = infosSection({ ...shared, call });
-  const files = filesSection({ ...shared, tabId, preview });
-  const cvTitle = titleSection({ ...shared, call, attach: files.attach, rendered: () => preview.rendered("cv") });
+  const files = filesSection({ ...shared, tabId, preview, openCv: () => cv.open() });
+  const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);
