@@ -31,19 +31,9 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AgentResult,
-    AgentRunner,
-    AgentSpec,
-    Backend,
-    FailureKind,
-    ReplayBackend,
-    read_recordings,
-    recording_key,
-    write_recordings,
-)
+from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, Backend, FailureKind
 from applai.app import create_app
+from applai.backends.replay import ReplayBackend, read_recordings, recording_key, write_recordings
 from applai.bench.drafting import OfferCase, load_cases
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import open_database
@@ -83,7 +73,7 @@ from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 from applai.texts.pdf.cv_source import CvError
 from applai.trace import utc_now
 from applai.watch.glassdoor import REREAD_AFTER
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 from applai.watch.scan import Watch, local_now
 
 OFFERS = DEMO_DIR / "offers"

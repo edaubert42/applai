@@ -30,6 +30,7 @@ from applai.texts.adjust import Refill, kept_error
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
+from applai.texts.gate.rewrite import answer_label
 
 VARIANTS, KEPT = 3, 2  # the versions asked, and the fewest an ask keeps
 VARIANTS_PROMPT = """
@@ -220,7 +221,7 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
         answer.status, answer.edited_text = d.AnswerStatus.PENDING, None
         answer.missing = answer.base_answer = None
         refill(session, application, answer)  # first write: it may take the write lock
-        label = c._answer_label(
+        label = answer_label(
             application, answer.id, before, d.AnswerStatus.REJECTED, stored["instruction"]
         )
         session.add(label)

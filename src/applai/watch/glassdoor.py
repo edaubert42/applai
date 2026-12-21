@@ -3,8 +3,8 @@
 Glassdoor blocks plain fetches, so during a scan the applAI extension reads the search for a
 company in an inactive tab of the candidate's Chrome (applai.api.browser). A rating belongs to a
 company, not to an offer: kept once per company, two names being the same company when
-applai.watch.notion.company_names says so, and read again after REREAD_AFTER. A page that is not the
-results (a captcha, an error page) stores nothing and the company is asked again after
+applai.watch.match.offer.company_names says so, and read again after REREAD_AFTER. A page that is
+not the results (a captcha, an error page) stores nothing and the company is asked again after
 RETRY_AFTER; the page's own markup is read by data-test only. The card that gives the rating also
 gives its square logo, kept for a company with none yet (applai.api.browser).
 """
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import CompanyRating, Offer, OfferOrigin, OfferState
 from applai.watch.alerts import VOID_TAGS
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 
 SITE = "https://www.glassdoor.fr"
 MEDIA = "media.glassdoor.com"  # the host of the cards' logos, which answers only Chrome

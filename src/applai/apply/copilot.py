@@ -1,18 +1,17 @@
 """Copilot's start (ADR 0014): the offer the candidate has open, sent by the extension with the
 language and photo they chose, becomes an application.
 
-start() finds the offer by its URL (applai.watch.notion.same_offer: a LinkedIn job id, else the same
-origin, path and query), else by its company and title (applai.watch.mail.same_offer), those of the
-page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it, origin
-manual, read from the tab's page (a page with no company is refused: duplicates and the quota
-need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
-offer already sent, by applAI or in the old workflow's Notion (applied_statuses), naming it, and
-a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
-(applai.offers.quota): a full quota is refused. The click then accepts the offer as the candidate's
-decision, a label at the offer level, with no triage; an application already in progress is
-taken over instead, never duplicated, and keeps its state. Either way it records the click, its
-tab and the choices. A language the profile has no CV source for is refused. The caller starts
-form capture and Drafting, or resumes them.
+start() finds the offer by its URL (watch.match.offer.same_offer: a LinkedIn job id, else the same
+origin, path and query), else by its company and title (watch.mail.same_offer), those of the
+page's JSON-LD or the Offer reader's (offers.offer_reader), or creates it, origin manual, read from
+the tab's page (a page with no company is refused: duplicates and the quota need it at once);
+CLICKS keeps two clicks from creating one offer twice. It refuses the same offer already sent, by
+applAI or in the old workflow's Notion (applied_statuses), naming it, and a dropped application (it
+is over). Another offer of the same company is company_limits.yaml's job (offers.quota): a full
+quota is refused. The click then accepts the offer as the candidate's decision, a label at the
+offer level, with no triage; an application in progress is taken over instead, never duplicated,
+keeping its state. Either way it records the click, its tab and the choices. A language the profile
+has no CV source for is refused. The caller starts form capture and Drafting, or resumes them.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
 applai.pipeline), and the click on an application already drafted does too: the candidate checks
@@ -63,8 +62,9 @@ from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.texts.cv import Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
-from applai.watch import mail, notion
+from applai.watch import mail
 from applai.watch.details import PageError, describe_offer
+from applai.watch.match.offer import same_offer
 from applai.watch.page.content import Details, read_page
 
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
@@ -536,7 +536,7 @@ def _known(
     oldest; none for an unknown offer."""
     known = select(Offer.id, Offer.url, Offer.company, Offer.title)
     rows = session.execute(known.where(Offer.user_id == user_id)).all()
-    ids = [offer_id for offer_id, known, _, _ in rows if notion.same_offer(known, url)]
+    ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
     if not ids and identity is not None:
         ids = [offer_id for offer_id, _, company, title in rows
                if mail.same_offer(company, title) == identity]  # fmt: skip

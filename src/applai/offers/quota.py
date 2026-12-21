@@ -6,8 +6,8 @@ company_limits.yaml, in the data directory, is optional (no file: no limit):
       max: 3        # applications the company accepts ...
       days: 90      # ... over this many days
 
-Used is the applications at the company, its name folded as applai.watch.notion.company_names does,
-over the last days: applAI applications sent (the date they became sent) or accepted and not
+Used is the applications at the company, its name folded as applai.watch.match.offer.company_names
+does, over the last days: applAI applications sent (the date they became sent) or accepted and not
 yet sent (the acceptance date), and old workflow offers with an applied status (updated_at).
 Dropped applications do not count. An invalid file is a QuotaError naming it, never a value.
 """
@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 
 LIMITS_FILE = "company_limits.yaml"
 

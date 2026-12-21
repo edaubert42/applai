@@ -1,5 +1,5 @@
 # pyright: reportPrivateUsage=false
-"""A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or by passages.
+"""A text adjusted on the candidate's request (gate.rewrite.rewrite), whole or by passages.
 
 A rewrite opens where drafts_open(application, copilot=True) holds; past drafted, on copilot, its
 caller hands the page the new text. An answer's remarks with only_passage (all of its remarks
@@ -83,7 +83,7 @@ def redraft(
 
 
 class Ticked(Protocol):
-    """A remark's passage, and whether it alone is written again (correct.Remark)."""
+    """A remark's passage, and whether it alone is written again (gate.rewrite.Remark)."""
 
     passage: str
     only_passage: bool

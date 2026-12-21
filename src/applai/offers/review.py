@@ -38,7 +38,8 @@ from applai.orchestrator import Actor, move
 from applai.watch.aside import UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
-from applai.watch.notion import SENT_STATUS, company_names
+from applai.watch.match.offer import company_names
+from applai.watch.notion import SENT_STATUS
 
 OFFER_LEVEL = "offer"
 
