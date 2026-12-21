@@ -609,6 +609,40 @@ def test_a_short_letter_not_in_3_paragraphs_of_150_to_200_words_give_or_take_10_
     assert retried.status_code == 200 and [label.note for label in _labels(engine)] == ["short"]
 
 
+def test_a_short_letter_over_its_fields_max_chars_is_refused_and_the_long_one_kept(
+    data_dir: Path, engine: Engine
+):
+    wordy = [[{"text": " ".join(["paragraphe"] * 58), "facts": ["F1"]}]] * 3  # 174 words
+    short = padded([[{"text": "Bonjour.", "facts": ["F1"]}]] * 3, 175)
+    backend = FakeBackend([_letter_result(wordy), _letter_result(short), _supported(3)])
+    application_id, _, letter_id = _drafted_with_letter(engine)
+    with Session(engine) as session, session.begin():
+        letter = session.get_one(DraftAnswer, letter_id)
+        letter.status, letter.edited_text = "edited", "Ma lettre, relue."
+        limit = len(letter.text)  # the long letter fits
+        session.get_one(Application, application_id).form_fields = [
+            LETTER_FIELDS[0], {**LETTER_FIELDS[1], "max_chars": limit},
+        ]  # fmt: skip
+    before = _answer(engine, letter_id)
+    url = f"/api/applications/{application_id}/draft/{letter_id}/short"
+
+    with client_with(data_dir, backend) as client:
+        res = client.post(url)
+        after, labels = _answer(engine, letter_id), _labels(engine)
+        retried = client.post(url)
+
+    assert res.status_code == 502
+    assert res.json()["detail"].startswith("Drafting refused: the answer has ")
+    assert res.json()["detail"].endswith(f" characters, more than {limit}.")
+    assert (after.text, after.status, after.edited_text, after.agent_run_id, labels) == (
+        before.text, "edited", "Ma lettre, relue.", before.agent_run_id, [],
+    )  # fmt: skip
+    with Session(engine) as session:
+        outcomes = session.scalars(select(AgentRun.outcome).where(AgentRun.agent == "drafting"))
+        assert list(outcomes)[-2:] == ["answer_too_long", "ok"]
+    assert retried.status_code == 200 and [label.note for label in _labels(engine)] == ["short"]
+
+
 def test_two_remarks_on_answer_1_draft_only_answer_1_once_with_both_remarks_and_instruction(
     data_dir: Path, engine: Engine
 ):

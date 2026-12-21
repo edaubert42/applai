@@ -19,7 +19,8 @@ from applai.texts.adjust import Asked, Refill, kept_error, passage_problem, redr
 from applai.texts.correct import ANSWERS_LEVEL, Draft, draft, gate_answers, refuse_earlier
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
-from applai.texts.drafting import DraftingError, drafts_open
+from applai.texts.draft.checks import DraftingError
+from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 
 REMARK_DECISION = "remark"

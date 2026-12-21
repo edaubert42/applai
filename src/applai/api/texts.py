@@ -23,7 +23,8 @@ from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import COVER_LETTER
-from applai.texts.drafting import DraftingError, redraft_answer, redraft_short_letter
+from applai.texts.draft.checks import DraftingError
+from applai.texts.drafting import redraft_answer, redraft_short_letter
 from applai.texts.gate import cv as gate_cv
 from applai.texts.gate import rewrite as gate_rewrite
 from applai.texts.gate import writing_rules as rules
@@ -246,7 +247,8 @@ def short_cover_letter(
     """Draft a cover letter again in 150 to 200 words, while the candidate waits.
 
     Refuses non-cover-letter answers and applications not in drafted (409). On Drafting failure
-    (502), including a letter over 200 words, the earlier letter stays unchanged.
+    (502), including a letter over 200 words or its field's max_chars, the earlier letter stays
+    unchanged.
     """
     watch = _watch(request)
     application = session.get(Application, application_id)
