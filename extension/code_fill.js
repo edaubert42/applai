@@ -20,8 +20,9 @@
 // minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
 import {
-  groupTab, lastLocks, loaded, lockedTabs, lockEntry, onLockHosts, READ, syncLocks, WAKE,
+  lastLocks, lockedTabs, lockEntry, onLockHosts, READ, syncLocks, WAKE,
 } from "./background.js";
+import { groupTab, loaded, sleep } from "./background/tabs.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 
@@ -297,10 +298,6 @@ export function openAskedTabs(fetch = globalThis.fetch, browser = globalThis.chr
     } while (again);
   })().finally(() => { opening = null; });
   return opening;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 if (globalThis.chrome?.alarms) {

@@ -1,6 +1,9 @@
 // What several test files of the worker share: fictional pages, and Chrome's tab groups and overlay, faked.
+import manifest from "../manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "../overlay.js";
 
+export const VERSION = { "X-ApplAI-Extension": manifest.version };
+export const SENT = { method: "POST", headers: { "Content-Type": "application/json", ...VERSION } };
 export const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";
 export const LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000";
 export const LEVER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer/apply";
