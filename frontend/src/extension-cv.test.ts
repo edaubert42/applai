@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
-import { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, INTRO, later, names, settle, setup, STATUS, TITLE } from "./tests/panel-setup";
+import { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, INTRO, later, names, settle, setup, STATUS, TITLE } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.useRealTimers();

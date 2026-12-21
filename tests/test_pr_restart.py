@@ -498,3 +498,14 @@ def test_fixer_and_reviewer_workflows_accept_sweep_restarts():
         s for s in reviewer["jobs"]["review"]["steps"] if "claude-code-action" in s.get("uses", "")
     )
     assert "github-actions[bot]" in review_agent["with"]["allowed_bots"]
+
+
+def test_the_fixer_gets_100_turns_to_answer_a_review_or_a_conflict():
+    jobs = yaml.safe_load((WORKFLOWS / "agent-fixer.yml").read_text())["jobs"]
+    for job in ("on-review-verdict", "on-conflict"):
+        [args] = [
+            s["with"]["claude_args"]
+            for s in jobs[job]["steps"]
+            if "claude_args" in s.get("with", {})
+        ]
+        assert "--max-turns 100\n" in args

@@ -8,33 +8,55 @@ run on the head it merges. `--match-head-commit` refuses a push that lands meanw
 merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner review, and as a
 merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
 Blocked, it says why in the job summary only; a failing merge posts one PR comment.
-A PR merged by another run is `not open`.
+A PR merged by another run is `not open`. A PR that changes the gates or the rules waits for the
+owner, unless it only lowers tools/structure_baseline.txt (ADR 0021).
 
 Usage: python3 tools/auto_merge.py PR | --branch BRANCH
 """
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from lesson import REVIEWER, Run, by_login, gh_json, gh_list
+from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
 
 
+def lowers_baseline(file: dict[str, Any]) -> bool:
+    """Whether a file of the PR is BASELINE, changed only by numbers lowered or lines removed
+    (ADR 0021). Anything its patch does not prove is False."""
+    if file["filename"] != BASELINE or file.get("status") != "modified" or not file.get("patch"):
+        return False
+    # Not splitlines(): it would hide what follows a form feed, a new line for structure.py.
+    changed = [line for line in file["patch"].split("\n") if line.startswith(("-", "+"))]
+    numbers: dict[str, dict[str, int]] = {"-": {}, "+": {}}
+    for line in changed:
+        entry = re.fullmatch(r"(\S+) ([0-9]+)", line[1:])
+        if not entry or entry[1] in numbers[line[0]]:
+            return False
+        numbers[line[0]][entry[1]] = int(entry[2])
+    old, new = numbers["-"], numbers["+"]
+    return all(path in old and number < old[path] for path, number in new.items())
+
+
 def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
     """Why the PR must not merge itself, or None: an open PR of this repository that changes no
-    file under PROTECTED nor a CLAUDE.md (renamed from one included)."""
+    file under PROTECTED nor a CLAUDE.md (renamed from one included), but to lower BASELINE."""
     if pr["state"] != "OPEN":
         return "not open"
     if pr["isCrossRepository"]:
         return "from a fork"
     for file in gh_list(run, f"pulls/{number}/files"):
+        if lowers_baseline(file):
+            continue
         for path in (file["filename"], file.get("previous_filename")):
             if path and (path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"):
                 return f"changes {path}"

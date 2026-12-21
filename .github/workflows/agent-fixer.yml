@@ -287,7 +287,7 @@ jobs:
           claude_args: |
             --model ${{ steps.verdicts.outputs.count == 2 && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.verdicts.outputs.count == 2 && 'high' || 'medium' }}
-            --max-turns 50
+            --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. The reviewer asked for changes on
@@ -371,7 +371,7 @@ jobs:
           claude_args: |
             --model ${{ steps.target.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.target.outputs.hard == 'true' && 'high' || 'medium' }}
-            --max-turns 50
+            --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
             --disallowedTools "Bash(git push --force:*),Bash(git push -f:*),Bash(git push --force-with-lease:*),Bash(git rebase:*),Bash(git reset --hard:*)"
           prompt: |
