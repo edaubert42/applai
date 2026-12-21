@@ -19,7 +19,7 @@ from starlette.datastructures import State
 
 from applai.database import hold_write_lock
 from applai.form.fill_files import LETTER_PDF
-from applai.form.fill_queue import page_keys
+from applai.form.fill_queue import NEW_FILE, page_keys
 from applai.form.filling import FillingError, rendered_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -89,7 +89,8 @@ def refill(
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
     if app.fill_plan is None and app.fill_error is None:
         raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
-    attached = at is not None and letter is not None and _takes_file(answer, fields[at])
+    keys = page_keys(fields)  # a file of a turned page is never attached again
+    attached = at in keys and letter is not None and _takes_file(answer, fields[at])
     typed = at is not None and fields[at]["type"] in ("text", "number", "textarea")
     if at is None or not text or not (typed or attached):
         raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
@@ -99,14 +100,20 @@ def refill(
     if app.fill_plan is not None:
         app.fill_plan = _planned(app.fill_plan, action)
     if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
-        reports, key = app.code_fill_reports.items(), page_keys(fields).get(at)
-        app.code_fill_reports = {k: v for k, v in reports if k != key}
+        app.code_fill_reports = _unreported(app.code_fill_reports, keys.get(at), attached)
     if app.filled_fields is not None and not attached:  # a file keeps its name
         app.filled_fields = [
             e | {"value": text} if e["field"] == at else e for e in app.filled_fields
         ]
     if attached and letter is not None:
         _replace(session, *letter)
+
+
+def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
+    """reports without the field's; a new file is marked, as a report of the old one may still
+    come (applai.apply.code_fill)."""
+    kept = {k: v for k, v in reports.items() if k != key}
+    return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
 
 
 def _planned(plan: list[dict[str, Any]], action: dict[str, Any]) -> list[dict[str, Any]]:

@@ -81,6 +81,7 @@ from applai.form.code_fields import FillAction, by_code, listed_fields
 from applai.form.fill_files import file_path, letter_language
 from applai.form.fill_queue import (
     FORM_FILLER,
+    NEW_FILE,
     choices_left,
     code_fills_first,
     form_filled,
@@ -210,7 +211,10 @@ def code_filled(
             if unknown:
                 raise HTTPException(422, f"No action fills field {unknown[0]}.")
             reports = {keys[on[report.field]]: report.outcome for report in kept}
-            app.code_fill_reports = (app.code_fill_reports or {}) | reports
+            old = app.code_fill_reports or {}
+            # held, of a file replaced since: the loop reads again before it gets the new one
+            reports = {k: v for k, v in reports.items() if v != "held" or NEW_FILE + k not in old}
+            app.code_fill_reports = old | reports
             filled = not filling and _filled_whole(app)
             if filled:
                 app.filled_fields = _filled(session, app, s.data_dir)
@@ -310,10 +314,17 @@ def _left(
     if _stored_page(fields, read) not in (None, last_page(fields) or 1):
         return CodeFill(answer="wait")
     at: dict[int | None, int] = {i: n for n, i in enumerate(keys)}  # each field's place there
-    actions = [
-        action.model_copy(update={"field": at[action.field], "dial": at.get(action.dial)})
+    left = [
+        action
         for action in _code_actions(session, app, profile, data_dir)
         if action.field in at and keys[action.field] not in reported
+    ]
+    handed = {NEW_FILE + keys[action.field] for action in left}
+    if handed & reported.keys():  # its new file goes out: a report of it counts again
+        app.code_fill_reports = {k: v for k, v in reported.items() if k not in handed}
+    actions = [
+        action.model_copy(update={"field": at[action.field], "dial": at.get(action.dial)})
+        for action in left
     ]
     if actions:
         return CodeFill(answer="fill", actions=actions)

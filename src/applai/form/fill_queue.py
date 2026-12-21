@@ -57,6 +57,10 @@ def code_fills_first(application: Application) -> bool:
     return checked and application.fill_plan is not None and application.code_read
 
 
+# Before a field's key: its file was replaced and no post has handed it to the page yet.
+NEW_FILE = "new:"
+
+
 def report_keys(fields: list[dict[str, Any]]) -> dict[int, str]:
     """Each field's key in code_fill_reports, "<page>:<its index among the page's fields>", by
     its index in fields; a form read at once is page 1."""

@@ -128,6 +128,7 @@ def test_a_rewritten_letter_is_rendered_again_with_no_lock_held_and_the_next_pos
         assert OLD in _served(client, aid)
         monkeypatch.setattr(PRINT, printing)
         rewrite = _rewrite(client, aid, only_passage=only_passage)
+        report_fills(client, aid, {7: "held"})  # late, of the old file
         served, attached = _served(client, aid), _attached(client, aid)
         report_fills(client, aid, {7: "held"})
         after = post_form(client, aid, FILED)
@@ -257,7 +258,7 @@ def test_a_letter_the_candidate_edits_while_a_variant_is_rendered_keeps_their_ed
     assert _path(tmp_path, aid).read_bytes() == pdf
 
 
-@pytest.mark.parametrize("meanwhile", ["sent", "dropped", "planning"])
+@pytest.mark.parametrize("meanwhile", ["sent", "dropped", "planning", "turned"])
 def test_sent_dropped_or_planned_while_the_letter_is_drafted_again_it_is_refused_the_pdf_unchanged(
     tmp_path: Path, engine: Engine, meanwhile: str
 ):
@@ -268,7 +269,11 @@ def test_sent_dropped_or_planned_while_the_letter_is_drafted_again_it_is_refused
     def moved() -> None:
         with Session(engine) as session, session.begin():
             application = session.get_one(Application, aid)
-            if planning:
+            if meanwhile == "turned":  # a Workday page joined: the letter's is behind
+                page = [read_field("Ville", "text") | {"page": 2}]
+                application.form_fields = [*(application.form_fields or []), *page]
+                application.fill_fields = [*(application.fill_fields or []), *page]
+            elif planning:
                 application.fill_plan = application.fill_fields = None
             else:
                 move(session, application, ApplicationState(meanwhile), Actor.CANDIDATE)
@@ -280,8 +285,8 @@ def test_sent_dropped_or_planned_while_the_letter_is_drafted_again_it_is_refused
         refused = _rewrite(client, aid)
 
     assert refused.status_code == 502
-    said = "being planned" if planning else "was changed while it was drafted again"
-    assert said in refused.json()["detail"]
+    said = {"planning": "being planned", "turned": "no text a field takes"}
+    assert said.get(meanwhile, "was changed while it was drafted again") in refused.json()["detail"]
     assert stored_answer(engine, aid, 7).text == text
     assert _path(tmp_path, aid).read_bytes() == pdf
     assert answer_labels(engine, aid) == []
