@@ -6,7 +6,6 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from applai.texts.draft.judge import JUDGE_MODEL
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import client_with
@@ -18,6 +17,7 @@ from applai.models import Application, Offer
 from applai.profile import load_profile
 from applai.texts.draft.agent import DRAFTING_MODEL, SYSTEM_PROMPT
 from applai.texts.draft.answer import words_limit
+from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import draft_application
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"

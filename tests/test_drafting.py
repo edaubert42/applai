@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from applai.texts.draft.judge import JUDGE_MODEL
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -24,6 +23,7 @@ from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.correct import judge_warnings
 from applai.texts.draft.agent import DRAFTING_MODEL
 from applai.texts.draft.fields import drafted_fields
+from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import (
     DraftingError,
     draft_application,
