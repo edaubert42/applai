@@ -14,8 +14,9 @@ The CV's intro (#1236) the same way: edit_intro() stores the candidate's as the 
 edited_text, its status edited; with no intro change, one is made, its old_text (and new_text:
 nothing was drafted) the contract's intro. It cites no fact, as an answer the candidate edits: the
 judge does not read it, only the one-page rule holds. One correction label keeps its diff against
-the intro the CV held. Past drafted, cv.pdf is rendered strictly (applai.texts.cv_tailoring.
-tailored_pdf): a CV it takes over one page, or a failed render, puts it back. A tailoring run
+the intro the CV held. cv.pdf is rendered strictly (applai.texts.cv_tailoring.tailored_pdf),
+drafted too: a CV it takes over one page, or a failed render, puts it back. The edit holds CV
+tailoring's lock too: refused while a tailoring runs, none starts till it ends. A tailoring run
 again keeps it (applai.texts.cv_tailoring.store). The same intro posted again changes nothing.
 shown_intro is what the panel shows."""
 
@@ -81,12 +82,15 @@ def title_line(data_dir: Path, application: Application, offer: Offer) -> str | 
 
 
 @contextmanager
-def _held(runner: AgentRunner | None, application_id: int) -> Generator[None]:
-    """Drafting's lock on the application."""
+def _held(
+    runner: AgentRunner | None, application_id: int, agent: str = DRAFTING
+) -> Generator[None]:
+    """The agent's lock on the application, Drafting's by default."""
     try:
-        lock = runner.lock(DRAFTING, application_id=application_id) if runner else nullcontext()
+        lock = runner.lock(agent, application_id=application_id) if runner else nullcontext()
     except AlreadyRunning:
-        raise correct.GateRefused(f"Application {application_id} is being drafted.") from None
+        what = " is being drafted" if agent == DRAFTING else "'s CV is being tailored"
+        raise correct.GateRefused(f"Application {application_id}{what}.") from None
     with lock:
         yield
 
@@ -190,9 +194,7 @@ def shown_intro(
         return None
 
 
-def _intro_editable(
-    session: Session, runner: AgentRunner | None, profile: Profile, asked: Edit[str]
-) -> Application:
+def _intro_editable(session: Session, profile: Profile, asked: Edit[str]) -> Application:
     """The application whose intro the candidate edits. Raises NotFound and GateRefused."""
     aid = asked.application_id
     app = correct.cv_draft(session, asked.user_id, aid, copilot=True)
@@ -202,22 +204,20 @@ def _intro_editable(
         raise correct.GateRefused(f"Application {aid}'s CV has no source.")
     if not asked.request.strip():
         raise correct.GateRefused("The intro is empty.")
-    tailoring = runner and runner.held(CV_TAILORING, locked_subject(application_id=aid))
-    if app.state != ApplicationState.DRAFTED and tailoring:
-        raise correct.GateRefused(f"Application {aid}'s CV is being tailored.")
     return app
 
 
 def edit_intro(
     runner: AgentRunner | None, database: Engine, data_dir: Path, profile: Profile, asked: Edit[str]
 ) -> None:
-    """Store the candidate's intro and, past drafted, render cv.pdf again. Raises NotFound, and
-    GateRefused when the application is not copilot's or is over, its CV has no source, the
-    intro is empty or takes the CV over one page, a run holds it, or the render fails."""
+    """Store the candidate's intro and render cv.pdf again, under Drafting's and CV tailoring's
+    locks: no tailoring stores during the render. Raises NotFound, and GateRefused when the
+    application is not copilot's or is over, its CV has no source, the intro is empty or takes
+    the CV over one page, a run holds it, or the render fails."""
     aid, text = asked.application_id, asked.request.strip()
-    with _held(runner, aid):
+    with _held(runner, aid), _held(runner, aid, CV_TAILORING):
         with Session(database) as session, session.begin():
-            app = _intro_editable(session, runner, profile, asked)
+            app = _intro_editable(session, profile, asked)
             offer, change = session.get_one(Offer, app.offer_id), _intro_change(session, aid)
             mine = change is not None and change.status == AnswerStatus.EDITED
             if mine and change and _held_intro(change, app.cv_warning) == text:

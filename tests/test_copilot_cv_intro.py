@@ -3,8 +3,8 @@ intro change's edited text and cv.pdf rendered again past drafted; a CV it takes
 a failed render, keeps the old intro and PDF (#1236). Real SQLite, migrations, app and renders.
 
 Paths covered: a first edit, the same edit again, a refused edit, a failed render then a retry,
-two overlapping edits, Drafting's or CV tailoring's lock held by another run, « Rouvrir » tailoring
-the CV again while the candidate edits it, the title line edited before and after, a sent
+two overlapping edits, Drafting's or CV tailoring's lock held by another run, an edit while
+« Rouvrir » tailors the CV again, the title line edited before and after, a sent
 application, one taken outside copilot, a CV with no source."""
 
 import threading
@@ -169,7 +169,7 @@ def test_an_edit_while_another_run_holds_the_application_is_refused(
     assert _intro(engine, aid)[0] == [("edited", MINE)]
 
 
-def test_reopening_tailors_the_cv_again_and_keeps_the_intro_edited_meanwhile(
+def test_an_intro_posted_while_reopening_tailors_the_cv_is_refused_then_kept_with_its_tailoring(
     engine: Engine, data_dir: Path
 ):
     aid = _copilot(engine, data_dir)  # its tailoring failed: « Rouvrir » tailors it again
@@ -183,12 +183,16 @@ def test_reopening_tailors_the_cv_again_and_keeps_the_intro_edited_meanwhile(
         reopened = pool.submit(client.post, f"/api/applications/{aid}/reopen-answers")
         try:
             assert backend.started.wait(10)
-            edited = _edit(client, aid, MINE)
+            refused = _edit(client, aid, MINE)
         finally:
             hold.set()
         assert reopened.result(30).status_code == 204
+        refused_left = _intro(engine, aid)
+        edited = _edit(client, aid, MINE)
         status = _status(client, engine, aid)
 
+    assert refused.status_code == 409 and "being tailored" in refused.json()["detail"]
+    assert refused_left == ([("pending", None)], [])  # the reopened tailoring's, no label
     assert edited.status_code == 200, edited.text
     assert (status["state"], status["cv_intro"], status["cv_title_line"]) == (
         "drafted",
