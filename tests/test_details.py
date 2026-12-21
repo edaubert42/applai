@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from helpers import add_offer
 from sqlalchemy import Engine, select
@@ -14,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from applai.models import Offer, StateChange
 from applai.profile import load_profile
-from applai.watch.details import LOGOS_DIR, describe_offers, read_page, watch_client
+from applai.watch.details import (
+    LOGOS_DIR,
+    describe_offer,
+    describe_offers,
+    read_page,
+    watch_client,
+)
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16  # enough of a PNG for a logo
@@ -389,3 +396,51 @@ def test_a_manual_offer_gets_its_title_from_the_page_while_an_alert_keeps_its_ow
         "Titre de l'alerte",
     ]
     assert _get(engine, ids[0]).company == "Pivoine Analytics"
+
+
+ENTITY = "FR10614-ALRED NORTHWIND HEALTHCARE INTERNATIONAL SERVICES & TECHNOLOGY"
+WORKDAY = "https://northwind.wd3.myworkdayjobs.com/en-US/{site}/job/Paris/Data-engineer_JR-100"
+
+
+def _describe_at(engine: Engine, data_dir: Path, address: str, name: str) -> Offer:
+    """An offer at address, described from a page whose hiringOrganization is name."""
+    posting = {**POSTING, "hiringOrganization": {"@type": "Organization", "name": name}}
+    page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
+    with Session(engine) as session, http:
+        offer = Offer(user_id=1, url=address, title=address, company="")
+        session.add(offer)
+        describe_offer(session, offer, data_dir, http, html=page)
+        session.commit()
+        return session.get_one(Offer, offer.id)
+
+
+def test_a_workday_page_naming_a_legal_entity_takes_the_brand_its_site_spells(
+    engine: Engine, tmp_path: Path
+):
+    offer = _describe_at(engine, tmp_path, WORKDAY.format(site="NorthwindExternalCareer"), ENTITY)
+
+    assert offer.company == "Northwind"
+
+
+def test_that_offer_finds_the_logo_already_kept_under_the_brand(engine: Engine, tmp_path: Path):
+    (tmp_path / LOGOS_DIR).mkdir()
+    (tmp_path / LOGOS_DIR / "northwind.png").write_bytes(PNG)
+
+    offer = _describe_at(engine, tmp_path, WORKDAY.format(site="NorthwindExternalCareer"), ENTITY)
+
+    assert offer.logo == "northwind.png"
+
+
+def test_a_workday_page_whose_name_does_not_spell_the_site_keeps_its_name(
+    engine: Engine, tmp_path: Path
+):
+    offer = _describe_at(engine, tmp_path, WORKDAY.format(site="FabrikamCareers"), "Contoso SAS")
+
+    assert offer.company == "Contoso SAS"
+
+
+def test_a_page_off_workday_keeps_its_name(engine: Engine, tmp_path: Path):
+    url = "https://careers.example.org/NorthwindExternalCareer/job/Paris/Data-engineer_JR-100"
+
+    assert _describe_at(engine, tmp_path, url, ENTITY).company == ENTITY

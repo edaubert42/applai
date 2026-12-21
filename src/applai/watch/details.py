@@ -46,7 +46,7 @@ from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
 from applai.text import fold, slugify
 from applai.watch.aside import CLOSED, REMOTE, set_aside
-from applai.watch.ats import ats_offer, workday_company
+from applai.watch.ats import ats_offer, workday_brand, workday_company
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
@@ -213,6 +213,8 @@ def describe_offer(
         offer.detail_failed_at = datetime.now(UTC).replace(tzinfo=None)
         raise
     offer.description = details.description
+    if details.company:  # a Workday page often names a legal entity, not the brand
+        details = replace(details, company=workday_brand(target, details.company))
     if details.title and offer.title in ("", offer.url):
         offer.title = details.title
     for name in ("company", "location", "address", "contract", "salary", "work_mode",
