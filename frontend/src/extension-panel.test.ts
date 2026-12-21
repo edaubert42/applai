@@ -122,7 +122,7 @@ test("a field typed in by hand: both texts shown, nothing posted; the page chang
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
 });
 
-test("the second paragraph selected: « Seulement ce passage » shows and « Ajuster » posts that passage alone; nothing selected, the whole text", async () => {
+test("the second paragraph selected: « Seulement ce passage » shows and « Réécrire tout le texte » posts that passage alone; nothing selected, the whole text", async () => {
   const tab = setup();
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
@@ -130,13 +130,13 @@ test("the second paragraph selected: « Seulement ce passage » shows and « Aju
   expect(tab.view.textContent).not.toContain("Seulement ce passage");
   tab.select(SECOND);
   expect(tab.view.textContent).toContain("Seulement ce passage");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus chaleureux.", keep: false, only_passage: true }] }]);
   expect(tab.woken()).toHaveLength(1);
 
   tab.remark("Plus court.");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] });
 });
@@ -149,7 +149,7 @@ test("a passage selected, then « Seulement ce passage » unticked: the whole te
   tab.select(SECOND);
   const only = [...tab.view.querySelectorAll("label")].find((l) => l.textContent === "Seulement ce passage");
   (only?.querySelector("input") as HTMLInputElement).click();
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] }]);
 });
@@ -767,4 +767,100 @@ test("markSlot with any outlines the field at that index, whatever its type", ()
 
   expect(markSlot(page, 0, true, true)).toBe(true);
   expect(text?.style.outline).not.toBe("");
+});
+
+// The preview: a file's PDF inside the panel, in place of the screen's content.
+const frame = (tab: ReturnType<typeof setup>) => tab.view.querySelector("iframe");
+const LETTER_URL = `${APPLAI}/api/applications/42/files/cover_letter`;
+const FIT = "#toolbar=0&navpanes=0&view=FitH";
+
+test("« Aperçu » on the letter's screen shows its PDF in place of the paragraphs; « Fermer l'aperçu » brings them back, the remark kept", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  tab.remark("Plus chaleureuse");
+  tab.pick("Aperçu");
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+  const open = tab.view.querySelector<HTMLAnchorElement>("a[target=_blank]");
+  expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
+  expect(tab.view.textContent).not.toContain(SECOND);
+  const shown = tab.view.firstChild;
+  await focusing(); // the page is read again: the preview is not drawn again, which would reload it
+  expect(tab.view.firstChild).toBe(shown);
+  tab.pick("Fermer l'aperçu");
+  await settle();
+
+  expect(frame(tab)).toBeNull();
+  expect(tab.view.textContent).toContain(SECOND);
+  expect((tab.view.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Plus chaleureuse");
+  expect([tab.clicked, tab.submitted]).toEqual([[], []]);
+});
+
+test("each file of « Fichiers transmis » has « Aperçu », which takes the screen's place; no file yet, no preview", async () => {
+  const tab = setup({ letters: ["ok"] });
+  await openPanel(tab.view);
+  await settle();
+  expect(tab.buttons("Aperçu")).toHaveLength(2);
+  tab.buttons("Aperçu")[0]?.click();
+  await settle();
+
+  expect(frame(tab)?.getAttribute("src")).toBe(`${APPLAI}/api/applications/42/files/cv${FIT}`);
+  expect(tab.view.querySelector(".answers")).toBeNull();
+  tab.pick("Fermer l'aperçu");
+  await settle();
+  expect(tab.view.querySelector(".answers")).not.toBeNull();
+
+  const none = setup({ status: { ...STATUS, files: [] } });
+  await openPanel(none.view);
+  await settle();
+  none.pick("Lettre de motivation");
+  expect([none.buttons("Aperçu"), frame(none)]).toEqual([[], null]);
+  none.pick("‹ Tout");
+  await settle();
+  expect([none.view.textContent?.includes("Les fichiers ne sont pas encore prêts."), none.buttons("Aperçu"), frame(none)]).toEqual([true, [], null]);
+});
+
+test("a file applAI no longer serves says « Fichier indisponible », a down applAI says so; neither shows a frame, and a retry loads it", async () => {
+  const tab = setup({ letters: ["gone", "unreachable", "ok"] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  for (const said of ["Fichier indisponible", "applAI ne répond pas"]) {
+    tab.pick("Aperçu");
+    await settle();
+    expect(tab.view.textContent).toContain(said);
+    expect([frame(tab), tab.view.textContent?.includes("Ouvrir le PDF")]).toEqual([null, false]);
+    tab.pick("Fermer l'aperçu");
+    await settle();
+  }
+
+  tab.pick("Aperçu");
+  await settle();
+  expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
+});
+
+test("« Modifier » on the CV's title line loads its preview again; a title refused leaves it as it was", async () => {
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
+  const src = async () => {
+    tab.buttons("Aperçu")[0]?.click();
+    await settle();
+    const read = frame(tab)?.getAttribute("src");
+    tab.pick("Fermer l'aperçu");
+    await settle();
+    return read;
+  };
+  await openPanel(tab.view);
+  await settle();
+  const before = await src();
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier"); // refused
+  await settle();
+  expect(await src()).toBe(before);
+
+  tab.pick("Modifier");
+  await settle();
+  await settle();
+  const after = await src();
+  expect([typeof after, after === before]).toEqual(["string", false]);
 });

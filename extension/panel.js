@@ -4,14 +4,16 @@
 // files the form gets, read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), title.js (« Garder »,
-// « Modifier »), files.js (« Joindre ici »), question.js (« Nouvelle réponse », which the menu's
-// click on a box opens it on: background/menu.js); page.js holds what runs in the page. This module
+// « Modifier »), files.js (« Joindre ici »), preview.js (« Aperçu »: a file's PDF in place of the
+// screen), question.js (« Nouvelle réponse », which the menu's click on a box opens it on:
+// background/menu.js); page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { QUESTION } from "./background/menu.js";
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { filesSection } from "./panel/files.js";
 import { overviewSection } from "./panel/overview.js";
+import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
 import { titleSection } from "./panel/title.js";
 
@@ -74,15 +76,18 @@ async function follow(current, path, status, update) {
 function sections(show, tabId, first, draft, ask) {
   let status = first;
   const redraw = () => {
-    const alone = [question.nodes(), list.nodes()].find((nodes) => nodes.length);
-    if (alone) show(alone);
+    const alone = question.nodes().length ? question.nodes() : list.nodes();
+    if (preview.showing()) { // a file's PDF, in place of the screen
+      if (!preview.drawn()) show(preview.nodes());
+    } else if (alone.length) show(alone);
     else show(overview.nodes(), cvTitle.nodes(), files.nodes());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
-  const list = answersSection({ ...shared, tabId, call, first: draft, back: () => overview.read() });
+  const preview = previewSection(shared);
+  const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
   const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
-  const files = filesSection({ ...shared, tabId });
-  const cvTitle = titleSection({ ...shared, call, attach: files.attach });
+  const files = filesSection({ ...shared, tabId, preview });
+  const cvTitle = titleSection({ ...shared, call, attach: files.attach, rendered: () => preview.rendered("cv") });
   const back = (fresh) => { if (fresh) list.take(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);

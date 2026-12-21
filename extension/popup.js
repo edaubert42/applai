@@ -4,7 +4,7 @@
 // (panel.js, drawn with this module's helpers). It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
 
-const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
+export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
 const LANGUAGES = { fr: "Français", en: "English" };
 const IN = { fr: "en français", en: "en anglais" };

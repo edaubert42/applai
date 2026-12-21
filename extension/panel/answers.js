@@ -3,7 +3,9 @@
 // button, and its remark's box. A click outlines its field in the page; « Ajuster » (the box) or a
 // quick remark (« Plus court ») posts the rewrite with one remark on it (applai.texts.correct), on
 // the passage selected in the answer's text when there is one (only_passage), else on the whole
-// text; « 3 variantes » asks for three
+// text. A text of two paragraphs or more shows each as a card with a box to tick: a ticked card has
+// its own remark and one click posts them all (only_passage, unless a remark on the whole text is typed
+// too: the whole text is then drafted again, that remark its instruction). « 3 variantes » asks for three
 // versions (applai.texts.variants) and « Choisir » posts the one picked. Either wakes the code-fill
 // loop (code_fill.js), which puts the new text in the page. applAI hands the new text to the loop's
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
@@ -16,6 +18,8 @@ export const shownOf = (answer) => answer.edited_text || answer.text; // as appl
 export const onPageAs = (answer) => answer.field_label ?? answer.label; // label: a question asked, if one was
 export const same =(a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
+const WHOLE = "Retour sur tout le texte (facultatif)"; // the box of a text shown as cards
+const ASK = "Écris ce que tu veux changer";
 const QUICK = ["Plus court", "Plus concret", "Plus personnel"]; // remarks one click posts
 const paragraphsOf = (text) => text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 const ICONS = { // inline, 16 px
@@ -32,26 +36,48 @@ const copyButton = (copied, onclick) => {
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, first: the draft read first,
-// back: reads the overview's page again): nodes() are the answer picked alone, none when no answer
-// is; answers() are the draft's and pick(a) picks one; refresh() reads the draft again, false when
-// applAI does not answer; take(d) holds the draft d.
-export function answersSection({ applicationId: id, tabId, call, redraw, first, back }) {
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
+// « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
+// answer picked alone, none when no answer is; answers() are the draft's and pick(a) picks one;
+// refresh() reads the draft again, false when applAI does not answer; take(d) holds the draft d.
+export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
   let onPage = null, copied = false, timer = 0; // onPage: the text of the picked answer's field in the page; copied: the check shows
+  const ticked = new Set(), notes = new Map(); // the paragraphs ticked, and each one's remark box (kept while unticked)
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, onPageAs(answer), mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
+  // The stretch of the text a selection covers: the cards' « § n » labels and boxes are no part of it.
+  const covered = (range, text) => {
+    let at = 0, from = null, to = 0;
+    for (const p of current.querySelectorAll("p")) {
+      const start = text.indexOf(p.textContent, at);
+      at = start + p.textContent.length;
+      if (!range.intersectsNode(p)) continue;
+      const part = document.createRange(), before = document.createRange();
+      part.selectNodeContents(p);
+      before.selectNodeContents(p);
+      if (p.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+      if (p.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+      before.setEnd(part.startContainer, part.startOffset);
+      if (!part.toString().trim()) continue;
+      from ??= start + before.toString().length;
+      to = start + before.toString().length + part.toString().length;
+    }
+    return from === null ? "" : text.slice(from, to).trim();
+  };
   // What the mouse selected in the text shown, kept: a click in the box takes the selection away.
   const look = () => {
-    const chosen = getSelection(), text = chosen?.rangeCount && !chosen.isCollapsed && chosen.toString().trim();
-    if (!text || !current?.contains(chosen.getRangeAt(0).commonAncestorContainer)) return;
+    const chosen = getSelection(), range = chosen?.rangeCount && !chosen.isCollapsed && chosen.getRangeAt(0);
+    if (!range || !current?.contains(range.commonAncestorContainer)) return;
+    const answer = draft.answers.find((a) => a.id === picked), text = answer && covered(range, shownOf(answer));
+    if (!text) return;
     [passage, only.checked] = [text, true];
     scope.replaceChildren(only, "Seulement ce passage");
   };
-  const forget = () => { passage = null; scope.replaceChildren(); };
+  const forget = () => { passage = null; scope.replaceChildren(); ticked.clear(); notes.clear(); };
   if (watching) document.removeEventListener("selectionchange", watching);
   document.addEventListener("selectionchange", (watching = look));
   // What the page's field holds, kept for the answer picked: read when it is picked and when the panel takes the focus.
@@ -75,29 +101,46 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
     }
     redraw();
   };
-  const asking = (answer) => h("div", { class: "ask" },
+  const card = (text, n) => {
+    if (!notes.has(n)) notes.set(n, h("textarea", { rows: 2, placeholder: "Demande un changement…", "aria-label": `Remarque sur le § ${n + 1}` }));
+    return h("div", { class: ticked.has(n) ? "card ticked" : "card" },
+      h("label", { class: "tick" }, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } }), `§ ${n + 1}`),
+      h("p", {}, text), ticked.has(n) && notes.get(n));
+  };
+  const asking = (answer) => {
+    const parts = paragraphsOf(shownOf(answer)), cards = parts.length > 1, chosen = [...ticked].sort((a, b) => a - b);
+    const named = chosen.map((n) => `§ ${n + 1}`), label = chosen.length ? `Réécrire ${[named.slice(0, -1).join(", "), named.at(-1)].filter(Boolean).join(" et ")}` : "Réécrire tout le texte";
+    box.setAttribute("aria-label", cards ? WHOLE : "Ce que tu veux changer");
+    const quick = running ? h("p", { class: "note" }, "Rédaction en cours…")
+      : h("div", { class: "actions" }, QUICK.map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))), button("3 variantes", () => ask(answer)));
+    return h("div", { class: "ask" },
+    cards && h("h3", {}, "Paragraphes"),
     h("div", { class: "shown" },
-      (current = h("div", { class: "current" }, paragraphsOf(shownOf(answer)).map((text) => h("p", {}, text)))),
+      (current = h("div", { class: "current" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
       copyButton(copied, () => copy(answer))),
-    h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${paragraphsOf(shownOf(answer)).length} paragraphes`),
+    h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphes`),
       onPage !== null && h("span", {}, same(onPage, shownOf(answer)) ? "Identique à la page" : "Modifiée dans la page")),
     scope,
-    h("div", { class: "send" }, box, !running && button("Ajuster", () => adjust(answer), "start")),
+    cards ? h("label", {}, WHOLE, box) : h("div", { class: "send" }, box, !running && button("Ajuster", () => adjust(answer), "start")),
+    cards && quick,
     h("label", { class: "keep" }, keep, "Retenir pour la suite"),
+    cards && !running && button(label, () => adjustCards(answer, chosen), "start"),
     hand !== null && h("div", { class: "block warn" }, h("strong", {}, "Tu as modifié ce champ dans la page"),
       h("p", {}, "Dans la page :"), h("p", { class: "text" }, hand), h("p", {}, "Rédigé par applAI :"), h("p", { class: "text" }, shownOf(answer)),
       h("p", {}, "« Remplacer » remplace le texte de la page par celui d'applAI, ajusté ou choisi."),
       h("div", { class: "actions" }, button("Remplacer", () => again()))),
-    running ? h("p", { class: "note" }, "Rédaction en cours…")
-      : h("div", { class: "actions" }, QUICK.map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))), button("3 variantes", () => ask(answer))),
+    !cards && quick,
     versions && h("div", { class: "variants" }, versions.map((version, n) => h("div", { class: "block" },
       h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
       h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
       h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; redraw(); }))),
     message && h("p", { class: "note" }, message));
+  };
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
-    return answer ? [button("‹ Tout", leave), h("h2", {}, answer.label), asking(answer)] : [];
+    const letter = answer?.kind === "cover_letter" && preview.has("cover_letter");
+    return answer ? [h("div", { class: "head" }, button("‹ Tout", leave), letter && button("Aperçu", () => preview.open("cover_letter"))),
+      h("h2", {}, answer.label), asking(answer)] : [];
   };
   const leave = async () => { // the overview shows again, its page read again first
     await back();
@@ -125,7 +168,14 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   };
   const adjust = (answer) => {
     if (box.value.trim()) return guarded(answer, () => rewrite(answer));
-    message = "Écris ce que tu veux changer";
+    message = ASK;
+    redraw();
+  };
+  const adjustCards = (answer, chosen) => { // each ticked paragraph needs its remark; none ticked, the whole text does
+    const blank = chosen.find((n) => !notes.get(n)?.value.trim());
+    if (blank !== undefined) message = `${ASK} au § ${blank + 1}`;
+    else if (chosen.length || box.value.trim()) return guarded(answer, () => rewrite(answer, null, chosen));
+    else message = ASK;
     redraw();
   };
   // One call to applAI: its reply to done, else its message; the loop (code_fill.js) is woken when the page gets a text.
@@ -146,10 +196,12 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
     redraw();
   };
   const unchanged = "applAI ne répond pas : rien n'a changé dans la page.";
-  const rewrite = (answer, quick = null) => { // a quick remark leaves the box as it is
+  const rewrite = (answer, quick = null, chosen = []) => { // a quick remark leaves the box as it is
     const text = quick ?? box.value.trim(), part = only.checked && passage !== null && shownOf(answer).includes(passage);
-    const remark = { answer_id: answer.id, passage: part ? passage : shownOf(answer), text, keep: keep.checked, only_passage: part };
-    return post(`/api/applications/${id}/rewrite`, { remarks: [remark] }, (data) => {
+    const remarks = chosen.length
+      ? chosen.map((n) => ({ answer_id: answer.id, passage: paragraphsOf(shownOf(answer))[n], text: notes.get(n).value.trim(), keep: keep.checked, only_passage: !text }))
+      : [{ answer_id: answer.id, passage: part ? passage : shownOf(answer), text, keep: keep.checked, only_passage: part }];
+    return post(`/api/applications/${id}/rewrite`, chosen.length && text ? { remarks, instruction: text } : { remarks }, (data) => {
       [draft, message] = [data, "Réponse ajustée : applAI la met dans la page."];
       if (quick === null) box.value = "";
       forget();
@@ -168,10 +220,15 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   const refresh = async () => {
     const before = edits, fresh = await call(`/api/applications/${id}/draft`);
     if (!fresh.ok) return false;
-    if (before === edits && !running) draft = fresh.data;
+    if (before === edits && !running) take(fresh.data);
     return true;
   };
-  // The draft applAI answered another section's post with (question.js): an older read does not put it back.
-  const take = (fresh) => { [draft, edits] = [fresh, edits + 1]; };
+  // Holds a draft read again, or answered to another section's post (question.js): an older read does not put it back.
+  const take = (fresh) => {
+    const [was, is] = [draft, fresh].map((d) => d.answers.find((a) => a.id === picked));
+    // Ticks, remarks and « Remplacer » are about the old text's paragraphs.
+    if (was && is && shownOf(was) !== shownOf(is)) { forget(); [message, hand] = ["", null]; }
+    [draft, edits] = [fresh, edits + 1];
+  };
   return { nodes, refresh, pick, take, answers: () => draft.answers };
 }

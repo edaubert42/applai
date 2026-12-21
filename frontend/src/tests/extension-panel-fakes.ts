@@ -42,7 +42,7 @@ export const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHos
 export type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], questions = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], questions = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -59,7 +59,12 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
   const listeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
-    if (path === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
+    if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
+      const next = letters.shift();
+      if (next === "unreachable") throw new TypeError("Failed to fetch");
+      return new Response(next === "ok" ? new Uint8Array([37, 80, 68, 70]) : null, { status: next === "ok" ? 200 : 404 });
+    }
+    if (path.split("?")[0] === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
       return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
     }
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
@@ -150,7 +155,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
 
 export const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
 export const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
-export const joindre = (tab: ReturnType<typeof setup>, n = 0) => tab.view.querySelectorAll<HTMLButtonElement>(".file button")[n]?.click();
+export const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
 
 export const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
 
