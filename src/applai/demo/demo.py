@@ -31,19 +31,9 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AgentResult,
-    AgentRunner,
-    AgentSpec,
-    Backend,
-    FailureKind,
-    ReplayBackend,
-    read_recordings,
-    recording_key,
-    write_recordings,
-)
+from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, Backend, FailureKind
 from applai.app import create_app
+from applai.backends.replay import ReplayBackend, read_recordings, recording_key, write_recordings
 from applai.bench.drafting import OfferCase, load_cases
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import open_database

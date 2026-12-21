@@ -217,6 +217,7 @@ applAI runs locally, for one candidate.
 │   ├── api/                  # the routes under /api, one module per stage; the extension's routes (browser) and the demo's form (demo)
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
+│   ├── backends/             # what runs an agent: claude_cli (`claude -p`), replay (the demo's recordings)
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
 │   ├── models/, database.py, backup.py, migrations/      # the tables, their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory

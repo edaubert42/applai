@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from applai import agents, cli
 from applai.app import create_app
+from applai.backends import claude_cli
+from applai.backends import replay as replay_backend
 from applai.bench.triage import DEMO_DIR
 from applai.database import open_database
 from applai.demo import demo, demo_fill
@@ -56,10 +58,10 @@ def demo_snapshot(
         snap_db.mkdir()
         snap_bak.mkdir()
         data_dir = shutil.copytree(DEMO_DIR, snap_db / "candidate")
-        recordings = agents.read_recordings(_DEFAULT_RECORDINGS)
+        recordings = replay_backend.read_recordings(_DEFAULT_RECORDINGS)
         database = open_database(snap_db, snap_bak)
         try:
-            replay = agents.AgentRunner(agents.ReplayBackend(recordings, max_wait_s=0))
+            replay = agents.AgentRunner(replay_backend.ReplayBackend(recordings, max_wait_s=0))
             failures = demo.run_demo(replay, database, data_dir)
         finally:
             database.dispose()
@@ -88,12 +90,12 @@ def fast_demo_app(
             return real_demo_app(database_dir, backup_dir, public_host)
         data_dir = shutil.copytree(snap_data, database_dir / "candidate")
         shutil.copy2(snap_db_file, database_dir / "applai.db")
-        recordings = agents.read_recordings(demo.RECORDINGS)
+        recordings = replay_backend.read_recordings(demo.RECORDINGS)
         watch = Watch(
             http=httpx2.Client(
                 transport=httpx2.MockTransport(demo._refuse)  # pyright: ignore[reportPrivateUsage]
             ),
-            runner=agents.AgentRunner(agents.ReplayBackend(recordings)),
+            runner=agents.AgentRunner(replay_backend.ReplayBackend(recordings)),
             ms_client_id=None,
         )
         app = create_app(
@@ -123,7 +125,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[object]:
     def no_claude(*_: object, **__: object) -> None:
         raise AssertionError("the demo built the real backend")
 
-    monkeypatch.setattr(agents.ClaudeCLI, "__init__", no_claude)
+    monkeypatch.setattr(claude_cli.ClaudeCLI, "__init__", no_claude)
     connections: list[object] = []
 
     def refuse(_: socket.socket, address: object) -> None:
@@ -614,9 +616,9 @@ def test_a_review_with_no_recording_shows_as_an_error_nothing_is_sent_and_a_retr
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated: list[object],
     capsys: pytest.CaptureFixture[str],
 ):  # fmt: skip
-    kept = {key: run for key, run in agents.read_recordings(demo.RECORDINGS).items()
+    kept = {key: run for key, run in replay_backend.read_recordings(demo.RECORDINGS).items()
             if not key.startswith("review:")}  # fmt: skip
-    agents.write_recordings(tmp_path / "recordings.json", kept)
+    replay_backend.write_recordings(tmp_path / "recordings.json", kept)
     monkeypatch.setattr(demo, "RECORDINGS", tmp_path / "recordings.json")
 
     def visit(client: TestClient) -> list[Any]:
@@ -644,17 +646,17 @@ def test_a_review_with_no_recording_shows_as_an_error_nothing_is_sent_and_a_retr
 def test_outside_demo_mode_filling_still_waits_for_the_extension(
     tmp_path: Path, isolated: list[object]
 ):
-    recordings = agents.read_recordings(demo.RECORDINGS)
+    recordings = replay_backend.read_recordings(demo.RECORDINGS)
     (tmp_path / "database").mkdir()
     database = open_database(tmp_path / "database", tmp_path / "backups")
     data_dir = shutil.copytree(DEMO_DIR, tmp_path / "candidate")
     try:
-        replay = agents.ReplayBackend(recordings, max_wait_s=0)
+        replay = replay_backend.ReplayBackend(recordings, max_wait_s=0)
         demo.run_demo(agents.AgentRunner(replay), database, data_dir)
     finally:
         database.dispose()
     refuse = httpx2.MockTransport(demo._refuse)  # pyright: ignore[reportPrivateUsage]
-    runner = agents.AgentRunner(agents.ReplayBackend(recordings, max_wait_s=0))
+    runner = agents.AgentRunner(replay_backend.ReplayBackend(recordings, max_wait_s=0))
     watch = Watch(http=httpx2.Client(transport=refuse), runner=runner, ms_client_id=None)
     app = create_app(data_dir, watch=watch, database_dir=tmp_path / "database",
                      backup_dir=tmp_path / "backups")  # fmt: skip

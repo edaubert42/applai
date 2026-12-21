@@ -14,17 +14,8 @@ from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import (
-    AgentError,
-    AgentResult,
-    AgentRunner,
-    AgentSpec,
-    FailureKind,
-    ReplayBackend,
-    Usage,
-    read_recordings,
-    recording_key,
-)
+from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
+from applai.backends.replay import ReplayBackend, read_recordings, recording_key
 from applai.bench.triage import DEMO_DIR
 from applai.cli import main
 from applai.database import open_database

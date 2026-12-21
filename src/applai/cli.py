@@ -28,8 +28,10 @@ import uvicorn
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, Backend, ClaudeCLI, RecordingsError
+from applai.agents import AgentRunner, Backend
 from applai.app import create_app
+from applai.backends.claude_cli import ClaudeCLI
+from applai.backends.replay import RecordingsError
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.chrome.extension import EXTENSION_DIR_VARIABLE, copy_extension
 from applai.database import DatabaseError, database_path, open_database

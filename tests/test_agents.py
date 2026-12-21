@@ -15,18 +15,17 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import (
-    CHROME_TIMEOUT_S,
     MAX_PARALLEL_AGENTS,
     AgentError,
     AgentResult,
     AgentRunner,
     AgentSpec,
-    ClaudeCLI,
     FailureKind,
     FakeBackend,
-    ReplayBackend,
     Usage,
 )
+from applai.backends.claude_cli import CHROME_TIMEOUT_S, ClaudeCLI
+from applai.backends.replay import ReplayBackend
 from applai.database import open_database
 from applai.models import Offer
 from applai.trace import trace
