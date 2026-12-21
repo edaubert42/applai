@@ -21,7 +21,7 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's,
 at their index in the fields to fill, a block the plan added included (the extension adds it to
-the page), an attach carrying the URL that serves its file, as copilot's status gives it.
+the page), an attach carrying the URL that serves its file, as copilot_status gives it.
 
 POST .../filled takes, per action of a form code read, held, option_missing or not_held, and
 keeps each action's last report (code_fill_reports, keyed by applai.form.fill_queue.page_keys),
@@ -426,7 +426,7 @@ def _code_actions(
         return known_actions(session, app, profile, data_dir)
     actions = [dict(action) for action in app.fill_plan]
     for action in actions:
-        if action["kind"] == "attach":  # as copilot's status serves it (applai.apply.copilot)
+        if action["kind"] == "attach":  # as applai.apply.copilot_status serves it
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"
     return [FillAction.model_validate(action) for action in actions]
 
