@@ -3,15 +3,14 @@ language and photo they chose, becomes an application.
 
 start() finds the offer by its URL (watch.match.offer.same_offer: a LinkedIn job id, else the same
 origin, path and query), else by its company and title (watch.mail.same_offer), those of the
-page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it, origin
-manual, read from the tab's page (a page with no company is refused: duplicates and the quota
-need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
-offer already sent, by applAI or in the old workflow's Notion (applied_statuses), naming it, and
-a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
-(applai.offers.quota): a full quota is refused. The click then accepts the offer as the candidate's
-decision, a label at the offer level, with no triage; an application already in progress is
-taken over instead, never duplicated, and keeps its state. Either way it records the click, its
-tab and the choices. A language the profile has no CV source for is refused. The caller starts
+page's JSON-LD or the Offer reader's (offers.offer_reader), or creates it, origin manual, read from
+the tab's page (a page with no company is refused: duplicates and the quota need it at once);
+CLICKS keeps two clicks from creating one offer twice. It refuses the same offer already sent, by
+applAI or in the old workflow's Notion (applied_statuses), naming it, and a dropped application: it
+is over. Another offer of the same company is company_limits.yaml's job (offers.quota): a full
+quota is refused. The click then accepts the offer as the candidate's decision, a label at the
+offer level, with no triage; an application already in progress is taken over instead, never
+duplicated, and keeps its state. Either way it records the click, its tab and the choices. A language the profile has no CV source for is refused. The caller starts
 form capture and Drafting, or resumes them.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too,
