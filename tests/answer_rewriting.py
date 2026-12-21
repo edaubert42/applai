@@ -5,7 +5,14 @@ import threading
 from typing import Any
 
 from chrome_reading import Chrome, get_application
-from code_filling import ALL_HELD, planned_application, report_fills
+from code_filling import (
+    ALL_HELD,
+    WHEN_TEXT,
+    WHY_TEXT,
+    planned_application,
+    read_field,
+    report_fills,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -16,6 +23,26 @@ from applai.orchestrator import ApplicationState
 
 WHY = (5, "Pourquoi Northwind ?")
 NOT_JUDGED = LookupError("the judge finds no result: the answer stays unjudged")
+LETTER = read_field("Lettre de motivation", "textarea")
+
+
+def paragraph(n: int) -> list[str]:
+    """A letter's paragraph of 5 sentences, 70 words: 3 of them make a letter's body."""
+    return [
+        f"Chez Northwind, le projet {n}{k} a réduit de {k} jours les délais de livraison mesurés."
+        for k in range(1, 6)
+    ]
+
+
+def lettered() -> list[AgentResult | Exception]:
+    """Drafting's run, answering both questions and the letter, then its judge's, which fails."""
+    answers = {
+        "5": [{"text": WHY_TEXT, "facts": ["F3"]}],
+        "6": [{"text": WHEN_TEXT, "facts": ["F3"]}],
+    }
+    letter = [[{"text": t, "facts": ["F3"]} for t in paragraph(n)] for n in (1, 2, 3)]
+    output = {"answers": answers, "cover_letter": letter, "formal": False}
+    return [AgentResult(output=output, usage=Usage(model="claude-opus-5-5")), NOT_JUDGED]
 
 
 def redrafted(field: int, *texts: str) -> list[AgentResult | Exception]:
