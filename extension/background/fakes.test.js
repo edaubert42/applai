@@ -1,9 +1,9 @@
 // What several test files of the worker share: fictional pages, and Chrome's tab groups, overlay and copilot tab, faked.
-import { saveEdits } from "../background.js";
 import { readForm } from "../forms.js";
 import manifest from "../manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "../overlay.js";
 import { isConfirmed } from "../send.js";
+import { saveEdits } from "./copilot_edits.js";
 import { APPLAI } from "./connection.js";
 import { syncLocks } from "./send_lock.js";
 import { copilotSend } from "./sends.js";
