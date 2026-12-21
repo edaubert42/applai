@@ -129,7 +129,7 @@ def _read_again(client: TestClient, offer_id: int, html: str = PAGE.format(ASHBY
     """The button, then the extension asking for its pages and sending Google's."""
     assert client.post(f"/api/offers/{offer_id}/reread").status_code == 202
     listed = client.get("/api/browser/pages", headers=EXT).json()
-    assert listed == [{"offer_id": offer_id, "url": GOOGLE}]
+    assert listed == [{"offer_id": offer_id, "url": GOOGLE, "in_tab": False}]
     sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": html}, headers=EXT)
     assert sent.status_code == 204
 
@@ -299,7 +299,7 @@ def test_an_ask_of_5_minutes_is_still_pending(env: Env, client: TestClient):
     listed = client.get("/api/browser/pages", headers=EXT).json()
 
     assert (card["rereading"], card["reread_error"]) == (True, None)
-    assert listed == [{"offer_id": offer_id, "url": GOOGLE}]
+    assert listed == [{"offer_id": offer_id, "url": GOOGLE, "in_tab": False}]
 
 
 def test_an_offer_whose_ask_ended_unanswered_can_be_asked_again(env: Env, client: TestClient):

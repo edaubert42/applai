@@ -116,7 +116,7 @@ def test_a_scan_leaves_a_jobteaser_offer_new_unread_and_lists_it_for_the_extensi
     assert SITE in asked
     states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
     assert states == {jobteaser: "new", other: "triaged"}
-    assert pages.json() == [{"offer_id": jobteaser, "url": JOBTEASER}]
+    assert pages.json() == [{"offer_id": jobteaser, "url": JOBTEASER, "in_tab": False}]
 
 
 TO_DO = "A postuler ASAP"
@@ -132,7 +132,7 @@ def test_a_to_do_old_workflow_offer_of_an_extension_site_is_listed_read_and_tria
         sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
         after = client.get("/api/browser/pages", headers=EXTENSION).json()
 
-    assert listed == [{"offer_id": offer_id, "url": WTTJ}]
+    assert listed == [{"offer_id": offer_id, "url": WTTJ, "in_tab": False}]
     assert sent.status_code == 204
     offer = _offers(data_dir)[offer_id]
     assert (offer.origin, offer.state) == ("old_workflow", "triaged")
@@ -168,7 +168,7 @@ def test_a_to_do_old_workflow_offer_whose_page_fails_twice_is_set_aside_not_aske
             if hour == 0:  # the first failure leaves it new, asked for again
                 assert _offers(data_dir)[offer_id].state == "new"
                 listed = client.get("/api/browser/pages", headers=EXTENSION).json()
-                assert listed == [{"offer_id": offer_id, "url": WTTJ}]
+                assert listed == [{"offer_id": offer_id, "url": WTTJ, "in_tab": False}]
         listed = client.get("/api/browser/pages", headers=EXTENSION).json()
         sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
 
@@ -202,7 +202,7 @@ def test_a_scan_leaves_an_extension_site_offer_new_unread_without_error(
     states = {id_: offer.state for id_, offer in _offers(data_dir).items()}
     assert states == {offer_id: "new", other: "triaged"}
     assert _offers(data_dir)[offer_id].detail_error is None
-    assert pages.json() == [{"offer_id": offer_id, "url": url}]
+    assert pages.json() == [{"offer_id": offer_id, "url": url, "in_tab": False}]
 
 
 def test_a_welcome_to_the_jungle_offer_whose_page_was_refused_over_http_is_listed(
@@ -217,7 +217,7 @@ def test_a_welcome_to_the_jungle_offer_whose_page_was_refused_over_http_is_liste
     with TestClient(app, base_url="http://127.0.0.1") as client:
         listed = client.get("/api/browser/pages", headers=EXTENSION)
 
-    assert listed.json() == [{"offer_id": offer_id, "url": WTTJ}]
+    assert listed.json() == [{"offer_id": offer_id, "url": WTTJ, "in_tab": False}]
 
 
 def test_a_page_sent_by_the_extension_describes_the_offer_then_triages_it(
@@ -343,7 +343,7 @@ def test_a_failed_page_waits_for_the_next_scan_and_a_second_failure_triages_the_
 
     assert (first.status_code, second.status_code) == (204, 204)
     assert before_scan == []
-    assert after_scan == [{"offer_id": offer_id, "url": JOBTEASER}]
+    assert after_scan == [{"offer_id": offer_id, "url": JOBTEASER, "in_tab": False}]
     offer = _offers(data_dir)[offer_id]
     assert offer.state == "triaged"  # from the alert's fields
     assert offer.detail_error == "the page answered HTTP 403"
@@ -395,7 +395,7 @@ def test_a_page_that_fails_during_a_scan_waits_for_the_next_scan_to_start(
         after = client.get("/api/browser/pages", headers=EXTENSION).json()
 
     assert during == []
-    assert after == [{"offer_id": offer_id, "url": JOBTEASER}]
+    assert after == [{"offer_id": offer_id, "url": JOBTEASER, "in_tab": False}]
 
 
 LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000"
@@ -414,9 +414,9 @@ def test_the_waiting_offers_of_linkedin_and_jobteaser_are_listed_with_the_new_on
         listed = client.get("/api/browser/pages", headers=EXTENSION).json()
 
     assert listed == [
-        {"offer_id": fresh, "url": f"{JOBTEASER}-2"},
-        {"offer_id": jobteaser, "url": JOBTEASER},
-        {"offer_id": linkedin, "url": LINKEDIN},
+        {"offer_id": fresh, "url": f"{JOBTEASER}-2", "in_tab": False},
+        {"offer_id": jobteaser, "url": JOBTEASER, "in_tab": False},
+        {"offer_id": linkedin, "url": LINKEDIN, "in_tab": False},
     ]
 
 
@@ -468,7 +468,7 @@ def test_a_waiting_linkedin_offer_whose_page_is_open_stays_and_waits_24_hours(
 
     assert sent.status_code == 204
     assert (_offers(data_dir)[offer_id].state, before) == ("later", [])
-    assert after == [{"offer_id": offer_id, "url": LINKEDIN}]
+    assert after == [{"offer_id": offer_id, "url": LINKEDIN, "in_tab": False}]
 
 
 @pytest.mark.parametrize("url", [JOBTEASER, LINKEDIN])
@@ -490,7 +490,7 @@ def test_a_failed_read_of_a_waiting_offer_is_recorded_and_asked_again_after_24_h
     offer = _offers(data_dir)[offer_id]
     assert (offer.state, offer.detail_error) == ("triaged", "the page answered HTTP 500")
     assert offer.detail_failed_at == NOON.astimezone(UTC).replace(tzinfo=None)
-    assert (before, after) == ([], [{"offer_id": offer_id, "url": url}])
+    assert (before, after) == ([], [{"offer_id": offer_id, "url": url, "in_tab": False}])
 
 
 def test_a_good_read_after_a_failed_one_clears_the_error(

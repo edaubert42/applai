@@ -130,7 +130,7 @@ def test_a_manual_offer_on_an_extension_host_waits_for_the_extension(data_dir: P
         added = client.post("/api/offers", json={"url": JOBTEASER}).json()
         pages = client.get("/api/browser/pages", headers=EXTENSION)
 
-    assert pages.json() == [{"offer_id": added["id"], "url": JOBTEASER}]
+    assert pages.json() == [{"offer_id": added["id"], "url": JOBTEASER, "in_tab": False}]
 
 
 def _workday(site: str) -> str:

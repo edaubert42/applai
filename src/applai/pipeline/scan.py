@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AlreadyRunning, FailureKind
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.offers.closed import check_closed
+from applai.offers.extension_pages import read_in_tab
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError
@@ -191,10 +192,11 @@ def read_new_offer(
                     if not not_http(session, offer):  # else set aside: nothing to read
                         describe_offer(session, offer, data_dir, watching_landing(watch.http, url))
                 except Landed as landed:  # the extension reads it, at the landing URL
-                    hand_over(session, offer, landed.url)
+                    hand_over(session, offer, landed.url, landed.refused)
                 except PageError as error:
                     if not offer_removed(str(error)):
-                        if offer.origin == OfferOrigin.OLD_WORKFLOW:
+                        # A 403 counts nothing: the extension reads it in a tab, and counts.
+                        if offer.origin == OfferOrigin.OLD_WORKFLOW and not read_in_tab(offer):
                             page_failed(session, offer)  # stale: caught below
                         raise
                     offer.detail_error = None
@@ -202,6 +204,9 @@ def read_new_offer(
         except StaleStateError:
             return False  # rolled back as the session closes
         except PageError as error:  # recorded on the offer too: committed below
+            session.flush()  # the write lock: the extension's read of it commits before or after
+            if session.scalar(select(Offer.state).where(Offer.id == offer_id)) != offer.state:
+                return False  # the extension read it meanwhile: its read stays, ours rolls back
             errors.append(f"Offer {offer_id}: its page was not read: {error}.")
         except Exception as error:
             session.rollback()

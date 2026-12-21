@@ -138,10 +138,10 @@ def _scans(data_dir: Path, network: Network, times: int) -> tuple[list[list[str]
 @pytest.mark.parametrize(
     ("failure", "error"),
     [
-        ((403, "no"), "the page answered HTTP 403"),
+        ((503, "down"), "the page answered HTTP 503"),  # a 403 is read in a tab: test_read_in_tab
         (None, "the page could not be read: ConnectError"),
     ],
-    ids=["403", "connect-error"],
+    ids=["503", "connect-error"],
 )
 def test_an_old_workflow_page_that_fails_twice_is_set_aside_and_not_read_again(
     profiled_dir: Path,
@@ -208,7 +208,7 @@ def test_two_overlapping_scans_that_each_fail_a_page_lose_neither_failure(
     profiled_dir: Path, engine: Engine, network: Network
 ):
     offer_id = _old_offer(engine, "ingenieur-ia")
-    network.pages[f"{SITE}/ingenieur-ia"] = (403, "no")
+    network.pages[f"{SITE}/ingenieur-ia"] = (503, "down")
     both = threading.Barrier(2, timeout=10)  # each reads the offer, then both fail together
     network.on_ask = both.wait
     profile = load_profile(profiled_dir)

@@ -10,14 +10,16 @@ from sqlalchemy.orm import Session
 
 from applai.models import Offer
 from applai.watch.aside import DUPLICATE, set_aside
-from applai.watch.details import read_by_extension
+from applai.watch.details import page_answered, read_by_extension
 
 
 class Landed(Exception):
-    """An offer's URL redirected to a page the extension reads; url is where it landed."""
+    """An offer's URL redirected to a page the extension reads, or one that answered applAI 403
+    (refused): url is where it landed."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, refused: bool = False) -> None:
         self.url = url
+        self.refused = refused
         super().__init__(url)
 
 
@@ -33,8 +35,11 @@ class _Landing:
 
     def get(self, url: str, **options: Any) -> httpx2.Response:
         response = self._http.get(url, **options)
-        if url == self._url and read_by_extension(str(response.url)):
-            raise Landed(str(response.url))
+        landing = str(response.url)
+        if url == self._url and read_by_extension(landing):
+            raise Landed(landing)
+        if url == self._url and response.status_code == 403 and landing != url:
+            raise Landed(landing, refused=True)  # a bot filter that serves Chrome: read in a tab
         return response
 
 
@@ -43,7 +48,7 @@ def watching_landing(http: httpx2.Client, url: str) -> httpx2.Client:
     return cast(httpx2.Client, _Landing(http, url))
 
 
-def hand_over(session: Session, offer: Offer, url: str) -> None:
+def hand_over(session: Session, offer: Offer, url: str, refused: bool = False) -> None:
     """Give the offer the landing url, to be read by the extension; set it aside as a duplicate
     when the candidate has an offer at that URL already. Does not commit."""
     try:
@@ -52,4 +57,5 @@ def hand_over(session: Session, offer: Offer, url: str) -> None:
             session.flush()
     except IntegrityError:
         set_aside(session, offer, DUPLICATE)
-    offer.detail_error = None  # an earlier refusal no longer counts as a read error
+    # an earlier refusal no longer counts as a read error; a landing page's 403 sends it to a tab
+    offer.detail_error = page_answered(403) if refused else None
