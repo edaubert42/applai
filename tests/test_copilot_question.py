@@ -96,12 +96,30 @@ def test_a_box_read_as_question_7_is_drafted_in_the_questions_words_and_handed_t
     assert _drafting_input(backend)["questions"] == [sent]
     answer = stored_answer(engine, aid, 7)
     assert (answer.label, answer.text, answer.status) == (QUESTION, ANSWER, "accepted")
-    assert [a["label"] for a in asked.json()["answers"] if a["text"] == ANSWER] == [QUESTION]
+    named = [(a["label"], a["field_label"]) for a in asked.json()["answers"] if a["text"] == ANSWER]
+    assert named == [(QUESTION, "question_7")]  # the panel matches the page on the field's own
     assert (_field(engine, aid, 7)["label"], _field(engine, aid, 7)["question"]) == (
         "question_7",
         QUESTION,
     )
     assert fill_actions(fill) == [(7, "question_7", ANSWER)]
+
+
+def test_two_boxes_under_one_label_give_each_answer_its_place_among_them(
+    tmp_path: Path, engine: Engine
+):
+    texts = [(5, WHY_TEXT), (6, WHEN_TEXT), (7, BLIND), (8, AGAIN)]
+    answers = {str(i): [{"text": text, "facts": ["F3"]}] for i, text in texts}
+    blind = AgentResult(output={"answers": answers}, usage=OPUS)
+    backend = Chrome(blind, NOT_JUDGED, *redrafted(8, ANSWER))
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, [*FORM_ASKED, ASKED])
+        asked = _ask(client, aid, field=8)
+
+    assert asked.status_code == 200, asked.text
+    placed = [(a["label"], a["field_label"], a["field_nth"]) for a in asked.json()["answers"]]
+    assert placed[-2:] == [("question_7", "question_7", 0), (QUESTION, "question_7", 1)]
 
 
 def test_the_same_question_posted_again_replaces_its_one_answer_and_the_page_gets_one_action(
