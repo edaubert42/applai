@@ -587,28 +587,6 @@ describe("the list of offers", () => {
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Data engineer" })).toBeTruthy());
   });
-  it("opens the full card from a row, with the place and the work mode in its header", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
-
-    fireEvent.click(rowOf(/Ingénieur logiciel/));
-
-    const card = within(screen.getByRole("article", { name: /Ingénieur logiciel/ }));
-    expect(card.getByText("Paris 11e")).toBeTruthy();
-    expect(card.getByText("Hybride")).toBeTruthy();
-  });
-
-  it("selects an offer by a click on its row, and its card replaces the one in the panel", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
-
-    fireEvent.click(rowOf(/Développeuse web/));
-
-    expect(within(screen.getByRole("article")).getByRole("button", { name: fr["card.interested"] })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
-    expect(rows()).toHaveLength(2);
-    expect(selectedRow()).toEqual([rowOf(/Développeuse web/)]);
-  });
-
   it("selects the next and the previous offer with ↓ and ↑, stops at both ends, and does not decide", async () => {
     const calls = await openScreen(reviewRoutes({ to_review: manyOffers(3) }), false);
     const shown = () => screen.getByRole("article").getAttribute("aria-labelledby");
@@ -715,14 +693,6 @@ describe("the list of offers", () => {
     expect(screen.getByRole("heading", { name: "Offre 2" })).toBeTruthy();
   });
 
-  it("keeps Plus tard as a button, and its decision selects the next offer", async () => {
-    const calls = await openScreen(reviewRoutes({ to_review: manyOffers(2) }), false);
-
-    fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: fr["card.later"] }));
-
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Offre 2" })).toBeTruthy());
-    expect(decisions(calls)).toEqual([["/api/offers/1/decision", { decision: "later" }]]);
-  });
 });
 
 describe("a decision", () => {

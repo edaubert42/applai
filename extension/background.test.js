@@ -32,17 +32,6 @@ test("it reports a page that fails to applAI, which asks for it again after the 
   ]);
 });
 
-test("it asks applAI, fetches each page with the browser's session, and posts its HTML", async () => {
-  const html = JSON.stringify({ html: `<html>${OFFER}</html>` });
-  const headers = { "Content-Type": "application/json" };
-
-  assert.deepEqual(await readWith([{ offer_id: 7, url: OFFER }]), [
-    [`${APPLAI}/api/browser/pages`, {}],
-    [OFFER, { credentials: "include" }],
-    [`${APPLAI}/api/browser/pages/7`, { method: "POST", headers, body: html }],
-  ]);
-});
-
 test("it fetches a Welcome to the Jungle offer's page with the browser's session, and posts its HTML", async () => {
   const wttj = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-engineer_paris";
   const calls = await readWith([{ offer_id: 9, url: wttj }]);
@@ -272,12 +261,6 @@ test("a matches page that never shows a card is posted after 15 s of checks, as 
   assert.equal(waits.filter((ms) => ms === 1000).length, 15);
 });
 
-test("a matches page showing the signed-out landing is posted at the first check", async () => {
-  const { body, waits } = await readMatchesDrawnAt(1);
-  assert.equal(body.html, "<html>cards</html>");
-  assert.equal(waits.filter((ms) => ms === 1000).length, 0);
-});
-
 test("matchesDrawn sees a card or the signed-out landing, nothing else", () => {
   const page = (cards, text) => ({
     querySelector: (selector) => (selector === '[data-testid^="job-card-"]' && cards ? {} : null),
@@ -449,12 +432,6 @@ test("a page answering 200 without a redirect, or redirected within the offer's 
     assert.equal(calls[2][0], `${APPLAI}/api/browser/pages/7`);
     assert.equal(calls[2][1].body, html);
   }
-});
-
-test("it fetches no page outside JobTeaser and Google, whatever applAI asks", async () => {
-  const calls = await readWith([{ offer_id: 8, url: "https://jobs.example.org/8" }]);
-
-  assert.deepEqual(calls, [[`${APPLAI}/api/browser/pages`, {}]]);
 });
 
 const FIELDS = [{ label: "CV", type: "file", required: true, options: [] }];

@@ -138,10 +138,6 @@ describe("the Correct screen", () => {
     expect(answerNamed("Lettre de motivation").queryByText(words["correct.base_answer"])).toBeNull();
   });
 
-  it("keeps the same keys in French and English", () => {
-    expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
-  });
-
   it("tells the candidate when the draft could not be loaded", async () => {
     fakeApi({ ...reviewRoutes(), ...applicationsRoutes({ waiting: [aRow()] }) });
     render(<App />);

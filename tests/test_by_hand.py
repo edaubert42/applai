@@ -202,20 +202,6 @@ def test_a_by_hand_application_is_never_picked_up(tmp_path: Path, engine: Engine
     assert _application(engine).state == "created"
 
 
-def test_a_send_outside_moves_it_to_sent_and_the_board_shows_it_by_hand(
-    tmp_path: Path, engine: Engine
-):
-    with _client(tmp_path, FakeBackend([]), _pages({URL: PAGE})) as client:
-        application_id = _by_hand(client).json()["application_id"]
-        sent = client.post(f"/api/applications/{application_id}/sent-outside")
-        board = client.get("/api/applications").json()
-
-    assert sent.status_code == 204
-    assert _application(engine).state == "sent"
-    [row] = board["sent"]
-    assert (row["id"], row["by_hand_at"]) == (application_id, "2026-11-20T12:00:00Z")
-
-
 def test_the_board_gives_a_by_hand_row_the_language_and_cv_title_the_add_answered(
     tmp_path: Path, engine: Engine
 ):

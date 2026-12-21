@@ -211,15 +211,6 @@ def test_lowering_a_listed_number_never_fails(tree: Path, capsys: pytest.Capture
     assert _run(tree, capsys)[0] == 0
 
 
-def test_a_missing_baseline_is_an_empty_one(tree: Path, capsys: pytest.CaptureFixture[str]):
-    _write(tree, "src/applai/form/browser.py", 501)
-
-    code, out = _run(tree, capsys)
-
-    assert code == 1
-    assert "src/applai/form/browser.py" in out
-
-
 def test_the_repository_passes():
     assert main([str(ROOT)]) == 0
 

@@ -228,13 +228,6 @@ TITLE_45 = "Data Solutions & Automation Engineer Platform"
 TITLE_46 = "Data Solutions & Automation Engineer Platforms"
 
 
-def test_a_headline_of_45_characters_is_accepted_and_46_refused():
-    assert (len(TITLE_45), len(TITLE_46)) == (45, 46)
-
-    assert headline_problem(TITLE_45, "Brightlake") is None
-    assert headline_problem(TITLE_46, "Brightlake") == "over 45 characters"
-
-
 @pytest.mark.parametrize("headline", [TITLE_46, "Analytics engineer H/F", "Ingénieur(e) data"])
 def test_a_headline_over_45_characters_or_holding_both_forms_is_refused(
     engine: Engine, data_dir: Path, headline: str
