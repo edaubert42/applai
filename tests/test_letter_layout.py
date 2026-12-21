@@ -2,16 +2,18 @@
 
 from pathlib import Path
 
+import pytest
 import yaml
+from letter_filling import checked_letter, letter_pdf, plan_letter
 from pypdf import PdfReader
 from pypdf.generic import ContentStream
 from sqlalchemy import Engine
-from test_letter import (  # type: ignore[import-not-found]
-    _checked,  # pyright: ignore[reportPrivateUsage]
-    _pdf,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    data_dir,  # noqa: F401  # pyright: ignore[reportUnusedImport]
-)
+
+
+@pytest.fixture
+def data_dir(candidate_dir: Path) -> Path:
+    return candidate_dir
+
 
 LONG = (
     "Comprendre le métier, trouver où l'IA aide, l'intégrer et l'améliorer : c'est ce que je "
@@ -39,12 +41,12 @@ def _letter(*paragraphs: str) -> str:
     return "\n\n".join(["Madame, Monsieur,", *paragraphs, f"{CLOSING}\nJeanne Dupont"])
 
 
-def test_a_letters_paragraph_is_justified(data_dir: Path, engine: Engine):  # noqa: F811
-    application_id = _checked(engine, None, _letter(LONG))
+def test_a_letters_paragraph_is_justified(data_dir: Path, engine: Engine):
+    application_id = checked_letter(engine, None, _letter(LONG))
 
-    _plan(data_dir, engine, application_id)
+    plan_letter(data_dir, engine, application_id)
 
-    lines = _lines(_pdf(data_dir, application_id))
+    lines = _lines(letter_pdf(data_dir, application_id))
     right_edge = next(last for _, first, last in lines if first > 0)  # the date, set right
     # the long paragraph's lines but its last, which stops short: ragged, these end 6 to 20 short
     wrapped = [last for _, first, last in lines if first == 0 and last > right_edge * 0.8]
@@ -53,14 +55,14 @@ def test_a_letters_paragraph_is_justified(data_dir: Path, engine: Engine):  # no
 
 
 def test_a_french_letter_keeps_a_colon_a_percent_and_a_number_on_their_words_line(
-    data_dir: Path,  # noqa: F811
+    data_dir: Path,
     engine: Engine,
 ):
-    application_id = _checked(engine, None, _letter(LONG))
+    application_id = checked_letter(engine, None, _letter(LONG))
 
-    _plan(data_dir, engine, application_id)
+    plan_letter(data_dir, engine, application_id)
 
-    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    text = letter_pdf(data_dir, application_id).pages[0].extract_text()
     assert (
         "améliorer\N{NO-BREAK SPACE}: c'est" in text
         and "Analytics\N{NO-BREAK SPACE}: partir" in text
@@ -69,17 +71,17 @@ def test_a_french_letter_keeps_a_colon_a_percent_and_a_number_on_their_words_lin
     )
 
 
-def test_the_signature_stands_a_blank_line_below_the_closing(data_dir: Path, engine: Engine):  # noqa: F811
-    application_id = _checked(engine, None, _letter("Je serais heureuse d'en parler."))
+def test_the_signature_stands_a_blank_line_below_the_closing(data_dir: Path, engine: Engine):
+    application_id = checked_letter(engine, None, _letter("Je serais heureuse d'en parler."))
 
-    _plan(data_dir, engine, application_id)
+    plan_letter(data_dir, engine, application_id)
 
-    *_, closing, signature = [top for top, *_ in _lines(_pdf(data_dir, application_id))]
+    *_, closing, signature = [top for top, *_ in _lines(letter_pdf(data_dir, application_id))]
     assert signature - closing > 25, (closing, signature)  # one line is 20 apart
 
 
 def test_the_header_gives_the_linkedin_and_github_of_the_profiles_base_answers(
-    data_dir: Path,  # noqa: F811
+    data_dir: Path,
     engine: Engine,
 ):
     profile = yaml.safe_load((data_dir / "profile.yaml").read_text(encoding="utf-8"))
@@ -87,26 +89,26 @@ def test_the_header_gives_the_linkedin_and_github_of_the_profiles_base_answers(
                      ("github", "https://github.com/jeanne-dupont")):  # fmt: skip
         profile["base_answers"][key] = {"fr": url, "en": url}
     (data_dir / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
-    application_id = _checked(engine, None, _letter("Je serais heureuse d'en parler."))
+    application_id = checked_letter(engine, None, _letter("Je serais heureuse d'en parler."))
 
-    _plan(data_dir, engine, application_id)
+    plan_letter(data_dir, engine, application_id)
 
-    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    text = letter_pdf(data_dir, application_id).pages[0].extract_text()
     assert "linkedin.com/in/jeanne-dupont | github.com/jeanne-dupont" in text
     assert text.index("github.com/jeanne-dupont") < text.index("Madame, Monsieur,")
 
 
 def test_the_header_gives_city_and_country_then_phone_and_email(
-    data_dir: Path,  # noqa: F811
+    data_dir: Path,
     engine: Engine,
 ):
     profile = yaml.safe_load((data_dir / "profile.yaml").read_text(encoding="utf-8"))
     profile["identity"]["country"] = "France"
     (data_dir / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
-    application_id = _checked(engine, None, _letter("Je serais heureuse d'en parler."))
+    application_id = checked_letter(engine, None, _letter("Je serais heureuse d'en parler."))
 
-    _plan(data_dir, engine, application_id)
+    plan_letter(data_dir, engine, application_id)
 
-    text = _pdf(data_dir, application_id).pages[0].extract_text()
+    text = letter_pdf(data_dir, application_id).pages[0].extract_text()
     phone, email = profile["identity"]["phone"], profile["identity"]["email"]
     assert f"Jeanne Dupont\nLyon, France\n{phone} | {email}" in text, text[:120]

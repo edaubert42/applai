@@ -6,7 +6,6 @@ import io
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -14,48 +13,37 @@ from uuid import uuid4
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from letters import padded
+from generated_letters import (
+    ASK_LETTER,
+    DRAFTED,
+    F1,
+    F3,
+    LETTER,
+    NOON,
+    OTHER,
+    UNSUPPORTED,
+    judge_result,
+    letter_result,
+)
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend
 from applai.app import create_app
 from applai.apply.by_hand import LETTER_LABEL, NOT_BY_HAND
 from applai.models import AgentRun, Application, DraftAnswer, Offer, WritingRule
 from applai.profile import load_profile
-from applai.texts.drafting import CHARS_PROMPT, DRAFTING_MODEL, WRITTEN_PROMPT, drafting_spec
-from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.texts.drafting import CHARS_PROMPT, WRITTEN_PROMPT, drafting_spec
 from applai.watch.scan import Watch
 
-NOON = datetime(2026, 11, 20, 12, 0)
-F1 = "Je suis data engineer depuis six ans."
-F3 = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
-OTHER = "J'ai bâti une prévision utilisée par 120 entrepôts chez Pivoine Analytics."
 WHY = "Pourquoi Pivoine Analytics ?"
-UNSUPPORTED = "Les faits ne disent pas où."
-LETTER = (f"{F1} Pivoine Analytics m'intéresse.", F3, OTHER)
-ASK_LETTER = {"kind": "cover_letter", "language": "fr"}
 ASK_WHY = {"kind": "question", "label": WHY, "max_chars": 300, "language": "fr"}
-DRAFTED = Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600)
-JUDGED = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tokens=50)
-
-
-def _letter(*texts: str, fact: str = "F1") -> AgentResult:
-    paragraphs = padded([[{"text": text, "facts": [fact]}] for text in texts])
-    return AgentResult(
-        output={"answers": {}, "formal": False, "cover_letter": paragraphs}, usage=DRAFTED
-    )
 
 
 def _answer(field: int, text: str, fact: str = "F3") -> AgentResult:
     answers = {str(field): [{"text": text, "facts": [fact]}]}
     return AgentResult(output={"answers": answers}, usage=DRAFTED)
-
-
-def _judge(*supported: bool) -> AgentResult:
-    verdicts = [{"supported": s, "reason": None if s else UNSUPPORTED} for s in supported]
-    return AgentResult(output={"verdicts": verdicts}, usage=JUDGED)
 
 
 @pytest.fixture
@@ -112,7 +100,7 @@ def test_a_letter_is_stored_citing_validated_facts_with_the_judges_warnings_and_
     application_id = _application(engine)
     with Session(engine) as session, session.begin():
         session.add(WritingRule(user_id=1, application_id=None, passage="", text="Sois bref."))
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, False)])
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, False)])
 
     with _client(tmp_path, backend) as client:
         generated = _generate(client, application_id, kind="cover_letter", language="en")
@@ -143,7 +131,7 @@ def test_a_by_hand_workday_offers_letter_subject_names_the_reference_in_its_url(
         "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Data-Intern_REQ-20012345"
     )
     application_id = _application(engine, url=url)
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True)])
 
     with _client(tmp_path, backend) as client:
         _generate(client, application_id, **ASK_LETTER)
@@ -155,7 +143,7 @@ def test_a_by_hand_workday_offers_letter_subject_names_the_reference_in_its_url(
 
 def test_a_french_letter_is_served_as_lettre_de_motivation(tmp_path: Path, engine: Engine):
     application_id = _application(engine)
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True)])
 
     with _client(tmp_path, backend) as client:
         _generate(client, application_id, **ASK_LETTER)
@@ -169,8 +157,8 @@ def test_a_question_gets_an_answer_within_its_limit_a_second_adds_one_the_same_r
 ):
     application_id = _application(engine)
     project = "Votre projet le plus marquant ?"
-    backend = FakeBackend([_answer(0, F3), _judge(True), _answer(1, F1, "F1"), _judge(True),
-                           _answer(0, OTHER), _judge(True)])  # fmt: skip
+    backend = FakeBackend([_answer(0, F3), judge_result(True), _answer(1, F1, "F1"),
+                           judge_result(True), _answer(0, OTHER), judge_result(True)])  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         first = _generate(client, application_id, **ASK_WHY)
@@ -192,9 +180,9 @@ def test_a_remark_rewrites_the_letter_and_keeping_it_stores_a_writing_rule(
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine)
-    rewritten = _letter(F3, OTHER, f"{F1} Pivoine Analytics m'attire.", fact="F3")
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), rewritten,
-                           _judge(True, True, True)])  # fmt: skip
+    rewritten = letter_result(F3, OTHER, f"{F1} Pivoine Analytics m'attire.", fact="F3")
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True), rewritten,
+                           judge_result(True, True, True)])  # fmt: skip
     remark = {"passage": "m'intéresse", "text": "trop plat"}
 
     with _client(tmp_path, backend) as client:
@@ -217,7 +205,7 @@ def test_generate_on_an_application_not_by_hand_or_sent_answers_409_and_nothing_
     tmp_path: Path, engine: Engine, by_hand: bool, state: str
 ):
     application_id = _application(engine, by_hand, state)
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True)])
 
     with _client(tmp_path, backend) as client:
         refused = _generate(client, application_id, **ASK_LETTER)
@@ -231,7 +219,7 @@ def test_a_by_hand_letter_is_edited_after_review_the_pdf_shows_the_edit_and_the_
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine, state="reviewed")
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)])
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True)])
     edited = f"Madame, Monsieur,\n\n{F1} Pivoine Analytics m'attire."
 
     with _client(tmp_path, backend) as client:
@@ -280,7 +268,9 @@ def test_a_failure_records_the_error_keeps_the_previous_version_and_a_retry_runs
     tmp_path: Path, engine: Engine, failure: AgentResult | Exception, outcome: str, said: str
 ):
     application_id = _application(engine)
-    backend = FakeBackend([_answer(0, F3), _judge(True), failure, _answer(0, OTHER), _judge(True)])
+    backend = FakeBackend(
+        [_answer(0, F3), judge_result(True), failure, _answer(0, OTHER), judge_result(True)]
+    )
 
     with _client(tmp_path, backend) as client:
         first = _generate(client, application_id, **ASK_WHY)
@@ -305,7 +295,7 @@ def test_a_question_with_no_limit_is_stored_and_sent_with_600_characters(
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine)
-    backend = FakeBackend([_answer(0, F3), _judge(True)])
+    backend = FakeBackend([_answer(0, F3), judge_result(True)])
 
     with _client(tmp_path, backend) as client:
         generated = _generate(client, application_id, kind="question", label=WHY, language="fr")
@@ -323,8 +313,8 @@ def test_an_answer_over_the_default_limit_is_refused_keeps_the_previous_and_a_re
 ):
     application_id = _application(engine)
     ask = {"kind": "question", "label": WHY, "language": "fr"}
-    backend = FakeBackend([_answer(0, F3), _judge(True), _answer(0, "x" * 601), _answer(0, OTHER),
-                           _judge(True)])  # fmt: skip
+    backend = FakeBackend([_answer(0, F3), judge_result(True), _answer(0, "x" * 601),
+                           _answer(0, OTHER), judge_result(True)])  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         first = _generate(client, application_id, **ask)
@@ -345,8 +335,8 @@ def test_an_answer_over_the_default_limit_is_refused_keeps_the_previous_and_a_re
 
 def test_a_question_keeps_its_own_limit_and_the_letter_takes_none(tmp_path: Path, engine: Engine):
     application_id = _application(engine)
-    backend = FakeBackend([_answer(0, F3), _judge(True), _letter(*LETTER),
-                           _judge(True, True, True)])  # fmt: skip
+    backend = FakeBackend([_answer(0, F3), judge_result(True), letter_result(*LETTER),
+                           judge_result(True, True, True)])  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         asked = _generate(client, application_id, **ASK_WHY)
@@ -368,8 +358,9 @@ def test_a_question_is_sent_the_applications_other_texts_their_last_version(
     application_id = _application(engine, state="drafted")  # where an answer takes an edit
     project, tools = "Votre plus belle réalisation ?", "Quels outils d'IA utilisez-vous ?"
     edited = "J'ai réduit de moitié le temps de calcul des prévisions."
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), _answer(1, F3), _judge(True),
-                           _answer(2, F1, "F1"), _judge(True)])  # fmt: skip
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True),
+                           _answer(1, F3), judge_result(True),
+                           _answer(2, F1, "F1"), judge_result(True)])  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
@@ -393,8 +384,8 @@ def test_the_first_text_of_an_application_is_sent_nothing_written(
     tmp_path: Path, engine: Engine, ask: dict[str, Any]
 ):
     application_id = _application(engine)
-    drafted = _letter(*LETTER) if ask is ASK_LETTER else _answer(0, F3)
-    backend = FakeBackend([drafted, _judge(True, True, True)])
+    drafted = letter_result(*LETTER) if ask is ASK_LETTER else _answer(0, F3)
+    backend = FakeBackend([drafted, judge_result(True, True, True)])
 
     with _client(tmp_path, backend) as client:
         assert _generate(client, application_id, **ask).status_code == 200
@@ -438,8 +429,9 @@ def test_a_rewrite_of_an_answer_keeps_its_limit_and_is_sent_the_other_texts(
     tmp_path: Path, engine: Engine
 ):
     application_id = _application(engine)
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True), _answer(1, F3), _judge(True),
-                           _answer(1, OTHER), _judge(True)])  # fmt: skip
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True),
+                           _answer(1, F3), judge_result(True),
+                           _answer(1, OTHER), judge_result(True)])  # fmt: skip
 
     with _client(tmp_path, backend) as client:
         [letter] = _generate(client, application_id, **ASK_LETTER).json()["answers"]
@@ -460,7 +452,7 @@ def test_a_rewrite_of_an_answer_keeps_its_limit_and_is_sent_the_other_texts(
 def test_two_generations_at_once_run_one_and_refuse_the_other(tmp_path: Path, engine: Engine):
     application_id = _application(engine)
     hold = threading.Event()
-    backend = FakeBackend([_letter(*LETTER), _judge(True, True, True)], hold)
+    backend = FakeBackend([letter_result(*LETTER), judge_result(True, True, True)], hold)
 
     with _client(tmp_path, backend) as client, ThreadPoolExecutor() as pool:
         running = pool.submit(_generate, client, application_id, **ASK_LETTER)

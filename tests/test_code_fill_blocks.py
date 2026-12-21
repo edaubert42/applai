@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from answer_rewriting import redrafted, rewrite_answer
 from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
     TAB,
@@ -29,7 +30,6 @@ from code_filling import engine as code_fill_engine  # noqa: F401  # pyright: ig
 from demo_cv import demo_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from test_adjust import _redrafted, _rewrite  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from workday_pages import post_workday_page, start_workday
 
 from applai.agents import AgentResult, AgentSpec, Usage
@@ -194,12 +194,12 @@ def test_two_overlapping_reports_on_blocks_two_and_three_are_both_kept(
 def test_an_answer_adjusted_after_the_blocks_were_added_is_sent_again_at_its_index(
     tmp_path: Path, engine: Engine
 ):
-    backend = _models(drafting=_redrafted(3, NEW_WHY)[:1])
+    backend = _models(drafting=redrafted(3, NEW_WHY)[:1])
 
     with code_fill_client(tmp_path, backend) as client:
         aid = _planned(client, engine)
         _carry(client, aid, post_workday_page(client, aid, READ))
-        rewrite = _rewrite(client, aid, 3, "120 entrepôts", "nomme Northwind")
+        rewrite = rewrite_answer(client, aid, 3, "120 entrepôts", "nomme Northwind")
         fill = post_workday_page(client, aid, READ)
 
     assert rewrite.status_code == 200, rewrite.text

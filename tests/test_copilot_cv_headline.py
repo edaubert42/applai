@@ -11,19 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cv_tailoring import BULLETS, cv_change, drafted, flat_text, tailored_cv
+from cv_tailoring import data_dir as data_dir  # fixture
 from demo_cv import demo_headline
 from fastapi.testclient import TestClient
 from pivoine_filling import filling_client
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
-from test_cv_tailoring import (  # type: ignore[import-not-found]
-    BULLETS,
-    _change,  # pyright: ignore[reportPrivateUsage]
-    _drafted,  # pyright: ignore[reportPrivateUsage]
-    _tailored,  # pyright: ignore[reportPrivateUsage]
-    _text,  # pyright: ignore[reportPrivateUsage]
-)
-from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
 
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -31,7 +25,7 @@ from applai.texts.correct import CV_LEVEL
 
 HEADLINE = "Développeur IA"  # Example Labs's tailored title line
 OLD_PDF = b"%PDF-1.4 the CV attached before"
-LONG = _change("reword", f"{BULLETS}[0]", text=" ".join(["données"] * 900) + ".", facts=("F3",))
+LONG = cv_change("reword", f"{BULLETS}[0]", text=" ".join(["données"] * 900) + ".", facts=("F3",))
 
 
 TAKEN = {"copilot_at": datetime(2026, 12, 19, 9), "copilot_tab_id": 7, "copilot_language": "fr"}
@@ -47,8 +41,8 @@ def _copilot(
 ) -> int:
     """Example Labs's application, its CV tailored (or not), in state, taken by copilot (or
     not), its changes accepted and its cv.pdf already attached."""
-    results = [_tailored(*changes, headline=HEADLINE)] if tailored else []
-    aid = _drafted(engine, data_dir, *results, title="Développeur IA", company="Example Labs")
+    results = [tailored_cv(*changes, headline=HEADLINE)] if tailored else []
+    aid = drafted(engine, data_dir, *results, title="Développeur IA", company="Example Labs")
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, aid)
         for name, value in (TAKEN if copilot else {}).items():
@@ -113,7 +107,7 @@ def test_an_edit_past_drafted_on_copilot_is_kept_labeled_and_rendered(
         assert _status(client, engine, aid)["cv_title_line"] == "Ingénieur IA"
 
     assert _kept(engine, aid) == ("Ingénieur IA", [("edited", True)])
-    assert "Ingénieur IA" in _text(_pdf(data_dir, aid)) and HEADLINE not in _text(
+    assert "Ingénieur IA" in flat_text(_pdf(data_dir, aid)) and HEADLINE not in flat_text(
         _pdf(data_dir, aid)
     )
 
@@ -144,7 +138,7 @@ def test_a_failed_render_keeps_the_headline_and_pdf_and_a_retry_renders_once(
 
     assert again.status_code == 200, again.text
     assert _kept(engine, aid) == ("Ingénieur IA", [("edited", True)])
-    assert "Ingénieur IA" in _text(_pdf(data_dir, aid))
+    assert "Ingénieur IA" in flat_text(_pdf(data_dir, aid))
 
 
 def test_two_overlapping_edits_leave_the_pdf_of_the_last_stored_headline(
@@ -167,7 +161,7 @@ def test_two_overlapping_edits_leave_the_pdf_of_the_last_stored_headline(
 
     headline, labels = _kept(engine, aid)
     assert headline in ("Ingénieur IA", "Expert IA")
-    assert len(labels) in (1, 2) and headline in _text(_pdf(data_dir, aid))
+    assert len(labels) in (1, 2) and headline in flat_text(_pdf(data_dir, aid))
 
 
 @pytest.mark.parametrize("agent", ["drafting", "cv_tailoring"])

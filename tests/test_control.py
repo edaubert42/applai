@@ -10,18 +10,12 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
+from cv_tailoring import BULLETS, FORECAST, cv_change, drafted, tailored_cv
+from cv_tailoring import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
 from pivoine_filling import filling_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_cv_tailoring import (  # type: ignore[import-not-found]
-    BULLETS,
-    FORECAST,
-    _change,  # pyright: ignore[reportPrivateUsage]
-    _drafted,  # pyright: ignore[reportPrivateUsage]
-    _tailored,  # pyright: ignore[reportPrivateUsage]
-)
-from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
 from test_final_validation import _app  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_review import _decide, _offer  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
@@ -69,8 +63,8 @@ def test_the_offer_level_counts_its_last_window_of_labels(
 def test_an_edited_cv_change_is_a_correction_of_the_answers_level(
     engine: Engine, data_dir: Path, client: TestClient
 ):
-    reword = _change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",))
-    application_id = _drafted(engine, data_dir, _tailored(reword))
+    reword = cv_change("reword", f"{BULLETS}[2]", text=FORECAST, facts=("F3",))
+    application_id = drafted(engine, data_dir, tailored_cv(reword))
     [change] = client.get(f"/api/applications/{application_id}/draft").json()["cv_changes"]
     edited = client.post(
         f"/api/applications/{application_id}/cv/changes/{change['id']}",

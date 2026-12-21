@@ -9,6 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from answer_rewriting import (
+    NOT_JUDGED,
+    WHY,
+    Held,
+    answer_labels,
+    filled_application,
+    stored_answer,
+)
 from chrome_reading import Chrome, get_application
 from code_filling import (
     PLANNED,
@@ -24,14 +32,6 @@ from code_filling import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_adjust import (  # type: ignore[import-not-found]
-    NOT_JUDGED,
-    WHY,
-    _answer,
-    _filled,
-    _Held,
-    _labels,
-)
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.models import AgentRun, Application
@@ -50,7 +50,7 @@ def _varied(*versions: tuple[str, str]) -> list[AgentResult | Exception]:
 
 
 def _url(client: TestClient, aid: int) -> str:
-    answer_id = _answer(client.app.state.engine, aid, 5).id  # type: ignore[attr-defined]
+    answer_id = stored_answer(client.app.state.engine, aid, 5).id  # type: ignore[attr-defined]
     return f"/api/applications/{aid}/answers/{answer_id}/variants"
 
 
@@ -65,7 +65,7 @@ def _pick(client: TestClient, aid: int, n: int) -> Any:
 def _stored(engine: Engine, aid: int) -> list[str] | None:
     """The texts of field 5's variants stored on the application; none when there are none."""
     variants = get_application(engine, aid).answer_variants or {}
-    stored = variants.get(str(_answer(engine, aid, 5).id))
+    stored = variants.get(str(stored_answer(engine, aid, 5).id))
     return None if stored is None else [version["text"] for version in stored["versions"]]
 
 
@@ -86,7 +86,7 @@ def test_an_ask_stores_three_versions_each_citing_its_facts(tmp_path: Path, engi
     sent = json.loads(backend.specs[-2].input)
     assert sent["variants"] == {"field": 5, "text": WHY_TEXT, "instruction": "plus direct"}
     assert backend.specs[-2].json_schema["properties"]["variants"]["minItems"] == 3
-    assert _answer(engine, aid, 5).text == WHY_TEXT  # picking none keeps it
+    assert stored_answer(engine, aid, 5).text == WHY_TEXT  # picking none keeps it
 
 
 def test_picking_the_second_makes_it_the_text_labels_it_once_clears_them_and_the_page_gets_it(
@@ -95,16 +95,16 @@ def test_picking_the_second_makes_it_the_text_labels_it_once_clears_them_and_the
     backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _filled(client, engine)
+        aid = filled_application(client, engine)
         asked = _ask(client, aid)
         picked = _pick(client, aid, 1)
         fill = post_form(client, aid, PLANNED)
 
     assert (asked.status_code, picked.status_code) == (200, 200), picked.text
-    answer = _answer(engine, aid, 5)
+    answer = stored_answer(engine, aid, 5)
     assert (answer.text, answer.edited_text) == (V2, None)
     assert [s["facts"] for s in answer.sentences] == [["F1"]]
-    assert _labels(engine, aid) == [("rejected", True, None, None)]
+    assert answer_labels(engine, aid) == [("rejected", True, None, None)]
     assert _stored(engine, aid) is None
     assert fill_actions(fill) == [(*WHY, V2)]
 
@@ -120,10 +120,10 @@ def test_a_version_citing_no_valid_fact_is_dropped_with_one_left_the_ask_fails_s
     backend = Chrome(*drafted_answers(), LookupError("review"), failure, *dropped)
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _filled(client, engine)
+        aid = filled_application(client, engine)
         failed = _ask(client, aid)
         kept = (
-            _answer(engine, aid, 5).text,
+            stored_answer(engine, aid, 5).text,
             _stored(engine, aid),
             get_application(engine, aid).draft_error,
         )
@@ -135,8 +135,8 @@ def test_a_version_citing_no_valid_fact_is_dropped_with_one_left_the_ask_fails_s
     assert nothing.json() == {"answer": "done", "actions": []}
     assert again.status_code == 200, again.text
     assert [v["text"] for v in again.json()] == _stored(engine, aid) == [V1, V3]
-    assert _answer(engine, aid, 5).text == WHY_TEXT
-    assert (_labels(engine, aid), get_application(engine, aid).draft_error) == ([], None)
+    assert stored_answer(engine, aid, 5).text == WHY_TEXT
+    assert (answer_labels(engine, aid), get_application(engine, aid).draft_error) == ([], None)
     with Session(engine) as session:
         outcomes = session.scalars(select(AgentRun.outcome).where(AgentRun.agent == "drafting"))
         last = list(outcomes)[-1]
@@ -156,8 +156,8 @@ def test_a_pick_after_the_variants_were_cleared_is_refused_409_and_changes_nothi
         again = _pick(client, aid, 1)
 
     assert (never.status_code, first.status_code, again.status_code) == (409, 200, 409)
-    assert _answer(engine, aid, 5).text == V1
-    assert len(_labels(engine, aid)) == 1
+    assert stored_answer(engine, aid, 5).text == V1
+    assert len(answer_labels(engine, aid)) == 1
     assert _stored(engine, aid) is None
 
 
@@ -167,7 +167,7 @@ def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_a
     backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _filled(client, engine)
+        aid = filled_application(client, engine)
         _ask(client, aid)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
@@ -176,14 +176,14 @@ def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_a
 
     assert (refused.status_code, again.status_code) == (409, 409)
     assert "by hand" in refused.json()["detail"]
-    assert _answer(engine, aid, 5).text == WHY_TEXT
-    assert (_stored(engine, aid), _labels(engine, aid)) == ([V1, V2, V3], [])
+    assert stored_answer(engine, aid, 5).text == WHY_TEXT
+    assert (_stored(engine, aid), answer_labels(engine, aid)) == ([V1, V2, V3], [])
 
 
 def test_two_asks_at_once_on_one_answer_one_runs_and_the_other_is_refused(
     tmp_path: Path, engine: Engine
 ):
-    backend = _Held(*drafted_answers(), *_varied(*VERSIONS))
+    backend = Held(*drafted_answers(), *_varied(*VERSIONS))
 
     with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
         aid = planned_application(client, engine)
@@ -205,7 +205,7 @@ def test_a_pick_renders_the_text_again_not_the_one_shown_when_asked(tmp_path: Pa
     backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _filled(client, engine)
+        aid = filled_application(client, engine)
         _ask(client, aid)
         with Session(engine) as session, session.begin():  # as if its closing changed since
             application = session.get_one(Application, aid)
@@ -216,4 +216,4 @@ def test_a_pick_renders_the_text_again_not_the_one_shown_when_asked(tmp_path: Pa
         picked = _pick(client, aid, 1)
 
     assert picked.status_code == 200, picked.text
-    assert _answer(engine, aid, 5).text == V2
+    assert stored_answer(engine, aid, 5).text == V2

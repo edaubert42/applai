@@ -6,11 +6,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from cv_tailoring import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
 from pivoine_filling import filling_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
 
 from applai.models import AgentRun, Application, Offer
 

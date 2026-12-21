@@ -10,13 +10,13 @@ from uuid import uuid4
 
 from chrome_filling import filled_in_chrome, opens_its_tab
 from chrome_reading import Chrome, chrome_app
+from cv_tailoring import BULLETS, cv_change, tailored_cv
 from demo_cv import FRENCH
 from fastapi.testclient import TestClient
 from pivoine_filling import ANSWER, EXTENSION, FORM, IDENTITY, NOON, QUESTION, form_field
 from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
 from test_fast_apply_gates import (  # type: ignore[import-not-found]
     FILLED,
     SUPPORTED,
@@ -102,7 +102,7 @@ def test_a_drafted_copilot_application_passes_its_answers_gate_and_filling_start
 
 def test_copilot_accepts_the_pending_cv_changes_at_its_answers_gate(cv_dir: tuple[Path, Engine]):
     directory, engine = cv_dir
-    tailored = _tailored(_change("reorder", BULLETS, order=[2, 0, 1]), photo="without")
+    tailored = tailored_cv(cv_change("reorder", BULLETS, order=[2, 0, 1]), photo="without")
     application_id = _copilot(engine, copilot_at=None)  # Drafting tailors it: changes pending
     runner = AgentRunner(FakeBackend([DRAFTED, SUPPORTED, tailored]))
     draft_application(runner, engine, application_id, load_profile(directory), directory)

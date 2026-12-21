@@ -10,12 +10,12 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from letter_filling import ENGLISH, in_order
 from letters import padded
 from pivoine_filling import IDENTITY, NOON, answered_application, form_field
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_letter import ENGLISH, _in_order  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
@@ -91,7 +91,7 @@ def test_a_letter_drafted_as_formal_ends_with_the_formal_closing_in_its_pdf(
 
     text = _pdf_text(data_dir, engine, application_id)
 
-    _in_order(text, FORMAL[lang], "Jeanne Dupont")
+    in_order(text, FORMAL[lang], "Jeanne Dupont")
     assert USUAL[lang] not in text and _letter(engine, application_id).formal
 
 
@@ -134,7 +134,7 @@ def test_switching_formal_in_review_changes_the_closing_without_redrafting(
     assert switched.status_code == 200 and switched.json()["formal"] is True
     assert shown["formal"] is True and FORMAL["fr"] in (shown["edited_text"] or shown["text"])
     assert backend.specs == []  # no redraft
-    _in_order(_pdf_text(data_dir, engine, application_id), FORMAL["fr"], "Jeanne Dupont")
+    in_order(_pdf_text(data_dir, engine, application_id), FORMAL["fr"], "Jeanne Dupont")
 
 
 def test_switching_formal_back_restores_the_usual_closing(data_dir: Path, engine: Engine):
@@ -202,7 +202,7 @@ def test_the_recipient_block_shows_the_offers_address_under_the_company(
 
     text = _pdf_text(data_dir, engine, application_id)
 
-    _in_order(text, "Pivoine Analytics", ADDRESS, "Objet :")
+    in_order(text, "Pivoine Analytics", ADDRESS, "Objet :")
 
 
 def test_an_offer_with_no_stored_address_keeps_the_recipient_block_as_it_was(

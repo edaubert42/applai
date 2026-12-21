@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cv_tailoring import tailored_cv
 from demo_cv import FRENCH, demo_cv_sources, demo_headline, pdf_text
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
@@ -19,7 +20,6 @@ from pivoine_filling import FORM, IDENTITY, filling_client
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_copilot import NO_COMPANY, POSTING, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_cv_tailoring import _tailored  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
@@ -139,7 +139,7 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
 ):
     application_id = _application(engine, FIELDS, "en")
 
-    _tailor(engine, data_dir, application_id, _tailored())
+    _tailor(engine, data_dir, application_id, tailored_cv())
     _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
     answers = _answers(engine)
     with filling_client(data_dir) as client:
@@ -162,9 +162,9 @@ def test_drafting_receives_the_chosen_language_and_its_prompt_lets_it_win(
     engine: Engine, data_dir: Path
 ):
     chosen = _application(engine, [*IDENTITY, WHY], "en")
-    backend = _draft(engine, data_dir, chosen, _result_for(6), JUDGE_DOWN, _tailored())
+    backend = _draft(engine, data_dir, chosen, _result_for(6), JUDGE_DOWN, tailored_cv())
     other = _application(engine, [*IDENTITY, WHY], None, url=f"{URL}-analyst")
-    unchosen = _draft(engine, data_dir, other, _result_for(6), JUDGE_DOWN, _tailored())
+    unchosen = _draft(engine, data_dir, other, _result_for(6), JUDGE_DOWN, tailored_cv())
 
     [drafting] = [spec for spec in backend.specs if spec.name == "drafting"]
     [plain] = [spec for spec in unchosen.specs if spec.name == "drafting"]
@@ -192,7 +192,7 @@ def test_a_photo_chosen_in_the_extension_wins_over_the_profiles_rule_and_auto_ke
 ):
     application_id = _application(engine, IDENTITY, "fr", chosen)
 
-    _tailor(engine, data_dir, application_id, _tailored(photo=rule))
+    _tailor(engine, data_dir, application_id, tailored_cv(photo=rule))
     _draft(engine, data_dir, application_id)
 
     application = _get(engine, application_id)
@@ -339,7 +339,7 @@ def test_the_status_lists_no_file_before_tailoring_then_each_attached_file_and_i
     with filling_client(data_dir) as client:
         unknown = _status(client, "https://jobs.lever.co/brightlake/99-analyst")
         before = _status(client).json()
-    _tailor(engine, data_dir, application_id, _tailored())
+    _tailor(engine, data_dir, application_id, tailored_cv())
     _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
     with filling_client(data_dir) as client:
         _check_answers(engine, client, application_id)

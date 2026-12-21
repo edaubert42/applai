@@ -14,13 +14,13 @@ from typing import Any
 import pytest
 from chrome_reading import EXTENSION, chrome_app, get_application
 from code_filling import FORM, NOON, URL, post_form, start_code_fill
+from cv_tailoring import BULLETS, cv_change, flat_text, tailored_cv
 from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_copilot_gate import DRAFTED, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_cv_tailoring import BULLETS, _change, _tailored, _text  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_fast_apply_gates import SUPPORTED  # type: ignore[import-not-found]
 
 from applai.agents import (
@@ -38,8 +38,8 @@ from applai.profile import load_profile
 from applai.trace import RUNNING, interrupt_runs
 
 TAILORING, DRAFTING, JUDGE = "cv_tailoring", "drafting", "drafting_judge"
-HEADLINE = "Analytics engineer"  # the tailored title line, _tailored's
-TAILORED = _tailored(_change("reorder", BULLETS, order=[2, 0, 1]))
+HEADLINE = "Analytics engineer"  # the tailored title line, tailored_cv's
+TAILORED = tailored_cv(cv_change("reorder", BULLETS, order=[2, 0, 1]))
 FAILED = AgentError(TAILORING, FailureKind.TIMEOUT)
 WHY = [{"text": "Je prévois les délais de livraison de 120 entrepôts.", "facts": ["F3"]}]
 ANSWERED = AgentResult(output={"answers": {"5": WHY}}, usage=Usage(model="claude-opus-5-5"))
@@ -92,7 +92,7 @@ def _client(tmp_path: Path, backend: _Models) -> TestClient:
 def _cv(client: TestClient, aid: int) -> str:
     served = client.get(f"/api/applications/{aid}/files/cv")
     assert served.status_code == 200, served.text
-    return _text(served.content)
+    return flat_text(served.content)
 
 
 def _runs(engine: Engine, aid: int) -> dict[str, AgentRun]:

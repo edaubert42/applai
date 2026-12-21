@@ -1,10 +1,10 @@
 import io
 import re
-import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_candidate import data_dir as data_dir  # fixture
 from helpers import edit_cv_source
 from pdf_fonts import embedded_fonts
 from pypdf import PdfReader
@@ -12,17 +12,7 @@ from pypdf import PdfReader
 from applai.cli import main
 from applai.texts.cv import CvError, render_cv
 
-DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 NO_BREAK_SPACE = chr(0xA0)
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A copy of the demo candidate's data directory, named by APPLAI_DATA_DIR."""
-    directory = tmp_path / "data"
-    shutil.copytree(DEMO_DIR, directory)
-    monkeypatch.setenv("APPLAI_DATA_DIR", str(directory))
-    return directory
 
 
 def _text(pdf: bytes) -> str:
