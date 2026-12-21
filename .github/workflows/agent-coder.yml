@@ -112,7 +112,7 @@ jobs:
           claude_args: |
             --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort high
-            --max-turns ${{ steps.ready.outputs.hard == 'true' && 150 || 120 }}
+            --max-turns 200
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*),Bash(rm:*),Bash(mkdir:*),Bash(printf:*),Bash(printenv:*)"
           prompt: |
             You are the coder agent of ${{ github.repository }}. Build issue #${{ steps.ready.outputs.issue }}.
