@@ -104,7 +104,8 @@ _KEPT = re.compile(
     rf"|\b(keep|retain|stor|conserv|gard)(e|er|s|es|ing)? {_MINE}\b"
 )
 _REFUSES = re.compile(
-    r"\b(not|\w+n t|dont|cant|wont|never|ne|pas|refuse|decline|object|forbid|interdis|\w*opposed?)\b"
+    r"\b(not|\w+n t|dont|cant|wont|never|ne|pas|refuse|decline|object|forbid|interdis"
+    r"|\w*opposed?)\b"
 )
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
