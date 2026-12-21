@@ -709,6 +709,10 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
             page.locator(row).first.click()
             page.locator(".head").wait_for()
             crowded[name] = [*page.evaluate(CROWDED), *page.locator("header:visible").all()]
+            boxed = "e => e.closest('.box, .send, .card') ?? e"  # what draws a box's border
+            for box in page.locator(".ask textarea").all():
+                style = f"e => getComputedStyle(({boxed})(e)).borderTopWidth"
+                assert box.evaluate(style) == "1px", name
             page.locator("button.back").click()
             page.locator(".answers li").first.wait_for()
         page.get_by_role("button", name="Mes infos").click()
