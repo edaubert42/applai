@@ -34,9 +34,9 @@ from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.texts import drafting
 from applai.texts.adjust import kept_error
-from applai.texts.correct import NotFound
 from applai.texts.drafting import DraftingError
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.gate.decision import NotFound
 
 # Where refill hands the page nothing and takes no lock.
 EARLY = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)

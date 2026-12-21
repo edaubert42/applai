@@ -23,6 +23,8 @@ from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import COVER_LETTER, DraftingError, redraft_answer, redraft_short_letter
+from applai.texts.gate import cv as gate_cv
+from applai.texts.gate.decision import AnswerDecision, AnswerRequest, GateRefused, NotFound
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
@@ -189,7 +191,7 @@ def read_draft(application_id: int, session: _Session, profile: _Profile) -> cor
     """The answers drafted for an application, each with the facts its sentences cite."""
     try:
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
 
 
@@ -197,7 +199,7 @@ def read_draft(application_id: int, session: _Session, profile: _Profile) -> cor
 def decide_answer(
     application_id: int,
     answer_id: int,
-    body: correct.AnswerRequest,
+    body: AnswerRequest,
     session: _Session,
     profile: _Profile,
     request: Request,
@@ -207,7 +209,7 @@ def decide_answer(
     A rejected answer is then drafted again with the reason, while the candidate waits; if
     that fails (502) it stays rejected, and the candidate rejects or edits it again.
     """
-    rejects = body.decision == correct.AnswerDecision.REJECT
+    rejects = body.decision == AnswerDecision.REJECT
     watch: Watch | None = request.app.state.watch
     if rejects and watch is None:
         raise HTTPException(503, "The watch is off: applAI was started without it.")
@@ -215,9 +217,9 @@ def decide_answer(
         with session.begin():
             answer = correct.decide(session, LOCAL_USER_ID, application_id, answer_id, body)
             decided = correct.answer_view(answer, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such answer") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
     if not rejects or watch is None:
         return decided
@@ -258,7 +260,7 @@ def short_cover_letter(
         raise HTTPException(409, f"Answer {answer_id} is not a cover letter.")
     try:
         correct.refuse_earlier(session, application, answer)
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
     try:
         updated = redraft_short_letter(watch.runner, request.app.state.engine, answer_id, profile)
@@ -282,9 +284,9 @@ def set_letter_formal(
             answer = correct.set_formal(session, LOCAL_USER_ID, application_id, answer_id,
                                         body.formal)  # fmt: skip
             return correct.answer_view(answer, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such answer") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -302,9 +304,9 @@ def rewrite_answers(
         return correct.rewrite(
             watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
         )
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application or answer") from None
-    except (correct.GateRefused, AlreadyRunning) as error:
+    except (GateRefused, AlreadyRunning) as error:
         raise HTTPException(409, str(error)) from None
     except correct.InvalidPassage as error:
         raise HTTPException(422, str(error)) from None
@@ -325,9 +327,9 @@ def ask_variants(
     asked, engine = body or variants.VariantsRequest(), request.app.state.engine
     try:
         return variants.ask(runner, engine, on, asked, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application or answer") from None
-    except (correct.GateRefused, AlreadyRunning) as error:
+    except (GateRefused, AlreadyRunning) as error:
         raise HTTPException(409, str(error)) from None
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
@@ -346,9 +348,9 @@ def pick_variant(
     runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id, n)
     try:
         variants.pick(runner, request.app.state.engine, on, code_fill.refill, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application or answer") from None
-    except (correct.GateRefused, AlreadyRunning, DraftingError) as error:
+    except (GateRefused, AlreadyRunning, DraftingError) as error:
         raise HTTPException(409, str(error)) from None
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
@@ -365,26 +367,26 @@ def _watch(request: Request) -> Watch:
 def decide_cv_change(
     application_id: int,
     change_id: int,
-    body: correct.AnswerRequest,
+    body: AnswerRequest,
     session: _Session,
     profile: _Profile,
-) -> correct.CvChangeView:
+) -> gate_cv.CvChangeView:
     """Accept, edit (a reword) or reject a CV change, recorded as a label (applai.texts.correct)."""
     try:
         with session.begin():
-            change = correct.decide_cv_change(
+            change = gate_cv.decide_cv_change(
                 session, LOCAL_USER_ID, application_id, change_id, body
             )
-            return correct.cv_change_view(change, profile)
-    except correct.NotFound:
+            return gate_cv.cv_change_view(change, profile)
+    except NotFound:
         raise HTTPException(404, "no such change") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
 
 
 @router.post("/applications/{application_id}/cv/headline")
 def edit_cv_headline(
-    application_id: int, body: correct.HeadlineRequest, session: _Session, profile: _Profile,
+    application_id: int, body: gate_cv.HeadlineRequest, session: _Session, profile: _Profile,
     request: Request,
 ) -> correct.Draft:  # fmt: skip
     """Replace the CV's title line with the candidate's (applai.form.cv_headline): the draft. 409
@@ -392,9 +394,9 @@ def edit_cv_headline(
     s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body)
     try:
         cv_headline.edit(s.watch.runner if s.watch else None, s.engine, s.data_dir, profile, edit)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
@@ -402,16 +404,16 @@ def edit_cv_headline(
 
 @router.post("/applications/{application_id}/cv/photo")
 def switch_cv_photo(
-    application_id: int, body: correct.PhotoRequest, session: _Session, profile: _Profile
+    application_id: int, body: gate_cv.PhotoRequest, session: _Session, profile: _Profile
 ) -> correct.Draft:
     """Switch the CV's photo between with and without (applai.texts.correct): the draft."""
     try:
         with session.begin():
-            correct.switch_cv_photo(session, LOCAL_USER_ID, application_id, body)
+            gate_cv.switch_cv_photo(session, LOCAL_USER_ID, application_id, body)
             return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
-    except correct.GateRefused as error:
+    except GateRefused as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -432,9 +434,9 @@ def answers_checked(
             raise HTTPException(409, f"Application {application_id}'s CV is being tailored.")
         with session.begin():
             correct.check_answers(session, LOCAL_USER_ID, application_id)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such application") from None
-    except (correct.GateRefused, TransitionError) as error:
+    except (GateRefused, TransitionError) as error:
         raise HTTPException(409, str(error)) from None
     finally:
         if lock:
@@ -483,7 +485,7 @@ def update_writing_rule(
     try:
         with session.begin():
             return correct.edit_writing_rule(session, LOCAL_USER_ID, rule_id, body)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such writing rule") from None
 
 
@@ -493,5 +495,5 @@ def remove_writing_rule(rule_id: int, session: _Session) -> None:
     try:
         with session.begin():
             correct.delete_writing_rule(session, LOCAL_USER_ID, rule_id)
-    except correct.NotFound:
+    except NotFound:
         raise HTTPException(404, "no such writing rule") from None

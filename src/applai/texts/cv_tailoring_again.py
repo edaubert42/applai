@@ -22,7 +22,7 @@ def tailor_again(
     draft_error, and it stays drafted; a success clears its cv_error (applai.pipeline.cv_tailoring).
     What the run keeps is stored only while the application
     is still drafted; a title line the candidate set meanwhile
-    (applai.texts.correct.edit_cv_headline) is kept with the agent's changes."""
+    (applai.texts.gate.cv.edit_cv_headline) is kept with the agent's changes."""
     with lock:
         tailored, failure = None, ""
         try:

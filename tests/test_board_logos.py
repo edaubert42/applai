@@ -13,7 +13,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.models import Offer
-from applai.watch.details import LOGOS_DIR, describe_offers
+from applai.watch.details import describe_offers
+from applai.watch.page.logos import LOGOS_DIR
 
 PNG = b"\x89PNG\r\n\x1a\nboard"
 OWN = b"\x89PNG\r\n\x1a\nown"

@@ -16,11 +16,11 @@ from sqlalchemy.orm import Session
 from applai.models import Offer, StateChange
 from applai.profile import load_profile
 from applai.watch.details import (
-    LOGOS_DIR,
     describe_offer,
     describe_offers,
     watch_client,
 )
+from applai.watch.page.logos import LOGOS_DIR
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16  # enough of a PNG for a logo

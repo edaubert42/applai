@@ -77,9 +77,10 @@ from applai.pipeline.drafting import draft_application
 from applai.profile import Profile, load_profile
 from applai.settings import review_min_score
 from applai.texts import correct
-from applai.texts.correct import AnswerDecision, AnswerRequest
 from applai.texts.cv import CvError
 from applai.texts.drafting import AnswerStatus, DraftingError
+from applai.texts.gate.cv import decide_cv_change
+from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 from applai.trace import utc_now
 from applai.watch.glassdoor import REREAD_AFTER
 from applai.watch.notion import company_names
@@ -240,7 +241,7 @@ def _check_answers(session: Session, application_id: int) -> None:
         correct.decide(session, LOCAL_USER_ID, application_id, answer_id, accept)
     changes = select(CvChange.id).where(CvChange.application_id == application_id)
     for change_id in session.scalars(changes).all():
-        correct.decide_cv_change(session, LOCAL_USER_ID, application_id, change_id, accept)
+        decide_cv_change(session, LOCAL_USER_ID, application_id, change_id, accept)
     correct.check_answers(session, LOCAL_USER_ID, application_id)
 
 

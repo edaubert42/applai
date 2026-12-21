@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
-from applai.texts.correct import CV_LEVEL
+from applai.texts.gate.cv import CV_LEVEL
 
 HEADLINE = "Développeur IA"  # Example Labs's tailored title line
 OLD_PDF = b"%PDF-1.4 the CV attached before"

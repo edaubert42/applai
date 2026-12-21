@@ -28,7 +28,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind
-from applai.form.review_form import REVIEW_MODEL, SYSTEM_PROMPT, ReviewError, review_form
+from applai.form.review.agent import REVIEW_MODEL, SYSTEM_PROMPT
+from applai.form.review_form import ReviewError, review_form
 from applai.models import AgentRun, Application, Label, StateChange
 from applai.profile import load_profile
 
