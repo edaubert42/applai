@@ -256,7 +256,7 @@ test("a field typed in by hand: both texts shown, nothing posted; the page chang
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
 });
 
-test("the second paragraph selected: « Seulement ce passage » shows and « Ajuster » posts that passage alone; nothing selected, the whole text", async () => {
+test("the second paragraph selected: « Seulement ce passage » shows and « Réécrire tout le texte » posts that passage alone; nothing selected, the whole text", async () => {
   const tab = setup();
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
@@ -264,13 +264,13 @@ test("the second paragraph selected: « Seulement ce passage » shows and « Aju
   expect(tab.view.textContent).not.toContain("Seulement ce passage");
   tab.select(SECOND);
   expect(tab.view.textContent).toContain("Seulement ce passage");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus chaleureux.", keep: false, only_passage: true }] }]);
   expect(tab.woken()).toHaveLength(1);
 
   tab.remark("Plus court.");
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] });
 });
@@ -283,7 +283,7 @@ test("a passage selected, then « Seulement ce passage » unticked: the whole te
   tab.select(SECOND);
   const only = [...tab.view.querySelectorAll("label")].find((l) => l.textContent === "Seulement ce passage");
   (only?.querySelector("input") as HTMLInputElement).click();
-  tab.buttons("Ajuster")[0]?.click();
+  tab.buttons("Réécrire tout le texte")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] }]);
 });
