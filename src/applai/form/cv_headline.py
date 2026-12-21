@@ -218,7 +218,6 @@ def edit_intro(
     with _held(runner, aid):
         with Session(database) as session, session.begin():
             app = _intro_editable(session, runner, profile, asked)
-            drafted = app.state == ApplicationState.DRAFTED
             offer, change = session.get_one(Offer, app.offer_id), _intro_change(session, aid)
             mine = change is not None and change.status == AnswerStatus.EDITED
             if mine and change and _held_intro(change, app.cv_warning) == text:
@@ -237,8 +236,6 @@ def edit_intro(
             session.flush()
             ids, rendered = (change.id, label.id), (offer.title, offer.description, offer.contract)
             language = app.copilot_language
-        if drafted:  # the plan renders it
-            return
         try:
             write_cv(database, data_dir, aid, profile, rendered, language, strict=True)
         except Exception as error:

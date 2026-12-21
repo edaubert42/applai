@@ -257,3 +257,19 @@ def test_a_sent_application_one_outside_copilot_or_a_cv_with_no_source_is_refuse
     assert refused.status_code == 409, refused.text
     assert _intro(engine, aid) == ([("accepted", None)], []) and _pdf(data_dir, aid) == OLD_PDF
     assert shown == (None if case == "no CV source" else INTRO)
+
+
+def test_an_intro_over_one_page_on_a_drafted_application_is_a_409_and_nothing_is_stored(
+    engine: Engine, data_dir: Path
+):
+    aid = drafted(engine, data_dir, AGENTS_INTRO, title="Développeur IA", company="Example Labs")
+    with Session(engine) as session, session.begin():
+        for name, value in TAKEN.items():
+            setattr(session.get_one(Application, aid), name, value)
+
+    with filling_client(data_dir) as client:
+        refused = _edit(client, aid, LONG)
+
+    assert refused.status_code == 409 and "over one page" in refused.json()["detail"]
+    assert _intro(engine, aid)[1] == []
+    assert all(edited is None for _, edited in _intro(engine, aid)[0])
