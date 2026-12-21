@@ -19,7 +19,7 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_tab
+from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -284,6 +284,22 @@ def copilot_status(
     except copilot.Refused as refused:
         raise HTTPException(refused.status, str(refused)) from None
     except (ProfileError, CvError) as error:  # their messages quote no value
+        raise HTTPException(500, str(error)) from None
+
+
+@router.get("/browser/copilot/{application_id}/infos")
+def copilot_info_rows(
+    application_id: int, session: _Session, request: Request
+) -> list[copilot_infos.Info]:
+    """What the candidate may copy into a field code could not fill, read from the profile
+    (applai.apply.copilot_infos); 404 for an unknown application or another user's."""
+    try:
+        return copilot_infos.infos(
+            session, LOCAL_USER_ID, application_id, request.app.state.data_dir
+        )
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except ProfileError as error:  # its message quotes no value
         raise HTTPException(500, str(error)) from None
 
 
