@@ -2,7 +2,7 @@
 
 A rule is kept from a remark on a drafted text (applai.texts.gate.rewrite), or added by the
 candidate as a general rule: no application, an empty passage. Drafting follows them all
-(applai.texts.drafting.prompt_writing_rules). Functions write in the caller's session and do not
+(applai.texts.draft.agent.prompt_writing_rules). Functions write in the caller's session and do not
 commit.
 """
 

@@ -21,8 +21,8 @@ from applai.texts.capture import landed
 from applai.texts.cv import Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import COVER_LETTER
-from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import DraftingError, redraft_answer, redraft_short_letter
 from applai.texts.gate import cv as gate_cv
 from applai.texts.gate import rewrite as gate_rewrite

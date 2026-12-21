@@ -17,8 +17,8 @@ from applai.models import Application, DraftAnswer, Label, WritingRule
 from applai.profile import Profile
 from applai.texts.adjust import Asked, Refill, kept_error, passage_problem, redraft, rewrite_key
 from applai.texts.correct import ANSWERS_LEVEL, Draft, draft, gate_answers, refuse_earlier
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
-from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import DraftingError, drafts_open
 from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 

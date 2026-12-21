@@ -37,7 +37,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
 from applai.pipeline.cv_tailoring import tailor_in_background
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
-from applai.texts.drafting import SYSTEM_PROMPT
+from applai.texts.draft.agent import SYSTEM_PROMPT
 
 CHOSEN = "Choisi dans l'extension"
 

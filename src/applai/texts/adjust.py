@@ -28,6 +28,7 @@ from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.texts import drafting as d
+from applai.texts.draft.agent import drafting_spec, prompt_edits, prompt_writing_rules
 from applai.texts.draft.answer import (
     COVER_LETTER,
     LETTER_WORDS,
@@ -122,8 +123,8 @@ def redraft_passage(
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
         shown = answer.edited_text or answer.text
-        rules = d.prompt_writing_rules(session, application.user_id)
-        edits = d.prompt_edits(session, application.user_id)
+        rules = prompt_writing_rules(session, application.user_id)
+        edits = prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
     text, sentences, run_id = shown, old, 0
     replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
@@ -134,7 +135,7 @@ def redraft_passage(
         rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
         if asked.instruction:
             rejected["instruction"] = asked.instruction
-        spec = d.drafting_spec(
+        spec = drafting_spec(
             sent, fields, [index], None, profile, rejected, None, rules, edits, lang
         )
         spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})

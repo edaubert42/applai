@@ -26,6 +26,7 @@ from applai.agents import AgentError, AgentRunner, Backend
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.profile import Profile, load_profile
 from applai.text import names_company
+from applai.texts.draft.agent import DRAFTING_MODEL, drafting_spec
 from applai.texts.draft.answer import (
     COVER_LETTER,
     QUESTION,
@@ -35,11 +36,7 @@ from applai.texts.draft.answer import (
     rendered,
 )
 from applai.texts.draft.fields import drafted_fields, is_message
-from applai.texts.drafting import (
-    DRAFTING_MODEL,
-    citation_problem,
-    drafting_spec,
-)
+from applai.texts.drafting import citation_problem
 from applai.texts.drafting_judge import JUDGE_MODEL, judge_spec
 
 RUNS = 3
@@ -62,7 +59,7 @@ class ShortQuestion(_Case):
 
 
 class Edit(_Case):
-    """One of the candidate's past edits, as applai.texts.drafting.prompt_edits gives it."""
+    """One of the candidate's past edits, as applai.texts.draft.agent.prompt_edits gives it."""
 
     label: _Text
     before: _Text

@@ -5,7 +5,7 @@ from datetime import datetime
 from letters import padded
 
 from applai.agents import AgentResult, Usage
-from applai.texts.drafting import DRAFTING_MODEL
+from applai.texts.draft.agent import DRAFTING_MODEL
 from applai.texts.drafting_judge import JUDGE_MODEL
 
 NOON = datetime(2026, 11, 20, 12, 0)

@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import Application, Offer
 from applai.profile import load_profile
+from applai.texts.draft.agent import DRAFTING_MODEL, SYSTEM_PROMPT
 from applai.texts.draft.answer import words_limit
-from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
+from applai.texts.drafting import draft_application
 from applai.texts.drafting_judge import JUDGE_MODEL
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"

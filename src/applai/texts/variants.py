@@ -28,6 +28,16 @@ from applai.texts import correct as c
 from applai.texts import drafting as d
 from applai.texts.adjust import Refill, kept_error
 from applai.texts.cv_tailoring import REFUSED
+from applai.texts.draft.agent import (
+    _PARAGRAPHS,
+    _SENTENCES,
+    AGENT,
+    _object,
+    drafting_spec,
+    prompt_edits,
+    prompt_writing_rules,
+    prompt_written,
+)
 from applai.texts.draft.answer import (
     COVER_LETTER,
     LETTER_WORDS,
@@ -95,13 +105,13 @@ def _open_answer(session: Session, on: On) -> tuple[Application, DraftAnswer]:
 
 def _spec(spec: AgentSpec, letter: bool, asked: dict[str, Any]) -> AgentSpec:
     """Drafting's spec for its one text, asking for VARIANTS versions of it instead."""
-    item = d._PARAGRAPHS if letter else d._SENTENCES
+    item = _PARAGRAPHS if letter else _SENTENCES
     many = {"type": "array", "items": item, "minItems": VARIANTS, "maxItems": VARIANTS}
     sent = json.loads(spec.input) | {"variants": asked}
     return spec.model_copy(
         update={
             "system_prompt": spec.system_prompt + VARIANTS_PROMPT,
-            "json_schema": d._object({"variants": many}),
+            "json_schema": _object({"variants": many}),
             "input": json.dumps(sent, ensure_ascii=False, indent=2),
         }
     )
@@ -113,7 +123,7 @@ def ask(
     """Draft VARIANTS versions of an answer and store those kept (this module's docstring).
     Raises NotFound, GateRefused, AlreadyRunning, and AgentError and DraftingError, recorded as
     draft_error: then nothing is stored."""
-    with runner.lock(d.AGENT, application_id=on.application_id):
+    with runner.lock(AGENT, application_id=on.application_id):
         try:
             stored = _drafted(runner, database, on, request, profile)
             with Session(database) as session, session.begin():
@@ -144,14 +154,14 @@ def _drafted(
         asked = {"field": index, "text": answer.edited_text or answer.text}
         if request.instruction:
             asked["instruction"] = request.instruction
-        rules = d.prompt_writing_rules(session, on.user_id)
-        edits = d.prompt_edits(session, on.user_id)
+        rules = prompt_writing_rules(session, on.user_id)
+        edits = prompt_edits(session, on.user_id)
         lang, formal = application.copilot_language, answer.formal
         by_hand = application.by_hand_at is not None  # as a rewrite's
-        written = d.prompt_written(session, application.id, index) if by_hand else None
+        written = prompt_written(session, application.id, index) if by_hand else None
     letter, ids = kind == COVER_LETTER, (offer.id, on.application_id)
     questions, letter_at = ([], index) if letter else ([index], None)
-    spec = d.drafting_spec(
+    spec = drafting_spec(
         sent, fields, questions, letter_at, profile, None, None, rules, edits, lang, written
     )
     spec = _spec(spec, letter, asked)
@@ -202,7 +212,7 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
     such variant, and DraftingError when the page cannot get it: then nothing changes."""
     n = on.variant
     with (
-        runner.lock(d.AGENT, application_id=on.application_id),
+        runner.lock(AGENT, application_id=on.application_id),
         Session(database) as session,
         session.begin(),
     ):

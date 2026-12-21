@@ -18,7 +18,8 @@ from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.models import Application, Offer
 from applai.profile import load_profile
-from applai.texts.drafting import DRAFTING_MODEL, draft_application
+from applai.texts.draft.agent import DRAFTING_MODEL
+from applai.texts.drafting import draft_application
 from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
