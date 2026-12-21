@@ -118,6 +118,10 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         "My résumé may be stored for 24 months",
         "I consent to Acme Sport storing my CV",
         "J'accepte qu'Acme Sport conserve ma candidature",
+        # a limit on how long is no refusal
+        "J'accepte que mon CV soit conservé pour une durée n'excédant pas deux ans",
+        "I agree to have my CV kept for no longer than two years",
+        "I agree that my CV is stored, and not shared with anyone",
     ],
 )
 def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
@@ -163,6 +167,10 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
         "Keep me informed when my application moves",
         "Do not store my application",
         "I don't want my CV to be kept",
+        "I don\N{RIGHT SINGLE QUOTATION MARK}t want my CV to be kept",
+        "I object to my CV being kept",
+        "Je m'oppose à ce que ma candidature soit conservée",
+        "Je m\N{RIGHT SINGLE QUOTATION MARK}oppose à ce que mon CV soit conservé",
         "Je ne souhaite pas que mon CV soit conservé",
         "Je refuse que ma candidature soit conservée",
         "I have experience with data stored in a warehouse",
