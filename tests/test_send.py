@@ -119,6 +119,14 @@ def test_a_plain_button_that_may_not_be_the_send_gets_no_click(buttons: str):
     assert clicked == []
 
 
+def test_a_plain_send_button_gets_no_click_beside_an_image_submit_tied_to_its_form():
+    plain = _apply('<button type="button">Submit application</button>')
+    result, clicked = _submit(plain + '<input type="image" alt="OK" form="apply">')
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
 def test_a_plain_send_button_out_of_the_filled_form_gets_no_click():
     result, clicked = _submit(_apply("") + '<button type="button">Submit application</button>')
 
