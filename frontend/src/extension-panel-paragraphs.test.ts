@@ -20,11 +20,12 @@ function setup(rewrites: Reply[] = [], typed = LETTER) {
   const field = page.getElementById("letter") as HTMLTextAreaElement;
   field.value = typed;
   const posted: unknown[] = [];
+  const server = { text: LETTER, status: STATUS as unknown }; // what applAI reads out
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
     let reply: Reply = { status: 404, body: { detail: "no such route" } };
-    if (path.startsWith("/api/browser/copilot?")) reply = { status: 200, body: STATUS };
-    if (path === "/api/applications/42/draft") reply = { status: 200, body: draft(LETTER) };
+    if (path.startsWith("/api/browser/copilot?")) reply = { status: 200, body: server.status };
+    if (path === "/api/applications/42/draft") reply = { status: 200, body: draft(server.text) };
     if (path === "/api/applications/42/rewrite") {
       posted.push(JSON.parse(String(init?.body)));
       reply = rewrites.shift() ?? { status: 200, body: draft(NEW_LETTER) };
@@ -50,7 +51,7 @@ function setup(rewrites: Reply[] = [], typed = LETTER) {
   const whole = (text: string) => { (view.querySelector('textarea[aria-label="Retour sur tout le texte (facultatif)"]') as HTMLTextAreaElement).value = text; };
   const click = async (text: string) => { buttons(text)[0]?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); };
   const woken = () => chrome.runtime.sendMessage.mock.calls.length;
-  return { view, posted, buttons, cards, tick, note, whole, click, woken };
+  return { view, posted, server, buttons, cards, tick, note, whole, click, woken };
 }
 
 const opened = async (tab: ReturnType<typeof setup>) => {
@@ -59,7 +60,58 @@ const opened = async (tab: ReturnType<typeof setup>) => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("a ticked card is marked for its highlighted border", async () => {
+  const tab = setup();
+  await opened(tab);
+  tab.tick(1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(tab.cards().map((card) => card.classList.contains("ticked"))).toEqual([false, true, false]);
+});
+
+test("a selection across two paragraphs is that passage, without the cards' « § n » labels", async () => {
+  const tab = setup();
+  await opened(tab);
+  const [first, second] = tab.cards().map((card) => card.querySelector("p")?.firstChild);
+  const range = document.createRange();
+  range.setStart(first as Node, 8);
+  range.setEnd(second as Node, 12);
+  getSelection()?.removeAllRanges();
+  getSelection()?.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+  tab.whole("Plus direct.");
+  await tab.click("Réécrire tout le texte");
+
+  const passage = LETTER.slice(8, LETTER.indexOf(SECOND) + 12).trim();
+  expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage, text: "Plus direct.", keep: false, only_passage: true }] }]);
+});
+
+test("a refreshed draft with the same text keeps the ticks and remarks; with another text it drops them", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = setup();
+  const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  tab.server.status = { ...STATUS, state: "form_captured", filled: null }; // not all ready: the panel reads again
+  await openPanel(tab.view);
+  tab.buttons("Lettre de motivation")[0]?.click();
+  await later(0);
+  tab.tick(1);
+  tab.note(1, "Plus direct.");
+  await later(2000);
+  expect(tab.buttons("Réécrire § 2")).toHaveLength(1);
+
+  tab.server.text = `${SECOND}\n\n${THIRD}`;
+  await later(2000);
+  expect(tab.cards()).toHaveLength(2);
+  expect(tab.view.querySelectorAll(".card textarea")).toHaveLength(0);
+  expect(tab.buttons("Réécrire tout le texte")).toHaveLength(1);
+  tab.tick(1);
+  await later(0);
+  expect((tab.cards()[1]?.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+});
 
 test("a letter of three paragraphs shows three cards; ticking the second and the third names the button", async () => {
   const tab = setup();

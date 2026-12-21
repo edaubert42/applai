@@ -46,5 +46,6 @@ button.copy { padding: 4px; border: 0; background: none; color: var(--muted); cu
 .send textarea { flex: 1; }
 .variants { display: flex; flex-direction: column; gap: 8px; }
 .card { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; }
+.card.ticked { border-color: var(--primary); }
 .card textarea { width: 100%; box-sizing: border-box; }
 .ask label.tick { flex-direction: row; align-items: center; gap: 6px; }

@@ -48,10 +48,31 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
   const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
+  // The stretch of the text a selection covers: the cards' « § n » labels and boxes are no part of it.
+  const covered = (range, text) => {
+    let at = 0, from = null, to = 0;
+    for (const p of current.querySelectorAll("p")) {
+      const start = text.indexOf(p.textContent, at);
+      at = start + p.textContent.length;
+      if (!range.intersectsNode(p)) continue;
+      const part = document.createRange(), before = document.createRange();
+      part.selectNodeContents(p);
+      before.selectNodeContents(p);
+      if (p.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+      if (p.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+      before.setEnd(part.startContainer, part.startOffset);
+      if (!part.toString().trim()) continue;
+      from ??= start + before.toString().length;
+      to = start + before.toString().length + part.toString().length;
+    }
+    return from === null ? "" : text.slice(from, to).trim();
+  };
   // What the mouse selected in the text shown, kept: a click in the box takes the selection away.
   const look = () => {
-    const chosen = getSelection(), text = chosen?.rangeCount && !chosen.isCollapsed && chosen.toString().trim();
-    if (!text || !current?.contains(chosen.getRangeAt(0).commonAncestorContainer)) return;
+    const chosen = getSelection(), range = chosen?.rangeCount && !chosen.isCollapsed && chosen.getRangeAt(0);
+    if (!range || !current?.contains(range.commonAncestorContainer)) return;
+    const answer = draft.answers.find((a) => a.id === picked), text = answer && covered(range, shownOf(answer));
+    if (!text) return;
     [passage, only.checked] = [text, true];
     scope.replaceChildren(only, "Seulement ce passage");
   };
@@ -81,7 +102,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   };
   const card = (text, n) => {
     if (!notes.has(n)) notes.set(n, h("textarea", { rows: 2, placeholder: "Demande un changement…", "aria-label": `Remarque sur le § ${n + 1}` }));
-    return h("div", { class: "card" },
+    return h("div", { class: ticked.has(n) ? "card ticked" : "card" },
       h("label", { class: "tick" }, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } }), `§ ${n + 1}`),
       h("p", {}, text), ticked.has(n) && notes.get(n));
   };
@@ -196,7 +217,12 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   const refresh = async () => {
     const before = edits, fresh = await call(`/api/applications/${id}/draft`);
     if (!fresh.ok) return false;
-    if (before === edits && !running) draft = fresh.data;
+    if (before === edits && !running) {
+      const [was, is] = [draft, fresh.data].map((d) => d.answers.find((a) => a.id === picked));
+      // Ticks, remarks and « Remplacer » are about the old text's paragraphs.
+      if (was && is && shownOf(was) !== shownOf(is)) { forget(); [message, hand] = ["", null]; }
+      draft = fresh.data;
+    }
     return true;
   };
   return { nodes, refresh, pick, answers: () => draft.answers };
