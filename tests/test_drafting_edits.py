@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import Application, Offer
 from applai.profile import load_profile
-from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, _words_limit, draft_application
+from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application, words_limit
 from applai.texts.drafting_judge import JUDGE_MODEL
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -128,4 +128,4 @@ def test_the_drafting_prompt_says_what_edits_are_and_that_writing_rules_win():
 def test_a_limit_in_words_given_in_the_questions_words_holds_as_one_in_the_label():
     box = _field("question_4") | {"question": "Why us? (100 words max)"}
 
-    assert (_words_limit("answer", box), _words_limit("answer", _field("question_4"))) == (100, 200)
+    assert (words_limit("answer", box), words_limit("answer", _field("question_4"))) == (100, 200)

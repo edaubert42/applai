@@ -811,7 +811,7 @@ def _check_structure(
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
-def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
+def words_limit(kind: str, field: dict[str, Any]) -> int | None:
     """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
     limit its label states. None for a short field, a message and the letter: their own
     rules hold."""
@@ -851,11 +851,11 @@ def _check_length(
     database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
 ) -> None:
     """Refuse the run if an answer's text is over its field's max_chars, when it has one, or
-    over its _words_limit."""
+    over its words_limit."""
     if (limit := field.get("max_chars")) and len(text) > limit:
         problem = f"the answer has {len(text)} characters, more than {limit}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
-    if (most := _words_limit(kind, field)) and (count := len(text.split())) > most:
+    if (most := words_limit(kind, field)) and (count := len(text.split())) > most:
         problem = f"the answer has {count} words, more than {most}"
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 
