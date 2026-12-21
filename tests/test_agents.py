@@ -166,7 +166,8 @@ def test_drafting_command_passes_opus_and_high_effort():
 
 
 def test_every_agent_pins_its_effort():
-    from applai.form import review_form, sections
+    from applai.form import sections
+    from applai.form.review import agent
     from applai.offers import triage
     from applai.texts import cv_tailoring, drafting, drafting_judge, form_reader
 
@@ -178,7 +179,7 @@ def test_every_agent_pins_its_effort():
     assert triage.TRIAGE_EFFORT == "high"
     assert form_reader.FORM_READER_EFFORT == "medium"
     assert sections.FILLING_EFFORT == "medium"
-    assert review_form.REVIEW_EFFORT == "medium"
+    assert agent.REVIEW_EFFORT == "medium"
     assert drafting_judge.JUDGE_EFFORT == "medium"
 
 

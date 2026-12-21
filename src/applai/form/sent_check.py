@@ -6,7 +6,6 @@ blocking problem it records each file's SHA-256 (record_checked), which applai s
 a failed agent records none. Never sends (ADR 0003)."""
 
 import io
-import json
 import re
 from pathlib import Path
 from typing import Any
@@ -16,12 +15,12 @@ from pypdf.errors import PyPdfError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec
-from applai.form import review_form as review
+from applai.agents import AgentError, AgentRunner
 from applai.form import sent as kept
 from applai.form.fill_files import LETTER_PREFIX, Slot, letter_language
+from applai.form.review import agent
 from applai.form.review.problems import ReviewProblem
-from applai.headline import CONTRACT_WORD, suggested
+from applai.headline import CONTRACT_WORD
 from applai.models import Offer
 from applai.offers.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
@@ -69,21 +68,10 @@ def check_read(
     payload["attachments"] = attached
     payload["sent_answers"] = sent.model_dump(exclude={"notes"}) if sent else None  # not sent
     found = sent_problems(attached, sent, profile.identity, company, contract, lang)
-    spec = AgentSpec(
-        name=review.AGENT, model=review.REVIEW_MODEL, effort=review.REVIEW_EFFORT,
-        system_prompt=review.SYSTEM_PROMPT, json_schema=review.PROBLEMS_SCHEMA,
-        input=json.dumps(payload, ensure_ascii=False, indent=2),
-    )  # fmt: skip
     try:
-        result = runner.run_agent(spec, database=engine, offer_id=offer_id,
-                                  application_id=application_id)  # fmt: skip
+        problems, _ = agent.run(runner, engine, offer_id, application_id, payload, found)
     except AgentError as error:
         raise kept.SentError(f"{error}: nothing is recorded, run applai check again.") from error
-    problems: list[ReviewProblem] = []
-    proposed = suggested(result.output["problems"], company)
-    for problem in [*found, *map(ReviewProblem.model_validate, proposed)]:
-        if problem not in problems:  # once each, the code's first
-            problems.append(problem)
     if not any(problem.severity == "blocking" for problem in problems):
         kept.record_checked(engine, application_id, [content for _, content in read.values()])
     return problems
