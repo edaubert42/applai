@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from chrome_reading import chrome_app
+from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -29,7 +30,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
 from test_copilot_gate import DRAFTED, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_cv_tailoring import BULLETS, _change, _tailored, _text  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_fast_apply_gates import SUPPORTED  # type: ignore[import-not-found]
-from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import (
     AgentError,
@@ -87,7 +87,7 @@ class _Models:
 def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
     """The demo profile with its French CV source: CV tailoring runs."""
     write_profile_without_cv_sources(tmp_path)
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
     return scanned_engine
 
 

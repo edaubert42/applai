@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 from pdf_fonts import embedded_fonts
-from pypdf import PdfReader
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
+from pivoine_filling import (
     IDENTITY,
     LETTER_FILE,
     NOON,
     QUESTION,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
+    answered_application,
+    stored_application,
 )
+from pypdf import PdfReader
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, FakeBackend
 from applai.form.filling import FillingError, plan_fill
@@ -41,9 +41,9 @@ def _letter(lang: str, *paragraphs: str) -> str:
 
 def _checked(engine: Engine, description: str | None, letter: str, url: str | None = None) -> int:
     """A Pivoine Analytics application, its letter checked as `letter`: its id."""
-    application_id = _application(engine, [*IDENTITY, QUESTION, LETTER_FILE])
+    application_id = answered_application(engine, [*IDENTITY, QUESTION, LETTER_FILE])
     with Session(engine) as session, session.begin():
-        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer = session.get_one(Offer, stored_application(engine, application_id).offer_id)
         offer.description = description
         offer.url = url or offer.url
         answer = session.query(DraftAnswer).filter_by(kind="cover_letter").one()
@@ -106,7 +106,7 @@ def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_withou
 ):
     application_id = _checked(engine, None, _letter("fr", FIRST))
     with Session(engine) as session, session.begin():
-        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer = session.get_one(Offer, stored_application(engine, application_id).offer_id)
         offer.title = "Ingénieur(e) data H/F"
 
     _plan(data_dir, engine, application_id)
@@ -118,7 +118,7 @@ def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_withou
 def test_the_letters_subject_has_no_middle_dot_of_inclusive_writing(data_dir: Path, engine: Engine):
     application_id = _checked(engine, None, _letter("fr", FIRST))
     with Session(engine) as session, session.begin():
-        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer = session.get_one(Offer, stored_application(engine, application_id).offer_id)
         offer.title = "Agentic Coder / Développeur·se augmenté·e par l'IA (H/F)"
 
     _plan(data_dir, engine, application_id)
@@ -131,7 +131,7 @@ def test_the_letters_subject_has_no_middle_dot_of_inclusive_writing(data_dir: Pa
 def test_the_letters_subject_has_no_third_part_of_a_gender_marker(data_dir: Path, engine: Engine):
     application_id = _checked(engine, None, _letter("fr", FIRST))
     with Session(engine) as session, session.begin():
-        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer = session.get_one(Offer, stored_application(engine, application_id).offer_id)
         offer.title = "Stage - Assistant(e) IA - Northwind - Mars 2027 - H/F/X"
 
     _plan(data_dir, engine, application_id)
@@ -183,7 +183,7 @@ def test_a_letter_over_one_page_fails_filling_and_a_shorter_one_succeeds_on_retr
     with pytest.raises(FillingError):
         _plan(data_dir, engine, application_id)
 
-    failed = _get(engine, application_id)
+    failed = stored_application(engine, application_id)
     assert (failed.state, failed.fill_plan) == ("answers_checked", None)
     assert "cover letter" in (failed.fill_error or "") and "pages" in (failed.fill_error or "")
     assert not path.exists()
@@ -194,7 +194,7 @@ def test_a_letter_over_one_page_fails_filling_and_a_shorter_one_succeeds_on_retr
         )
     _plan(data_dir, engine, application_id)
 
-    retried = _get(engine, application_id)
+    retried = stored_application(engine, application_id)
     assert retried.fill_error is None and retried.fill_plan is not None
     assert len(_pdf(data_dir, application_id).pages) == 1
 

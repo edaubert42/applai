@@ -11,6 +11,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pivoine_filling import filling_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_cv_tailoring import (  # type: ignore[import-not-found]
@@ -21,7 +22,6 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     _tailored,  # pyright: ignore[reportPrivateUsage]
 )
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_final_validation import _app  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_review import _decide, _offer  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
@@ -31,7 +31,7 @@ from applai.models import AgentRun, Application, DraftAnswer, Offer
 
 @pytest.fixture
 def client(data_dir: Path, engine: Engine) -> Any:
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         yield client
 
 

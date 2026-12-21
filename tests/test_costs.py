@@ -7,10 +7,10 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pivoine_filling import filling_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import AgentRun, Application, Offer
 
@@ -19,7 +19,7 @@ HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-5"
 
 @pytest.fixture
 def client(data_dir: Path, engine: Engine) -> Any:
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         yield client
 
 

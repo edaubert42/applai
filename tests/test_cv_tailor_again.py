@@ -7,7 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx2
+from demo_cv import demo_headline
 from fastapi.testclient import TestClient
+from pivoine_filling import NOON
 from sqlalchemy import Engine
 from test_cv_correct import (  # type: ignore[import-not-found]
     REORDER,
@@ -23,8 +25,6 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     _text,  # pyright: ignore[reportPrivateUsage]
 )
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import NOON  # type: ignore[import-not-found]
-from test_filling_cv import _headline  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.app import create_app
@@ -76,7 +76,7 @@ def test_a_drafted_application_without_tailoring_takes_a_headline_and_its_fill_a
         pdf = _text(_cv(client, application_id))
 
     assert (edited.status_code, edited.json()["cv_headline"], checked) == (200, "Data lead", 204)
-    assert "Data lead" in pdf and _headline("fr", "permanent") not in pdf
+    assert "Data lead" in pdf and demo_headline("fr", "permanent") not in pdf
 
 
 def test_the_review_gives_the_check_that_dropped_the_tailoring(engine: Engine, data_dir: Path):

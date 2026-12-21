@@ -12,11 +12,11 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_filling_cv import _sources  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
@@ -132,7 +132,7 @@ def test_a_run_cut_short_by_a_stop_shows_its_error_at_the_next_start_and_its_ret
     state, fields, retry, error, results, agents, retried = STAGES[stage]
     filled = FILLED if stage == "review" else None
     if stage == "filling":  # the filling agent plans sections from the CV source alone
-        _sources(data_dir, "fr")
+        demo_cv_sources(data_dir, "fr")
     application_id = _application(engine, state, fields, fill_plan=PLAN, filled_fields=filled)
     url = f"/api/applications/{application_id}/{retry}"
 

@@ -7,17 +7,17 @@ from typing import Any
 import pytest
 import yaml
 from demo_profile import profile_without_cv_sources
+from helpers import EXTENSION_ID
+from pivoine_filling import (
+    NOON,
+    answered_application,
+    filling_client,
+    form_field,
+    stored_application,
+    stored_plan,
+)
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
-    EXTENSION_ID,
-    NOON,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _planned,  # pyright: ignore[reportPrivateUsage]
-)
 from test_review_form import (  # type: ignore[import-not-found]
     CLEAN_FILLED,
     FIELDS,
@@ -35,8 +35,8 @@ from applai.profile import load_profile
 from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
 from applai.texts.drafting import draft_application
 
-FIRST_NAME = _field("Prénom", "text")
-SALARY = _field("What are your salary expectations for this role?", "number")
+FIRST_NAME = form_field("Prénom", "text")
+SALARY = form_field("What are your salary expectations for this role?", "number")
 SENTENCE = "Around €55-60k gross per year, open to discussion."
 
 
@@ -59,11 +59,11 @@ def data_dir(tmp_path: Path) -> Path:
 
 def _plan(data_dir: Path, engine: Engine, offer: dict[str, Any]) -> dict[int, tuple[str, Any]]:
     """The fill plan of a checked form asking the first name and the salary as a number."""
-    application_id = _application(engine, [FIRST_NAME, SALARY], offer_values=offer)
-    with _client(data_dir) as client:
+    application_id = answered_application(engine, [FIRST_NAME, SALARY], offer_values=offer)
+    with filling_client(data_dir) as client:
         assert client.post(f"/api/applications/{application_id}/fill").status_code == 202
-    assert _get(engine, application_id).fill_error is None
-    return _planned(engine, application_id)
+    assert stored_application(engine, application_id).fill_error is None
+    return stored_plan(engine, application_id)
 
 
 @pytest.mark.parametrize(
@@ -141,9 +141,9 @@ def test_a_text_field_asking_the_salary_keeps_the_base_answer_s_sentence(
 ):
     _profile(data_dir)
     profile = load_profile(data_dir)
-    text = _field("What are your salary expectations?", "text")
+    text = form_field("What are your salary expectations?", "text")
     description = {"description": "Salaire : 40 000 € - 50 000 € brut annuel."}
-    application_id = _application(
+    application_id = answered_application(
         engine, [text, SALARY], state="form_captured", offer_values=description
     )
     draft_application(AgentRunner(FakeBackend([])), engine, application_id, profile)
@@ -154,7 +154,7 @@ def test_a_text_field_asking_the_salary_keeps_the_base_answer_s_sentence(
 
     plan_fill(AgentRunner(FakeBackend([])), engine, data_dir, application_id, profile)
 
-    assert _planned(engine, application_id) == {0: ("fill", SENTENCE), 1: ("fill", "50000")}
+    assert stored_plan(engine, application_id) == {0: ("fill", SENTENCE), 1: ("fill", "50000")}
 
 
 def test_any_other_number_field_is_filled_as_a_short_text_field(data_dir: Path, engine: Engine):
@@ -163,9 +163,9 @@ def test_any_other_number_field_is_filled_as_a_short_text_field(data_dir: Path, 
     profile = profile.model_copy(
         update={"identity": profile.identity.model_copy(update={"postal_code": "69003"})}
     )
-    years = _field("Years of experience", "number")
-    fields = [_field("Code postal", "number"), years, SALARY]
-    application_id = _application(engine, fields, state="form_captured")
+    years = form_field("Years of experience", "number")
+    fields = [form_field("Code postal", "number"), years, SALARY]
+    application_id = answered_application(engine, fields, state="form_captured")
     drafted = AgentResult(
         output={"answers": {"1": [{"text": "6", "facts": ["F1"]}]}},
         usage=Usage(model="claude-opus-5-5"),
@@ -185,7 +185,7 @@ def test_any_other_number_field_is_filled_as_a_short_text_field(data_dir: Path, 
 
     [sent] = [json.loads(spec.input) for spec in backend.specs if spec.name == "drafting"]
     assert sent["questions"] == [{"field": 1, "label": years["label"], "type": "text"}]
-    assert _planned(engine, application_id) == {
+    assert stored_plan(engine, application_id) == {
         0: ("fill", "69003"),
         1: ("fill", "6"),
         2: ("fill", "55000"),

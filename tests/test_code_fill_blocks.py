@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import demo_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_adjust import _redrafted, _rewrite  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
@@ -35,7 +36,6 @@ from test_code_fill_pages import (  # type: ignore[import-not-found]
     _post,  # pyright: ignore[reportPrivateUsage]
     _start_workday,  # pyright: ignore[reportPrivateUsage]
 )
-from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.form.fill_queue import left_to_agent
@@ -102,7 +102,7 @@ def _models(hold: threading.Event | None = None, **more: list[Any]) -> _Models:
 @pytest.fixture
 def engine(code_fill_engine: Engine, tmp_path: Path) -> Engine:  # noqa: F811
     """test_code_fill's, with the demo CV source the filling agent plans the jobs from."""
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
     return code_fill_engine
 
 

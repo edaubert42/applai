@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from alembic import command
 from chrome_reading import EXTENSION, LINKEDIN, Chrome, form_read
+from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import alembic_config
@@ -27,7 +28,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _overlapping,  # pyright: ignore[reportPrivateUsage]
     _post,  # pyright: ignore[reportPrivateUsage]
 )
-from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import FakeBackend
 from applai.app import create_app
@@ -125,7 +125,7 @@ def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_appl
 def test_an_offer_whose_language_has_no_cv_source_is_not_listed_and_its_form_reader_runs(
     tmp_path: Path, engine: Engine
 ):
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
     backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:

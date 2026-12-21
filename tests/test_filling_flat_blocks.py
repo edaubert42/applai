@@ -16,6 +16,7 @@ from chrome_filling import (
 )
 from chrome_reading import Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
+from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
@@ -28,13 +29,7 @@ from test_code_fill import (
     _post,  # pyright: ignore[reportPrivateUsage]
     _start,  # pyright: ignore[reportPrivateUsage]
 )
-from test_filling_cv import _sources  # type: ignore[import-not-found]
-from test_filling_workday import (  # type: ignore[import-not-found]
-    _by_field,  # pyright: ignore[reportPrivateUsage]
-    _planned,  # pyright: ignore[reportPrivateUsage]
-    _sent,  # pyright: ignore[reportPrivateUsage]
-    _shown,  # pyright: ignore[reportPrivateUsage]
-)
+from workday_filling import filled_by_field, form_filler_input, planned_by_field, shown_report
 
 from applai.agents import FakeBackend
 from applai.form.review_form import UNFILLED
@@ -117,7 +112,7 @@ def _write_school(tmp_path: Path, school: str) -> None:
 def candidate(tmp_path: Path, scanned_engine: Engine) -> Engine:
     """The demo candidate with her French CV source and a workday.yaml, on any site."""
     write_profile_without_cv_sources(tmp_path)
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
     _write_school(tmp_path, SCHOOL + RANKED)
     return scanned_engine
 
@@ -156,15 +151,18 @@ def test_the_plan_gives_the_level_select_its_level_7_option_and_never_a_lower_on
 ):
     without = _form(["Bac+3", "Bac+8"])  # no level-7 option
 
-    held, _, _, _ = _reviewed(tmp_path, candidate, FORM, _shown(15, **{"11": "Bac+5"}))
+    held, _, _, _ = _reviewed(tmp_path, candidate, FORM, shown_report(15, **{"11": "Bac+5"}))
     missing, review, _, gate = _reviewed(
-        tmp_path, candidate, without, _shown(15, **{"11": {"unfilled": "option_missing"}})
+        tmp_path, candidate, without, shown_report(15, **{"11": {"unfilled": "option_missing"}})
     )
 
-    assert _planned(held)[11] == ("choose", ["Bac+5"])
-    assert _by_field(held)[11]["value"] == "Bac+5"
-    assert _planned(missing)[11] == ("choose", ["Bac+5"])  # asked as written: the form lacks it
-    assert (_by_field(missing)[11]["value"], _by_field(missing)[11]["unfilled"]) == (
+    assert planned_by_field(held)[11] == ("choose", ["Bac+5"])
+    assert filled_by_field(held)[11]["value"] == "Bac+5"
+    assert planned_by_field(missing)[11] == (
+        "choose",
+        ["Bac+5"],
+    )  # asked as written: the form lacks it
+    assert (filled_by_field(missing)[11]["value"], filled_by_field(missing)[11]["unfilled"]) == (
         None,
         "option_missing",
     )  # neither Bac+3 nor Bac+8
@@ -184,11 +182,11 @@ def test_a_workday_yaml_without_level_or_comment_loads_and_leaves_both_to_the_ca
 
     form = _form(LEVELS, required=True)
 
-    application, review, backend, _ = _reviewed(tmp_path, candidate, form, _shown(15))
+    application, review, backend, _ = _reviewed(tmp_path, candidate, form, shown_report(15))
 
-    planned = _planned(application)
+    planned = planned_by_field(application)
     assert 11 not in planned and 13 not in planned and 12 in planned
-    assert "choices" not in _sent(backend)  # no model picks the level
+    assert "choices" not in form_filler_input(backend)  # no model picks the level
     problems = {p["field"] for p in review["problems"]}
     assert {"Formation : Niveau d'études", "Formation : Commentaire"} <= problems
     assert application.send_authorized_at is None
@@ -197,7 +195,7 @@ def test_a_workday_yaml_without_level_or_comment_loads_and_leaves_both_to_the_ca
 def test_a_block_field_the_form_does_not_hold_is_a_review_problem_and_nothing_is_sent(
     tmp_path: Path, candidate: Engine
 ):
-    report = _shown(
+    report = shown_report(
         15, **{"10": {"unfilled": "option_missing"}, "11": {"unfilled": "option_missing"}}
     )
 
@@ -257,6 +255,6 @@ def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_
         )
         assert name in (failed.fill_error or "")  # the owner sees which file
     retried = get_application(candidate, application_id)
-    planned = _planned(retried)
+    planned = planned_by_field(retried)
     assert planned[11] == ("choose", ["Bac+5"]) and planned[0] == ("fill", "Ingénieure data")
     assert retried.fill_error is None

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -16,7 +17,6 @@ from test_copilot_gate import (  # type: ignore[import-not-found]
     _copilot,  # pyright: ignore[reportPrivateUsage]
 )
 from test_fast_apply_gates import _client, _get, _moves  # type: ignore[import-not-found]
-from test_filling import data_dir as data_dir  # fixture
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor
