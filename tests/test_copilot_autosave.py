@@ -16,10 +16,10 @@ from copilot_sending import (
     PAGE2,
     WHY,
     Env,
+    autonomy_levels,
     copilot_post,
-    review_sent,
+    review_of,
     sending_app,
-    set_levels,
 )
 from copilot_sending import env as env  # fixture
 from sqlalchemy import Engine, func, select
@@ -61,9 +61,9 @@ def test_an_edited_value_is_stored_for_its_field_and_counts_as_no_correction(env
     page1, page2 = [PAGE1[0], again, PAGE1[2]], [edited, PAGE2[1]]
     assert _saved(engine, app_id) == [{"fields": [_shown(f) for f in page1]},
                                       {"fields": [_shown(f) for f in page2]}]  # fmt: skip
-    rev = review_sent(client, app_id)
+    rev = review_of(client, app_id)
     assert (rev["state"], rev["send_corrections"], rev["send_read_error"]) == ("filled", [], None)
-    assert _counts(engine) == [0, 0] and set_levels(client)["answers"] == (0, 0)
+    assert _counts(engine) == [0, 0] and autonomy_levels(client)["answers"] == (0, 0)
 
 
 def test_a_saved_value_is_a_correction_only_when_the_send_reads_it(env: Env) -> None:
@@ -78,11 +78,11 @@ def test_a_saved_value_is_a_correction_only_when_the_send_reads_it(env: Env) -> 
         copilot_post(client, unread, "sent", {"read_error": True}) == 204
     )  # saved, but never read
 
-    assert review_sent(client, read)["send_corrections"] == [
+    assert review_of(client, read)["send_corrections"] == [
         {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"}]  # fmt: skip
-    assert review_sent(client, unread)["send_corrections"] == []
-    assert review_sent(client, unread)["send_read_error"] == "send_not_read"
-    assert set_levels(client)["application"] == (1, 1)  # the unread one counts at no level
+    assert review_of(client, unread)["send_corrections"] == []
+    assert review_of(client, unread)["send_read_error"] == "send_not_read"
+    assert autonomy_levels(client)["application"] == (1, 1)  # the unread one counts at no level
 
 
 def test_a_save_that_is_refused_keeps_what_was_saved_before(env: Env) -> None:
@@ -202,6 +202,6 @@ def test_a_send_of_pages_holding_more_than_the_cap_is_still_compared(env: Env) -
         copilot_post(client, app_id, "sent", {"fields": [PAGE1[0], LYON, PAGE1[2], *filler]}) == 204
     )
 
-    rev = review_sent(client, app_id)  # 603 fields over two pages: compared, not "not read"
+    rev = review_of(client, app_id)  # 603 fields over two pages: compared, not "not read"
     assert (rev["state"], rev["send_read_error"]) == ("sent", None)
     assert {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"} in rev["send_corrections"]

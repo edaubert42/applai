@@ -10,10 +10,10 @@ from copilot_sending import (
     PAGE2,
     WHY,
     Env,
+    autonomy_levels,
     copilot_post,
-    review_sent,
+    review_of,
     sending_app,
-    set_levels,
 )
 from copilot_sending import env as env  # fixture
 from fastapi.testclient import TestClient
@@ -40,14 +40,14 @@ def test_multi_page_reads_replace_same_page_keep_others_and_record_labels(env: E
         ("fields", {"fields": PAGE1}), ("fields", {"fields": p1}),
         ("fields", {"fields": p2}), ("sent", {}),
     ]] == [204] * 4  # fmt: skip
-    rev = review_sent(client, app_id)
+    rev = review_of(client, app_id)
     assert (rev["state"], rev["send_read_error"], client.get("/api/browser/locks").json()) == (
         "sent", None, [])  # fmt: skip
     assert rev["send_corrections"] == [
         {"label": "Ville", "filled": "Lyon", "sent": "Lyon 3e"},
         {"label": "Pourquoi Brightlake ?", "filled": WHY, "sent": edited},
     ]
-    assert set_levels(client) == {"offer": (0, 0), "answers": (2, 1), "form": (0, 0),
+    assert autonomy_levels(client) == {"offer": (0, 0), "answers": (2, 1), "form": (0, 0),
                                "application": (1, 1)}  # fmt: skip
     assert client.get("/api/control").json()["answer_changes"] == [
         {"before": "passionnée", "after": "ravie", "count": 1}]  # fmt: skip
@@ -68,7 +68,10 @@ def test_clean_send_counts_clean_writes_notion_once_and_is_idempotent(env: Env):
     st = _status(client, url)
     assert (written, st["state"], st["send_unconfirmed"], st["fill_error"], st["by_hand"],
             st["send_read_error"]) == ([app_id], "sent", False, None, False, None)  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((2, 0), (1, 0))
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (2, 0),
+        (1, 0),
+    )
     with Session(engine) as s:
         assert [s.scalar(select(func.count()).select_from(m))
                 for m in (StateChange, SendCorrection, Label)] == [1, 0, 4]  # fmt: skip
@@ -82,10 +85,13 @@ def test_send_without_valid_fields_records_send_not_read_and_no_labels(env: Env,
     _, engine, _, client, _ = env
     app_id, url = sending_app(engine)
     assert copilot_post(client, app_id, "sent", body) == 204
-    rev = review_sent(client, app_id)
+    rev = review_of(client, app_id)
     assert (_status(client, url)["send_read_error"], rev["state"], rev["send_read_error"],
             rev["send_corrections"]) == ("send_not_read", "sent", "send_not_read", [])  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((0, 0), (0, 0))
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (0, 0),
+        (0, 0),
+    )
 
 
 def test_unconfirmed_sets_flag_and_sent_by_hand_finishes_with_stored_fields(env: Env):
@@ -100,9 +106,12 @@ def test_unconfirmed_sets_flag_and_sent_by_hand_finishes_with_stored_fields(env:
     after = _status(client, url)
     assert (before["state"], before["send_unconfirmed"], written, after["state"],
             after["send_unconfirmed"]) == ("filled", True, [app_id], "sent", False)  # fmt: skip
-    assert review_sent(client, app_id)["send_corrections"] == [
+    assert review_of(client, app_id)["send_corrections"] == [
         {"label": "Ville", "filled": "Lyon", "sent": "Villeurbanne"}]  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((2, 0), (1, 1))
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (2, 0),
+        (1, 1),
+    )
 
 
 @pytest.mark.parametrize("route", ["sent", "unconfirmed"])
@@ -116,10 +125,13 @@ def test_failed_read_on_the_last_page_records_no_correction(env: Env, route: str
     assert copilot_post(client, app_id, route, {"read_error": True}) == 204  # page 2 read failed
     if route == "unconfirmed":
         assert copilot_post(client, app_id, "sent-by-hand") == 204
-    rev = review_sent(client, app_id)
+    rev = review_of(client, app_id)
     assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == (
         "sent", "send_not_read", [])  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((0, 0), (0, 0))
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (0, 0),
+        (0, 0),
+    )
 
 
 def test_failed_read_then_send_read_again_keeps_page_one_and_records_only_real_corrections(
@@ -136,10 +148,13 @@ def test_failed_read_then_send_read_again_keeps_page_one_and_records_only_real_c
     )  # page 2 read failed
     assert _status(client, url)["send_read_error"] == "send_not_read"
     assert copilot_post(client, app_id, "sent", {"fields": PAGE2}) == 204  # send again, page 2 read
-    rev = review_sent(client, app_id)
+    rev = review_of(client, app_id)
     assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == (
         "sent", None, [{"label": "Ville", "filled": "Lyon", "sent": "Villeurbanne"}])  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((2, 0), (1, 1))
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (2, 0),
+        (1, 1),
+    )
 
 
 def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env: Env):
@@ -166,8 +181,11 @@ def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env
             copilot_post(client, app_id, "sent", {"fields": [*PAGE1, *PAGE2]})
             ) == (204, 204)  # fmt: skip
     assert (client.get("/api/browser/locks").json(),
-            review_sent(client, app_id)["send_corrections"]) == ([], [])  # fmt: skip
-    assert (set_levels(client)["answers"], set_levels(client)["application"]) == ((0, 0), (1, 1))
+            review_of(client, app_id)["send_corrections"]) == ([], [])  # fmt: skip
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (0, 0),
+        (1, 1),
+    )
 
 
 def test_a_copilot_lock_is_listed_as_such_and_once_sent_ends_on_its_form_and_offer_hosts(

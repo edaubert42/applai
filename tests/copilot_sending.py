@@ -105,10 +105,10 @@ def copilot_post(client: TestClient, app_id: int, route: str, body: Any = None, 
     return client.post(f"/api/browser/copilot/{app_id}/{route}", json=body, **kw).status_code
 
 
-def set_levels(client: TestClient) -> dict[str, tuple[int, int]]:
+def autonomy_levels(client: TestClient) -> dict[str, tuple[int, int]]:
     return {lv["level"]: (lv["labels"], lv["corrections"])
             for lv in client.get("/api/control").json()["levels"]}  # fmt: skip
 
 
-def review_sent(client: TestClient, app_id: int) -> dict[str, Any]:
+def review_of(client: TestClient, app_id: int) -> dict[str, Any]:
     return client.get(f"/api/applications/{app_id}/review").json()
