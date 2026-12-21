@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 
+import pr_size
 import pytest
 import yaml
 from helpers import git
@@ -116,3 +117,89 @@ def test_the_docs_quote_both_limits(doc: str):
     text = (ROOT / doc).read_text()
     assert f"{CODE_LIMIT} lines of code" in text
     assert f"{TEST_LIMIT} lines of tests" in text
+
+
+def _block(name: str, count: int, indent: str = "") -> str:
+    return "".join(f"{indent}{name}_{i} = {i}\n" for i in range(count))
+
+
+def _start_from(repo: Path, files: dict[str, int | str]) -> None:
+    """Put the files on main, then go back to the branch `work`, merged with it."""
+    git(repo, "checkout", "-q", "main")
+    _commit(repo, files)
+    git(repo, "checkout", "-q", "work")
+    git(repo, "merge", "-q", "main")
+
+
+def test_lines_moved_unchanged_to_another_file_are_not_counted(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    _start_from(repo, {"src/old.py": _block("moved", 300), "src/use.py": "import a\n"})
+    imports = "".join(f"import m{i}\n" for i in range(20))
+    _commit(repo, {"src/old.py": "", "src/new.py": _block("moved", 300), "src/use.py": imports})
+    assert main(["main"]) == 0
+    _commit(repo, {"src/extra.py": _block("extra", 200)})
+    assert main(["main"]) == 1
+    assert "code 221 changed lines" in capsys.readouterr().out
+
+
+def test_the_count_printed_leaves_out_the_moved_lines(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    _start_from(repo, {"src/old.py": _block("moved", 300)})
+    _commit(
+        repo, {"src/old.py": "", "src/new.py": _block("moved", 300), "src/e.py": _block("e", 250)}
+    )
+    assert main(["main"]) == 1
+    assert "code 250 changed lines" in capsys.readouterr().out
+
+
+def test_different_lines_are_not_matched(repo: Path):
+    _start_from(repo, {"src/old.py": _block("old", 150)})
+    _commit(repo, {"src/old.py": _block("new", 150)})
+    assert main(["main"]) == 1
+
+
+def test_changed_lines_of_a_moved_block_count(repo: Path, capsys: pytest.CaptureFixture[str]):
+    _start_from(repo, {"src/old.py": _block("moved", 300)})
+    _commit(repo, {"src/old.py": "", "src/new.py": _block("moved", 90) + _block("edited", 210)})
+    assert main(["main"]) == 1
+    assert "code 420 changed lines" in capsys.readouterr().out
+
+
+def test_blank_and_punctuation_only_lines_count_even_when_moved(repo: Path):
+    filler = "".join(f"{')' if i % 2 else '},'}\n\n" for i in range(150))
+    _start_from(repo, {"src/old.py": filler})
+    _commit(repo, {"src/old.py": "", "src/new.py": filler})
+    assert main(["main"]) == 1
+
+
+def test_a_line_moved_between_code_and_tests_counts_on_both_sides(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    _start_from(repo, {"src/old.py": _block("moved", 201)})
+    _commit(repo, {"src/old.py": "", "tests/test_new.py": _block("moved", 201)})
+    assert main(["main"]) == 1
+    assert "code 201 changed lines" in capsys.readouterr().out
+
+
+def test_indentation_does_not_matter_for_a_moved_block(repo: Path):
+    _start_from(repo, {"src/old.py": _block("moved", 300)})
+    _commit(repo, {"src/old.py": "", "src/new.py": "class A:\n" + _block("moved", 300, "    ")})
+    assert main(["main"]) == 0
+
+
+def test_a_line_moved_inside_one_file_is_still_counted(repo: Path):
+    lines = _block("x", 150).splitlines(keepends=True)
+    _start_from(repo, {"src/a.py": "".join(lines)})
+    _commit(repo, {"src/a.py": "".join(reversed(lines))})
+    assert main(["main"]) == 1
+
+
+def test_the_docstring_and_the_failure_message_say_moved_lines_are_not_counted(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
+    assert "moved" in (pr_size.__doc__ or "")
+    _commit(repo, {"src/a.py": 250})
+    main(["main"])
+    assert "moved" in capsys.readouterr().out

@@ -1,26 +1,29 @@
 # pyright: reportPrivateUsage=false
-"""A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or one passage.
+"""A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or by passages.
 
 A rewrite opens where drafts_open(application, copilot=True) holds; past drafted, on copilot, its
-caller hands the page the new text. A remark with only_passage, its answer's only one, has
-Drafting write that passage alone again, given the whole text; code puts it in the passage's
-place, the rest of the text the same byte for byte. Its sentences take the place of those the
-passage holds whole, for the facts they cite, and pass the checks every drafted text passes:
-their citations (ADR 0008), the whole text's length, and a letter's structure unless the
-candidate edited it; the judge reads the whole text again.
+caller hands the page the new text. An answer's remarks with only_passage (all of its remarks
+or none; their passages apart) have Drafting write each passage alone again, one run each,
+given the whole text; once every passage has its new words, code puts each in its passage's
+place, the rest of the text the same byte for byte. Their sentences take the place of those
+each passage holds whole, for the facts they cite; each run's citations pass ADR 0008, and the
+final text the checks every drafted text passes: the whole text's length, and a letter's
+structure unless the candidate edited it; the judge reads it once. One passage failing leaves
+the text as it was.
 """
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from itertools import pairwise
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner
+from applai.agents import AgentError, AgentRunner
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
@@ -43,7 +46,7 @@ type Refill = Callable[[Session, Application, DraftAnswer], None]  # hands the p
 @dataclass(frozen=True)
 class Asked:
     """What a rewrite asks of one text: its remarks, each a passage and what is wrong, and its
-    instruction; only_passage, for its one remark's passage alone (RewriteRequest)."""
+    instruction; only_passage, for its remarks' passages alone (RewriteRequest)."""
 
     answer_id: int
     remarks: list[dict[str, str]]
@@ -60,7 +63,7 @@ def rewrite_key(request: BaseModel) -> str:
 def redraft(
     runner: AgentRunner, database: Engine, asked: Asked, profile: Profile, on_replace: OnReplace
 ) -> None:
-    """Draft one text of a rewrite again: its remark's passage alone (redraft_passage), else the
+    """Draft one text of a rewrite again: its remarks' passages alone (redraft_passage), else the
     whole text (applai.texts.drafting.redraft_answer). on_replace runs in the transaction that
     replaces it. Raises AgentError and DraftingError: the text then keeps its previous version."""
     if asked.only_passage:
@@ -79,13 +82,31 @@ def redraft(
     )
 
 
+class Ticked(Protocol):
+    """A remark's passage, and whether it alone is written again (correct.Remark)."""
+
+    passage: str
+    only_passage: bool
+
+
+def passage_problem(text: str, remarks: Sequence[Ticked]) -> str | None:
+    """Why the remarks on a text cannot be drafted: a passage missing from it, or two passages
+    written again alone that overlap, each where it first appears; None when they can."""
+    if any(r.passage not in text for r in remarks):
+        return "Passage not found"
+    alone = [r.passage for r in remarks if r.only_passage]
+    spans = sorted((text.find(p), text.find(p) + len(p)) for p in alone)
+    return "Passages overlap" if any(b[0] < a[1] for a, b in pairwise(spans)) else None
+
+
 def redraft_passage(
     runner: AgentRunner, database: Engine, asked: Asked, profile: Profile, on_replace: OnReplace
 ) -> None:
-    """Draft the passage of a text's one remark again, given the whole text, and put it in its
-    place, the answer pending (this module's docstring). No session is held open while the
-    agents run: the answer is replaced only if it was not changed meanwhile."""
-    aid, passage = asked.answer_id, asked.remarks[0]["passage"]
+    """Draft the passage of each of a text's remarks again, one run each given the whole text,
+    and put them in their places, the answer pending (this module's docstring), once every
+    passage has its new words. No session is held open while the agents run: the answer is
+    replaced only if it was not changed meanwhile. DraftingError names a passage that failed."""
+    aid = asked.answer_id
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, aid)
         application = session.get_one(Application, answer.application_id)
@@ -94,24 +115,39 @@ def redraft_passage(
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
         shown = answer.edited_text or answer.text
-        rejected = {"field": index, "text": shown, "remarks": asked.remarks, "passage": passage}
-        if asked.instruction:
-            rejected["instruction"] = asked.instruction
         rules = d.prompt_writing_rules(session, application.user_id)
         edits = d.prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
-    spec = d.drafting_spec(sent, fields, [index], None, profile, rejected, None, rules, edits, lang)
-    spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
-    result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
-    run_id = d._run_id(result.run_id)
-    new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
-    if missing is not None:
-        raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage.")
-    d._check_citations(database, run_id, [new], profile)
-    start, end = len(passage) - len(passage.lstrip()), len(passage.rstrip())
-    words = passage[:start] + d.rendered(new) + passage[end:]  # the passage's spaces kept
-    text = shown.replace(passage, words, 1)
-    sentences = _merged(old, passage, new, words)
+    text, sentences, run_id = shown, old, 0
+    replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
+    if any(r["passage"] not in shown for r in asked.remarks):  # edited since the remarks
+        raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
+    for n, remark in enumerate(asked.remarks, 1):
+        passage = remark["passage"]
+        rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
+        if asked.instruction:
+            rejected["instruction"] = asked.instruction
+        spec = d.drafting_spec(
+            sent, fields, [index], None, profile, rejected, None, rules, edits, lang
+        )
+        spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
+        try:
+            result = runner.run_agent(
+                spec, database=database, offer_id=ids[0], application_id=ids[1]
+            )
+        except AgentError as error:
+            raise d.DraftingError(f"Answer {aid}'s passage {n}: {error}") from error
+        run_id = d._run_id(result.run_id)
+        new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
+        if missing is not None:
+            raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage {n}.")
+        d._check_citations(database, run_id, [new], profile)
+        lead, tail = (
+            passage[: len(passage) - len(passage.lstrip())],
+            passage[len(passage.rstrip()) :],
+        )
+        replaced.append((shown.find(passage), passage, new, lead + d.rendered(new) + tail))
+    text, sentences = _placed(text, sentences, replaced)
     d._check_length(database, run_id, kind, fields[index], text)
     if kind == d.COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
         d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
@@ -136,23 +172,40 @@ def kept_error(application: Application) -> str | None:
     return application.draft_error if early and application.by_hand_at is None else None
 
 
+def _placed(
+    text: str,
+    sentences: list[dict[str, Any]],
+    replaced: list[tuple[int, str, list[dict[str, Any]], str]],
+) -> tuple[str, list[dict[str, Any]]]:
+    """The text and sentences with each passage's new words in place, the last passage first so
+    the places of the earlier ones hold; each passage finds the sentences it holds among the
+    text's own, so a sentence just written is never taken for old."""
+    becomes: dict[int, list[dict[str, Any]]] = {}  # a sentence of the text: what it becomes
+    for at, passage, new, words in sorted(replaced, key=lambda r: r[0], reverse=True):
+        becomes |= _merged(sentences, becomes, passage, new, words)
+        text = text[:at] + words + text[at + len(passage) :]
+    return text, [s for i, old in enumerate(sentences) for s in becomes.get(i, [old])]
+
+
 def _merged(
-    old: list[dict[str, Any]], passage: str, new: list[dict[str, Any]], words: str
-) -> list[dict[str, Any]]:
-    """The text's sentences, those the passage holds whole replaced by new, in their place and,
-    in a letter, their paragraph; a passage inside one sentence takes words there."""
+    old: list[dict[str, Any]],
+    becomes: dict[int, list[dict[str, Any]]],
+    passage: str,
+    new: list[dict[str, Any]],
+    words: str,
+) -> dict[int, list[dict[str, Any]]]:
+    """What the text's sentences the passage holds whole become: the first new, in its place
+    and, in a letter, its paragraph, the others nothing; a passage inside one sentence gives
+    that sentence (as becomes left it) the new words there, and their facts."""
     held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
     if not held:  # inside one sentence: that sentence takes the new words, and their facts
         inside = [i for i, x in enumerate(old) if passage in d.sentence_text(x["text"])]
         if not inside:
             raise d.DraftingError("The passage is in no sentence of the answer.")
-        sentence = old[inside[0]]
+        sentence = becomes.get(inside[0], [old[inside[0]]])[0]
         changed = d.sentence_text(sentence["text"]).replace(passage, words, 1)
         facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
-        merged = sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}
-        return [merged if i == inside[0] else x for i, x in enumerate(old)]
-    at = held[0]
-    if "paragraph" in old[at]:
-        new = [sentence | {"paragraph": old[at]["paragraph"]} for sentence in new]
-    kept = [sentence for i, sentence in enumerate(old) if i not in held]
-    return kept[:at] + new + kept[at:]
+        return {inside[0]: [sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}]}
+    if "paragraph" in old[held[0]]:
+        new = [sentence | {"paragraph": old[held[0]]["paragraph"]} for sentence in new]
+    return {i: new if i == held[0] else [] for i in held}
