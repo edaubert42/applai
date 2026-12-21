@@ -53,8 +53,12 @@ def test_a_three_part_gender_marker_is_removed_whole_from_a_title(marker: str) -
 
 @pytest.mark.parametrize(
     ("title", "bare"),
-    [("Ingénieur(e) data H/F", "Ingénieur data"), ("Data engineer (F/H)", "Data engineer"),
-     ("Lead M/F - Paris", "Lead - Paris"), ("Dev R/X", "Dev R/X")],
-)  # fmt: skip
+    [
+        ("Ingénieur(e) data H/F", "Ingénieur data"),
+        ("Data engineer (F/H)", "Data engineer"),
+        ("Lead M/F - Paris", "Lead - Paris"),
+        ("Dev R/X", "Dev R/X"),
+    ],
+)
 def test_a_two_part_gender_marker_and_other_slashes_are_unchanged(title: str, bare: str) -> None:
     assert without_gender_marker(title) == bare
