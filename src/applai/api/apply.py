@@ -19,7 +19,7 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_tab
+from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_send, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -319,14 +319,14 @@ def _run_copilot[T](session: Session, fn: Callable[..., T], *args: Any, **kw: An
 def copilot_fields(application_id: int, body: browser.FieldsRead, session: _Session) -> None:
     """Store one page's fields read before « Suivant » or send on a copilot application."""
     shown = [f.model_dump() for f in body.fields]
-    _run_copilot(session, copilot.save_fields, application_id, shown)
+    _run_copilot(session, copilot_send.save_fields, application_id, shown)
 
 
 @router.post("/browser/copilot/{application_id}/saved", status_code=204)
 def copilot_saved(application_id: int, body: browser.FieldsRead, session: _Session) -> None:
     """Keep the values the extension read in the candidate's tab, for « Réessayer »."""
     shown = [f.model_dump() for f in body.fields]
-    _run_copilot(session, copilot.save_edits, application_id, shown)
+    _run_copilot(session, copilot_send.save_edits, application_id, shown)
 
 
 @router.post("/browser/copilot/{application_id}/sent", status_code=204)
@@ -336,8 +336,8 @@ def copilot_sent(
     body: browser.CopilotSend | None = None,
 ) -> None:  # fmt: skip
     """Record a copilot send (confirmed or « Je l'ai envoyée »), corrections and Notion."""
-    fields, read_error = (body.fields, body.read_error) if body is not None else (None, False)
-    if _run_copilot(session, copilot.record_sent, application_id, fields, read_error=read_error):
+    fields, unread = (body.fields, body.read_error) if body is not None else (None, False)
+    if _run_copilot(session, copilot_send.record_sent, application_id, fields, read_error=unread):
         s = request.app.state
         later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
 
@@ -351,7 +351,7 @@ def copilot_unconfirmed(
     fields, read_error = (body.fields, body.read_error) if body is not None else (None, False)
     now = utc(request.app.state.clock())
     _run_copilot(
-        session, copilot.mark_unconfirmed, application_id, now, fields, read_error=read_error
+        session, copilot_send.mark_unconfirmed, application_id, now, fields, read_error=read_error
     )
 
 
@@ -366,7 +366,7 @@ def copilot_by_hand(application_id: int, session: _Session, request: Request) ->
     except AlreadyRunning:
         raise HTTPException(409, f"Application {application_id} is being filled.") from None
     with lock:
-        _run_copilot(session, copilot.finish_by_hand, application_id, now)
+        _run_copilot(session, copilot_send.finish_by_hand, application_id, now)
 
 
 @router.post("/applications/{application_id}/cv/headline/keep", status_code=204)

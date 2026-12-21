@@ -65,7 +65,7 @@ from applai.watch.scan import Clock, local_now
 def with_saved(
     fields: list[dict[str, Any]], plan: list[dict[str, Any]], saved: list[dict[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], dict[int, tuple[str, str]]]:
-    """The plan a copilot retry sends: each saved text (apply.copilot.save_edits) wins over the
+    """The plan a copilot retry sends: each saved text (apply.copilot_send.save_edits) wins over the
     drafted one, matched as the n-th of its label; unsaved or empty keeps its action. With the
     plan, the overridden fields: index -> (drafted, saved)."""
     values: dict[str, list[Any]] = {}
