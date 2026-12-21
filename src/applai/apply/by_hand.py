@@ -325,13 +325,19 @@ def generate(
                                               DraftAnswer.field_index == index)  # fmt: skip
             answer = session.scalar(query) or DraftAnswer(
                 user_id=user_id, application_id=application_id, field_index=index)  # fmt: skip
-            for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
-                         "base_answer", "judge_issues", "formal"):  # fmt: skip
-                setattr(answer, name, getattr(row, name))
-            answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
+            take_draft(answer, row)
             session.add(answer)
             application.form_fields, application.copilot_language = fields, item.language
             application.draft_error = None
+
+
+def take_draft(answer: DraftAnswer, row: DraftAnswer) -> None:
+    """Make row, just drafted and not stored, answer's last version: pending, unless Drafting
+    stored it otherwise (missing, cleared)."""
+    for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
+                 "base_answer", "judge_issues", "formal"):  # fmt: skip
+        setattr(answer, name, getattr(row, name))
+    answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
 
 
 def letter_pdf(
