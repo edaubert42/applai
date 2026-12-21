@@ -90,18 +90,17 @@ function sections(show, tabId, first, draft, ask) {
     else show(overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
-  const preview = previewSection(shared);
+  const preview = previewSection({ ...shared, attach: (f) => files.attach(f), note: (slot) => files.note(slot) });
   const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
-  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick, infos: () => infos.open() });
+  const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });
   const infos = infosSection({ ...shared, call });
-  const files = filesSection({ ...shared, tabId, preview, openCv: () => cv.open() });
+  const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, openCv: () => cv.open() });
   const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);
   redraw();
-  files.readSlots().then(redraw, () => {}); // the slots, once the page is read
-  overview.read().then(redraw); // what the page shows
+  files.readSlots().then(redraw, () => {}); // what the page shows, its file slots too
   // The status read again, and the draft with it, unless the candidate changed an answer since it began.
   return async (read) => {
     if (!await list.refresh()) return false;
