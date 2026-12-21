@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser
 
-from applai.texts.cv import run_in_chromium
+from applai.texts.pdf.printing import run_in_chromium
 
 SEND_JS = Path(__file__).parents[1] / "extension" / "send.js"
 
