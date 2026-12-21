@@ -921,8 +921,7 @@ test("« Aperçu » on the letter's screen shows its PDF in place of the paragra
   expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
   expect(tab.view.textContent).not.toContain(SECOND);
   const shown = tab.view.firstChild;
-  window.dispatchEvent(new Event("focus")); // the page is read again: the preview is not drawn again, which would reload it
-  await settle();
+  await focusing(); // the page is read again: the preview is not drawn again, which would reload it
   expect(tab.view.firstChild).toBe(shown);
   tab.pick("Fermer l'aperçu");
   await settle();
