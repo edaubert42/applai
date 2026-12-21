@@ -7,7 +7,7 @@ it (applai.apply.code_fill), on a copilot application whose form code read, neit
 dropped, and not while its fill is planned (refill would refuse the text): else Refused; a box
 that is no text or textarea of that page, BadField. The question is stored on the field as
 `question`, beside its label, which stays the page's: the fill's actions and reports match on it;
-Drafting reads it wherever it reads the field's question (applai.texts.drafting.question_of).
+Drafting reads it wherever it reads the field's question (applai.texts.drafting_base.question_of).
 
 Its answer is drafted as applai.apply.by_hand.generate drafts one item, under Drafting's lock
 (AlreadyRunning while Drafting runs), then judged, and replaces the answer the field had, pending;
@@ -98,10 +98,11 @@ def _box(application: Application, n: int) -> int:
     """The box's index in the form's read, n its index among the fields of the page code fills.
     Raises Refused and BadField."""
     aid, state = application.id, application.state
-    if application.copilot_at is None or application.by_hand_at is not None:
-        raise Refused(f"Application {aid} is not on copilot.")
-    if not application.code_read or not drafting.drafts_open(application, copilot=True):
-        raise Refused(f"Application {aid} is {state}, its form not read by code: write it there.")
+    copilot = application.copilot_at is not None and application.by_hand_at is None
+    if not copilot or not application.code_read:
+        raise Refused(f"Application {aid}'s form was not read by code on copilot: write it there.")
+    if not drafting.drafts_open(application, copilot=True):
+        raise Refused(f"Application {aid} is {state}: its texts are closed.")
     planning = application.fill_plan is None and application.fill_error is None
     if state == ApplicationState.ANSWERS_CHECKED and planning:
         raise Refused(f"Application {aid}'s fill is being planned: ask after.")
