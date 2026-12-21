@@ -137,7 +137,7 @@ export function offerCard({ title, company, tags: line }) {
   return h("div", { class: "offer" }, logo, h("div", {}, h("div", { class: "title" }, title ?? ""), h("div", { class: "company" }, company ?? ""), h("div", { class: "tags" }, line)));
 }
 
-function segmented(name, options, value, change, unavailable = []) {
+export function segmented(name, options, value, change, unavailable = []) {
   return h("div", { class: "seg", role: "radiogroup" }, options.map(([id, label]) =>
     h("label", {}, h("input", { type: "radio", name, value: id, checked: id === value, disabled: unavailable.includes(id), onchange: () => change(id) }), h("span", {}, label))));
 }

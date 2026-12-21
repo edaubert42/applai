@@ -40,9 +40,9 @@ button.answer.picked { border-color: var(--primary); }
 
 .changes { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .file > .note { grid-column: 1 / -1; } /* under the file's name, across the row */
-button.open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: none; color: var(--link); font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.files .open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border-radius: 0; background: none; color: var(--text); font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 
-.ask label:not(.box) > textarea, .send textarea, .card textarea, textarea.intro, input.title {
+.ask label:not(.box) > textarea, .send textarea, .card textarea {
   padding: 8px;
   border: 1px solid var(--outline);
   border-radius: 12px;
@@ -59,11 +59,15 @@ button.back { flex: none; min-height: 0; padding: 4px 0; background: none; color
 .box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 14px; background: var(--raised); }
 .box:focus-within { border-color: var(--link); }
 .box > :is(input, textarea) { width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; resize: vertical; }
+.box .line { display: flex; align-items: baseline; justify-content: space-between; }
+.box .note { font-size: 11px; text-align: left; }
+.box .back { padding: 0; font-size: 11px; }
 .actions { align-items: center; margin-top: 0; }
 .actions > * { min-height: 36px; }
 .actions .start { min-height: 36px; padding: 0 18px; }
 .actions a.voir { display: inline-flex; align-items: center; padding: 0 14px; }
-.preview { width: 100%; height: calc(100vh - 170px); min-height: 320px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); } /* the room left under the header */
+.preview { width: 100%; height: calc(100vh - 190px); min-height: 280px; border: 0; border-radius: 6px; background: var(--surface); } /* the room left on the screen */
+.preview:has(~ .box) { height: 300px; } /* the CV's: its title and intro stay in sight */
 .text, .current p { white-space: pre-wrap; }
 .shown { display: flex; align-items: flex-start; gap: 8px; }
 .current { flex: 1; }

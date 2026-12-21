@@ -716,7 +716,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
               return boxes.map((e) => [width(e), width(e.closest('.box, .send, .card'))]);
             }""")
             assert all("1px" in pair for pair in borders), name
-            page.locator("button.back").click()
+            page.locator(".back").first.click()
             page.locator(".answers li").first.wait_for()
         page.get_by_role("button", name="Mes infos").click()
         page.locator(".infos-rows li").first.wait_for()

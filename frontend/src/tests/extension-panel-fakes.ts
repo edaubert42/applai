@@ -135,7 +135,8 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
   vi.stubGlobal("chrome", chrome);
   document.body.innerHTML = '<div id="view"></div>';
   const view = document.getElementById("view") as HTMLElement;
-  const buttons = (text: string) => [...view.querySelectorAll("button")].filter((b) => b.textContent === text);
+  const buttons = (text: string) => [...view.querySelectorAll("button")].filter((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+  const side = (label: string) => [...view.querySelectorAll<HTMLElement>(".seg label")].find((l) => l.textContent === label)?.querySelector("input")?.click(); // the letter's « Aperçu », « Paragraphes »
   const pick = (label: string) => buttons(label)[0]?.click();
   const remark = (text: string) => {
     const box = view.querySelector("textarea") as HTMLTextAreaElement;
@@ -151,7 +152,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, side, pick, remark, woken, select };
 }
 
 export const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
