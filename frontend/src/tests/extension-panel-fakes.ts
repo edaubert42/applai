@@ -1,48 +1,49 @@
-// The extension's side panel beside a fictional Northwind copilot tab, for its tests:
-// fake tabs run its page function on a page of their own, a fake applAI answers its routes.
+// A fictional Northwind copilot tab beside the extension's side panel (extension/panel.js), for
+// its tests: fake tabs run its page functions on a page of their own, a fake applAI answers its
+// routes, a fake storage tells its listeners of each set.
 import { vi } from "vitest";
 
 // @ts-expect-error code_fill.js has no .d.ts: the extension's modules are capped (tests/test_structure.py)
 import { attachFile } from "../../../extension/code_fill.js";
 
-const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
+export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 
-const PAGE = `
+export const PAGE = `
   <form>
     <label for="why">Pourquoi Northwind ?</label><textarea id="why"></textarea>
     <label for="team">Une réussite en équipe ?</label><textarea id="team"></textarea>
     <label for="letter">Lettre de motivation</label><textarea id="letter"></textarea>
     <button type="submit">Envoyer</button>
   </form>`;
-const WHY = "La logistique de Northwind m'intéresse.";
-const TEAM = "J'ai livré un entrepôt avec cinq collègues.";
-const SECOND = "Je souhaite rejoindre Northwind.";
-const LETTER = `Madame, Monsieur,\n\n${SECOND}\n\nCordialement.`;
-const variant = (text: string, warnings: string[] = []) => ({ text, sentences: [], warnings });
-const VARIANTS = [variant("Une version courte."), variant("Une version chaleureuse.", ["Un chiffre n'a pas de source."]), variant("Une version précise.")];
-const answer = (id: number, kind: string, label: string, text: string) =>
+export const WHY = "La logistique de Northwind m'intéresse.";
+export const TEAM = "J'ai livré un entrepôt avec cinq collègues.";
+export const SECOND = "Je souhaite rejoindre Northwind.";
+export const LETTER = `Madame, Monsieur,\n\n${SECOND}\n\nCordialement.`;
+export const variant = (text: string, warnings: string[] = []) => ({ text, sentences: [], warnings });
+export const VARIANTS = [variant("Une version courte."), variant("Une version chaleureuse.", ["Un chiffre n'a pas de source."]), variant("Une version précise.")];
+export const answer = (id: number, kind: string, label: string, text: string) =>
   ({ id, kind, field_index: id, label, text, edited_text: null, sentences: [], status: "accepted" });
-const DRAFT = {
+export const DRAFT = {
   application_id: 42, title: "Chargée de logistique", company: "Northwind", state: "filled", cv_warning: null, cv_changes: [],
   answers: [answer(0, "question", "Pourquoi Northwind ?", WHY), answer(1, "question", "Une réussite en équipe ?", TEAM),
     answer(2, "cover_letter", "Lettre de motivation", LETTER)],
 };
-const FILES = [
+export const FILES = [
   { slot: "cv", name: "CV Camille Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
   { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
 ];
-const TITLE = "Chargée de logistique"; // the CV's tailored title line
-const INTRO = "Six ans de logistique, dont trois à piloter un entrepôt."; // its intro
-const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE, cv_intro: INTRO };
+export const TITLE = "Chargée de logistique"; // the CV's tailored title line
+export const INTRO = "Six ans de logistique, dont trois à piloter un entrepôt."; // its intro
+export const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE, cv_intro: INTRO };
 
-const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
+export const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
   <button type="submit">Envoyer</button></form>`;
-const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["jobs.example.org"] }; // as the worker keeps it
+export const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["jobs.example.org"] }; // as the worker keeps it
 
-type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
+export type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], html = PAGE, lock = LOCK as unknown } = {}) {
+export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], questions = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
@@ -54,6 +55,9 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   const posted: unknown[] = [];
   const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
   const statusReads: string[] = [], titled: unknown[] = []; // the title's and the intro's posts: (path, body)
+  const questioned: unknown[] = []; // the questions' posts
+  const session: Record<string, unknown> = {}; // chrome.storage.session, its listeners told of each set
+  const listeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
     if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
@@ -87,6 +91,10 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
       titled.push([path, init?.body === undefined ? null : JSON.parse(String(init.body))]);
       reply = titles.shift() ?? (path.endsWith("/keep") ? { status: 204, body: null } : { status: 200, body: DRAFT });
     }
+    if (path === "/api/applications/42/questions") {
+      questioned.push(JSON.parse(String(init?.body)));
+      reply = questions.shift() ?? { status: 200, body: DRAFT };
+    }
     if (reply === "unreachable") throw new TypeError("Failed to fetch");
     const { status: code, body } = await reply;
     return new Response(code === 204 ? null : JSON.stringify(body), { status: code });
@@ -104,7 +112,20 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
       query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }],
       get: async (id: number) => (id === 7 ? { id, url: "https://jobs.example.org/northwind/apply" } : Promise.reject(new Error("No tab"))),
     },
-    storage: { session: { get: async () => ({}) } },
+    storage: {
+      session: {
+        get: async (key: string) => (key in session ? { [key]: session[key] } : {}),
+        set: async (items: Record<string, unknown>) => {
+          Object.assign(session, items);
+          const changes = Object.fromEntries(Object.entries(items).map(([key, newValue]) => [key, { newValue }]));
+          listeners.forEach((listen) => listen(changes, "session"));
+        },
+        remove: async (key: string) => { delete session[key]; },
+      },
+      onChanged: { addListener: (listen: (typeof listeners)[number]) => listeners.push(listen) },
+    },
+    contextMenus: { removeAll: vi.fn(async () => {}), create: vi.fn() },
+    sidePanel: { open: vi.fn(async () => {}) },
     scripting: {
       executeScript: vi.fn(async ({ func, args }: { func: (...a: unknown[]) => unknown; args: unknown[] }) =>
         [{ result: await func(page, ...args.slice(1)) }]),
@@ -130,14 +151,13 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, pick, remark, woken, select };
 }
 
-const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
-const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
+export const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+export const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
+export const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
 
-const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
+export const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-export { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, INTRO, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, TITLE, VARIANTS, WHY };
+export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

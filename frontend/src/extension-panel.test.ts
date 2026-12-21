@@ -1,12 +1,13 @@
-// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab
-// (tests/panel-setup.ts); its CV screen is tested in extension-cv.test.ts.
+// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab:
+// fake tabs run its page function on a page of their own, a fake applAI answers its routes.
+// Its CV screen is tested in extension-cv.test.ts.
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
 import { markField, markSlot } from "../../extension/panel/page.js";
-import { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY } from "./tests/panel-setup";
-
-const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
+import {
+  APPLAI, attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY,
+} from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.useRealTimers();

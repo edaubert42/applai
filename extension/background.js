@@ -2,6 +2,7 @@
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
 // authorized (ADR 0003). The form_filler agent, and on copilot code_fill.js, fill the forms. Setup: docs/extension.md.
 import { APPLAI, send } from "./background/connection.js";
+import { addMenu, menuClicked } from "./background/menu.js";
 import { readApplyPages, readPages } from "./background/reads.js";
 import { readAtsSearch, readGlassdoor, readMatches } from "./background/scan_reads.js";
 import { reportTabs, sleep } from "./background/tabs.js";
@@ -90,7 +91,12 @@ if (globalThis.chrome?.alarms) {
   });
   // Installed, reloaded or updated: ask applAI for its pages at once, so applAI sees it connected
   // within seconds, not at the next alarm. It reads pages only: it sends nothing.
-  chrome.runtime.onInstalled.addListener(() => round([readPages]));
+  // It also makes the menu « applAI : rédiger la réponse » (background/menu.js).
+  chrome.runtime.onInstalled.addListener(() => {
+    round([readPages]);
+    addMenu(chrome).catch(() => {});
+  });
+  chrome.contextMenus.onClicked.addListener((info, tab) => menuClicked(info, tab, chrome));
   chrome.runtime.onStartup?.addListener(() => clearLocksOnStartup());
   // A tab that loads may be a filling agent's: its lock is set at once, not at the next round.
   chrome.tabs.onUpdated.addListener((tabId, info) => {
