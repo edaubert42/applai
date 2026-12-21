@@ -30,10 +30,15 @@ let latest = 0; // the last opening: a reply to an earlier one draws nothing
 export async function openPanel(view, given = null) {
   const mine = ++latest;
   const show = (...nodes) => {
+    if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
-    // Nodes already shown stay put: taking the search box out and back would take its focus.
-    const shown = next.length === view.childNodes.length && next.every((node, n) => node === view.childNodes[n]);
-    if (mine === latest && !shown) view.replaceChildren(...next);
+    // A node already in its place stays there: taken out and back, a box loses its focus and a PDF loads again.
+    next.forEach((node, n) => {
+      const there = view.childNodes[n];
+      if (!there) view.append(node);
+      else if (there !== node) there.replaceWith(node);
+    });
+    while (view.childNodes.length > next.length) view.lastChild.remove();
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {

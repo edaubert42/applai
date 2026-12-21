@@ -41,6 +41,7 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 export const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label); // the side panel's
+export const head = (title, back, ...more) => h("div", { class: "head" }, button("‹ Tout", back, "back"), h("h2", {}, title), ...more); // the top of its screens but the overview
 
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };

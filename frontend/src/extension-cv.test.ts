@@ -331,10 +331,10 @@ test("the CV's screen ends on what a change does; a CV with nothing to change do
 });
 
 test("the draft's CV changes show in words, one line each, the rejected ones left out; none, no section", async () => {
-  const two = setup({ draft: { ...DRAFT, cv_changes: [change("reorder"), change("reword"), change("drop", "rejected")] } });
+  const two = setup({ draft: { ...DRAFT, cv_changes: [{ ...change("reorder"), new_items: ["Python", "Airflow", "dbt", "Docker"] }, { ...change("reword"), new_text: "Piloté un entrepôt." }, change("drop", "rejected")] } });
   await onCv(two);
   expect(two.view.textContent).toContain("Ce qui a changé pour cette offre");
-  expect(changes(two)).toEqual(["Compétences réordonnées", "Point reformulé"]);
+  expect(changes(two)).toEqual(["Compétences réordonnéesPython, Airflow, dbt", "Point reformuléPiloté un entrepôt."]);
 
   const others = setup({ draft: { ...DRAFT, cv_changes: [change("drop"), change("intro", "edited")] } });
   await onCv(others);
