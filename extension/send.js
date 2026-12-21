@@ -30,8 +30,12 @@ export function submitForm(root = document) {
     : [...root.querySelectorAll(SUBMIT)];
   // A form with no submit at all: its own plain button that names the application it sends (React sites).
   const SENDS = /^(envoyer|soumettre|submit|send) ((ma|votre|la|my|your|the) )?(candidature|application)$/;
-  const plain = form && !buttons.length ? [...form.querySelectorAll('button[type="button"]')] : [];
-  const shownButtons = [...buttons, ...plain.filter((b) => labels(b).some((l) => SENDS.test(fold(l))))].filter(visible);
+  const sends = (el) => {
+    const said = labels(el).map(fold).filter(Boolean);
+    return said.length > 0 && said.every((l) => SENDS.test(l));
+  };
+  const plain = form && !buttons.length && !form.querySelector('input[type="image"]') ? [...form.querySelectorAll('button[type="button"]')] : [];
+  const shownButtons = [...buttons, ...plain.filter(sends)].filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();

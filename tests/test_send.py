@@ -103,8 +103,14 @@ def test_a_filled_form_with_no_submit_gets_its_plain_send_button_clicked(label: 
         '<button type="button" hidden>Submit application</button>',
         # a submit is there, though it cannot be clicked yet
         '<button disabled>OK</button><button type="button">Submit application</button>',
+        '<input type="image" alt="OK"><button type="button">Submit application</button>',
+        '<button type="button" title="Submit application">Apply with LinkedIn</button>',
+        '<button type="button" aria-label="Apply with LinkedIn">Submit application</button>',
     ],
-    ids=["two", "vague", "elsewhere", "disabled", "hidden", "beside-a-submit"],
+    ids=[
+        *["two", "vague", "elsewhere", "disabled", "hidden", "beside-a-submit", "beside-an-image"],
+        *["elsewhere-but-title", "elsewhere-by-label"],
+    ],
 )
 def test_a_plain_button_that_may_not_be_the_send_gets_no_click(buttons: str):
     result, clicked = _submit(_apply(buttons))
