@@ -2,15 +2,14 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { copilotFields, copilotSaved, copilotSend, flushCopilotSends, readAtsSearch, readGlassdoor, readMatches, saveEdits, sendForms } from "./background.js";
+import { copilotFields, copilotSaved, readAtsSearch, readGlassdoor, readMatches } from "./background.js";
 import { APPLAI } from "./background/connection.js";
 import {
-  AGENT_TAB, ASKED, chromeWith, ENDED, EVERY_FRAME, faked, IN_GROUP, LEVER, LIFTED, LOCKED, locksWith, OFFER, plain, SENT, validatedThen,
+  AGENT_TAB, ASKED, chromeWith, COPILOT_PAGE, copilotEnv, ENDED, EVERY_FRAME, LEVER, LIFTED, LOCKED, locksWith, plain, SENT, validatedThen,
 } from "./background/fakes.test.js";
 import { lastLocks, tabLeft } from "./background/send_lock.js";
 import { matchesDrawn, readForm, readHtml } from "./forms.js";
 import manifest from "./manifest.json" with { type: "json" };
-import { isConfirmed, submitForm } from "./send.js";
 
 const MATCHES = "https://www.welcometothejungle.com/fr/jobs-matches";
 const MATCHES_URL = `${APPLAI}/api/browser/wttj-matches`;
@@ -257,193 +256,6 @@ test("a search off Google is never opened, and applAI not running reads nothing"
 
   assert.deepEqual(opened(off), []);
   assert.deepEqual(opened(plain(calls)), []);
-});
-
-function fakeDom({ text = "Formulaire", href = LEVER } = {}) {
-  return { defaultView: { location: { href } }, body: { textContent: text } };
-}
-
-// submitForm runs in Chromium on fictional pages: tests/test_send.py.
-test("isConfirmed ignores pre-existing text, and detects new confirmation text or a new URL", () => {
-  const runConfirm = new Function(`return (${isConfirmed.toString()})`)();
-  // Pre-existing "Thank you" / "confirmation" on the form never causes a false positive.
-  const preText = "Thank you for reading our confirmation policy.";
-  assert.equal(runConfirm(`${LEVER}/`, preText, fakeDom({ text: preText })), false);
-
-  // Newly appearing confirmation text or normalized URL change confirms submission.
-  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ text: "Merci, candidature envoyée !" })), true);
-  assert.equal(runConfirm(LEVER, "Formulaire", fakeDom({ href: `${LEVER}/thanks` })), true);
-});
-
-async function sendFormsWith(
-  sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, shown = null } = {},
-) {
-  // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
-  const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
-  const calls = [];
-  const fake = faked(calls, { groups });
-  const chrome = {
-    runtime: { getManifest: () => manifest },
-    tabGroups: fake.tabGroups,
-    storage: {
-      // chrome.storage.local: what it holds (`stored`) survives a service-worker restart
-      local: {
-        get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
-        set: async (items) => calls.push(["store", Object.keys(items)]) && Object.assign(stored, structuredClone(items)),
-        remove: async (key) => { delete stored[key]; },
-      },
-    },
-    tabs: {
-      ...fake.tabs,
-      create: async () => { throw new Error("must never open a tab"); },
-      query: async (q) => calls.push(["query", q]) && tabs,
-      get: async (id) => ({ id, status: "complete", url: tabAfter ?? LEVER }),
-    },
-    scripting: {
-      executeScript: async ({ target, func, args }) =>
-        fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && (func === readForm ? read(args)
-          : submit instanceof Error && func === submitForm ? Promise.reject(submit)
-          : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
-    },
-  };
-  await sendForms(
-    async (url, init) => {
-      calls.push([url, init]);
-      if (url === `${APPLAI}/api/browser/sends`) return Response.json(sends);
-      if (postStatus === null) throw new Error("down");
-      return new Response(null, { status: postStatus });
-    },
-    chrome,
-    async (ms) => { calls.push(["wait", ms]); await new Promise((done) => setImmediate(done)); }, // after any read
-    pending,
-  );
-  return plain(calls);
-}
-
-test("sendForms uses open tabs only, reports failures, and retries reporting without double-submitting", async () => {
-  const noTab = await sendFormsWith([{ application_id: 21, url: LEVER }], { tabs: [{ id: 2, url: OFFER }] });
-  assert.deepEqual(noTab.at(-1), [`${APPLAI}/api/browser/sends/21/failure`, { ...SENT, body: JSON.stringify({ reason: "no_tab" }) }]);
-
-  const ok = await sendFormsWith([{ application_id: 22, url: LEVER }]);
-  assert.deepEqual(ok.at(-1), [`${APPLAI}/api/browser/sends/22`, { ...SENT, body: "{}" }]);
-
-  const captcha = await sendFormsWith([{ application_id: 24, url: LEVER }], { submit: { ok: false, reason: "captcha" } });
-  assert.deepEqual(captcha.at(-1), [`${APPLAI}/api/browser/sends/24/failure`, { ...SENT, body: JSON.stringify({ reason: "captcha" }) }]);
-
-  const unconfirmed = await sendFormsWith([{ application_id: 25, url: LEVER }], { confirmedAfter: false });
-  assert.deepEqual(unconfirmed.at(-1), [`${APPLAI}/api/browser/sends/25/failure`, { ...SENT, body: JSON.stringify({ reason: "not_confirmed" }) }]);
-
-  // If the report POST fails, the next poll retries the report and NEVER calls submitForm again.
-  const pending = new Map();
-  await sendFormsWith([{ application_id: 26, url: LEVER }], { postStatus: null, pending });
-  const retry = await sendFormsWith([{ application_id: 26, url: LEVER }], { postStatus: 204, pending });
-  assert.equal(retry.some(([k, , fn]) => k === "run" && fn === submitForm), false);
-  assert.deepEqual(retry.at(-1), [`${APPLAI}/api/browser/sends/26`, { ...SENT, body: "{}" }]);
-});
-
-test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {
-  const field = { type: "text", required: true, options: [], section: null };
-  const shown = [{ ...field, label: "Ville", value: "Lyon 3e" }, { ...field, label: "CV", file: "CV_Camille_Martin.pdf" }];
-  const log = await sendFormsWith([{ application_id: 33, url: LEVER }], { shown });
-
-  assert.deepEqual(log.filter(([k]) => k === "run").map(([, , fn]) => fn), [readForm, submitForm, isConfirmed]);
-  assert.deepEqual(log.find(([k]) => k === "read")[1], [null, false, true]); // no list opened: no click
-  const body = { fields: [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Camille_Martin.pdf" }] };
-  assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/33`, { ...SENT, body: JSON.stringify(body) }]);
-});
-
-test("a read that fails, or takes more than 2 s, never stops the send: the form is sent and posted without fields", async () => {
-  for (const shown of [new Error("frame gone"), "hang"]) {
-    const log = await sendFormsWith([{ application_id: 34, url: LEVER }], { shown });
-
-    assert.ok(log.some(([k, , fn]) => k === "run" && fn === submitForm), "submitted all the same");
-    if (shown === "hang") assert.ok(log.findIndex(([k, ms]) => k === "wait" && ms === 2000) !== -1);
-    assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/34`, { ...SENT, body: "{}" }]);
-  }
-});
-
-test("a failed send posts no field read, and a report posted again reads nothing again", async () => {
-  const shown = [{ label: "Ville", value: "Lyon 3e" }], pending = new Map();
-  const captcha = await sendFormsWith([{ application_id: 35, url: LEVER }], { shown, submit: { ok: false, reason: "captcha" } });
-  assert.deepEqual(captcha.at(-1)[1].body, JSON.stringify({ reason: "captcha" }));
-  await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, postStatus: null, pending });
-  const again = await sendFormsWith([{ application_id: 36, url: LEVER }], { shown, pending });
-  assert.equal(again.some(([k]) => k === "run"), false, "neither read nor clicked again");
-  assert.deepEqual(again.at(-1), [`${APPLAI}/api/browser/sends/36`, { ...SENT, body: JSON.stringify({ fields: shown }) }]);
-});
-
-test("a click's unreported result is stored before it is posted and survives a service-worker restart", async () => {
-  const stored = {};
-  const first = await sendFormsWith([{ application_id: 27, url: LEVER }], { postStatus: null, stored });
-  const post = first.findIndex(([url]) => url === `${APPLAI}/api/browser/sends/27`);
-  const store = first.findIndex(([k]) => k === "store");
-  assert.ok(store !== -1 && store < post, "stored before it is posted");
-
-  // The worker restarted: nothing in memory, only what chrome.storage kept.
-  const restarted = await sendFormsWith([{ application_id: 27, url: LEVER }], { postStatus: 503, pending: new Map(), stored });
-  assert.equal(restarted.some(([k, , fn]) => k === "run" && fn === submitForm), false);
-  assert.deepEqual(restarted.at(-1), [`${APPLAI}/api/browser/sends/27`, { ...SENT, body: "{}" }]);
-  assert.equal(Object.keys(stored).length, 1, "kept while applAI has not taken it");
-});
-
-test("a stored report is removed once applAI answers 2xx, 404 or 409", async () => {
-  for (const status of [204, 404, 409]) {
-    const stored = {};
-    await sendFormsWith([{ application_id: 28, url: LEVER }], { postStatus: null, stored });
-    assert.equal(Object.keys(stored).length, 1);
-    await sendFormsWith([{ application_id: 28, url: LEVER }], { postStatus: status, pending: new Map(), stored });
-    assert.deepEqual(stored, {}, `removed after ${status}`);
-  }
-});
-
-test("a click that throws is reported as not_sent, kept when the post fails, and never clicked again", async () => {
-  const stored = {}, failed = [`${APPLAI}/api/browser/sends/29/failure`, { ...SENT, body: JSON.stringify({ reason: "not_sent" }) }];
-  const first = await sendFormsWith([{ application_id: 29, url: LEVER }], { submit: new Error("click"), postStatus: null, stored });
-  assert.deepEqual(first.at(-1), failed);
-  assert.equal(Object.keys(stored).length, 1, "kept while applAI has not taken it");
-
-  const next = await sendFormsWith([{ application_id: 29, url: LEVER }], { postStatus: 204, pending: new Map(), stored });
-  assert.equal(next.some(([k, , fn]) => k === "run" && fn === submitForm), false);
-  assert.deepEqual(next.at(-1), failed);
-  assert.deepEqual(stored, {});
-});
-
-// The applAI tab group, and the frame around a tab the extension uses.
-const APPLAI_GROUP = { title: "ApplAI", color: "green" };
-const grouping = (log) => log.filter(([kind]) => kind === "group" || kind === "group-update");
-const firstOf = (log, kind) => log.findIndex(([k]) => k === kind);
-const TAB = { id: 7, url: LEVER, status: "complete", windowId: 1 };
-
-// The calls of these kinds in order, each as a short label: "overlay show", "run readForm", "close".
-function steps(log, kinds) {
-  const label = ([kind, , third]) => (kind === "run" ? `run ${third.name}` : kind === "overlay" ? `overlay ${third}` : kind);
-  return log.filter(([kind]) => kinds.includes(kind)).map(label);
-}
-
-test("sendForms puts back into the group a tab that is not in it, before it submits", async () => {
-  const { log } = await sendFormsWith([{ application_id: 30, url: LEVER }], { tabs: [{ ...TAB, groupId: -1 }], groups: IN_GROUP });
-
-  assert.deepEqual(grouping(log), [["group", 100, [7], undefined]]);
-  assert.ok(firstOf(log, "group") < log.findIndex(([k, , fn]) => k === "run" && fn === submitForm));
-  assert.deepEqual(log.at(-1), [`${APPLAI}/api/browser/sends/30`, { ...SENT, body: "{}" }]);
-});
-
-test("sendForms leaves a tab already in the group alone, and makes the group when none is there", async () => {
-  const inside = await sendFormsWith([{ application_id: 31, url: LEVER }], { tabs: [{ ...TAB, groupId: 100 }], groups: IN_GROUP });
-  const none = await sendFormsWith([{ application_id: 32, url: LEVER }], { tabs: [{ ...TAB, groupId: -1 }] });
-
-  assert.deepEqual(grouping(inside.log), []);
-  assert.deepEqual(grouping(none.log), [["group", 100, [7], { windowId: 1 }], ["group-update", 100, APPLAI_GROUP]]);
-});
-
-test("sendForms shows the frame while it submits, and removes it whether or not the click went through", async () => {
-  const ok = await sendFormsWith([{ application_id: 33, url: LEVER }]);
-  const refused = await sendFormsWith([{ application_id: 34, url: LEVER }], { submit: { ok: false, reason: "captcha" } });
-
-  assert.deepEqual(steps(ok.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "run isConfirmed", "overlay hide"]);
-  assert.deepEqual(steps(refused.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "overlay hide"]);
 });
 
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
@@ -891,37 +703,6 @@ test("lockAnswer returns reads: true only for copilot candidate-send tabs and ha
   } finally { worker.done(); }
 });
 
-const COPILOT_PAGE = [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Jeanne_Dupont.pdf" }];
-
-function copilotEnv({ locks = { 7: LOCKED(42, true) }, confirmedAfter = true, postStatus = 204, stored = {}, pending = new Map(), watching = new Set(), waitImpl, read = null, hang = false } = {}) {
-  const calls = [];
-  const chrome = {
-    runtime: { getManifest: () => manifest },
-    tabs: { get: async (id) => ({ id, status: "complete", url: LEVER }) },
-    storage: { local: {
-      get: async (k) => (k === null ? structuredClone(stored) : k in stored ? { [k]: structuredClone(stored[k]) } : {}),
-      set: async (v) => calls.push(["store", Object.keys(v)]) && Object.assign(stored, structuredClone(v)),
-      remove: async (k) => { delete stored[k]; },
-    } },
-    scripting: { executeScript: async ({ target, func }) => {
-      calls.push(["run", target, func.name]);
-      if (hang && func === readForm) return new Promise(() => {});
-      return [{ result: func === isConfirmed ? confirmedAfter : func === readForm ? read : null }];
-    } },
-  };
-  const fetch = async (url, init) => {
-    calls.push([url, init]);
-    if (postStatus === null) throw new TypeError("fetch failed");
-    return new Response(null, { status: postStatus });
-  };
-  const wait = waitImpl ?? (async (ms) => { calls.push(["wait", ms]); });
-  const known = { tabs: locks };
-  const posts = () => calls.filter(([k]) => typeof k === "string" && k.startsWith(APPLAI));
-  const runSend = (msg) => copilotSend(7, { url: LEVER, beforeText: "Form", ...msg }, fetch, chrome, wait, known, pending, watching);
-  const save = () => saveEdits(fetch, chrome, wait, known, pending);
-  return { calls, posts, runSend, save, chrome, fetch, known, stored, pending, watching };
-}
-
 test("copilotFields posts page fields for a reads tab and ignores non-reads tabs or offline applAI", async () => {
   const ok = copilotEnv();
   await copilotFields(7, COPILOT_PAGE, ok.fetch, ok.chrome, ok.known);
@@ -931,60 +712,6 @@ test("copilotFields posts page fields for a reads tab and ignores non-reads tabs
   assert.deepEqual(locked.calls, []);
   const down = copilotEnv({ postStatus: null });
   await copilotFields(7, COPILOT_PAGE, down.fetch, down.chrome, down.known);
-});
-
-test("copilotSend posts fields then /sent on confirmation, read_error on read failure, and /unconfirmed otherwise", async () => {
-  const ok = copilotEnv({ confirmedAfter: true });
-  await ok.runSend({ fields: COPILOT_PAGE, readError: false });
-  assert.deepEqual(ok.posts(), [
-    [`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
-    [`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
-  ]);
-  assert.deepEqual(ok.stored, {});
-  const err = copilotEnv({ confirmedAfter: true });
-  await err.runSend({ fields: null, readError: true });
-  assert.deepEqual(err.posts(), [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ read_error: true }) }]]);
-  const unconf = copilotEnv({ confirmedAfter: false });
-  await unconf.runSend({ fields: COPILOT_PAGE, readError: false });
-  assert.deepEqual(unconf.posts(), [
-    [`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
-    [`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }],
-  ]);
-  const unconfErr = copilotEnv({ confirmedAfter: false });
-  await unconfErr.runSend({ fields: null, readError: true });
-  assert.deepEqual(unconfErr.posts(), [[`${APPLAI}/api/browser/copilot/42/unconfirmed`, { ...SENT, body: JSON.stringify({ read_error: true }) }]]);
-});
-
-test("copilotSend: a second click during the watch supersedes the first, which posts nothing stale", async () => {
-  const stale = [{ label: "Ville", value: "Lyon" }];
-  let release;
-  const paused = new Promise((r) => { release = r; });
-  const env = copilotEnv({ confirmedAfter: true, waitImpl: () => paused, locks: { 7: LOCKED(42, true) } });
-  const first = env.runSend({ fields: stale });
-  const second = env.runSend({ fields: COPILOT_PAGE });
-  release();
-  await Promise.all([first, second]);
-  const sent = env.posts().filter(([u]) => u.endsWith("/sent"));
-  assert.deepEqual(sent, [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
-  assert.equal(env.watching.size, 0);
-});
-
-test("copilotSend persists pending reports across restarts, flushes on retry, clears on 204/404/409, and deduplicates", async () => {
-  for (const status of [204, 404, 409]) {
-    const stored = {}, down = copilotEnv({ postStatus: null, stored });
-    await down.runSend({ fields: COPILOT_PAGE, readError: false });
-    assert.deepEqual(stored["copilot-send:42"], { path: "/sent", body: { fields: COPILOT_PAGE } });
-    const up = copilotEnv({ postStatus: status, stored, pending: new Map() });
-    await flushCopilotSends(up.fetch, up.chrome, up.pending, up.watching);
-    assert.deepEqual(up.posts(), [[`${APPLAI}/api/browser/copilot/42/sent`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
-    assert.deepEqual(stored, {}, `cleared after ${status}`);
-  }
-  let release;
-  const paused = new Promise((r) => { release = r; }), dup = copilotEnv({ confirmedAfter: false, waitImpl: () => paused });
-  const runs = [dup.runSend({ fields: COPILOT_PAGE }), dup.runSend({ fields: COPILOT_PAGE })];
-  release();
-  await Promise.all(runs);
-  assert.equal(dup.posts().filter(([u]) => u.endsWith("/unconfirmed")).length, 1);
 });
 
 test("worker rejects copilot messages from foreign senders or non-reads tabs and flushes pending reports on alarm", async () => {
