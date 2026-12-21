@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
-from applai.form.review_form import REVIEW_MODEL, review_form
+from applai.form.review.agent import REVIEW_MODEL
+from applai.form.review_form import review_form
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
 from applai.texts.drafting import draft_application

@@ -28,7 +28,7 @@ HEADLINE_REFUSALS = (
     "holds two forms (H/F, (e), / or a middle dot)",
     "holds IA next to an English word",
 )
-SUGGESTED = "suggested_title"  # a Review problem's (applai.form.review_form.PROBLEMS_SCHEMA)
+SUGGESTED = "suggested_title"  # a Review problem's (applai.form.review.agent.PROBLEMS_SCHEMA)
 REVIEW_RULE = f"""\
 - the CV title line, without its contract's suffix, passes the rules code holds it to; code
   refuses one for each of these reasons:
