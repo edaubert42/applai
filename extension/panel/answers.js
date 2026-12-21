@@ -11,7 +11,7 @@
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
 // nothing is posted before « Remplacer ».
 import { readForm } from "../forms.js";
-import { button, h } from "../popup.js";
+import { button, h, head } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -146,8 +146,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
     const letter = answer?.kind === "cover_letter" && preview.has("cover_letter");
-    return answer ? [h("div", { class: "head" }, button("‹ Tout", leave), letter && button("Aperçu", () => preview.open("cover_letter"))),
-      h("h2", {}, answer.label), asking(answer)] : [];
+    return answer ? [head(answer.label, leave, letter && button("Aperçu", () => preview.open("cover_letter"))), asking(answer)] : [];
   };
   const leave = async () => { // the overview shows again, its page read again first
     await back();

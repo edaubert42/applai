@@ -3,7 +3,7 @@
 // « Garder » records the title accepted; « Modifier » posts the text typed: applAI checks it and
 // renders the CV again, then the panel attaches it as « Joindre ici » does; a refusal is shown and
 // nothing is attached. It sends nothing (ADR 0003).
-import { button, h } from "../popup.js";
+import { button, h, head } from "../popup.js";
 
 const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformulé", drop: "Point retiré", intro: "Intro adaptée" };
 
@@ -83,8 +83,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     if (!opened) return [];
     const note = files.note("cv");
     return [
-      h("div", { class: "head" }, button("‹ Tout", leave), preview.has("cv") && button("Aperçu", () => preview.open("cv"))),
-      h("h2", {}, "CV adapté à l'offre"),
+      head("CV adapté à l'offre", leave, preview.has("cv") && button("Aperçu", () => preview.open("cv"))),
       preview.has("cv") && preview.link("cv"),
       note && h("p", { class: "note" }, note),
       ...section(title, "Titre du CV", current().cv_title_line, button("Garder", keepTitle), button("Modifier", editTitle, "start")),

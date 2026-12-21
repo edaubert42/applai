@@ -699,7 +699,18 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
           const box = document.querySelector(".answers li").getBoundingClientRect();
           return document.elementFromPoint(box.left + 30, box.bottom - 5).tagName;
         }""")
-        overview = page.evaluate(CROWDED)
+        crowded = {"overview": page.evaluate(CROWDED)}
+        opened = {
+            "cv": ".files button",
+            "answer": ".answers button",
+            "letter": ".answers >> nth=1 >> button",
+        }
+        for name, row in opened.items():
+            page.locator(row).first.click()
+            page.locator(".head").wait_for()
+            crowded[name] = [*page.evaluate(CROWDED), *page.locator("header:visible").all()]
+            page.get_by_role("button", name="‹ Tout").click()
+            page.locator(".answers li").first.wait_for()
         page.get_by_role("button", name="Mes infos").click()
         page.locator(".infos-rows li").first.wait_for()
         titles = page.evaluate(
@@ -711,8 +722,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
             "header": header,
             "card": card,
             "note": note,
-            "overview": overview,
-            "infos": page.evaluate(CROWDED),
+            "crowded": crowded | {"infos": page.evaluate(CROWDED)},
             "gaps": titles,
         }
 
@@ -723,7 +733,7 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
     assert done["header"] == ["applAI", "copilote"]
     assert done["card"][1:] == ["Data engineer", "Brightlake", "CDI"]  # after its initials
     assert done["note"] == "BUTTON"
-    assert done["overview"] == done["infos"] == []
+    assert done["crowded"] == dict.fromkeys(done["crowded"], [])
     assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
 

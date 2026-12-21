@@ -2,10 +2,10 @@
 // in three groups, each a label, its value and a copy button; a box keeps the rows whose label or
 // value holds what is typed, case and accents ignored. The values are read when the screen opens,
 // never kept. It posts nothing and sends nothing (ADR 0003).
-import { h, button } from "../popup.js";
+import { h, head } from "../popup.js";
 import { copyButton } from "./answers.js";
 
-const GROUPS = [["identity", "Contact"], ["base_answers", "Réponses de base"], ["application", "Cette candidature"]];
+const GROUPS = [["identity", "Contact"], ["base_answers", "Candidature"], ["application", "Cette candidature"]];
 const LABELS = {
   first_name: "Prénom", last_name: "Nom", email: "E-mail", phone: "Téléphone", city: "Ville", street: "Rue",
   postal_code: "Code postal", country: "Pays", salary: "Prétentions", cv_title_line: "Titre du CV",
@@ -18,7 +18,7 @@ export function infosSection({ applicationId: id, call, redraw }) {
   let rows = null, message = "", copied = null, timer = 0; // rows: null while the screen is not open
   let opening = 0; // the last opening: a read begun before it, or before a close, is dropped
   const found = h("div", { class: "infos" });
-  const box = h("input", { type: "search", placeholder: "Chercher", "aria-label": "Chercher", oninput: () => fill() });
+  const box = h("input", { type: "search", placeholder: "Chercher : « linkedin », « salaire »…", "aria-label": "Chercher", oninput: () => fill() });
   const copy = async (row) => {
     clearTimeout(timer);
     message = "";
@@ -59,7 +59,7 @@ export function infosSection({ applicationId: id, call, redraw }) {
     fill();
   };
   const close = () => { opening++; rows = null; clearTimeout(timer); redraw(); };
-  const screen = [button("‹ Tout", close), h("h2", {}, "Mes infos"), box, found]; // the same nodes at each draw: the panel leaves them in place
+  const screen = [head("Mes infos", close), box, found]; // the same nodes at each draw: the panel leaves them in place
   const nodes = () => rows === null ? [] : screen;
   return { nodes, open };
 }
