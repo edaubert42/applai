@@ -28,6 +28,7 @@ No action sends anything (ADR 0003): the extension fills, attaches, and reports
 (applai.api.browser).
 """
 
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
@@ -133,13 +134,9 @@ def write_cv(
 type LetterOffer = tuple[str, str, str | None, str | None, str | None, str]
 
 
-def letter_offer(offer: Offer, language: str | None) -> LetterOffer:
-    return (offer.company, offer.title, offer.description, language, offer.address, offer.url)
-
-
 def rendered_letter(profile: Profile, offer: LetterOffer, text: str, day: date) -> bytes:
     """The checked letter's PDF, in the offer's language or the one chosen in the extension,
-    dated day. A letter over one page is a failure."""
+    dated day. Raises FillingError for a letter over one page."""
     company, title, description, chosen, address, url = offer
     lang = offer_language(title, description, ("fr", "en"), chosen)
     rendered = render_letter(profile, company, title, description, text, lang, day, address, url)
@@ -147,6 +144,21 @@ def rendered_letter(profile: Profile, offer: LetterOffer, text: str, day: date) 
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
     return rendered.pdf
+
+
+def _render_letter(
+    data_dir: Path, application_id: int, profile: Profile,
+    offer: LetterOffer, text: str, day: date,
+    still_current: Callable[[], None],
+) -> None:  # fmt: skip
+    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
+    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
+    is kept."""
+    pdf = rendered_letter(profile, offer, text, day)
+    still_current()  # raises if a newer plan owns the letter: nothing is written over it
+    directory = data_dir / "applications" / str(application_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / LETTER_PDF).write_bytes(pdf)
 
 
 def plan_fill(
@@ -168,7 +180,7 @@ def plan_fill(
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
         language = application.copilot_language  # chosen in the extension, if any
-        letter = letter_offer(offer, language)
+        letter_offer = (offer.company, *offer_text[:2], language, offer.address, offer.url)
         known = offer_known(offer, profile.targets)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
@@ -209,12 +221,15 @@ def plan_fill(
         to_fill, at, blocks = sections.plan(runner, database, ids, fields, found, entries)
         for action in actions:
             if action.kind == "attach" and action.value == COVER_LETTER:
-                pdf = rendered_letter(profile, letter, answers[action.field][1], clock().date())
-                # raises if a newer plan owns the letter: nothing is written over it
-                _check_not_moved(database, application_id, read_at)
-                directory = data_dir / "applications" / str(application_id)
-                directory.mkdir(parents=True, exist_ok=True)
-                (directory / LETTER_PDF).write_bytes(pdf)
+                _render_letter(
+                    data_dir,
+                    application_id,
+                    profile,
+                    letter_offer,
+                    answers[action.field][1],
+                    clock().date(),
+                    lambda: _check_not_moved(database, application_id, read_at),
+                )
         actions = [action.model_copy(update={"field": at[action.field]}) for action in actions]
         actions += blocks
         if code_read:  # each pick is a "choose" action; a blank one, none

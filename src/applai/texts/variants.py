@@ -246,31 +246,33 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
             seen = (answer.text, answer.edited_text, answer.status)
         try:
             refill.ready(on.answer_id, text)
-            with Session(database) as session, session.begin():
-                _store_picked(session, on, refill, profile, seen)
+            _store_picked(database, on, refill, profile, seen)
         except FileNotReady as error:
             _record(database, on, error)
             raise
 
 
 def _store_picked(
-    session: Session, on: On, refill: Refill, profile: Profile, seen: tuple[str, str | None, str]
+    database: Engine, on: On, refill: Refill, profile: Profile, seen: tuple[str, str | None, str]
 ) -> None:
     """Store the variant picked, if the answer is still as seen before its file was made."""
-    application, answer, stored, text = _picked(session, on, profile)  # all read before a write
-    if (answer.text, answer.edited_text, answer.status) != seen:
-        raise d.DraftingError(f"Answer {on.answer_id} was changed while its variant was picked.")
-    version, before = stored["versions"][on.variant], answer.edited_text or answer.text
-    answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
-    answer.text = text
-    answer.judge_issues = version["judge_issues"]
-    answer.status, answer.edited_text = AnswerStatus.PENDING, None
-    answer.missing = answer.base_answer = None
-    refill(session, application, answer)  # first write: it may take the write lock
-    label = answer_label(
-        application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]
-    )
-    session.add(label)
-    application.draft_error = kept_error(application)  # a pick that failed before
-    variants = (application.answer_variants or {}).items()
-    application.answer_variants = {k: v for k, v in variants if k != str(on.answer_id)} or None
+    with Session(database) as session, session.begin():
+        application, answer, stored, text = _picked(session, on, profile)  # before the first write
+        version, before = stored["versions"][on.variant], answer.edited_text or answer.text
+        if (answer.text, answer.edited_text, answer.status) != seen:
+            raise d.DraftingError(
+                f"Answer {on.answer_id} was changed while its variant was picked."
+            )
+        answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
+        answer.text = text
+        answer.judge_issues = version["judge_issues"]
+        answer.status, answer.edited_text = AnswerStatus.PENDING, None
+        answer.missing = answer.base_answer = None
+        refill(session, application, answer)  # first write: it may take the write lock
+        label = answer_label(
+            application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]
+        )
+        session.add(label)
+        application.draft_error = kept_error(application)  # a pick that failed before
+        variants = (application.answer_variants or {}).items()
+        application.answer_variants = {k: v for k, v in variants if k != str(on.answer_id)} or None

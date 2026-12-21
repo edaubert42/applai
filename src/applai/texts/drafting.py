@@ -15,14 +15,14 @@ length limits are applai.texts.draft.answer's: a run that misses a limit is refu
 letter follows the candidate's base letter in its language, when the profile has one. Opus also
 says whether the company is very formal (a draft without that answer is refused as malformed).
 The language the candidate chose in the extension (copilot), Drafting receives as an input, and
-writes in. Then the judge checks each sentence against its facts (applai.texts.draft.judge); its
-warnings are kept, never blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the
-candidate rejects is drafted again alone, with their reason (redraft_answer). A page of a form read
-page by page that asks open questions after an answers gate is drafted alone (gate_page): the judge
-reads its answers only, and CV tailoring, decided at the first gate, does not run again. Drafting
-names nothing that follows it (ADR 0018): its caller hands in a gate, run in the transaction that
-moves the application to drafted, and starts what comes next (applai.pipeline). The agent, its
-prompts and what it is sent are applai.texts.draft.agent's.
+writes in. The judge checks each sentence by its facts (draft.judge): its warnings are kept, never
+blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
+drafted again alone, with their reason (redraft_answer). A page of a form read page by page
+that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
+its answers only, and CV tailoring, decided at the first gate, does not run again. Drafting
+names nothing that follows it (ADR 0018): its caller hands in a gate, run in the transaction
+that moves the application to drafted, and starts what comes next (applai.pipeline). The agent,
+its prompts and what it is sent are applai.texts.draft.agent's.
 """
 
 from collections.abc import Callable

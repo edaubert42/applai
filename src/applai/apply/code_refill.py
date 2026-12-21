@@ -20,7 +20,7 @@ from starlette.datastructures import State
 from applai.database import hold_write_lock
 from applai.form.fill_files import LETTER_PDF
 from applai.form.fill_queue import page_keys
-from applai.form.filling import FillingError, letter_offer, rendered_letter
+from applai.form.filling import FillingError, rendered_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import Profile
@@ -48,7 +48,8 @@ class PageRefill:
             open_page = app.by_hand_at is None and app.state not in (*EARLY, *ENDED_STATES)
             if not (open_page and app.code_read and _takes_file(answer, field)):
                 return
-            offer = letter_offer(session.get_one(Offer, app.offer_id), app.copilot_language)
+            o, language = session.get_one(Offer, app.offer_id), app.copilot_language
+            offer = (o.company, o.title, o.description, language, o.address, o.url)
         try:
             pdf = rendered_letter(self.profile, offer, text, self.state.clock().date())
         except Exception as error:  # a FillingError's message holds no candidate data
