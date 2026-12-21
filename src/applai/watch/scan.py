@@ -24,8 +24,8 @@ from applai.settings import SettingsError
 from applai.watch.details import PageError
 from applai.watch.linkedin import Progress, describe_linkedin_offers
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
-from applai.watch.notion import applied_statuses
 from applai.watch.replies import read_replies
+from applai.watch.unreadable import unread_statuses
 
 # Held while errors are added to a scan's list (read, then written): the scan's end and the
 # extension's answers run in other threads, and each would lose the other's errors.
@@ -119,7 +119,7 @@ def read_linkedin(
                 on_progress,
                 stop,
                 described,
-                applied_statuses(data_dir),
+                unread_statuses(data_dir),
             )
     except Exception as error:
         errors.append(f"linkedin_reads_stopped:{plain(error)}")  # the read ones stay

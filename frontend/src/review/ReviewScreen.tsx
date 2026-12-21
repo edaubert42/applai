@@ -391,6 +391,7 @@ function ScreenedOut({
             <span className="rounded-pill bg-raised px-3 py-1 text-sm">
               {card.rule ? t("screened.rule", { rule: ruleText(card.rule) }) : t("card.score", { n: card.score ?? 0 })}
             </span>
+            {card.rule_error && <p className="basis-full text-sm text-muted [overflow-wrap:anywhere]">{card.rule_error}</p>}
             {acceptingId !== card.id && card.state !== "accepted" && (
               <button
                 type="button"

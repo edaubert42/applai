@@ -1052,6 +1052,21 @@ describe("the views", () => {
   });
 });
 
+describe("an offer set aside as unreadable", () => {
+  it("shows its rule and its last error", async () => {
+    const unreadable = aCard({
+      id: 3, title: "Ingénieur IA", state: "screened_out", score: null, tags: null,
+      rule: "unreadable", rule_error: "the page answered HTTP 403",
+    });
+    await openScreen(reviewRoutes({ to_review: [aCard()], later: [], screened_out: [unreadable] }));
+
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 1 }) }));
+
+    expect(screen.getByText("Premier tri : page illisible")).toBeTruthy();
+    expect(screen.getByText("the page answered HTTP 403")).toBeTruthy();
+  });
+});
+
 describe("the contract filter", () => {
   const cdi = aCard({ id: 1, title: "Ingénieur logiciel", contract_type: "permanent" });
   const cdd = aCard({ id: 2, title: "Développeuse web", contract_type: "fixed_term" });

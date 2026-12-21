@@ -65,6 +65,7 @@ export function aCard(overrides: Partial<Card> = {}): Card {
       { text: "L’équipe compte trois personnes", verdict: "?" },
     ],
     rule: null,
+    rule_error: null,
     full_text_read: true,
     can_reread: false,
     rereading: false,

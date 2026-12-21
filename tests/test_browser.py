@@ -177,29 +177,34 @@ def test_an_old_workflow_offer_sent_or_refused_in_notion_is_not_listed_for_the_e
     assert _offers(data_dir)[offer_id].state == "new"
 
 
-def test_a_to_do_old_workflow_offer_whose_page_keeps_failing_stays_new_and_is_read_again(
+def test_a_to_do_old_workflow_offer_whose_page_fails_twice_is_set_aside_not_asked_again(
     data_dir: Path, app: FastAPI, now: list[datetime]
 ):
     (offer_id,) = _seed(data_dir, WTTJ, notion_status=TO_DO)
     failure = f"/api/browser/pages/{offer_id}/failure"
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        for hour in (0, 1):  # the alert would describe an applAI offer after the second
+        for hour in (0, 1):  # an applAI offer would be described by its alert after the second
             now[0] = NOON + timedelta(hours=hour)
             assert client.post(failure, json={"status": 403}, headers=EXTENSION).status_code == 204
             failed_at = now[0].astimezone(UTC).replace(tzinfo=None)
             _scan(data_dir, failed_at + timedelta(seconds=1), failed_at + timedelta(minutes=2))
-        failed = _offers(data_dir)[offer_id]
+            if hour == 0:  # the first failure leaves it new, asked for again
+                assert _offers(data_dir)[offer_id].state == "new"
+                listed = client.get("/api/browser/pages", headers=EXTENSION).json()
+                assert listed == [{"offer_id": offer_id, "url": WTTJ}]
         listed = client.get("/api/browser/pages", headers=EXTENSION).json()
         sent = client.post(f"/api/browser/pages/{offer_id}", json={"html": PAGE}, headers=EXTENSION)
 
-    assert (failed.state, failed.description) == ("new", None)
-    assert failed.detail_error == "the page answered HTTP 403"
-    assert listed == [{"offer_id": offer_id, "url": WTTJ}]
-    assert sent.status_code == 204
-    read = _offers(data_dir)[offer_id]
-    assert (read.state, read.detail_error) == ("triaged", None)
-    assert len(_offers(data_dir)) == 1
+    failed = _offers(data_dir)[offer_id]
+    assert (failed.state, failed.screened_rule, failed.description) == (
+        "screened_out",
+        "unreadable",
+        None,
+    )
+    assert (failed.detail_error, failed.page_failures) == ("the page answered HTTP 403", 2)
+    assert listed == []
+    assert sent.status_code == 409
 
 
 # Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script, HelloWork's

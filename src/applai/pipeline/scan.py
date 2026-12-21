@@ -27,7 +27,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
-from applai.models import LOCAL_USER_ID, Offer, OfferState
+from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.offers.closed import check_closed
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
@@ -53,6 +53,7 @@ from applai.watch.scan import (
     read_linkedin,
     read_mail,
 )
+from applai.watch.unreadable import not_http, page_failed, unread_statuses
 
 _CAUSES = {  # what the candidate reads of an agent's failure
     FailureKind.RATE_LIMIT: "limite d'usage atteinte",
@@ -186,9 +187,12 @@ def read_new_offer(
                 if offer.source:
                     report(offer.source)
                 try:
-                    describe_offer(session, offer, data_dir, watch.http)
+                    if not not_http(session, offer):  # else set aside: nothing to read
+                        describe_offer(session, offer, data_dir, watch.http)
                 except PageError as error:
                     if not offer_removed(str(error)):
+                        if offer.origin == OfferOrigin.OLD_WORKFLOW:
+                            page_failed(session, offer)  # stale: caught below
                         raise
                     offer.detail_error = None
                     set_aside(session, offer, CLOSED)  # stale: caught below
@@ -224,5 +228,5 @@ def _cancellable_sleep(
 def _offers(engine: Engine, state: OfferState, user_id: int, data_dir: Path) -> list[int]:
     with Session(engine) as session:
         return list(session.scalars(select(Offer.id).where(
-            Offer.user_id == user_id, Offer.state == state, to_read(applied_statuses(data_dir))
+            Offer.user_id == user_id, Offer.state == state, to_read(unread_statuses(data_dir))
         ).order_by(Offer.id)))  # fmt: skip

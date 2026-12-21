@@ -1,12 +1,12 @@
 """Offers handled by the old workflow, read from its Notion database (ADR 0006).
 
-sync_notion() reads every row of the database notion.yaml names and keeps one offer per
-row, keyed by its URL, with origin old_workflow and the row's Notion status copied as
-text. Read only. It creates no application and changes no state: it never calls move(),
-so the gates stay the candidate's (ADR 0003). An offer applAI found itself keeps its
-origin; only its title and company follow Notion, its logo its company. record_sent() writes a
-sent application to Notion, updating the matching offer row (by URL, or by company and role) or
-creating one; write_refusal_in_background() sets its status to a refusal's, or to sent_status.
+sync_notion() reads every row of the database notion.yaml names and keeps one offer per row,
+keyed by its URL, with origin old_workflow and the row's Notion status copied as text. Read
+only. It creates no application and changes no state: it never calls move(), so the gates stay
+the candidate's (ADR 0003). An offer applAI found itself keeps its origin; only its title and
+company follow Notion, its logo its company. record_sent() writes a sent application to Notion,
+updating the matching offer row (by URL, or by company and role) or creating one;
+write_refusal_in_background() sets its status to a refusal's, or to sent_status.
 
 notion.yaml, in the data directory:
 
@@ -21,6 +21,7 @@ notion.yaml, in the data directory:
     sent_status: Candidature envoyée  # optional
     refused_status: Refus  # optional: a refused application's, never overwritten by sent_status
     keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
+    archived_statuses: [Abandonnée]  # optional: the scan reads no offer with one of these
 
 Errors name the file, the variable, the row's position or Notion's HTTP status, never a
 value: rows and properties are the candidate's data (ADR 0001), and the token is a secret.
@@ -101,6 +102,7 @@ class NotionConfig(_Config):
     sent_status: Annotated[str, Field(min_length=1)] = SENT_STATUS
     refused_status: Annotated[str, Field(min_length=1)] = REFUSED_STATUS
     keep_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
+    archived_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -228,9 +230,8 @@ def load_config(data_dir: Path | str | None = None) -> NotionConfig:
 def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
     """The Notion statuses that say the candidate applied: sent, refused and keep statuses.
 
-    Without a readable notion.yaml, the default sent_status: the sync reports the file's
-    error where the candidate sees it, and the list that asks must still show.
-    """
+    Without a readable notion.yaml, the default sent_status: the sync reports the file's error
+    where the candidate sees it, and the list that asks must still show."""
     try:
         cfg = load_config(data_dir)
     except NotionError:
@@ -298,8 +299,7 @@ def record_sent(
 
 
 def write_failed(data_dir: Path, err: Exception) -> None:
-    name = type(err).__name__
-    msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {name}"
+    msg = str(err) if isinstance(err, NotionError) else f"Notion write failed: {type(err).__name__}"
     set_write_status(data_dir, ok=False, error=msg)
 
 

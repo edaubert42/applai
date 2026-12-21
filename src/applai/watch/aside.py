@@ -11,6 +11,7 @@ REMOTE = "remote"
 CLOSED = (
     "closed"  # the rule of an offer the site closed (applai.watch.details, applai.offers.closed)
 )
+UNREADABLE = "unreadable"  # the rule of an old workflow offer whose page cannot be read
 
 
 def set_aside(session: Session, offer: Offer, rule: str) -> None:

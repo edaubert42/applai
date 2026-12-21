@@ -136,7 +136,7 @@ def describe_offers(
     user_id: int = LOCAL_USER_ID,
 ) -> Describing:
     """Describe every new offer applAI found, except LinkedIn's; commits after each one."""
-    from applai.watch.notion import applied_statuses  # here: notion -> details
+    from applai.watch.unreadable import unread_statuses  # here: unreadable -> details
 
     describing = Describing()
     offers = session.scalars(
@@ -144,7 +144,7 @@ def describe_offers(
         .where(
             Offer.user_id == user_id,
             Offer.state == OfferState.NEW,
-            to_read(applied_statuses(data_dir)),
+            to_read(unread_statuses(data_dir)),
         )
         .order_by(Offer.id)
     ).all()
@@ -226,7 +226,7 @@ def describe_offer(
     site = () if on_board(base) else (*details.page_logos, "/favicon.ico")
     candidates = [urljoin(base, url) for url in (*details.logos, *site)]
     offer.logo = download_logo(http, offer.company, candidates, data_dir / LOGOS_DIR)
-    offer.detail_error = None
+    offer.detail_error, offer.page_failures = None, 0
     if details.closed:  # a closed offer never reaches Triage
         set_aside(session, offer, CLOSED)
     else:
