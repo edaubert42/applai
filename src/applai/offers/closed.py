@@ -2,7 +2,7 @@
 
 check_closed() reads, over HTTP and without Triage, the page of each triaged or later offer
 and of each offer whose application is not yet sent or dropped. A page that ended or says it is
-closed (details.Details.closed), or that answers HTTP 404 or 410, sets a triaged or later offer
+closed (page.content.Details.closed), or that answers HTTP 404 or 410, sets a triaged or later offer
 aside with rule `closed`. An accepted offer keeps its state, and so does its application:
 offer.closed_at says the site closed it, and the application's card says so. A page that fails
 records its error on the offer, which is read again at the next scan; a good read clears it.
@@ -27,8 +27,8 @@ from applai.watch.details import (
     on_linkedin,
     read_by_extension,
     read_details,
-    read_page,
 )
+from applai.watch.page.content import read_page
 
 CHECK_EVERY = timedelta(hours=24)
 _WAITING = (OfferState.TRIAGED, OfferState.LATER)

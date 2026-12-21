@@ -11,11 +11,13 @@ from typing import Any
 
 import pytest
 from answer_rewriting import (
-    NOT_JUDGED,
+    LETTER,
     WHY,
     Held,
     answer_labels,
     filled_application,
+    lettered,
+    paragraph,
     redrafted,
     rewrite_answer,
     stored_answer,
@@ -24,7 +26,6 @@ from chrome_reading import Chrome, get_application
 from code_filling import (
     ALL_HELD,
     PLANNED,
-    WHEN_TEXT,
     WHY_TEXT,
     agent_names,
     code_fill_client,
@@ -32,7 +33,6 @@ from code_filling import (
     fill_actions,
     planned_application,
     post_form,
-    read_field,
     report_fills,
     start_code_fill,
 )
@@ -72,33 +72,11 @@ def test_a_remark_on_a_filled_copilot_answer_changes_it_labels_it_and_the_next_p
     assert [e["value"] for e in application.filled_fields or [] if e["field"] == 5] == [NEW_WHY]
 
 
-LETTER = read_field("Lettre de motivation", "textarea")
-
-
-def _paragraph(n: int) -> list[str]:
-    """A letter's paragraph of 5 sentences, 70 words: 3 of them make a letter's body."""
-    return [
-        f"Chez Northwind, le projet {n}{k} a réduit de {k} jours les délais de livraison mesurés."
-        for k in range(1, 6)
-    ]
-
-
-def _lettered() -> list[AgentResult | Exception]:
-    """Drafting's run, answering both questions and the letter, then its judge's, which fails."""
-    answers = {
-        "5": [{"text": WHY_TEXT, "facts": ["F3"]}],
-        "6": [{"text": WHEN_TEXT, "facts": ["F3"]}],
-    }
-    letter = [[{"text": t, "facts": ["F3"]} for t in _paragraph(n)] for n in (1, 2, 3)]
-    output = {"answers": answers, "cover_letter": letter, "formal": False}
-    return [AgentResult(output=output, usage=Usage(model="claude-opus-5-5")), NOT_JUDGED]
-
-
 def test_only_passage_on_the_second_of_three_paragraphs_keeps_the_first_and_third_byte_for_byte(
     tmp_path: Path, engine: Engine
 ):
-    second, new = " ".join(_paragraph(2)), " ".join(_paragraph(4))
-    backend = Chrome(*_lettered(), *redrafted(7, *_paragraph(4)))
+    second, new = " ".join(paragraph(2)), " ".join(paragraph(4))
+    backend = Chrome(*lettered(), *redrafted(7, *paragraph(4)))
 
     with code_fill_client(tmp_path, backend) as client:
         aid = planned_application(client, engine, [*PLANNED, LETTER])
