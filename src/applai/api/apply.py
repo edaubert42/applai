@@ -19,7 +19,7 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_tab
+from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -287,6 +287,22 @@ def copilot_status(
         raise HTTPException(500, str(error)) from None
 
 
+@router.get("/browser/copilot/{application_id}/infos")
+def copilot_info_rows(
+    application_id: int, session: _Session, request: Request
+) -> list[copilot_infos.Info]:
+    """What the candidate may copy into a field code could not fill, read from the profile
+    (applai.apply.copilot_infos); 404 for an unknown application or another user's."""
+    try:
+        return copilot_infos.infos(
+            session, LOCAL_USER_ID, application_id, request.app.state.data_dir
+        )
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except ProfileError as error:  # its message quotes no value
+        raise HTTPException(500, str(error)) from None
+
+
 def _run_copilot[T](session: Session, fn: Callable[..., T], *args: Any, **kw: Any) -> T:
     try:
         with session.begin():
@@ -356,9 +372,7 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     """« Garder » in the side panel: the CV's title line accepted, one label, once."""
     s = request.app.state
     try:
-        cv_headline.keep(
-            s.watch.runner if s.watch else None, s.engine, LOCAL_USER_ID, application_id
-        )
+        cv_headline.keep(s.watch and s.watch.runner, s.engine, LOCAL_USER_ID, application_id)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
@@ -373,12 +387,10 @@ def edit_cv_intro(
     profile: _Profile,
     request: Request,
 ) -> correct.Draft:
-    """The candidate's own intro on copilot (applai.form.cv_headline): the draft. 409 when it
-    is refused, empty or taking the CV over one page among them, or a render fails."""
+    """The candidate's own intro on copilot: the draft. 409 when refused or a render fails."""
     s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body.text)
     try:
-        runner = s.watch.runner if s.watch else None
-        cv_headline.edit_intro(runner, s.engine, s.data_dir, profile, edit)
+        cv_headline.edit_intro(s.watch and s.watch.runner, s.engine, s.data_dir, profile, edit)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
