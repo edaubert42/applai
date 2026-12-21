@@ -10,16 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from helpers import ScriptedBackend
+from review_forms import NOON, form_client, ok_reply, sent_form, with_cv_sources
+from review_forms import data_dir as data_dir  # fixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_review_form import (  # type: ignore[import-not-found]
-    NOON,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _ok,  # pyright: ignore[reportPrivateUsage]
-    _sent,  # pyright: ignore[reportPrivateUsage]
-    _with_cv_sources,  # pyright: ignore[reportPrivateUsage]
-)
-from test_review_form import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentRunner, AgentSpec
 from applai.form.review_form import SYSTEM_PROMPT, review_form
@@ -39,14 +33,14 @@ def _cv_problem(suggested: str | None) -> dict[str, Any]:
 
 def _review(engine: Engine, data_dir: Path, app_id: int, *problems: dict[str, Any]) -> AgentSpec:
     """Review the application, the model finding problems: the spec the model got."""
-    backend, profile = ScriptedBackend([_ok(list(problems))]), load_profile(data_dir)
+    backend, profile = ScriptedBackend([ok_reply(list(problems))]), load_profile(data_dir)
     review_form(AgentRunner(backend), engine, data_dir, app_id, profile, lambda: NOON)
     return backend.specs[0]
 
 
 def _shown(data_dir: Path, app_id: int) -> list[dict[str, Any]]:
     """The CV's problems the review page shows."""
-    with _client(data_dir) as client:
+    with form_client(data_dir) as client:
         body = client.get(f"/api/applications/{app_id}/review").json()
     return [problem for problem in body["problems"] if problem["field"] == "CV"]
 
@@ -63,8 +57,8 @@ def test_the_reviews_title_line_rule_lists_every_reason_headline_problem_refuses
 def test_a_suggested_title_headline_problem_refuses_is_dropped_and_the_message_says_why(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Data Analyst", title=OFFER)
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Data Analyst", title=OFFER)
 
     spec = _review(engine, data_dir, app_id, _cv_problem(OFFER))
 
@@ -80,8 +74,8 @@ def test_a_suggested_title_headline_problem_refuses_is_dropped_and_the_message_s
 def test_a_suggested_title_headline_problem_accepts_is_shown_in_the_message(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Data Analyst", title=OFFER)
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Data Analyst", title=OFFER)
 
     _review(engine, data_dir, app_id, _cv_problem(KEPT), _cv_problem(None))
 
@@ -92,12 +86,12 @@ def test_a_suggested_title_headline_problem_accepts_is_shown_in_the_message(
 def test_a_title_line_kept_after_corriger_reaches_the_next_review_with_the_rule_it_passes(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Data Analyst", title=OFFER)
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Data Analyst", title=OFFER)
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, app_id)
         application.copilot_at, application.copilot_tab_id = datetime(2026, 12, 20, 9), 7
-    with _client(data_dir) as client:
+    with form_client(data_dir) as client:
         url = f"/api/applications/{app_id}/cv/headline"
         assert client.post(url, json={"text": KEPT}).status_code == 200
 

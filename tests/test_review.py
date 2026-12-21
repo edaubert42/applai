@@ -4,78 +4,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from review_decisions import CARD, LOGO, decide_offer, reviewed_offer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.models import AgentRun, Application, Label, Offer, StateChange, Triage
+from applai.models import Application, Label, Offer, StateChange, Triage
 from applai.settings import DEFAULT_REVIEW_MIN_SCORE, SettingsError, review_min_score
-
-CARD: dict[str, Any] = {
-    "tags": {
-        "location": {"text": "Paris 11e", "verdict": "+"},
-        "work_mode": {"text": "Hybride", "verdict": "+"},
-        "contract": {"text": "CDI", "verdict": "+"},
-        "experience": {"text": "3 ans", "verdict": "+"},
-        "salary": None,
-    },
-    "about": "Pivoine Analytics aide les réseaux de bibliothèques à suivre leurs prêts.",
-    "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": [{"text": "Data engineering au cœur du poste", "topic": "job"}],
-    "cons": [{"text": "Taille de l'équipe inconnue", "verdict": "?", "topic": "job"}],
-}
-LOGO = "pivoine-analytics.png"
-
-
-def _offer(
-    engine: Engine,
-    slug: str,
-    state: str,
-    score: int | None = None,
-    rule: str | None = None,
-    day: int = 1,
-    user_id: int = 1,
-    source: str | None = None,
-    title: str | None = None,
-    contract: str | None = None,
-    logo: str | None = LOGO,
-) -> int:
-    """Store an offer of the fictional Pivoine Analytics, with a Triage card if it has a score."""
-    with Session(engine) as session, session.begin():
-        offer = Offer(
-            user_id=user_id,
-            url=f"https://jobs.example.org/pivoine-analytics/{slug}",
-            title=title or slug.replace("-", " ").capitalize(),
-            contract=contract,
-            company="Pivoine Analytics",
-            state=state,
-            screened_rule=rule,
-            logo=logo,
-            source=source,
-            created_at=datetime(2026, 11, day, 8, 30),
-        )
-        session.add(offer)
-        session.flush()
-        if score is not None:
-            run = AgentRun(
-                user_id=user_id,
-                offer_id=offer.id,
-                agent="triage",
-                model="claude-haiku-5-5",
-                started_at=datetime(2026, 11, day, 9, 0),
-                duration_ms=1200,
-                outcome="ok",
-            )
-            session.add(run)
-            session.flush()
-            session.add(
-                Triage(user_id=user_id, offer_id=offer.id, agent_run_id=run.id, score=score, **CARD)
-            )
-        return offer.id
-
-
-def _decide(client: TestClient, offer_id: int, decision: str, **body: Any):
-    return client.post(f"/api/offers/{offer_id}/decision", json={"decision": decision, **body})
 
 
 def _labels(engine: Engine) -> list[Label]:
@@ -97,13 +32,13 @@ def _titles(client: TestClient, view: str) -> list[str]:
 def test_to_review_lists_the_triaged_offers_at_the_threshold_best_first(
     engine: Engine, client: TestClient
 ):
-    _offer(engine, "analytics-engineer", "triaged", score=55)
-    _offer(engine, "data-engineer", "triaged", score=82)
-    _offer(engine, "bi-developer", "triaged", score=55)
-    _offer(engine, "data-analyst", "triaged", score=DEFAULT_REVIEW_MIN_SCORE)
-    _offer(engine, "data-intern", "triaged", score=DEFAULT_REVIEW_MIN_SCORE - 1)
-    _offer(engine, "data-steward", "later", score=90)
-    _offer(engine, "other-candidate", "triaged", score=99, user_id=2)
+    reviewed_offer(engine, "analytics-engineer", "triaged", score=55)
+    reviewed_offer(engine, "data-engineer", "triaged", score=82)
+    reviewed_offer(engine, "bi-developer", "triaged", score=55)
+    reviewed_offer(engine, "data-analyst", "triaged", score=DEFAULT_REVIEW_MIN_SCORE)
+    reviewed_offer(engine, "data-intern", "triaged", score=DEFAULT_REVIEW_MIN_SCORE - 1)
+    reviewed_offer(engine, "data-steward", "later", score=90)
+    reviewed_offer(engine, "other-candidate", "triaged", score=99, user_id=2)
 
     assert _titles(client, "to_review") == [
         "Data engineer",
@@ -118,7 +53,7 @@ def test_a_card_without_a_logo_shows_the_one_kept_for_its_company(
 ):
     (tmp_path / "logos").mkdir()
     (tmp_path / "logos" / LOGO).write_bytes(b"\x89PNG")
-    _offer(engine, "data-engineer", "triaged", score=82, logo=None)
+    reviewed_offer(engine, "data-engineer", "triaged", score=82, logo=None)
 
     [card] = client.get("/api/review", params={"view": "to_review"}).json()
 
@@ -126,7 +61,7 @@ def test_a_card_without_a_logo_shows_the_one_kept_for_its_company(
 
 
 def test_a_card_has_the_triage_result_and_the_logo(engine: Engine, client: TestClient):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82, source="alert_linkedin")
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82, source="alert_linkedin")
 
     [card] = client.get("/api/review", params={"view": "to_review"}).json()
 
@@ -155,7 +90,7 @@ def test_a_card_has_the_triage_result_and_the_logo(engine: Engine, client: TestC
 
 
 def test_a_card_uses_received_at_before_created_at(engine: Engine, client: TestClient):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
     with Session(engine) as session, session.begin():
         session.get_one(Offer, offer_id).received_at = datetime(2026, 10, 29, 14, 15)
 
@@ -177,7 +112,7 @@ def test_a_card_uses_received_at_before_created_at(engine: Engine, client: TestC
 def test_a_card_has_the_contract_type_found_in_the_contract_then_the_title(
     engine: Engine, client: TestClient, title: str, contract: str | None, expected: str | None
 ):
-    _offer(engine, "data-engineer", "triaged", score=82, title=title, contract=contract)
+    reviewed_offer(engine, "data-engineer", "triaged", score=82, title=title, contract=contract)
 
     [card] = client.get("/api/review", params={"view": "to_review"}).json()
 
@@ -185,10 +120,12 @@ def test_a_card_has_the_contract_type_found_in_the_contract_then_the_title(
 
 
 def test_each_card_of_every_view_has_its_offers_source(engine: Engine, client: TestClient):
-    _offer(engine, "data-engineer", "triaged", score=82, source="alert_wttj")
-    _offer(engine, "data-analyst", "later", source="alert_google")
-    _offer(engine, "sales-engineer", "screened_out", rule="contract", source="alert_hellowork")
-    _offer(engine, "data-steward", "triaged", score=30)
+    reviewed_offer(engine, "data-engineer", "triaged", score=82, source="alert_wttj")
+    reviewed_offer(engine, "data-analyst", "later", source="alert_google")
+    reviewed_offer(
+        engine, "sales-engineer", "screened_out", rule="contract", source="alert_hellowork"
+    )
+    reviewed_offer(engine, "data-steward", "triaged", score=30)
 
     def sources(view: str) -> list[str | None]:
         cards = client.get("/api/review", params={"view": view}).json()
@@ -202,11 +139,11 @@ def test_each_card_of_every_view_has_its_offers_source(engine: Engine, client: T
 def test_later_lists_the_offers_kept_for_later_newest_label_first(
     engine: Engine, client: TestClient
 ):
-    first = _offer(engine, "data-engineer", "triaged", score=82, day=3)
-    second = _offer(engine, "analytics-engineer", "triaged", score=70, day=2)
-    _offer(engine, "bi-developer", "triaged", score=75)
-    _decide(client, first, "later")
-    _decide(client, second, "later")
+    first = reviewed_offer(engine, "data-engineer", "triaged", score=82, day=3)
+    second = reviewed_offer(engine, "analytics-engineer", "triaged", score=70, day=2)
+    reviewed_offer(engine, "bi-developer", "triaged", score=75)
+    decide_offer(client, first, "later")
+    decide_offer(client, second, "later")
 
     assert _titles(client, "later") == ["Analytics engineer", "Data engineer"]
 
@@ -214,11 +151,11 @@ def test_later_lists_the_offers_kept_for_later_newest_label_first(
 def test_screened_out_lists_the_rule_screened_then_the_offers_below_the_threshold(
     engine: Engine, client: TestClient
 ):
-    _offer(engine, "sales-engineer", "screened_out", rule="title_word:sales", day=2)
-    _offer(engine, "data-trainee", "screened_out", rule="contract", day=5)
-    _offer(engine, "data-analyst", "triaged", score=30)
-    _offer(engine, "bi-developer", "triaged", score=35)
-    _offer(engine, "data-engineer", "triaged", score=82)
+    reviewed_offer(engine, "sales-engineer", "screened_out", rule="title_word:sales", day=2)
+    reviewed_offer(engine, "data-trainee", "screened_out", rule="contract", day=5)
+    reviewed_offer(engine, "data-analyst", "triaged", score=30)
+    reviewed_offer(engine, "bi-developer", "triaged", score=35)
+    reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
     response = client.get("/api/review", params={"view": "screened_out"})
 
@@ -237,7 +174,7 @@ def test_screened_out_lists_the_rule_screened_then_the_offers_below_the_threshol
 def test_the_threshold_is_the_review_min_score_setting_read_at_each_request(
     tmp_path: Path, engine: Engine, client: TestClient
 ):
-    _offer(engine, "data-engineer", "triaged", score=55)
+    reviewed_offer(engine, "data-engineer", "triaged", score=55)
     assert _titles(client, "to_review") == ["Data engineer"]
 
     (tmp_path / "settings.yaml").write_text("review_min_score: 70\n")
@@ -264,9 +201,9 @@ def test_an_unknown_view_is_refused(client: TestClient):
 def test_interested_and_later_move_the_offer_and_record_a_label(
     engine: Engine, client: TestClient, decision: str, state: str
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    response = _decide(client, offer_id, decision)
+    response = decide_offer(client, offer_id, decision)
 
     assert response.status_code == 201
     assert _state(engine, offer_id) == state
@@ -289,18 +226,18 @@ def test_interested_and_later_move_the_offer_and_record_a_label(
 def test_not_interested_needs_a_reason_among_the_known_ones(
     engine: Engine, client: TestClient, body: dict[str, Any]
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    assert _decide(client, offer_id, "not_interested", **body).status_code == 422
+    assert decide_offer(client, offer_id, "not_interested", **body).status_code == 422
 
     assert _state(engine, offer_id) == "triaged"
     assert _labels(engine) == []
 
 
 def test_not_interested_stores_its_reasons_and_note(engine: Engine, client: TestClient):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    response = _decide(
+    response = decide_offer(
         client, offer_id, "not_interested", reasons=["salary", "location"], note="Trop loin."
     )
 
@@ -315,9 +252,9 @@ def test_not_interested_stores_its_reasons_and_note(engine: Engine, client: Test
 
 
 def test_an_offer_can_be_declined_as_expired(engine: Engine, client: TestClient):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    assert _decide(client, offer_id, "not_interested", reasons=["expired"]).status_code == 201
+    assert decide_offer(client, offer_id, "not_interested", reasons=["expired"]).status_code == 201
 
     assert _state(engine, offer_id) == "declined"
     [label] = _labels(engine)
@@ -330,9 +267,9 @@ def test_an_offer_can_be_declined_as_expired(engine: Engine, client: TestClient)
 def test_declining_a_proposed_offer_as_expired_only_is_not_a_correction(
     engine: Engine, client: TestClient, reasons: list[str], correction: bool
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    assert _decide(client, offer_id, "not_interested", reasons=reasons).status_code == 201
+    assert decide_offer(client, offer_id, "not_interested", reasons=reasons).status_code == 201
 
     [label] = _labels(engine)
     assert label.correction is correction
@@ -341,9 +278,9 @@ def test_declining_a_proposed_offer_as_expired_only_is_not_a_correction(
 def test_reasons_are_refused_on_a_decision_that_is_not_a_decline(
     engine: Engine, client: TestClient
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    assert _decide(client, offer_id, "interested", reasons=["salary"]).status_code == 422
+    assert decide_offer(client, offer_id, "interested", reasons=["salary"]).status_code == 422
     assert _labels(engine) == []
 
 
@@ -372,10 +309,10 @@ def test_a_label_is_a_correction_when_it_goes_against_the_agents(
     correction: bool,
 ):
     state, score, rule = setup
-    offer_id = _offer(engine, "data-engineer", state, score=score, rule=rule)
+    offer_id = reviewed_offer(engine, "data-engineer", state, score=score, rule=rule)
     reasons = {"reasons": ["mission"]} if decision == "not_interested" else {}
 
-    assert _decide(client, offer_id, decision, **reasons).status_code == 201
+    assert decide_offer(client, offer_id, decision, **reasons).status_code == 201
 
     [label] = _labels(engine)
     assert label.correction is correction
@@ -384,9 +321,9 @@ def test_a_label_is_a_correction_when_it_goes_against_the_agents(
 def test_rescuing_a_screened_out_offer_accepts_it_and_creates_its_application(
     engine: Engine, client: TestClient
 ):
-    offer_id = _offer(engine, "sales-engineer", "screened_out", rule="title_word:sales")
+    offer_id = reviewed_offer(engine, "sales-engineer", "screened_out", rule="title_word:sales")
 
-    assert _decide(client, offer_id, "interested").status_code == 201
+    assert decide_offer(client, offer_id, "interested").status_code == 201
 
     assert _state(engine, offer_id) == "accepted"
     with Session(engine) as session:
@@ -398,10 +335,10 @@ def test_rescuing_a_screened_out_offer_accepts_it_and_creates_its_application(
 def test_deciding_twice_on_an_offer_is_refused_by_the_state_machine(
     engine: Engine, client: TestClient, second: str
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
-    assert _decide(client, offer_id, "interested").status_code == 201
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
+    assert decide_offer(client, offer_id, "interested").status_code == 201
 
-    response = _decide(client, offer_id, second)
+    response = decide_offer(client, offer_id, second)
 
     assert response.status_code == 409
     assert _state(engine, offer_id) == "accepted"
@@ -411,10 +348,10 @@ def test_deciding_twice_on_an_offer_is_refused_by_the_state_machine(
 
 
 def test_a_screened_out_offer_can_only_be_rescued(engine: Engine, client: TestClient):
-    offer_id = _offer(engine, "sales-engineer", "screened_out", rule="contract")
+    offer_id = reviewed_offer(engine, "sales-engineer", "screened_out", rule="contract")
 
-    assert _decide(client, offer_id, "later").status_code == 409
-    assert _decide(client, offer_id, "not_interested", reasons=["other"]).status_code == 409
+    assert decide_offer(client, offer_id, "later").status_code == 409
+    assert decide_offer(client, offer_id, "not_interested", reasons=["other"]).status_code == 409
 
     assert _state(engine, offer_id) == "screened_out"
     assert _labels(engine) == []
@@ -423,10 +360,10 @@ def test_a_screened_out_offer_can_only_be_rescued(engine: Engine, client: TestCl
 def test_an_unknown_offer_or_another_candidates_offer_is_not_found(
     engine: Engine, client: TestClient
 ):
-    other = _offer(engine, "data-engineer", "triaged", score=82, user_id=2)
+    other = reviewed_offer(engine, "data-engineer", "triaged", score=82, user_id=2)
 
-    assert _decide(client, 404, "later").status_code == 404
-    assert _decide(client, other, "later").status_code == 404
+    assert decide_offer(client, 404, "later").status_code == 404
+    assert decide_offer(client, other, "later").status_code == 404
     assert _state(engine, other) == "triaged"
 
 
@@ -434,8 +371,10 @@ def test_screened_out_cards_of_rule_screened_offers_show_their_triage_when_they_
     engine: Engine, client: TestClient
 ):
     con = {"text": "CDD de moins de 6 mois", "verdict": "-"}
-    with_card = _offer(engine, "data-trainee", "screened_out", rule="fixed_term", score=62, day=5)
-    _offer(engine, "sales-engineer", "screened_out", rule="title_word:sales", day=2)
+    with_card = reviewed_offer(
+        engine, "data-trainee", "screened_out", rule="fixed_term", score=62, day=5
+    )
+    reviewed_offer(engine, "sales-engineer", "screened_out", rule="title_word:sales", day=2)
     with Session(engine) as session, session.begin():
         triage = session.scalars(select(Triage).where(Triage.offer_id == with_card)).one()
         triage.cons = [*CARD["cons"], con]
@@ -448,7 +387,7 @@ def test_screened_out_cards_of_rule_screened_offers_show_their_triage_when_they_
 
 
 def _already_applied(client: TestClient, offer_id: int, **body: Any):
-    return _decide(client, offer_id, "not_interested", reasons=["already_applied"], **body)
+    return decide_offer(client, offer_id, "not_interested", reasons=["already_applied"], **body)
 
 
 def _rows(engine: Engine) -> tuple[list[Application], list[Label], list[StateChange]]:
@@ -470,7 +409,7 @@ def _rows(engine: Engine) -> tuple[list[Application], list[Label], list[StateCha
 def test_an_offer_declined_as_already_applied_ends_with_its_application_sent(
     engine: Engine, client: TestClient, state: str, score: int | None, rule: str | None
 ):
-    offer_id = _offer(engine, "data-engineer", state, score=score, rule=rule)
+    offer_id = reviewed_offer(engine, "data-engineer", state, score=score, rule=rule)
 
     response = _already_applied(client, offer_id, note="Postulé sur leur site.")
 
@@ -499,8 +438,8 @@ def test_an_offer_declined_as_already_applied_ends_with_its_application_sent(
 def test_already_applied_on_an_accepted_offer_answers_409_and_writes_nothing(
     engine: Engine, client: TestClient
 ):  # a declined offer is accepted again by the candidate's decision (#608)
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
-    assert _decide(client, offer_id, "interested").status_code == 201
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
+    assert decide_offer(client, offer_id, "interested").status_code == 201
     apps, labels, changes = _rows(engine)
 
     assert _already_applied(client, offer_id).status_code == 409
@@ -515,7 +454,7 @@ def test_already_applied_on_an_accepted_offer_answers_409_and_writes_nothing(
 def test_a_failed_step_of_an_already_applied_save_writes_nothing_and_a_retry_works(
     tmp_path: Path, engine: Engine
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
     with engine.begin() as connection:  # the last write of the save fails, as a full disk would
         connection.exec_driver_sql(
             "CREATE TRIGGER fail_sent_label BEFORE INSERT ON labels"
@@ -540,9 +479,9 @@ def test_a_failed_step_of_an_already_applied_save_writes_nothing_and_a_retry_wor
 def test_already_applied_with_another_reason_answers_422(
     engine: Engine, client: TestClient, reasons: list[str]
 ):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
 
-    assert _decide(client, offer_id, "not_interested", reasons=reasons).status_code == 422
+    assert decide_offer(client, offer_id, "not_interested", reasons=reasons).status_code == 422
 
     assert _state(engine, offer_id) == "triaged"
     assert _rows(engine) == ([], [], [])
@@ -550,8 +489,8 @@ def test_already_applied_with_another_reason_answers_422(
 
 @pytest.mark.parametrize("reasons", [["already_applied"], ["already_applied", "salary"]])
 def test_a_drop_cannot_use_already_applied(engine: Engine, client: TestClient, reasons: list[str]):
-    offer_id = _offer(engine, "data-engineer", "triaged", score=82)
-    assert _decide(client, offer_id, "interested").status_code == 201
+    offer_id = reviewed_offer(engine, "data-engineer", "triaged", score=82)
+    assert decide_offer(client, offer_id, "interested").status_code == 201
     [application], _, _ = _rows(engine)
 
     response = client.post(f"/api/applications/{application.id}/drop", json={"reasons": reasons})

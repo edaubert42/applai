@@ -1,93 +1,40 @@
 """Review (« Relecture »): fresh-context Sonnet checks filled forms; code flags empty required."""
 
 import json
-import shutil
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
-import httpx2
 import pytest
 from chrome_filling import LAST, filled_in_chrome
-from fastapi.testclient import TestClient
 from helpers import ScriptedBackend
+from review_forms import (
+    ANSWER,
+    CLEAN_FILLED,
+    CV_FILE,
+    FIELDS,
+    LETTER,
+    LETTER_FILE,
+    NOON,
+    OFFER_TITLE,
+    client_of,
+    form_application,
+    form_client,
+    ok_reply,
+    sent_form,
+    with_cv_sources,
+)
+from review_forms import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
-from applai.app import create_app
+from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind
 from applai.form.review_form import REVIEW_MODEL, SYSTEM_PROMPT, ReviewError, review_form
-from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
+from applai.models import AgentRun, Application, Label, StateChange
 from applai.profile import load_profile
-from applai.watch.scan import Watch
 
-DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 EXTENSION_ID = "kfbcmpgnoaljdhiekfbcmpgnoaljdhie"
 EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
-FORM = "https://jobs.lever.co/pivoine/1/apply"
-NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-FIELDS: list[dict[str, Any]] = [
-    {"label": "Nom complet", "type": "text", "required": True, "options": []},
-    {"label": "CV", "type": "file", "required": True, "options": []},
-    {"label": "Pourquoi Pivoine Analytics ?", "type": "textarea", "required": True, "options": []},
-    {"label": "Site web", "type": "text", "required": False, "options": []},
-]
-CLEAN_FILLED = [
-    {"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": ["cv-jeanne.pdf"]},
-    {"field": 2, "value": "J'ai construit la prévision des délais de 120 entrepôts."},
-    {"field": 3, "value": ""},
-]  # fmt: skip
 PLAN = [{"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"}]
-
-
-def _ok(problems: list[dict[str, str]]) -> AgentResult:
-    u = Usage(model=REVIEW_MODEL, duration_ms=120, input_tokens=400, output_tokens=60)
-    return AgentResult(output={"problems": problems}, usage=u)
-
-
-@pytest.fixture
-def data_dir(candidate_dir: Path) -> Path:
-    return candidate_dir
-
-
-def _client(data_dir: Path, *items: AgentResult | Exception) -> TestClient:
-    return _client_of(data_dir, ScriptedBackend(list(items)))
-
-
-def _client_of(data_dir: Path, backend: ScriptedBackend) -> TestClient:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
-    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
-    return TestClient(app, base_url="http://127.0.0.1")
-
-
-def _application(
-    engine: Engine, state: str = "filled", filled: list[dict[str, Any]] | None = None,
-    title: str = "Data engineer", fields: list[dict[str, Any]] = FIELDS,
-    description: str = "Pipelines Python.", contract: str | None = None,
-    url: str | None = None, **more: Any,
-) -> int:  # fmt: skip
-    with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url or f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title=title, company="Pivoine Analytics",
-                      description=description, contract=contract, state="accepted")  # fmt: skip
-        session.add(offer)
-        session.flush()
-        app = Application(user_id=1, offer_id=offer.id, state=state, form_url=FORM,
-                          form_fields=fields, filled_fields=filled, **more)  # fmt: skip
-        session.add(app)
-        session.flush()
-        run = AgentRun(user_id=1, offer_id=offer.id, application_id=app.id, agent="drafting",
-                       model="claude-opus-5-5", started_at=datetime.now(UTC), duration_ms=1,
-                       input_tokens=1, output_tokens=1, outcome="ok")  # fmt: skip
-        session.add(run)
-        session.flush()
-        ans = "J'ai construit la prévision des délais de 120 entrepôts."
-        session.add(DraftAnswer(user_id=1, application_id=app.id, agent_run_id=run.id,
-                                kind="question", field_index=2, label=FIELDS[2]["label"],
-                                sentences=[{"text": ans, "facts": ["#F1"]}], text=ans,
-                                status="accepted"))  # fmt: skip
-        return app.id
 
 
 def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
@@ -95,9 +42,9 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
 ):
     filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": None},
               {"field": 2, "value": "Court"}]  # fmt: skip
-    app_id = _application(engine, filled=filled)
+    app_id = form_application(engine, filled=filled)
     warn = {"severity": "warning", "field": "Pourquoi Pivoine Analytics ?", "message": "Incomplet."}
-    backend, profile = ScriptedBackend([_ok([warn])]), load_profile(data_dir)
+    backend, profile = ScriptedBackend([ok_reply([warn])]), load_profile(data_dir)
     problems = review_form(AgentRunner(backend), engine, data_dir, app_id, profile, lambda: NOON)
     assert [(p.severity, p.field) for p in problems] == [
         ("blocking", "CV"), ("warning", "Pourquoi Pivoine Analytics ?"),
@@ -121,8 +68,8 @@ def test_empty_required_field_is_blocking_in_code_and_merges_agent_problems(
 
 
 def test_clean_filled_form_moves_to_reviewed_with_no_problems(engine: Engine, data_dir: Path):
-    app_id = _application(engine, filled=CLEAN_FILLED)
-    runner = AgentRunner(ScriptedBackend([_ok([])]))
+    app_id = form_application(engine, filled=CLEAN_FILLED)
+    runner = AgentRunner(ScriptedBackend([ok_reply([])]))
     assert review_form(runner, engine, data_dir, app_id, load_profile(data_dir), lambda: NOON) == []
     with Session(engine) as session:
         app = session.get_one(Application, app_id)
@@ -132,10 +79,10 @@ def test_clean_filled_form_moves_to_reviewed_with_no_problems(engine: Engine, da
 def test_fill_post_triggers_review_and_exposes_review_and_screenshot_routes(
     engine: Engine, data_dir: Path
 ):
-    app_id = _application(engine, state="answers_checked", fill_plan=PLAN)
-    with _client(data_dir) as client:
+    app_id = form_application(engine, state="answers_checked", fill_plan=PLAN)
+    with form_client(data_dir) as client:
         assert client.get(f"/api/applications/{app_id}/screenshot").status_code == 404
-        filled_in_chrome(engine, data_dir, app_id, CLEAN_FILLED, _ok([]))
+        filled_in_chrome(engine, data_dir, app_id, CLEAN_FILLED, ok_reply([]))
         body = client.get(f"/api/applications/{app_id}/review").json()
         assert (body["state"], body["problems"], body["has_screenshot"]) == ("reviewed", [], True)
         assert (body["fields"][0]["value"], body["fields"][1]["file"]) == (
@@ -149,8 +96,8 @@ def test_fill_post_triggers_review_and_exposes_review_and_screenshot_routes(
 def test_agent_error_records_review_error_stays_filled_and_retry_route_recovers(
     engine: Engine, data_dir: Path
 ):
-    app_id = _application(engine, state="answers_checked", fill_plan=PLAN)
-    with _client(data_dir, _ok([])) as client:  # the retry's review
+    app_id = form_application(engine, state="answers_checked", fill_plan=PLAN)
+    with form_client(data_dir, ok_reply([])) as client:  # the retry's review
         filled_in_chrome(engine, data_dir, app_id, CLEAN_FILLED,
                          AgentError("review", FailureKind.TIMEOUT))  # fmt: skip
         first = client.get(f"/api/applications/{app_id}/review").json()
@@ -179,12 +126,12 @@ class _RefilledMeanwhile(ScriptedBackend):
         return super().run(spec)
 
 
-@pytest.mark.parametrize("outcome", [_ok([]), AgentError("review", FailureKind.TIMEOUT)])
+@pytest.mark.parametrize("outcome", [ok_reply([]), AgentError("review", FailureKind.TIMEOUT)])
 def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
     engine: Engine, data_dir: Path, outcome: AgentResult | Exception
 ):
     old = [{"field": 0, "value": "Jeanne"}, {"field": 1, "file": None}]
-    app_id = _application(engine, state="reviewed", filled=old)
+    app_id = form_application(engine, state="reviewed", filled=old)
     backend = _RefilledMeanwhile(engine, app_id, outcome)
 
     with pytest.raises((ReviewError, AgentError)):  # stale, or the model's own error
@@ -200,7 +147,7 @@ def test_a_review_of_a_form_filled_again_meanwhile_writes_nothing(
 
 def _refilled(engine: Engine) -> int:
     """A form filled again whose review failed: reviewed, no problems, an error."""
-    return _application(engine, state="reviewed", filled=CLEAN_FILLED, review_error="timeout")
+    return form_application(engine, state="reviewed", filled=CLEAN_FILLED, review_error="timeout")
 
 
 def _review_of(engine: Engine, app_id: int) -> tuple[str, Any, Any]:
@@ -219,8 +166,8 @@ def test_a_review_failed_after_a_refill_runs_again_on_its_filled_fields(
 ):
     app_id = _refilled(engine)
     warn = {"severity": "warning", "field": "Site web", "message": "Vide."}
-    backend = ScriptedBackend([_ok([warn])])
-    with _client_of(data_dir, backend) as client:
+    backend = ScriptedBackend([ok_reply([warn])])
+    with client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
     assert "Jeanne Dupont" in backend.specs[0].input  # its filled fields are the ones reviewed
     assert _review_of(engine, app_id) == ("reviewed", [warn], None)
@@ -230,12 +177,12 @@ def test_a_review_failed_after_a_refill_runs_again_on_its_filled_fields(
 def test_a_review_asked_again_is_refused_unless_it_failed_after_a_refill(
     engine: Engine, data_dir: Path
 ):
-    done = _application(engine, state="reviewed", filled=CLEAN_FILLED, review_problems=[])
-    stale_error = _application(engine, state="reviewed", filled=CLEAN_FILLED,
+    done = form_application(engine, state="reviewed", filled=CLEAN_FILLED, review_problems=[])
+    stale_error = form_application(engine, state="reviewed", filled=CLEAN_FILLED,
                                review_problems=[], review_error="timeout")  # fmt: skip
-    running = _application(engine, state="reviewed", filled=CLEAN_FILLED)
+    running = form_application(engine, state="reviewed", filled=CLEAN_FILLED)
     backend = ScriptedBackend([])
-    with _client_of(data_dir, backend) as client:
+    with client_of(data_dir, backend) as client:
         answers = [client.post(f"/api/applications/{i}/review").status_code
                    for i in (done, stale_error, running)]  # fmt: skip
     assert answers == [409, 409, 409]
@@ -247,8 +194,8 @@ def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_sa
     engine: Engine, data_dir: Path
 ):
     app_id = _refilled(engine)
-    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
-    with _client_of(data_dir, backend) as client:
+    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), ok_reply([])])
+    with client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
         shown = client.get(f"/api/applications/{app_id}/review").json()
         assert client.get("/api/browser/locks", headers=EXTENSION).json() == []
@@ -261,57 +208,14 @@ def test_a_review_failing_again_after_a_refill_records_it_and_a_second_ask_is_sa
     assert _no_moves(engine)
 
 
-OFFER_TITLE = "Stage - Portfolio Analytics & AI Intern H/F"
-LETTER_FIELD: dict[str, Any] = {
-    "label": "Lettre de motivation",
-    "type": "file",
-    "required": False,
-    "options": [],
-}
-ATTACHED = [{"field": 1, "label": "CV", "kind": "attach", "value": "cv"},
-            {"field": 4, "label": "Lettre de motivation", "kind": "attach",
-             "value": "cover_letter"}]  # fmt: skip
-CV_FILE, LETTER_FILE = "CV_Jeanne_Dupont.pdf", "Lettre_de_motivation_Jeanne_Dupont.pdf"
-LETTER = ("Madame, Monsieur,\n\nVotre stage en analyse de portefeuille m'intéresse.\n\n"
-          "Cordialement,\nJeanne Dupont")  # fmt: skip
-ANSWER = "J'ai construit la prévision des délais de 120 entrepôts, avec sa CI/CD."
 NOT_TAILORED = {"severity": "blocking", "field": "CV", "message": "cv_title_not_tailored"}
-
-
-def _with_cv_sources(data_dir: Path) -> None:
-    """The demo profile with its CV sources: Filling attaches the CV tailoring adapts."""
-    shutil.copy(DEMO_DIR / "profile.yaml", data_dir / "profile.yaml")
-    shutil.copytree(DEMO_DIR / "cv", data_dir / "cv")
-
-
-def _sent(
-    engine: Engine, headline: str | None = None, letter: str = LETTER, answer: str = ANSWER,
-    site: str = "", title: str = OFFER_TITLE, description: str = "Pipelines Python.",
-    contract: str | None = None, url: str | None = None,
-) -> int:  # fmt: skip
-    """A filled application of OFFER_TITLE whose plan attached the CV and the letter."""
-    filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "file": CV_FILE},
-              {"field": 2, "value": answer}, {"field": 3, "value": site},
-              {"field": 4, "file": LETTER_FILE}]  # fmt: skip
-    app_id = _application(engine, filled=filled, title=title, fields=[*FIELDS, LETTER_FIELD],
-                          fill_plan=ATTACHED, cv_headline=headline, description=description,
-                          contract=contract, url=url)  # fmt: skip
-    with Session(engine) as session, session.begin():
-        question = session.scalars(select(DraftAnswer).filter_by(application_id=app_id)).one()
-        question.edited_text = answer
-        session.add(DraftAnswer(user_id=1, application_id=app_id,
-                                agent_run_id=question.agent_run_id, kind="cover_letter",
-                                field_index=4, label=LETTER_FIELD["label"],
-                                sentences=[{"text": letter, "facts": ["#F1"]}], text=letter,
-                                status="accepted"))  # fmt: skip
-    return app_id
 
 
 def _reviewed(
     engine: Engine, data_dir: Path, app_id: int, *problems: dict[str, str]
 ) -> tuple[list[tuple[str, str, str]], dict[str, Any]]:
     """Review the application, the model finding problems: what is kept, and its input."""
-    backend = ScriptedBackend([_ok(list(problems))])
+    backend = ScriptedBackend([ok_reply(list(problems))])
     found = review_form(
         AgentRunner(backend), engine, data_dir, app_id, load_profile(data_dir), lambda: NOON
     )
@@ -319,7 +223,7 @@ def _reviewed(
 
 
 def _form_checked(data_dir: Path, app_id: int, note: str | None = None) -> int:
-    with _client(data_dir) as client:
+    with form_client(data_dir) as client:
         body = {} if note is None else {"note": note}
         return client.post(f"/api/applications/{app_id}/form-checked", json=body).status_code
 
@@ -327,8 +231,8 @@ def _form_checked(data_dir: Path, app_id: int, note: str | None = None) -> int:
 def test_an_untailored_cv_attached_is_blocking_in_code_and_the_form_gate_refuses_it(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine)
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine)
 
     problems, sent = _reviewed(engine, data_dir, app_id)
 
@@ -343,8 +247,8 @@ def test_an_untailored_cv_attached_is_blocking_in_code_and_the_form_gate_refuses
 
 
 def test_a_tailored_cv_and_the_offers_letter_get_no_code_problem(engine: Engine, data_dir: Path):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Portfolio Analytics & AI")
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Portfolio Analytics & AI")
 
     assert _reviewed(engine, data_dir, app_id)[0] == []  # CI/CD in the answer is no marker
 
@@ -352,8 +256,8 @@ def test_a_tailored_cv_and_the_offers_letter_get_no_code_problem(engine: Engine,
 def test_the_agents_input_holds_the_cv_title_line_and_the_letter_attached(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Portfolio Analytics & AI")
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Portfolio Analytics & AI")
 
     sent = _reviewed(engine, data_dir, app_id)[1]
 
@@ -370,7 +274,7 @@ def test_the_subject_review_expects_names_a_workday_offers_reference_in_its_url(
     engine: Engine, data_dir: Path
 ):
     url = "https://brightwave.wd3.myworkdayjobs.com/en-US/careers/job/Paris/Intern_REQ-20012345"
-    app_id = _sent(engine, url=url)
+    app_id = sent_form(engine, url=url)
 
     letter = _reviewed(engine, data_dir, app_id)[1]["attachments"]["cover_letter"]
 
@@ -380,8 +284,8 @@ def test_the_subject_review_expects_names_a_workday_offers_reference_in_its_url(
 def test_a_workday_internship_marked_full_time_gets_the_internship_title_line_and_intro(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine, headline="Portfolio Analytics & AI", title="Data engineer",
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine, headline="Portfolio Analytics & AI", title="Data engineer",
                    description="Vous recherchez un stage de 6 mois.",
                    contract="FULL_TIME")  # fmt: skip
 
@@ -395,7 +299,7 @@ def test_a_gender_marker_in_a_text_sent_is_blocking_and_names_its_field(
 ):
     letter = LETTER.replace("Votre stage en analyse de portefeuille", "Le poste Data Engineer H/F")
     answer = "Ingénieur(e) data, j'ai construit la prévision des délais de 120 entrepôts."
-    app_id = _sent(engine, letter=letter, answer=answer, site="f/h")
+    app_id = sent_form(engine, letter=letter, answer=answer, site="f/h")
 
     problems, _ = _reviewed(engine, data_dir, app_id)
 
@@ -409,7 +313,7 @@ def test_a_gender_marker_in_a_text_sent_is_blocking_and_names_its_field(
 
 
 def test_a_fixed_cv_has_no_title_line_and_no_cv_title_not_tailored(engine: Engine, data_dir: Path):
-    app_id = _sent(engine)  # the profile has no cv_sources
+    app_id = sent_form(engine)  # the profile has no cv_sources
 
     problems, sent = _reviewed(engine, data_dir, app_id)
 
@@ -420,9 +324,9 @@ def test_a_fixed_cv_has_no_title_line_and_no_cv_title_not_tailored(engine: Engin
 def test_a_models_blocking_problem_refuses_the_form_gate_unless_a_note_says_why(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
+    with_cv_sources(data_dir)
     letter = LETTER.replace("Votre stage en analyse de portefeuille", "Votre CDI")
-    app_id = _sent(engine, headline="Portfolio Analytics & AI", letter=letter)
+    app_id = sent_form(engine, headline="Portfolio Analytics & AI", letter=letter)
     wrong = {"severity": "blocking", "field": "Lettre de motivation",
              "message": "La lettre vise un CDI, l'offre est un stage."}  # fmt: skip
 
@@ -443,7 +347,7 @@ def test_a_models_blocking_problem_refuses_the_form_gate_unless_a_note_says_why(
 def test_an_empty_required_field_refuses_the_form_gate_even_with_a_note(
     engine: Engine, data_dir: Path
 ):
-    app_id = _application(engine, filled=[{"field": 0, "value": "Jeanne Dupont"}])
+    app_id = form_application(engine, filled=[{"field": 0, "value": "Jeanne Dupont"}])
     assert ("blocking", "CV", "required_empty") in _reviewed(engine, data_dir, app_id)[0]
 
     assert _form_checked(data_dir, app_id, "Le CV est joint, je l'ai vérifié.") == 409
@@ -454,12 +358,12 @@ def test_an_empty_required_field_refuses_the_form_gate_even_with_a_note(
 
 
 def test_no_cv_attached_gives_no_cv_title_not_tailored(engine: Engine, data_dir: Path):
-    _with_cv_sources(data_dir)
+    with_cv_sources(data_dir)
     pseudo: dict[str, Any] = {"label": "Pseudo", "type": "text", "required": False, "options": []}
     no_file: list[dict[str, Any]] = [FIELDS[0], pseudo, FIELDS[2], FIELDS[3]]
     filled = [{"field": 0, "value": "Jeanne Dupont"}, {"field": 1, "value": "jdupont"},
               {"field": 2, "value": ANSWER}, {"field": 3, "value": ""}]  # fmt: skip
-    app_id = _application(engine, filled=filled, title=OFFER_TITLE, fields=no_file)
+    app_id = form_application(engine, filled=filled, title=OFFER_TITLE, fields=no_file)
 
     problems, sent = _reviewed(engine, data_dir, app_id)
 
@@ -477,7 +381,7 @@ def test_the_system_prompt_states_the_consistency_rule_and_the_three_checks():
 
 
 def test_only_warnings_let_the_form_gate_move_as_before(engine: Engine, data_dir: Path):
-    app_id = _sent(engine)
+    app_id = sent_form(engine)
     warn = {"severity": "warning", "field": "Site web", "message": "Vide."}
     assert _reviewed(engine, data_dir, app_id, warn)[0] == [("warning", "Site web", "Vide.")]
 
@@ -489,9 +393,9 @@ def test_only_warnings_let_the_form_gate_move_as_before(engine: Engine, data_dir
 def test_a_failed_review_call_records_its_error_and_a_second_review_writes_once(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine)
-    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), _ok([])])
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine)
+    backend = ScriptedBackend([AgentError("review", FailureKind.TIMEOUT), ok_reply([])])
 
     with pytest.raises(AgentError):
         review_form(
@@ -500,7 +404,7 @@ def test_a_failed_review_call_records_its_error_and_a_second_review_writes_once(
 
     state, problems, error = _review_of(engine, app_id)
     assert (state, problems) == ("filled", None) and error and "timeout" in error
-    with _client_of(data_dir, backend) as client:
+    with client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
         assert client.post(f"/api/applications/{app_id}/review").status_code == 409
     assert _review_of(engine, app_id) == ("reviewed", [NOT_TAILORED], None)
@@ -510,13 +414,13 @@ def test_a_failed_review_call_records_its_error_and_a_second_review_writes_once(
 def test_a_cv_source_review_cannot_read_records_its_error_and_asks_no_model(
     engine: Engine, data_dir: Path
 ):
-    _with_cv_sources(data_dir)
-    app_id = _sent(engine)
+    with_cv_sources(data_dir)
+    app_id = sent_form(engine)
     source = data_dir / "cv" / "cv_fr.yaml"
     source.rename(data_dir / "cv_fr.yaml")
-    backend = ScriptedBackend([_ok([])])
+    backend = ScriptedBackend([ok_reply([])])
 
-    with _client_of(data_dir, backend) as client:
+    with client_of(data_dir, backend) as client:
         assert client.post(f"/api/applications/{app_id}/review").status_code == 202
         state, problems, error = _review_of(engine, app_id)
         assert (state, problems, backend.specs) == ("filled", None, []) and error

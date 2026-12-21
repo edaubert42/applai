@@ -13,9 +13,9 @@ from typing import Any
 import chrome_filling as cf
 import chrome_hook_agent as ch
 import chrome_reading as listed
+import copilot_tab_hook as ct
 import httpx2
 import pytest
-import test_copilot_tab as ct  # type: ignore[import-not-found]
 from chrome_hook_agent import applai as applai  # fixture
 from chrome_reading import (
     EXTENSION,
@@ -84,7 +84,7 @@ def test_the_hook_lets_the_blank_tab_close_at_the_end_of_a_run_and_never_the_age
          **ch.OFFER_HOSTS}]  # fmt: skip
 
     copilot_id = add_application(applai.engine, state="answers_checked")
-    copilot = ct._agent(tmp_path / "copilot", applai, copilot_id)
+    copilot = ct.working_agent(tmp_path / "copilot", applai, copilot_id)
     blank = [(ch.BLANK_TAB, "")]
     assert ch.allowed(copilot.call("tabs_context_mcp", {"createIfEmpty": True}, blank))
     assert ch.allowed(copilot.call("tabs_context_mcp", {}, [*blank, (ct.TAB, ch.FORM)]))

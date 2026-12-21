@@ -18,11 +18,8 @@ from chrome_filling import (
 )
 from chrome_reading import CV, NAME, Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
+from reviewed_choices import REVIEWED, authorize
 from sqlalchemy import Engine
-from test_validation_choices import (  # type: ignore[import-not-found]
-    REVIEWED,
-    _authorize,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult
 
@@ -70,7 +67,7 @@ def test_a_required_privacy_box_is_planned_ticked_and_final_validation_shows_it_
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     assert _boxes(backend, 0) == [TICK]
     assert review["fields"][2]["value"] == [PRIVACY]
@@ -95,7 +92,7 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     assert _boxes(backend, 0) == [{**TICK, "label": label, "value": [label]}]
     assert review["fields"][2]["value"] == [label]
@@ -157,7 +154,7 @@ def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
 
     assert _boxes(backend, 0) == []
     assert review["problems"] == [
@@ -179,12 +176,12 @@ def test_a_box_the_page_would_not_tick_blocks_and_fill_again_ticks_it_once(
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
         stayed = get_application(engine, application_id).state
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
         reviewed = client.get(f"/api/applications/{application_id}/review").json()
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     assert review["fields"][2]["unfilled"] == "not_found"
     assert review["problems"] == [

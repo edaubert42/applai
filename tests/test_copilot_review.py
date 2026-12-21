@@ -10,25 +10,21 @@ from typing import Any
 import pytest
 from chrome_filling import ADDRESS, opens_its_tab
 from chrome_reading import Chrome
+from drafted_copilot import DRAFTED, agents_run, drafted_application
+from fast_apply_forms import (
+    CLEAN,
+    FILLED,
+    SUPPORTED,
+    application_of,
+    fast_apply_client,
+    moves,
+    result,
+)
 from fastapi.testclient import TestClient
 from pivoine_filling import EXTENSION
 from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_copilot_gate import (  # type: ignore[import-not-found]
-    DRAFTED,
-    _agents,  # pyright: ignore[reportPrivateUsage]
-    _drafted,  # pyright: ignore[reportPrivateUsage]
-)
-from test_fast_apply_gates import (  # type: ignore[import-not-found]
-    CLEAN,
-    FILLED,
-    SUPPORTED,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _moves,  # pyright: ignore[reportPrivateUsage]
-    _result,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind
 from applai.form import form_filler
@@ -37,7 +33,7 @@ from applai.pipeline.review import review_in_background
 
 
 def _problems(*found: tuple[str, str, str]) -> AgentResult:
-    return _result({"problems": [{"severity": s, "field": f, "message": m} for s, f, m in found]})
+    return result({"problems": [{"severity": s, "field": f, "message": m} for s, f, m in found]})
 
 
 BLOCKING = _problems(("blocking", "Prénom", "Le prénom ne correspond pas au profil."))
@@ -71,7 +67,7 @@ def _fill(
         application.read_in_chrome_at = datetime.now(UTC).replace(tzinfo=None)
     every = [*FILLED, {"field": 7, "value": "Un poste en CDI."}]  # the missing answer, by hand
     complete = [{"value": None, "file": None, "unfilled": None, **f} for f in every]
-    filled = _result({"fields": complete, "error": None, "unread_fields": []})
+    filled = result({"fields": complete, "error": None, "unread_fields": []})
     backend = WhileReviewing(filled, *reviews, during=opens_its_tab(engine), then=then)
     runner = AgentRunner(backend)
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
@@ -82,7 +78,7 @@ def _fill(
 
 def _url(engine: Engine, application_id: int) -> str:
     with Session(engine) as session:
-        return session.get_one(Offer, _get(engine, application_id).offer_id).url
+        return session.get_one(Offer, application_of(engine, application_id).offer_id).url
 
 
 def _send_mode(client: TestClient, application_id: int) -> str | None:
@@ -99,14 +95,14 @@ def _sent_reasons(client: TestClient, application_id: int) -> list[str]:
 def test_after_a_copilot_fill_review_runs_on_its_own_and_its_problems_are_stored(
     data_dir: Path, engine: Engine
 ):
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
+    application_id = drafted_application(engine, data_dir, DRAFTED, SUPPORTED)
 
     backend = _fill(engine, data_dir, application_id, BLOCKING)
 
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert (application.state, application.review_error) == ("filled", None)
     assert application.review_problems == BLOCKING.output["problems"]
-    assert _agents(engine, application_id)[-1] == "review"
+    assert agents_run(engine, application_id)[-1] == "review"
     sent = json.loads(next(s for s in backend.specs if s.name == "review").input)
     assert {"offer", "checked_answers", "filled_fields", "attachments"} <= set(sent)
     assert [f["value"] for f in sent["filled_fields"]][:1] == ["Jeanne"]
@@ -121,9 +117,9 @@ def test_the_candidates_send_goes_through_while_review_runs_or_blocks_and_the_tr
     data_dir: Path, engine: Engine, review: AgentResult, while_reviewing: bool,
     reasons: list[str],
 ):  # fmt: skip
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
+    application_id = drafted_application(engine, data_dir, DRAFTED, SUPPORTED)
     seen: list[tuple[str | None, int]] = []
-    with _client(data_dir) as client:
+    with fast_apply_client(data_dir) as client:
 
         def send() -> None:
             mode = _send_mode(client, application_id)
@@ -136,9 +132,9 @@ def test_the_candidates_send_goes_through_while_review_runs_or_blocks_and_the_tr
         said = _sent_reasons(client, application_id)
 
     assert seen == [("candidate", 204)]  # the lock let the send through, at once
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert application.state == "sent"
-    assert _moves(engine, application_id)[-1] == ("filled", "sent", "candidate")
+    assert moves(engine, application_id)[-1] == ("filled", "sent", "candidate")
     assert application.review_problems == review.output["problems"]  # stored after the send too
     assert said == reasons
 
@@ -147,31 +143,31 @@ def test_the_candidates_send_goes_through_while_review_runs_or_blocks_and_the_tr
 def test_a_send_unconfirmed_while_review_ran_keeps_its_note_when_confirmed_after_review(
     data_dir: Path, engine: Engine, review: AgentResult
 ):
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
-    with _client(data_dir) as client:
+    application_id = drafted_application(engine, data_dir, DRAFTED, SUPPORTED)
+    with fast_apply_client(data_dir) as client:
 
         def unconfirmed() -> None:
             url = f"/api/browser/copilot/{application_id}/unconfirmed"
             assert client.post(url, headers=EXTENSION).status_code == 204
 
         _fill(engine, data_dir, application_id, review, then=unconfirmed)
-        assert _get(engine, application_id).state == "filled"  # Review has ended
+        assert application_of(engine, application_id).state == "filled"  # Review has ended
         url = f"/api/browser/copilot/{application_id}/sent-by-hand"
         assert client.post(url, headers=EXTENSION).status_code == 204
         said = _sent_reasons(client, application_id)
 
     assert said == ["review_running"]
-    assert _get(engine, application_id).state == "sent"
+    assert application_of(engine, application_id).state == "sent"
 
 
 def test_a_failed_review_shows_in_the_window_the_send_stays_open_and_a_retry_reviews_once(
     data_dir: Path, engine: Engine
 ):
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
+    application_id = drafted_application(engine, data_dir, DRAFTED, SUPPORTED)
     _fill(engine, data_dir, application_id, AgentError("review", FailureKind.TIMEOUT))
-    failed = _get(engine, application_id)
+    failed = application_of(engine, application_id)
 
-    with _client(data_dir, CLEAN) as client:
+    with fast_apply_client(data_dir, CLEAN) as client:
         status = client.get("/api/browser/copilot", params={"url": _url(engine, application_id)},
                             headers=EXTENSION).json()  # fmt: skip
         mode = _send_mode(client, application_id)
@@ -183,8 +179,8 @@ def test_a_failed_review_shows_in_the_window_the_send_stays_open_and_a_retry_rev
     assert (status["review"], status["problems"]) == ("failed", [])
     assert mode == "candidate"
     assert answers == [202, 409]
-    assert _agents(engine, application_id).count("review") == 2  # the failed one, one retry
-    application = _get(engine, application_id)
+    assert agents_run(engine, application_id).count("review") == 2  # the failed one, one retry
+    application = application_of(engine, application_id)
     assert (application.state, application.review_error, application.review_problems) == (
         "filled", None, [])  # fmt: skip
 
@@ -192,8 +188,8 @@ def test_a_failed_review_shows_in_the_window_the_send_stays_open_and_a_retry_rev
 def test_two_overlapping_fills_of_the_tab_never_leave_the_older_fills_review(
     data_dir: Path, engine: Engine
 ):
-    application_id = _drafted(engine, data_dir, DRAFTED, SUPPORTED)
-    with _client(data_dir) as client:
+    application_id = drafted_application(engine, data_dir, DRAFTED, SUPPORTED)
+    with fast_apply_client(data_dir) as client:
 
         def fill_again() -> None:  # the same fields, while the first fill's Review runs
             again = client.post(f"/api/applications/{application_id}/fill-again")
@@ -202,7 +198,7 @@ def test_two_overlapping_fills_of_the_tab_never_leave_the_older_fills_review(
 
         _fill(engine, data_dir, application_id, OLDER, then=fill_again)
 
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert application.review_problems == NEWER.output["problems"]
     assert (application.state, application.review_error) == ("filled", None)
-    assert _agents(engine, application_id).count("review") == 2
+    assert agents_run(engine, application_id).count("review") == 2

@@ -21,6 +21,7 @@ from code_filling import (
     overlapping_calls,
     post_form,
 )
+from copilot_tab_asks import accept_offer, northwind_offer, post_tab
 from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
@@ -30,10 +31,9 @@ from sqlalchemy.orm import Session
 
 from applai.agents import FakeBackend
 from applai.app import create_app
-from applai.models import Application, Offer
+from applai.models import Application
 from applai.orchestrator import Actor, move
 
-FRENCH = "<p>Northwind relie les entrepôts de ses clients et cherche un ingénieur données.</p>"
 ENGLISH = "<p>Northwind links its customers' warehouses and is hiring a data engineer.</p>"
 BOARD = "https://jobs.example.org/offres/northwind-42"  # its form is looked for on its page: a 404
 PASTED = "https://jobs.lever.co/northwind/9d3f-data-engineer/apply"
@@ -46,41 +46,10 @@ def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
     return scanned_engine
 
 
-def _offer(engine: Engine, url: str = URL, description: str = FRENCH) -> int:
-    with Session(engine) as session, session.begin():
-        offer = Offer(
-            user_id=1,
-            url=url,
-            title="Data engineer",
-            company="Northwind",
-            description=description,
-            state="later",
-        )
-        session.add(offer)
-        session.flush()
-        return offer.id
-
-
-def _accept(client: TestClient, engine: Engine, decision: str = "interested", **offer: Any) -> int:
-    """The candidate accepts a fictional Northwind offer on the To review screen: its
-    application's id."""
-    offer_id = _offer(engine, **offer)
-    decided = client.post(f"/api/offers/{offer_id}/decision", json={"decision": decision})
-    assert decided.status_code == 201, decided.text
-    with Session(engine) as session, session.begin():
-        return session.query(Application.id).filter_by(offer_id=offer_id).one()[0]
-
-
 def _asked(client: TestClient) -> list[tuple[int, str]]:
     listed = client.get("/api/browser/code-fills", headers=EXTENSION)
     assert listed.status_code == 200, listed.text
     return [(row["application_id"], row["url"]) for row in listed.json()]
-
-
-def _tab(client: TestClient, aid: int, tab: int = TAB) -> Any:
-    return client.post(
-        f"/api/browser/code-fills/{aid}/tab", json={"tab_id": tab}, headers=EXTENSION
-    )
 
 
 def _copilot(engine: Engine, aid: int) -> tuple[Any, ...]:
@@ -99,9 +68,9 @@ def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_appl
     backend = Chrome()  # no form_reader runs: the tab's first read decides
 
     with code_fill_client(tmp_path, backend) as client:
-        interested = _accept(client, engine)
-        fast = _accept(client, engine, "fast_apply", url=f"{URL}-2")
-        linkedin = _accept(client, engine, url=LINKEDIN)  # Easy Apply: no link in its page
+        interested = accept_offer(client, engine)
+        fast = accept_offer(client, engine, "fast_apply", url=f"{URL}-2")
+        linkedin = accept_offer(client, engine, url=LINKEDIN)  # Easy Apply: no link in its page
         page = client.post(
             f"/api/browser/apply-links/{linkedin}",
             headers=EXTENSION,
@@ -128,7 +97,7 @@ def test_an_offer_whose_language_has_no_cv_source_is_not_listed_and_its_form_rea
     backend = Chrome(form_read(error="chrome_not_connected"))
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _accept(client, engine, description=ENGLISH)
+        aid = accept_offer(client, engine, description=ENGLISH)
         listed = _asked(client)
 
     assert listed == []
@@ -138,7 +107,9 @@ def test_an_offer_whose_language_has_no_cv_source_is_not_listed_and_its_form_rea
 
 def test_an_application_accepted_before_this_change_is_never_listed(tmp_path: Path, engine: Engine):
     with Session(engine) as session, session.begin():
-        session.add(Application(user_id=1, offer_id=_offer(engine), state="created", form_url=URL))
+        session.add(
+            Application(user_id=1, offer_id=northwind_offer(engine), state="created", form_url=URL)
+        )
     with engine.begin() as connection:
         command.downgrade(alembic_config(connection), "0065")  # the revision before this change
 
@@ -154,8 +125,8 @@ def test_its_tab_makes_it_a_copilot_application_no_longer_listed_read_first_by_t
     backend = Chrome(form_read(error="chrome_not_connected"))
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _accept(client, engine)
-        posted = _tab(client, aid)
+        aid = accept_offer(client, engine)
+        posted = post_tab(client, aid)
         listed, agents = _asked(client), agent_names(backend)
         read = post_form(client, aid, NO_FORM)  # the extension's first read: no form there
 
@@ -170,11 +141,11 @@ def test_a_second_tab_is_refused_409_and_the_first_stays_and_of_two_at_once_one_
     tmp_path: Path, engine: Engine
 ):
     with code_fill_client(tmp_path, FakeBackend([])) as client:
-        aid = _accept(client, engine)
-        first, second = _tab(client, aid), _tab(client, aid, OTHER_TAB)
-        other = _accept(client, engine, url=f"{URL}-2")
+        aid = accept_offer(client, engine)
+        first, second = post_tab(client, aid), post_tab(client, aid, OTHER_TAB)
+        other = accept_offer(client, engine, url=f"{URL}-2")
         both = overlapping_calls(
-            client, lambda: _tab(client, other), lambda: _tab(client, other, 77)
+            client, lambda: post_tab(client, other), lambda: post_tab(client, other, 77)
         )
         captured = post_form(client, aid)  # the first tab's read is still the copilot tab's
 
@@ -191,11 +162,11 @@ def test_a_tab_for_an_application_sent_dropped_or_unknown_is_refused_and_nothing
     tmp_path: Path, engine: Engine, state: str | None, status: int
 ):
     with code_fill_client(tmp_path, FakeBackend([])) as client:
-        aid = _accept(client, engine)
+        aid = accept_offer(client, engine)
         if state is not None:
             with Session(engine) as session, session.begin():  # sent outside applAI, or dropped
                 move(session, session.get_one(Application, aid), state, Actor.CANDIDATE)
-        posted = _tab(client, aid if state else aid + 100)
+        posted = post_tab(client, aid if state else aid + 100)
 
     assert posted.status_code == status
     assert _copilot(engine, aid) == (None, None, None, None)
@@ -208,7 +179,7 @@ def test_an_offer_whose_form_url_is_not_found_is_listed_once_a_url_is_pasted(
     backend = Chrome()
 
     with code_fill_client(tmp_path, backend) as client:
-        aid = _accept(client, engine, url=BOARD)  # its Google Jobs search first, then its page
+        aid = accept_offer(client, engine, url=BOARD)  # its Google Jobs search first, then its page
         searched = client.post(
             f"/api/browser/apply-links/{aid}/failure", json={}, headers=EXTENSION
         )

@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 import chrome_hook_agent as ch
+import copilot_tab_hook as ct
 import httpx2
 import pytest
-import test_copilot_tab as ct  # type: ignore[import-not-found]
 from chrome_hook_agent import applai as applai  # fixture
 from chrome_reading import (
     CV,
@@ -53,22 +53,24 @@ def test_a_copilot_read_whose_tab_is_never_listed_says_so_and_a_retry_reads_once
         if len(backend.hooks) == 1:
             _never_listed(settings)
         else:
-            ct._hook_flow(settings, url, ct.TAB, ch.BLANK_TAB)
+            ct.run_hook_flow(settings, url, ct.TAB, ch.BLANK_TAB)
 
     failed_read = form_read(error="chrome_not_connected", reason=NOT_LISTED)
     backend = Chrome(failed_read, form_read(NAME, CV), during=during)
     app = chrome_app(tmp_path, backend, clock=lambda: ct.NOON)
     with served_app(app) as url:
-        aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
+        aid = ct.post_to_app(url, "/api/browser/copilot", ct.tab_body(), True).json()[
+            "application_id"
+        ]
         got = lambda: get_application(engine, aid)  # noqa: E731
-        wait_until(lambda: got().form_agent_error is not None and ct._idle(app, READER, aid))
+        wait_until(lambda: got().form_agent_error is not None and ct.agent_idle(app, READER, aid))
         failed = got()
         rows = httpx2.get(f"{url}/api/applications").json()["in_progress"]
         row = next(r for r in rows if r["id"] == aid)
         services = {r["id"]: r for r in httpx2.get(f"{url}/api/services").json()["agents"]}
-        resumed = ct._post(url, f"/api/applications/{aid}/resume-capture")
-        retried = ct._post(url, f"/api/applications/{aid}/retry-capture")
-        wait_until(lambda: got().form_fields is not None and ct._idle(app, READER, aid))
+        resumed = ct.post_to_app(url, f"/api/applications/{aid}/resume-capture")
+        retried = ct.post_to_app(url, f"/api/applications/{aid}/retry-capture")
+        wait_until(lambda: got().form_fields is not None and ct.agent_idle(app, READER, aid))
         read = got()
 
     # its own outcome and error, on the row with « Réessayer », the state not moved

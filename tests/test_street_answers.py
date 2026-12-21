@@ -20,12 +20,9 @@ from chrome_filling import (
 from chrome_reading import CV, NAME, Chrome, add_application
 from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
+from reviewed_choices import REVIEWED, authorize
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_validation_choices import (  # type: ignore[import-not-found]
-    REVIEWED,
-    _authorize,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult
 from applai.models import StreetAnswer
@@ -80,7 +77,7 @@ def test_a_required_street_with_no_source_is_asked_in_review_once_and_blocks(
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
 
     assert [f["asked"] for f in review["fields"]] == [False, False, True]
     assert [p["field"] for p in review["problems"]] == [STREET["label"]]
@@ -102,7 +99,7 @@ def test_the_answer_fills_the_field_on_fill_again_and_is_asked_no_more(
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
         asked = _asked(client, application_id)
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     assert (answered, still, again) == (204, [2], 204)
     assert _streets(backend, 2) == [
@@ -167,7 +164,7 @@ def test_a_refused_answer_keeps_nothing_leaves_the_field_asked_and_a_retry_keeps
         too_long = _answer(client, application_id, "x" * 300)
         not_asked = _answer(client, optional, MINE)  # optional: nobody asks it
         unknown = _answer(client, application_id + 100, MINE)
-        asked, blocked = _asked(client, application_id), _authorize(client, application_id)
+        asked, blocked = _asked(client, application_id), authorize(client, application_id)
         stored = _kept(engine)
         retried = [_answer(client, application_id, MINE) for _ in range(2)]
 

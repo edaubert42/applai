@@ -14,10 +14,10 @@ from cv_tailoring import BULLETS, FORECAST, cv_change, drafted, tailored_cv
 from cv_tailoring import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
 from pivoine_filling import filling_client
+from review_decisions import decide_offer, reviewed_offer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_final_validation import _app  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_review import _decide, _offer  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
+from validated_app import validation_app
 
 from applai.database import open_database
 from applai.models import AgentRun, Application, DraftAnswer, Offer
@@ -38,10 +38,10 @@ def _levels(client: TestClient) -> dict[str, dict[str, Any]]:
 def _offers(engine: Engine, client: TestClient, decisions: str) -> None:
     """Decide one proposed offer per letter: a for interested, d for declined (a correction)."""
     for index, letter in enumerate(decisions):
-        offer_id = _offer(engine, f"data-engineer-{index}", "triaged", score=82)
+        offer_id = reviewed_offer(engine, f"data-engineer-{index}", "triaged", score=82)
         body = {"reasons": ["mission"]} if letter == "d" else {}
         decision = "not_interested" if letter == "d" else "interested"
-        assert _decide(client, offer_id, decision, **body).status_code == 201
+        assert decide_offer(client, offer_id, decision, **body).status_code == 201
 
 
 @pytest.mark.parametrize(("decisions", "expected"), [
@@ -81,7 +81,11 @@ def test_an_edited_cv_change_is_a_correction_of_the_answers_level(
 def test_a_validated_application_counts_once_a_corrected_form_field_makes_it_a_correction(
     engine: Engine, client: TestClient
 ):
-    clean, corrected, not_validated = _app(engine), _app(engine), _app(engine)
+    clean, corrected, not_validated = (
+        validation_app(engine),
+        validation_app(engine),
+        validation_app(engine),
+    )
     for application_id, fields in ((clean, []), (corrected, ["Site web"]), (not_validated, [])):
         checked = client.post(
             f"/api/applications/{application_id}/form-checked", json={"corrected_fields": fields}
@@ -176,13 +180,13 @@ def test_decline_reasons_count_not_interested_offers_most_frequent_first_at_most
     engine: Engine, client: TestClient
 ):
     for index, reasons in enumerate((["salary"], ["salary"], ["location"])):
-        offer_id = _offer(engine, f"offer-{index}", "triaged", score=82)
-        res = _decide(
+        offer_id = reviewed_offer(engine, f"offer-{index}", "triaged", score=82)
+        res = decide_offer(
             client, offer_id, "not_interested", reasons=reasons, note="Note confidentielle"
         )
         assert res.status_code == 201
-    accepted_id = _offer(engine, "offer-accepted", "triaged", score=82)
-    assert _decide(client, accepted_id, "interested").status_code == 201
+    accepted_id = reviewed_offer(engine, "offer-accepted", "triaged", score=82)
+    assert decide_offer(client, accepted_id, "interested").status_code == 201
 
     response = client.get("/api/control")
     assert response.status_code == 200
@@ -194,8 +198,8 @@ def test_decline_reasons_count_not_interested_offers_most_frequent_first_at_most
     assert "Pivoine" not in response.text
 
     for index, reasons in enumerate((["company", "mission"], ["company"], ["company"], ["other"])):
-        offer_id = _offer(engine, f"more-{index}", "triaged", score=82)
-        assert _decide(client, offer_id, "not_interested", reasons=reasons).status_code == 201
+        offer_id = reviewed_offer(engine, f"more-{index}", "triaged", score=82)
+        assert decide_offer(client, offer_id, "not_interested", reasons=reasons).status_code == 201
 
     assert client.get("/api/control").json()["decline_reasons"] == [
         {"reason": "company", "count": 3},

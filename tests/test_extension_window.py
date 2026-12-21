@@ -13,29 +13,28 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from copilot_choice_pages import (
+    DRAFTED,
+    ENGLISH_PAGE,
+    FIELDS,
+    JUDGE_DOWN,
+    PAGE,
+    URL,
+    application_of,
+    copilot_application,
+    draft_answers,
+)
+from copilot_choice_pages import data_dir as data_dir  # fixture
 from copilot_pages import NO_COMPANY
 from cv_tailoring import tailored_cv
 from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import EXTENSION_ID
-from pivoine_filling import filling_client
+from pivoine_filling import IDENTITY, filling_client
 from playwright.sync_api import Page, Route
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_copilot_choices import (  # type: ignore[import-not-found]
-    DRAFTED,
-    ENGLISH_PAGE,
-    FIELDS,
-    IDENTITY,
-    JUDGE_DOWN,
-    PAGE,
-    URL,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _draft,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_copilot_choices import data_dir as data_dir  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.form.fill_queue import FORM_FILLER
@@ -204,7 +203,7 @@ def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
     (data_dir / "company_limits.yaml").write_text("- company: Brightlake\n  max: 1\n  days: 90\n")
     if earlier is not None and url is not None:  # another URL: another offer, another title
         job = "Data engineer" if url == URL else "Data analyst"
-        _application(engine, IDENTITY, None, url=url, state=earlier, title=job)
+        copilot_application(engine, IDENTITY, None, url=url, state=earlier, title=job)
     before = _counts(engine)
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
@@ -248,7 +247,9 @@ def test_a_click_refused_after_the_preview_shows_the_refusal_and_creates_nothing
 ):
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         page.get_by_role("button", name=START).wait_for()
-        _application(engine, IDENTITY, None, url=URL, state="sent")  # sent meanwhile, elsewhere
+        copilot_application(
+            engine, IDENTITY, None, url=URL, state="sent"
+        )  # sent meanwhile, elsewhere
         before = _counts(engine)
         _start(page)
         page.locator(".refusal").wait_for()
@@ -329,7 +330,7 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
     engine: Engine, data_dir: Path, state: str, values: dict[str, Any], steps: list[str],
     buttons: list[str],
 ):  # fmt: skip
-    application_id = _application(engine, FIELDS, "fr", "auto", state=state)
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state=state)
     _set(engine, application_id, **values)
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
@@ -359,7 +360,7 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
 def test_a_fill_that_typed_nothing_is_said_and_the_remplissage_step_is_an_error(
     engine: Engine, data_dir: Path, plan: list[dict[str, Any]], steps: list[str], said: bool
 ):
-    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="filled")
     _set(engine, application_id, fill_plan=plan)
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
@@ -379,7 +380,7 @@ def test_a_fill_that_typed_nothing_is_said_and_the_remplissage_step_is_an_error(
 def test_a_tab_on_a_sign_in_page_says_to_sign_in_in_this_tab(
     engine: Engine, data_dir: Path, signing_in: bool
 ):
-    application_id = _application(engine, [], "fr", state="created")
+    application_id = copilot_application(engine, [], "fr", state="created")
     _set(engine, application_id, copilot_sign_in_at=datetime(2026, 12, 18) if signing_in else None)
 
     def act(page: Page, seen: Seen) -> str:
@@ -395,7 +396,7 @@ def test_a_tab_on_a_sign_in_page_says_to_sign_in_in_this_tab(
 def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_plain_text(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "fr", state="answers_checked")
+    application_id = copilot_application(engine, FIELDS, "fr", state="answers_checked")
     plan = [
         {
             "field": 0,
@@ -431,7 +432,7 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
     engine: Engine, data_dir: Path, action: str
 ):
-    application_id = _application(engine, FIELDS, "fr", "auto", state="answers_checked")
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="answers_checked")
     _set(engine, application_id, fill_error="timeout")
     before = _counts(engine)
 
@@ -450,7 +451,7 @@ def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_i
         done = _window(client, act)
 
     assert [s for _, s in done["steps"]] == ["done", "done", "error", "waiting"]
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert (application.state, application.fill_error, application.copilot_by_hand_at) == (
         "answers_checked", "timeout", None)  # fmt: skip
     assert _counts(engine) == before
@@ -461,7 +462,7 @@ def test_reessayer_starts_the_same_application_again_with_the_choices_it_was_sta
 ):
     # No CV source, no letter field: the plan renders no PDF (Chromium is busy serving the window).
     (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
-    application_id = _application(engine, IDENTITY, "en", "without", state="answers_checked")
+    application_id = copilot_application(engine, IDENTITY, "en", "without", state="answers_checked")
     _set(engine, application_id, fill_error="timeout")
     before = _counts(engine)
 
@@ -481,7 +482,7 @@ def test_reessayer_starts_the_same_application_again_with_the_choices_it_was_sta
 def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishes(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "fr", "auto", state="answers_checked")
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="answers_checked")
     _set(engine, application_id, fill_error="timeout")
 
     def act(page: Page, seen: Seen) -> list[str]:
@@ -494,13 +495,13 @@ def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishe
         buttons = _window(client, act)
 
     assert buttons == [ADJUST, "Réessayer"]
-    assert _get(engine, application_id).copilot_by_hand_at is not None
+    assert application_of(engine, application_id).copilot_by_hand_at is not None
 
 
 def test_ajuster_les_reponses_opens_the_side_panel_on_the_copilot_tab(
     engine: Engine, data_dir: Path
 ):
-    _application(engine, FIELDS, "fr", "auto", state="filled")
+    copilot_application(engine, FIELDS, "fr", "auto", state="filled")
 
     def act(page: Page, seen: Seen) -> Any:
         _steps(page)
@@ -515,9 +516,9 @@ def test_ajuster_les_reponses_opens_the_side_panel_on_the_copilot_tab(
 def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="filled")
     _set(engine, application_id, send_read_error="not_read",
-         copilot_send_unconfirmed_at=_get(engine, application_id).updated_at)  # fmt: skip
+         copilot_send_unconfirmed_at=application_of(engine, application_id).updated_at)  # fmt: skip
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         _steps(page)
@@ -533,7 +534,7 @@ def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
         "Envoi non confirmé" in done["shown"] and "corrections n'ont pas été lues" in done["shown"]
     )
     assert done["buttons"] == []
-    application = _get(engine, application_id)
+    application = application_of(engine, application_id)
     assert (application.state, application.copilot_send_unconfirmed_at) == ("sent", None)
 
 
@@ -558,7 +559,7 @@ def test_the_window_shows_review_running_clean_each_problem_blocking_first_or_fa
     engine: Engine, data_dir: Path, values: dict[str, Any], said: list[str], blocking: int,
     buttons: list[str],
 ):  # fmt: skip
-    application_id = _application(engine, FIELDS, "fr", "auto", state="filled")
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="filled")
     _set(engine, application_id, fill_plan=[{"field": 0, "value": "Jeanne"}], fill_count=1,
          **values)  # fmt: skip
 
@@ -582,14 +583,14 @@ def test_the_window_shows_review_running_clean_each_problem_blocking_first_or_fa
     assert done["buttons"] == buttons
     retried = [c for c in done["seen"].calls if c[1].endswith("/review")]
     assert [(c[0], c[3]) for c in retried] == ([("POST", 202)] if buttons else [])
-    assert _get(engine, application_id).review_error is None
+    assert application_of(engine, application_id).review_error is None
 
 
 def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_tab(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "en")
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+    application_id = copilot_application(engine, FIELDS, "en")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         page.get_by_text("Fichiers transmis").wait_for()
@@ -618,7 +619,7 @@ def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_ta
 def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_says_so(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "en")
+    application_id = copilot_application(engine, FIELDS, "en")
     folder = data_dir / "applications" / str(application_id)
     folder.mkdir(parents=True)
     (folder / "cv.pdf").write_bytes(b"%PDF-1.7 rendered for the offer")  # no plan: nothing attached
@@ -640,8 +641,8 @@ def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_say
 def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
     engine: Engine, data_dir: Path
 ):
-    application_id = _application(engine, FIELDS, "en")
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+    application_id = copilot_application(engine, FIELDS, "en")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
 
     def longer(path: str, body: bytes) -> bytes:
         if path != "/api/browser/copilot":

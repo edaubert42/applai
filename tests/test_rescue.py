@@ -10,11 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
-from test_final_validation import (  # type: ignore[import-not-found]
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _state_and_labels,  # pyright: ignore[reportPrivateUsage]
-)
-from test_final_validation import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
+from validated_app import data_dir as data_dir  # fixture
+from validated_app import state_and_labels, validation_app
 
 from applai.models import Application
 from applai.orchestrator import Actor, TransitionError, move
@@ -33,7 +30,7 @@ def _rescue(client: TestClient, application_id: int) -> int:
 
 def _moves(engine: Engine, application_id: int) -> list[tuple[str | None, str, str]]:
     return [
-        (c.from_state, c.to_state, c.actor) for c in _state_and_labels(engine, application_id)[1]
+        (c.from_state, c.to_state, c.actor) for c in state_and_labels(engine, application_id)[1]
     ]
 
 
@@ -47,14 +44,14 @@ def _application_level(client: TestClient) -> tuple[int, int]:
 def test_an_application_dropped_from_drafted_is_rescued_back_to_drafted_by_the_candidate(
     engine: Engine, client: TestClient
 ):
-    application_id = _app(engine, state="drafted")
+    application_id = validation_app(engine, state="drafted")
     with Session(engine) as session, session.begin():  # fast apply, given before the drop
         session.get_one(Application, application_id).fast_apply_at = NOW
     assert _drop(client, application_id, ["salary"]) == 204
 
     rescued = _rescue(client, application_id)
 
-    state, _, labels = _state_and_labels(engine, application_id)
+    state, _, labels = state_and_labels(engine, application_id)
     assert (rescued, state) == (204, "drafted")
     assert _moves(engine, application_id) == [
         ("drafted", "dropped", "candidate"), ("dropped", "drafted", "candidate")
@@ -70,7 +67,7 @@ def test_an_application_dropped_from_drafted_is_rescued_back_to_drafted_by_the_c
 
 @pytest.mark.parametrize("actor", [a for a in Actor if a != Actor.CANDIDATE])
 def test_only_the_candidate_rescues(engine: Engine, client: TestClient, actor: Actor):
-    application_id = _app(engine, state="drafted")
+    application_id = validation_app(engine, state="drafted")
     assert _drop(client, application_id, ["salary"]) == 204
 
     with Session(engine) as session:
@@ -78,7 +75,7 @@ def test_only_the_candidate_rescues(engine: Engine, client: TestClient, actor: A
         with pytest.raises(TransitionError):
             move(session, application, "drafted", actor)
 
-    assert _state_and_labels(engine, application_id)[0] == "dropped"
+    assert state_and_labels(engine, application_id)[0] == "dropped"
     assert len(_moves(engine, application_id)) == 1
 
 
@@ -88,12 +85,12 @@ def test_only_the_candidate_rescues(engine: Engine, client: TestClient, actor: A
 def test_no_gate_takes_a_dropped_application_only_the_rescue_does(
     engine: Engine, client: TestClient, gate: str
 ):
-    application_id = _app(engine, state="form_checked")
+    application_id = validation_app(engine, state="form_checked")
     assert _drop(client, application_id, ["salary"]) == 204
 
     refused = client.post(f"/api/applications/{application_id}/{gate}").status_code
 
-    assert (refused, _state_and_labels(engine, application_id)[0]) == (409, "dropped")
+    assert (refused, state_and_labels(engine, application_id)[0]) == (409, "dropped")
     assert len(_moves(engine, application_id)) == 1
 
 
@@ -101,34 +98,34 @@ def test_no_gate_takes_a_dropped_application_only_the_rescue_does(
 def test_an_application_not_dropped_answers_409_and_does_not_change(
     engine: Engine, client: TestClient, state: str
 ):
-    application_id = _app(engine, state=state)
+    application_id = validation_app(engine, state=state)
 
     refused = _rescue(client, application_id)
 
-    assert (refused, _state_and_labels(engine, application_id)) == (409, (state, [], []))
+    assert (refused, state_and_labels(engine, application_id)) == (409, (state, [], []))
 
 
 def test_a_missing_foreign_or_cross_site_rescue_is_refused(engine: Engine, client: TestClient):
-    foreign = _app(engine, state="dropped", user_id=2)
-    guarded = _app(engine, state="drafted")
+    foreign = validation_app(engine, state="dropped", user_id=2)
+    guarded = validation_app(engine, state="drafted")
     assert _drop(client, guarded, ["salary"]) == 204
     url = f"/api/applications/{guarded}/rescue"
 
     assert (_rescue(client, foreign), _rescue(client, 99999)) == (404, 404)
     assert client.post(url, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert _state_and_labels(engine, guarded)[0] == "dropped"
+    assert state_and_labels(engine, guarded)[0] == "dropped"
 
 
 def test_a_rescued_application_is_then_recorded_sent_outside_applai(
     engine: Engine, client: TestClient
 ):
-    application_id = _app(engine, state="form_captured")
+    application_id = validation_app(engine, state="form_captured")
     assert _drop(client, application_id, ["company"]) == 204
     assert _rescue(client, application_id) == 204
 
     sent = client.post(f"/api/applications/{application_id}/sent-outside").status_code
 
-    state, changes, labels = _state_and_labels(engine, application_id)
+    state, changes, labels = state_and_labels(engine, application_id)
     assert (sent, state, changes[-1].from_state) == (204, "sent", "form_captured")
     assert labels[-1].reasons == ["outside_applai"]
     board = client.get("/api/applications").json()
@@ -138,7 +135,7 @@ def test_a_rescued_application_is_then_recorded_sent_outside_applai(
 def test_a_rescued_drop_keeps_its_label_but_no_longer_counts_as_a_correction(
     engine: Engine, client: TestClient
 ):
-    application_id = _app(engine, state="form_checked")
+    application_id = validation_app(engine, state="form_checked")
     assert client.post(f"/api/applications/{application_id}/validate").status_code == 204
     before = _application_level(client)
     assert _drop(client, application_id, ["salary"]) == 204
@@ -146,16 +143,16 @@ def test_a_rescued_drop_keeps_its_label_but_no_longer_counts_as_a_correction(
 
     assert _rescue(client, application_id) == 204
 
-    _, _, labels = _state_and_labels(engine, application_id)
+    _, _, labels = state_and_labels(engine, application_id)
     assert (before, dropped, _application_level(client)) == ((1, 0), (1, 1), (1, 0))
     assert [(x.decision, x.reasons, x.correction) for x in labels] == [
         ("validated", [], False), ("dropped", ["salary"], False)
     ]  # fmt: skip
-    assert _state_and_labels(engine, application_id)[0] == "validated"
+    assert state_and_labels(engine, application_id)[0] == "validated"
 
 
 def test_the_trace_shows_the_rescue_with_no_label_of_its_own(engine: Engine, client: TestClient):
-    application_id = _app(engine, state="form_checked")
+    application_id = validation_app(engine, state="form_checked")
     assert client.post(f"/api/applications/{application_id}/validate").status_code == 204
     assert _drop(client, application_id, ["salary"]) == 204
     assert _rescue(client, application_id) == 204
@@ -171,20 +168,20 @@ def test_the_trace_shows_the_rescue_with_no_label_of_its_own(engine: Engine, cli
 def test_a_second_drop_after_a_rescue_counts_and_shows_its_own_reasons(
     engine: Engine, client: TestClient
 ):
-    application_id = _app(engine, state="drafted")
+    application_id = validation_app(engine, state="drafted")
     assert _drop(client, application_id, ["salary"]) == 204
     assert _rescue(client, application_id) == 204
 
     assert _drop(client, application_id, ["company"]) == 204
 
-    _, _, labels = _state_and_labels(engine, application_id)
+    _, _, labels = state_and_labels(engine, application_id)
     assert [(x.reasons, x.correction) for x in labels] == [(["salary"], False), (["company"], True)]
     board = client.get("/api/applications").json()
     assert [(r["id"], r["reasons"]) for r in board["dropped"]] == [(application_id, ["company"])]
 
 
 def test_two_overlapping_rescues_leave_one_state_change(engine: Engine, client: TestClient):
-    application_id = _app(engine, state="reviewed")
+    application_id = validation_app(engine, state="reviewed")
     assert _drop(client, application_id, ["salary"]) == 204
     both_read = threading.Barrier(2, timeout=10)
 
@@ -202,7 +199,7 @@ def test_two_overlapping_rescues_leave_one_state_change(engine: Engine, client: 
         event.remove(engine_of_app, "before_cursor_execute", moving)
 
     assert answers == [204, 409]
-    assert _state_and_labels(engine, application_id)[0] == "reviewed"
+    assert state_and_labels(engine, application_id)[0] == "reviewed"
     assert _moves(engine, application_id) == [
         ("reviewed", "dropped", "candidate"), ("dropped", "reviewed", "candidate")
     ]  # fmt: skip

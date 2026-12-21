@@ -25,14 +25,13 @@ from chrome_filling import (
 )
 from chrome_reading import Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
+from reviewed_choices import REVIEWED, authorize
 from sqlalchemy import Engine
 
-from applai.agents import AgentResult, Usage
+from applai.agents import AgentResult
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
-REVIEWED = AgentResult(output={"problems": []},
-                       usage=Usage(model="claude-sonnet-5-5", duration_ms=1))  # fmt: skip
 # Each choice field as the page shows it once filled: Télétravail keeps the page's default.
 SHOWN = [*FILLED, *({"field": i, "value": v, "file": None, "unfilled": None}
                     for i, v in ((2, "CDI"), (3, "JobTeaser"), (4, "Oui")))]  # fmt: skip
@@ -53,12 +52,6 @@ def _add_fact(data_dir: Path) -> None:
     written = yaml.safe_load(path.read_text(encoding="utf-8"))
     written["facts"].append(REMOTE_FACT)
     path.write_text(yaml.safe_dump(written, allow_unicode=True, sort_keys=False), encoding="utf-8")
-
-
-def _authorize(client: Any, application_id: int) -> Any:
-    """« Tout est bon, envoyer » on the reviewed form."""
-    return client.post(f"/api/applications/{application_id}/validate-and-authorize",
-                       json={"state": "reviewed"})  # fmt: skip
 
 
 def test_final_validation_lists_the_choices_made_and_the_choice_fields_left_blank(
@@ -94,13 +87,13 @@ def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_s
         plan_fill(client, application_id)
         ask_for_fills(client)
         blank = client.get(f"/api/applications/{application_id}/review").json()
-        refused = _authorize(client, application_id)
+        refused = authorize(client, application_id)
         refused_at = get_application(engine, application_id)
         _add_fact(tmp_path)
         resumed = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
         settled_review = client.get(f"/api/applications/{application_id}/review").json()
-        authorized = _authorize(client, application_id).status_code
+        authorized = authorize(client, application_id).status_code
 
     # The page shows « Oui », its default: still empty, as the form_filler picked nothing.
     assert blank["problems"] == [
