@@ -40,8 +40,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
-from applai.form import cv_intro, validation
-from applai.form.cv_headline import title_line
+from applai.form import validation
+from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
 from applai.form.review_form import ReviewProblem
 from applai.models import (
@@ -161,7 +161,7 @@ class Status(BaseModel):
     send_read_error: str | None = None
     cv_error: str | None = None  # why the CV tailoring started at the click failed
     cv_title_line: str | None = None  # applai.form.cv_headline.title_line
-    cv_intro: str | None = None  # applai.form.cv_intro.shown
+    cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
@@ -305,7 +305,7 @@ def status(
     files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
                   cv_title_line=title_line(data_dir, application, offer), state=application.state,
-                  cv_intro=cv_intro.shown(session, data_dir, application, offer),
+                  cv_intro=shown_intro(session, data_dir, application, offer),
                   send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,

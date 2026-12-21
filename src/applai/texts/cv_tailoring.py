@@ -383,7 +383,7 @@ def tailor_cv(
 
 def store(session: Session, application: Application, tailored: Tailored | None) -> None:
     """Replace what the application keeps of tailoring, none for the untailored CV. A tailoring
-    keeps the candidate's own intro (edited, applai.form.cv_intro) in place of the agent's."""
+    keeps the candidate's own intro (edited, applai.form.cv_headline) in place of the agent's."""
     of_it = CvChange.application_id == application.id
     mine = select(CvChange.id).where(of_it, CvChange.op == "intro", CvChange.status == "edited")
     kept = session.scalar(mine) if tailored else None
@@ -453,7 +453,7 @@ def tailored_pdf(
     contract's intro instead of the adapted one, and the application warns of it; still over
     one page, it is a failure (CvError) the candidate reads. Failing another check, the
     tailoring is dropped and the application warns of it. strict, for the intro the candidate
-    just typed (applai.form.cv_intro), falls back to neither: CvError says why, nothing stored.
+    just typed (applai.form.cv_headline), falls back to neither: CvError says why, nothing stored.
     """
     stored = _stored(database, application_id)
     if stored is None:
