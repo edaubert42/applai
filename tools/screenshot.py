@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from fnmatch import fnmatch
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -144,13 +145,12 @@ def capture_screen(
 ) -> None:
     if screen not in SCREENS:
         raise ScreenshotError(f"unknown screen '{screen}'; expected {', '.join(SCREENS)}")
-    label = f"screen '{screen}'"
     try:
         if screen in panel_screen.SCREENS:  # no demo: it refuses the extension's routes
-            _render(out, label, lambda p: panel_screen.open_panel(p, root, screen), timeout_ms)
-            return
+            opened = partial(panel_screen.open_panel, root=root, screen=screen)
+            return _render(out, f"screen '{screen}'", opened, timeout_ms)
         with nullcontext(base) if base is not None else running_demo(root=root) as url:
-            _render(out, label, lambda p: _open_screen(p, url, screen), timeout_ms)
+            _render(out, f"screen '{screen}'", lambda p: _open_screen(p, url, screen), timeout_ms)
     except RuntimeError as error:
         raise ScreenshotError(f"screen '{screen}' failed to load: {error}") from error
 
@@ -180,9 +180,8 @@ def screen_from_issue(body: str) -> str | None:
 
 
 def screen_from_files(files: Sequence[str]) -> str:
-    found = (
-        s for end, s in _FILE_SCREENS if any(fnmatch(f"/{file}", f"*/{end}") for file in files)
-    )
+    paths = [f"/{file}" for file in files]
+    found = (screen for end, screen in _FILE_SCREENS if fnmatch.filter(paths, f"*/{end}"))
     return next(found, DEFAULT_SCREEN)
 
 
