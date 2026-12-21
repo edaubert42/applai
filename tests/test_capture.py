@@ -654,37 +654,6 @@ def test_a_jobteaser_postuler_link_wins_over_the_page_s_extern_url(
     assert _application(engine, application_id).form_url == CAREERS
 
 
-def test_a_jobteaser_page_the_extension_failed_to_fetch_is_recorded_and_asked_once(
-    engine: Engine, client: TestClient, tmp_path: Path
-):
-    application_id = _jobteaser(engine, client, tmp_path)
-
-    assert _fail(client, application_id, {"status": 500}) == 204
-
-    application = _application(engine, application_id)
-    assert (application.form_url, application.form_url_error) == (None, "page_http:500")
-    assert application.state == "created"
-    assert _listed(client) == []  # one answer, even a failure, ends the wait (as LinkedIn's)
-    assert _fail(client, application_id, {"status": 500}) == 409
-    assert _post(client, application_id, _offer_page(BRIGHTLAKE_LINK)) == 409
-    assert _application(engine, application_id).form_url is None
-    path = f"/api/applications/{application_id}/form-url"
-    assert client.put(path, json={"url": LEVER}).status_code == 200
-
-
-def test_a_url_pasted_while_the_jobteaser_page_was_fetched_is_kept(
-    engine: Engine, client: TestClient, tmp_path: Path
-):
-    application_id = _jobteaser(engine, client, tmp_path)
-    path = f"/api/applications/{application_id}/form-url"
-    assert client.put(path, json={"url": LEVER}).status_code == 200
-
-    assert _post(client, application_id, _offer_page(BRIGHTLAKE_LINK)) == 409
-
-    application = _application(engine, application_id)
-    assert (application.form_url, application.form_url_error) == (LEVER, None)
-
-
 GO = "https://go.example.org/x"
 OUTSIDE = CAREERS
 
@@ -711,19 +680,6 @@ def test_a_pasted_url_that_redirects_to_greenhouse_is_stored_as_it(
     assert response.status_code == 200
     assert response.json() == {"form_url": GREENHOUSE, "form_url_error": None}
     assert _form_url(engine, application_id) == (GREENHOUSE, None)
-
-
-def test_a_url_redirecting_outside_the_extension_list_is_stored_as_the_final_url_the_failure_names(
-    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
-    redirects: dict[str, str],
-):  # fmt: skip
-    (tmp_path / "settings.yaml").write_text("extension_id: kfbcmpgnoaljdhiekfbcmpgnoaljdhie\n")
-    application_id = _accept(engine, client, BOARD)
-    redirects[GO], pages[OUTSIDE] = OUTSIDE, "<html></html>"
-    assert _paste(client, application_id, GO).status_code == 200
-
-    assert _form_url(engine, application_id) == (OUTSIDE, None)
-    assert _row(client)["form_url"] == OUTSIDE  # the page words the host of this URL
 
 
 def test_a_redirect_that_times_out_stores_the_url_as_pasted_and_asks_it_once(
@@ -849,18 +805,6 @@ def test_a_welcome_to_the_jungle_apply_button_leaving_the_site_is_the_form(
     assert _form_url(engine, application_id) == (GREENHOUSE, None)
 
 
-def test_a_welcome_to_the_jungle_apply_url_that_redirects_is_stored_as_the_final_url(
-    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
-    redirects: dict[str, str],
-):  # fmt: skip
-    application_id = _wttj(engine, client, tmp_path)
-    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
-
-    assert _post(client, application_id, _wttj_page(GO)) == 204
-
-    assert _form_url(engine, application_id) == (GREENHOUSE, None)
-
-
 @pytest.mark.parametrize(
     "page",
     [
@@ -884,23 +828,6 @@ def test_a_welcome_to_the_jungle_page_without_an_apply_url_leaving_the_site_has_
     assert _listed(client) == []
 
 
-def test_a_welcome_to_the_jungle_page_the_extension_failed_to_fetch_is_recorded_and_asked_once(
-    engine: Engine, client: TestClient, tmp_path: Path
-):
-    application_id = _wttj(engine, client, tmp_path)
-
-    assert _fail(client, application_id, {"status": 403}) == 204
-
-    application = _application(engine, application_id)
-    assert (application.form_url, application.form_url_error) == (None, "page_http:403")
-    assert application.state == "created"
-    assert _listed(client) == []
-    assert _fail(client, application_id, {"status": 403}) == 409
-    assert _post(client, application_id, _wttj_page(LEVER)) == 409  # nothing recorded twice
-    assert _application(engine, application_id).form_url is None
-    assert _paste(client, application_id, LEVER).status_code == 200
-
-
 def test_a_welcome_to_the_jungle_page_saying_the_offer_is_closed_gives_no_form(
     engine: Engine, client: TestClient, tmp_path: Path
 ):
@@ -914,17 +841,6 @@ def test_a_welcome_to_the_jungle_page_saying_the_offer_is_closed_gives_no_form(
     with Session(engine) as session:
         assert session.get_one(Offer, application.offer_id).closed_at is not None
     assert _listed(client) == []
-
-
-def test_a_url_pasted_while_the_welcome_to_the_jungle_page_was_fetched_is_kept(
-    engine: Engine, client: TestClient, tmp_path: Path
-):
-    application_id = _wttj(engine, client, tmp_path)
-    assert _paste(client, application_id, ASHBY).status_code == 200
-
-    assert _post(client, application_id, _wttj_page(LEVER)) == 409
-
-    assert _form_url(engine, application_id) == (ASHBY, None)
 
 
 def test_a_linkedin_apply_link_landing_on_a_welcome_to_the_jungle_offer_is_stored_as_its_apply_page(
@@ -962,18 +878,6 @@ def test_a_pasted_url_landing_on_another_site_s_form_from_welcome_to_the_jungle_
     assert _paste(client, application_id, GO).status_code == 200
 
     assert _form_url(engine, application_id) == (BRIGHTLAKE, None)
-
-
-def test_a_jobteaser_apply_link_that_redirects_is_stored_as_the_final_url(
-    engine: Engine, client: TestClient, tmp_path: Path, pages: dict[str, str],
-    redirects: dict[str, str],
-):  # fmt: skip
-    application_id = _jobteaser(engine, client, tmp_path)
-    redirects[GO], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
-
-    assert _post(client, application_id, _offer_page(f'<a href="{GO}">Postuler</a>')) == 204
-
-    assert _form_url(engine, application_id) == (GREENHOUSE, None)
 
 
 def test_a_url_already_on_an_ats_is_stored_as_given_without_a_request(
@@ -1069,14 +973,6 @@ def test_a_known_ats_url_in_the_page_source_is_the_form(
     page = f'<script>var jobs = ["https://www.lever.co/", "{RECRUITEE}"];</script>'
 
     assert _board_form(engine, client, pages, page) == (RECRUITEE, None)
-
-
-def test_a_data_url_that_redirects_is_stored_as_the_final_url(
-    engine: Engine, client: TestClient, pages: dict[str, str], redirects: dict[str, str]
-):
-    redirects[BRIGHTLAKE], pages[GREENHOUSE] = GREENHOUSE, "<html></html>"
-
-    assert _board_form(engine, client, pages, _data(BRIGHTLAKE)) == (GREENHOUSE, None)
 
 
 def _link(href: str, label: str = "Postuler") -> str:

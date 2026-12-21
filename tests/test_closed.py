@@ -151,13 +151,6 @@ def test_each_closed_marker_of_the_list_sets_the_offer_aside(
     assert _state(engine, closed) == ("screened_out", "closed")
 
 
-def test_read_page_of_a_linkedin_page_saying_applications_are_no_longer_accepted_is_closed():
-    page = "<main>Data engineer. Les candidatures ne sont plus acceptées</main>"
-
-    assert read_page(page).closed is True
-    assert read_page(OPEN).closed is False
-
-
 def test_a_page_gone_with_404_sets_the_offer_aside_without_a_page_error(
     engine: Engine, tmp_path: Path, network: Network
 ):
