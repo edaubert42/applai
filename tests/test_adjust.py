@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 import test_code_fill as cf  # type: ignore[import-not-found]
+from chrome_reading import Chrome
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
 from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_reader import Chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, Usage
 from applai.models import Application, DraftAnswer, Label, WritingRule

@@ -8,18 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from combined_file import COMBINED_NAME, CV_PAGES, CV_SIZE, cv_pdf
 from combined_file import profile as profile  # fixture
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import DraftAnswer
@@ -35,7 +30,7 @@ NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
 def _checked(engine: Engine, field: dict[str, Any], letter: bool = True) -> int:
     """An application read in Chrome, its letter for the lone file field accepted at the gate."""
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME, field],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, field],
                                   read_in_chrome_at=read_at)  # fmt: skip
     if letter:
         with Session(engine) as session, session.begin():
@@ -128,7 +123,7 @@ def test_a_combined_pdf_that_cannot_be_built_is_recorded_attaches_nothing_and_a_
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         runs_after_failure = len(backend.specs)
         (tmp_path / "cv.pdf").write_bytes(cv_pdf())  # mended
         plan_fill(client, application_id)
@@ -139,4 +134,4 @@ def test_a_combined_pdf_that_cannot_be_built_is_recorded_attaches_nothing_and_a_
     assert runs_after_failure == 0  # no file was given to the agent: nothing uploaded
     [filler, _] = backend.specs
     assert _attached(filler.input) == [(1, COMBINED_NAME)]  # the retry builds it, uploaded once
-    assert _get(engine, application_id).fill_error is None
+    assert get_application(engine, application_id).fill_error is None

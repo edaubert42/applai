@@ -11,14 +11,27 @@ from pathlib import Path
 from typing import Any
 
 import chrome_filling as cf
+import chrome_reading as listed
 import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
-import test_form_reader as fr  # type: ignore[import-not-found]
+from chrome_reading import (
+    EXTENSION,
+    FORM,
+    NAME,
+    Chrome,
+    add_application,
+    agent_opens_its_tab,
+    chrome_app,
+    form_read,
+    get_application,
+    served_app,
+    wait_until,
+)
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]  # fixture
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.chrome.settings import STATE
 from applai.form import form_filler
@@ -27,8 +40,8 @@ from applai.texts import form_reader
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
-BLANK, MINE = 101, 102  # the tabs fr._opens_its_tab lists: the group's blank tab, the agent's
-assert (fr.BLANK["tabId"], fr.MINE["tabId"]) == (BLANK, MINE)
+BLANK, MINE = 101, 102  # the tabs agent_opens_its_tab lists: the group's blank tab, the agent's
+assert (listed.BLANK["tabId"], listed.MINE["tabId"]) == (BLANK, MINE)
 
 
 def test_both_prompts_close_the_groups_blank_tab_last_and_never_their_own():
@@ -70,7 +83,7 @@ def test_the_hook_lets_the_blank_tab_close_at_the_end_of_a_run_and_never_the_age
         {"application_id": applai.application_id, "tab_id": ch.AGENT_TAB, "set": True,
          **ch.OFFER_HOSTS}]  # fmt: skip
 
-    copilot_id = fr._application(applai.engine, state="answers_checked")
+    copilot_id = add_application(applai.engine, state="answers_checked")
     copilot = ct._agent(tmp_path / "copilot", applai, copilot_id)
     blank = [(ch.BLANK_TAB, "")]
     assert ch.allowed(copilot.call("tabs_context_mcp", {"createIfEmpty": True}, blank))
@@ -114,20 +127,20 @@ def _closes_last(settings: Path, closing: str) -> None:
 def test_a_reader_run_whose_close_is_refused_or_fails_keeps_its_fields(
     tmp_path: Path, engine: Engine, closing: str
 ):
-    application_id = fr._application(engine)
+    application_id = add_application(engine)
 
     def during(settings: Path) -> None:
-        fr._opens_its_tab(settings, url, application_id)
+        agent_opens_its_tab(settings, url, application_id)
         _closes_last(settings, closing)
 
-    app = fr._app(tmp_path, fr.Chrome(fr._read(fr.NAME), during=during))
-    with fr._served(app) as url:
-        httpx2.put(f"{url}/api/applications/{application_id}/form-url", json={"url": fr.FORM})
-        fr._until(lambda: fr._get(engine, application_id).state != "created")
+    app = chrome_app(tmp_path, Chrome(form_read(NAME), during=during))
+    with served_app(app) as url:
+        httpx2.put(f"{url}/api/applications/{application_id}/form-url", json={"url": FORM})
+        wait_until(lambda: get_application(engine, application_id).state != "created")
         lock = httpx2.get(f"{url}/api/browser/locks/{application_id}").json()
 
-    application = fr._get(engine, application_id)
-    assert application.form_fields == [fr.NAME] and application.form_agent_error is None
+    application = get_application(engine, application_id)
+    assert application.form_fields == [NAME] and application.form_agent_error is None
     assert application.state in ("form_captured", "drafted")  # drafting runs on after it
     assert (lock["status"], lock["tab_id"]) == ("set", MINE)
 
@@ -139,20 +152,20 @@ def test_a_filler_run_whose_close_is_refused_or_fails_keeps_its_fields_and_scree
     application_id = cf.checked_application(engine)
 
     def during(settings: Path) -> None:
-        fr._opens_its_tab(settings, url, application_id)
+        agent_opens_its_tab(settings, url, application_id)
         cf.take_screenshots(settings, tab=MINE)
         _closes_last(settings, closing)
         assert json.loads((settings.parent / STATE).read_text())["tab"] == MINE
 
-    app = fr._app(tmp_path, fr.Chrome(cf.filled_result(), during=during))
-    with fr._served(app) as url:
+    app = chrome_app(tmp_path, Chrome(cf.filled_result(), during=during))
+    with served_app(app) as url:
         assert httpx2.post(f"{url}/api/applications/{application_id}/fill").status_code == 202
-        fr._until(lambda: fr._get(engine, application_id).fill_plan is not None)
-        httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)  # starts the form_filler
-        fr._until(lambda: fr._get(engine, application_id).filled_fields is not None)
+        wait_until(lambda: get_application(engine, application_id).fill_plan is not None)
+        httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)  # starts the form_filler
+        wait_until(lambda: get_application(engine, application_id).filled_fields is not None)
         lock = httpx2.get(f"{url}/api/browser/locks/{application_id}").json()
 
-    application = fr._get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.filled_fields, application.fill_error) == (cf.FILLED, None)
     assert application.state in ("filled", "reviewed")  # Review runs on after it
     stored = tmp_path / "applications" / str(application_id) / SCREENSHOT

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import chrome_app, form_read
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -34,7 +35,6 @@ from test_code_fill_pages import (  # type: ignore[import-not-found]
     JOB,
     _start_workday,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_reader import _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import Application
 
@@ -57,7 +57,7 @@ class Clock:
 
 
 def _client(tmp_path: Path, backend: Chrome, clock: Clock) -> TestClient:
-    return TestClient(_app(tmp_path, backend, clock=clock), base_url="http://127.0.0.1")
+    return TestClient(chrome_app(tmp_path, backend, clock=clock), base_url="http://127.0.0.1")
 
 
 def _read_at(
@@ -96,7 +96,7 @@ def test_a_form_drawn_after_the_wait_is_read_by_code_and_the_form_reader_never_r
 def test_a_read_with_no_field_off_workday_is_followed_then_answered_agent_with_no_wait(
     tmp_path: Path, engine: Engine
 ):
-    backend, clock = Chrome(_read(error="chrome_not_connected")), Clock()
+    backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
     step = f"{LEVER}/apply"
 
     with _client(tmp_path, backend, clock) as client:
@@ -130,7 +130,7 @@ def test_a_workday_sign_in_read_is_still_answered_google_or_sign_in(
 def test_the_wait_after_a_followed_step_counts_from_the_step_not_from_the_click(
     tmp_path: Path, engine: Engine
 ):
-    backend, clock = Chrome(_read(error="chrome_not_connected")), Clock()
+    backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
     clock.after(60)  # long after the click: only the step's 20 s count
 
     with _client(tmp_path, backend, clock) as client:
@@ -149,7 +149,7 @@ def test_the_wait_after_a_followed_step_counts_from_the_step_not_from_the_click(
 def test_a_read_again_after_the_extension_restarts_is_waited_for_until_the_20_s_are_over(
     tmp_path: Path, engine: Engine
 ):
-    backend, clock = Chrome(_read(error="chrome_not_connected")), Clock()
+    backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
 
     with _client(tmp_path, backend, clock) as client:
         aid = _start_workday(client)
@@ -190,7 +190,7 @@ def test_a_form_reader_already_running_is_answered_agent_and_no_second_one_start
         running.set()
         release.wait(10)
 
-    backend = Chrome(_read(error="chrome_not_connected"), during=hold)
+    backend = Chrome(form_read(error="chrome_not_connected"), during=hold)
     clock = Clock()
 
     with _client(tmp_path, backend, clock) as client:

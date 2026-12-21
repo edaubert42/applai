@@ -8,15 +8,9 @@ from typing import Any
 
 import pytest
 from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import CV, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.form.code_fields import by_code
@@ -40,7 +34,7 @@ def _photo(tmp_path: Path) -> None:
 
 def _checked(engine: Engine, fields: list[dict[str, Any]]) -> int:
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    return _application(engine, state="answers_checked", form_fields=fields,
+    return add_application(engine, state="answers_checked", form_fields=fields,
                         read_in_chrome_at=read_at)  # fmt: skip
 
 
@@ -66,11 +60,11 @@ def test_a_photo_field_gets_the_photo_attached_and_the_review_shows_the_file_on_
 
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
-        plan = _get(engine, application_id).fill_plan
+        plan = get_application(engine, application_id).fill_plan
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
-    assert _get(engine, application_id).fill_error is None
+    assert get_application(engine, application_id).fill_error is None
     [filler, _] = backend.specs
     assert [(a["field"], a["kind"], a["value"]) for a in plan or [] if a["kind"] == "attach"] == [
         (1, "attach", "photo"), (2, "attach", "cv")]  # fmt: skip
@@ -105,7 +99,7 @@ def test_a_photo_field_without_the_photo_file_is_left_unfilled_with_a_reason_and
 
     [filler, _] = backend.specs
     assert _attached(filler.input) == [(2, CV_NAME)]
-    assert _get(engine, application_id).fill_error is None
+    assert get_application(engine, application_id).fill_error is None
     assert (review["state"], review["fields"][1]["file"]) == ("reviewed", [])
     assert review["fields"][1]["unfilled"] == "Pas de photo : cv/photo.jpg est absent."
     assert review["problems"] == []  # optional: nothing blocks
@@ -122,7 +116,7 @@ def test_a_photo_removed_after_the_plan_fails_the_fill_where_the_owner_sees_it_a
         plan_fill(client, application_id)
         (tmp_path / "cv" / "photo.jpg").unlink()
         ask_for_fills(client)
-        planned = _get(engine, application_id)
+        planned = get_application(engine, application_id)
         _photo(tmp_path)  # restored: a retry plans and fills it once
         plan_fill(client, application_id)
         ask_for_fills(client)
@@ -130,7 +124,7 @@ def test_a_photo_removed_after_the_plan_fails_the_fill_where_the_owner_sees_it_a
     assert (planned.state, planned.fill_error, planned.filled_fields) == (
         "answers_checked", "fill_agent_failed", None)  # fmt: skip
     assert len(backend.hooks) == 1  # the failed attempt ran no agent
-    assert _get(engine, application_id).state == "reviewed"
+    assert get_application(engine, application_id).state == "reviewed"
 
 
 def test_the_photo_is_served_as_the_cv_is_and_404_when_the_plan_attaches_none(

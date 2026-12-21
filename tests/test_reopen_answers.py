@@ -10,18 +10,11 @@ from typing import Any
 
 import pytest
 from chrome_filling import ask_for_fills, fill_client, filled_result, opens_its_tab
+from chrome_reading import CV, NAME, Chrome, add_application, chrome_app, get_application
+from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, FakeBackend, Usage
 from applai.models import CvChange, DraftAnswer, StateChange
@@ -55,7 +48,7 @@ def _checked(engine: Engine, state: str, fields: list[Field] = FIELDS, **more: A
         "fast_apply_at": NOW, "fast_apply_stopped": "fill_again", "send_authorized_at": NOW,
         "cv_photo": "without",  # tailored: a reopen does not tailor it again
     }  # fmt: skip
-    application_id = _application(engine, state=state, form_fields=fields, **(filled | more))
+    application_id = add_application(engine, state=state, form_fields=fields, **(filled | more))
     with Session(engine) as session, session.begin():
         session.add_all([
             DraftAnswer(user_id=1, application_id=application_id, kind="question", field_index=2,
@@ -104,7 +97,7 @@ def test_reopening_moves_the_application_to_drafted_forgets_its_fill_and_keeps_i
         reopened = _reopen(client, application_id)
         missing = client.post("/api/applications/999/reopen-answers").status_code
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (reopened, missing, application.state) == (204, 404, "drafted")
     assert {column: getattr(application, column) for column in FORGOTTEN} == dict.fromkeys(
         FORGOTTEN)  # fmt: skip
@@ -124,7 +117,7 @@ def test_a_reopened_answer_is_edited_checked_again_and_the_new_plan_fills_the_ed
         edited = client.post(f"{url}/draft/{why}", json={"decision": "edit", "text": FIXED})
         checked = client.post(f"{url}/answers-checked").status_code
 
-    plan = _get(engine, application_id).fill_plan or []
+    plan = get_application(engine, application_id).fill_plan or []
     assert (reopened, edited.status_code, checked) == (204, 200, 204)
     assert {a["field"]: a["value"] for a in plan if a["kind"] == "fill"}[2] == FIXED
     assert [a["value"] for a in plan if a["field"] == 3] == ["cover_letter"]
@@ -141,12 +134,12 @@ def test_reopening_is_refused_before_the_answers_gate_and_from_validated_on(
     tmp_path: Path, engine: Engine, state: str
 ):
     application_id = _checked(engine, state)
-    before = _get(engine, application_id)
+    before = get_application(engine, application_id)
 
     with fill_client(tmp_path, Chrome(), None) as client:
         refused = _reopen(client, application_id)
 
-    after = _get(engine, application_id)
+    after = get_application(engine, application_id)
     columns = ("state", "updated_at", *FORGOTTEN)
     assert refused == 409
     assert [getattr(after, c) for c in columns] == [getattr(before, c) for c in columns]
@@ -167,7 +160,7 @@ def test_two_overlapping_reopens_move_the_application_once(tmp_path: Path, engin
         calls = [pool.submit(_reopen, client, application_id) for _ in range(2)]
         answers = sorted(call.result(30) for call in calls)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert answers == [204, 409]
     assert (application.state, application.fill_plan, application.send_authorized_at) == (
         "drafted", None, None)  # fmt: skip
@@ -191,7 +184,7 @@ def test_a_fill_reported_after_the_reopen_is_not_recorded_and_nothing_reviews_it
     with fill_client(tmp_path, backend) as client:
         ask_for_fills(client)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert reopened == [204]
     assert (application.state, application.filled_fields, application.fill_error) == (
         "drafted", None, None)  # fmt: skip
@@ -206,7 +199,7 @@ def test_a_review_arriving_after_the_reopen_is_not_recorded(tmp_path: Path, engi
     hold = threading.Event()
     backend = FakeBackend([AgentResult(output={"problems": [problem]}, usage=usage)], hold)
 
-    app = _app(tmp_path, backend)
+    app = chrome_app(tmp_path, backend)
     with TestClient(app, base_url="http://127.0.0.1") as client, ThreadPoolExecutor(1) as pool:
         review = pool.submit(client.post, f"/api/applications/{application_id}/review")
         try:
@@ -216,7 +209,7 @@ def test_a_review_arriving_after_the_reopen_is_not_recorded(tmp_path: Path, engi
             hold.set()
         asked = review.result(30).status_code
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (asked, reopened) == (202, 204)
     assert (application.state, application.review_problems, application.review_error) == (
         "drafted", None, None)  # fmt: skip
@@ -228,9 +221,10 @@ def test_a_form_read_page_by_page_reopens_the_answers_of_every_page(tmp_path: Pa
                           {**LETTER, "page": 2}]  # fmt: skip
     application_id = _checked(engine, "reviewed", fields=paged)
     with Session(engine) as session, session.begin():  # its second page had its own gate
-        session.add(StateChange(user_id=1, offer_id=_get(engine, application_id).offer_id,
-                                application_id=application_id, from_state="answers_checked",
-                                to_state="form_captured", actor="form_capture"))  # fmt: skip
+        offer_id = get_application(engine, application_id).offer_id
+        session.add(StateChange(user_id=1, offer_id=offer_id, application_id=application_id,
+                                from_state="answers_checked", to_state="form_captured",
+                                actor="form_capture"))  # fmt: skip
     [why, _] = [row.id for row in _rows(engine, application_id)]
     url = f"/api/applications/{application_id}"
 
@@ -260,15 +254,17 @@ def test_a_plan_read_before_a_reopen_is_not_stored_over_the_plan_of_the_edit(
         return datetime.now(UTC)
 
     armed = threading.Event()
-    with TestClient(_app(tmp_path, Chrome(), None, clock=clock),
+    with TestClient(chrome_app(tmp_path, Chrome(), None, clock=clock),
                     base_url="http://127.0.0.1") as client:  # fmt: skip
         armed.set()
         first = client.post(f"{url}/answers-checked").status_code
 
-    plan = _get(engine, application_id).fill_plan or []
+    plan = get_application(engine, application_id).fill_plan or []
     assert (first, reopened) == (204, [204, 204])
     assert {a["field"]: a["value"] for a in plan if a["kind"] == "fill"}[2] == FIXED
-    assert _get(engine, application_id).fill_error is None  # the stale run recorded no failure
+    assert (
+        get_application(engine, application_id).fill_error is None
+    )  # the stale run recorded no failure
 
 
 def test_a_plan_read_before_a_reopen_that_fails_records_no_failure_over_the_new_plan(
@@ -289,12 +285,12 @@ def test_a_plan_read_before_a_reopen_that_fails_records_no_failure_over_the_new_
         return datetime.now(UTC)
 
     armed = threading.Event()
-    with TestClient(_app(tmp_path, Chrome(), None, clock=clock),
+    with TestClient(chrome_app(tmp_path, Chrome(), None, clock=clock),
                     base_url="http://127.0.0.1") as client:  # fmt: skip
         armed.set()
         first = client.post(f"{url}/answers-checked").status_code
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (first, reopened) == (204, [204, 204])
     assert [a["value"] for a in application.fill_plan or [] if a["field"] == 3] == [
         "cover_letter"]  # fmt: skip

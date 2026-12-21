@@ -20,17 +20,10 @@ from chrome_filling import (
     path_refused,
     plan_fill,
 )
+from chrome_reading import EXTENSION, FORM, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from chrome_refilling import OLD_PNG, REFUSED, Relocking, fill_again, filled_in_chrome
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    EXTENSION,
-    FORM,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.chrome.settings import STATE
@@ -82,7 +75,7 @@ def test_unread_fields_are_stored_and_the_review_blocks_each_required_one_and_wa
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.unread_fields) == ("reviewed", unread)
     assert review["problems"] == [
         {"severity": "warning", "field": "Parrainage", "message": "unread_field:2"},
@@ -99,7 +92,7 @@ def test_the_filler_lists_later_pages_fills_none_but_the_cv_and_never_sends(
     tmp_path: Path, engine: Engine
 ):
     at = datetime.now(UTC).replace(tzinfo=None)  # its plan attaches no file: one page read
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME],
                                   read_in_chrome_at=at)  # fmt: skip
     allowed: list[bool] = []
 
@@ -143,7 +136,7 @@ def test_fast_apply_never_sends_an_application_with_a_required_unread_field(
         ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)
     assert application.fast_apply_stopped == "required_empty"
     assert sends == []
@@ -159,7 +152,7 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
         review = client.get(f"/api/applications/{application_id}/review").json()
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.filled_fields, application.unread_fields) == (FILLED, [])
     assert (application.state, application.fast_apply_stopped) == ("validated", None)
     assert review["problems"] == []
@@ -180,7 +173,7 @@ def test_an_entry_the_site_left_in_error_blocks_the_review_and_the_form_gate_eve
         note = {"note": "Supprimée dans l'onglet."}
         checked = client.post(f"/api/applications/{application_id}/form-checked", json=note)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.unread_fields) == ("reviewed", unread)
     assert review["problems"] == [
         SITE_ENTRY,
@@ -205,7 +198,7 @@ def test_fast_apply_never_sends_an_application_with_an_entry_the_site_left_in_er
         ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)
     assert application.fast_apply_stopped == "review_problem"
     assert application.review_problems == [{**SITE_ENTRY}]
@@ -233,7 +226,7 @@ def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_a
         relocking.client = client
         fill_again(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         review = client.get(f"/api/applications/{application_id}/review").json()
         ran = len(backend.hooks)
@@ -244,7 +237,7 @@ def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_a
         "reviewed", REFUSED, None, OLD_PNG)  # fmt: skip
     assert (failed.fill_error, review["fill_error"]) == ("fill_agent_unreadable",) * 2
     assert (ran, retried) == (1, 204)
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.unread_fields) == ("reviewed", [YEARS])
     runs = trace(engine, application.offer_id).runs
     mismatch = result in ("not a field", "an empty error")

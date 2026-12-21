@@ -3,18 +3,18 @@
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
+from chrome_reading import (
     NAME,
     Chrome,
     Field,
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _read,  # pyright: ignore[reportPrivateUsage]
-    _read_now,  # pyright: ignore[reportPrivateUsage]
+    add_application,
+    chrome_app,
+    form_read,
+    get_application,
+    read_now,
 )
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
 from applai.texts import form_reader
 from applai.texts.capture import FIELDS_SCHEMA
@@ -35,13 +35,13 @@ def engine(scanned_engine: Engine) -> Engine:
 def test_a_form_read_with_a_number_input_stores_it_as_a_number_field(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _application(engine)
-    backend = Chrome(_read(NAME, SALARY))
+    application_id = add_application(engine)
+    backend = Chrome(form_read(NAME, SALARY))
 
-    with TestClient(_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
-        _read_now(client, application_id)
+    with TestClient(chrome_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
+        read_now(client, application_id)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.form_fields) == ("form_captured", [NAME, SALARY])
     for schema in (form_reader.SCHEMA, FIELDS_SCHEMA):
         assert "number" in schema["properties"]["fields"]["items"]["properties"]["type"]["enum"]

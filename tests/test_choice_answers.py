@@ -17,17 +17,11 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import CV, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
     _authorize,  # pyright: ignore[reportPrivateUsage]
@@ -56,7 +50,7 @@ def _page(picks: dict[str, Any], consent: str | None = None, at: int = 3) -> Age
 
 def _asking(engine: Engine, fields: list[dict[str, Any]] = ASKING) -> int:
     """An application planned for the fictional Exemple Défense's form, its offer added by URL."""
-    return _application(engine, state="answers_checked", form_fields=fields,
+    return add_application(engine, state="answers_checked", form_fields=fields,
                         read_in_chrome_at=NOW)  # fmt: skip
 
 
@@ -139,7 +133,7 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
     assert _answers(engine) == [(CONSENT["label"], REFUSE)]
     assert sent["base_answers"].keys() == {*load_profile(tmp_path).base_answers, CONSENT["label"]}
     assert sent["base_answers"][CONSENT["label"]] == REFUSE
-    [choice] = _get(engine, other).fill_choices or []
+    [choice] = get_application(engine, other).fill_choices or []
     assert (choice["options"], choice["rests_on"]) == (REFUSE, "base_answers")
     assert json.loads(choice["text"])[CONSENT["label"]] == REFUSE  # cited as sent
 
@@ -187,7 +181,7 @@ def test_an_answer_given_while_the_form_is_filled_again_is_kept(tmp_path: Path, 
         ask_for_fills(client)
 
     assert answered == [204]
-    assert [c["options"] for c in _get(engine, application_id).fill_choices or []] == [
+    assert [c["options"] for c in get_application(engine, application_id).fill_choices or []] == [
         None, REFUSE]  # the run's blank pick does not erase the answer  # fmt: skip
     assert _answers(engine) == [(CONSENT["label"], REFUSE)]
 
@@ -238,5 +232,5 @@ def test_answering_again_once_authorized_ends_the_send_authorization(
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     assert (authorized, changed) == (204, 204)
-    assert _get(engine, application_id).send_authorized_at is None
+    assert get_application(engine, application_id).send_authorized_at is None
     assert review["send_authorized"] is False

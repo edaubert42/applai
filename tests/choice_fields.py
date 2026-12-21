@@ -3,13 +3,9 @@
 from typing import Any
 
 from chrome_filling import NOW, filled_result
+from chrome_reading import CV, NAME, add_application
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    _application,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult
 from applai.models import Application, Offer
@@ -28,7 +24,7 @@ CDI_ON_JOBTEASER = {"contract": "CDI", "source": "alert_jobteaser"}
 
 def choosing_application(engine: Engine, **offer: Any) -> int:
     """A planned application of the offer whose form has choice fields 2, 3 and 4."""
-    application_id = _application(engine, state="answers_checked", read_in_chrome_at=NOW,
+    application_id = add_application(engine, state="answers_checked", read_in_chrome_at=NOW,
                                   form_fields=CHOOSING)  # fmt: skip
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, application_id).offer_id

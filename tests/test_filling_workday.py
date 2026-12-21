@@ -18,9 +18,9 @@ from chrome_filling import (
     plan_fill,
     validate_and_authorize,
 )
+from chrome_reading import Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult
 from applai.form.review_form import UNFILLED
@@ -88,7 +88,7 @@ AS_PLANNED = {str(i): {"file": [CV_NAME]} if kind == "attach" else value[0] if
 def _filled_in(tmp_path: Path, engine: Engine, report: AgentResult, url: str = WORKDAY):
     """The fixture's step of a Workday form, planned, filled with the report and reviewed: the
     stored application, the review, the models, and the form gate's answer."""
-    application_id = _application(engine, state="answers_checked", form_url=url,
+    application_id = add_application(engine, state="answers_checked", form_url=url,
                                   read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
                                   form_fields=FIELDS)  # fmt: skip
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
@@ -97,7 +97,7 @@ def _filled_in(tmp_path: Path, engine: Engine, report: AgentResult, url: str = W
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         gate = validate_and_authorize(client, application_id)
-    return _get(engine, application_id), review, backend, gate
+    return get_application(engine, application_id), review, backend, gate
 
 
 def _planned(application: Any) -> dict[int, tuple[str, Any]]:
@@ -158,7 +158,7 @@ def test_a_row_the_list_lacks_is_left_out_and_flagged_never_replaced_by_a_near_o
     for label in ("Field of Study", "Type to Add Skills"):
         assert {"severity": "blocking", "field": label, "message": UNFILLED} in review["problems"]
     assert gate.status_code == 409
-    assert _get(engine, application.id).send_authorized_at is None
+    assert get_application(engine, application.id).send_authorized_at is None
 
 
 @pytest.mark.parametrize(("labels", "url"), [(None, WORKDAY), (LABELS, LEVER)])
@@ -192,7 +192,7 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
     tmp_path: Path, engine: Engine
 ):
     (tmp_path / "workday.yaml").write_text(LABELS)
-    application_id = _application(engine, state="answers_checked", form_url=WORKDAY,
+    application_id = add_application(engine, state="answers_checked", form_url=WORKDAY,
                                   read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
                                   form_fields=MY_INFORMATION)  # fmt: skip
     report = _shown(5)
@@ -202,7 +202,7 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    assert _planned(_get(engine, application_id)) == {
+    assert _planned(get_application(engine, application_id)) == {
         0: ("choose", ["France (+33)"]), 1: ("choose", ["Mobile Phone"]),
         2: ("fill", "6 00 00 00 00"), 3: ("choose", ["Social Media"]),
     }  # fmt: skip
@@ -250,7 +250,7 @@ def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_se
     tmp_path: Path, engine: Engine
 ):
     (tmp_path / "workday.yaml").write_text(CERTIFICATION)
-    application_id = _application(
+    application_id = add_application(
         engine,
         state="answers_checked",
         form_url=WORKDAY,
@@ -263,7 +263,7 @@ def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_se
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    assert _planned(_get(engine, application_id)) == {
+    assert _planned(get_application(engine, application_id)) == {
         0: ("fill", "Example Cert"),
         1: ("fill", "03/2026"),
         2: ("fill", "02/2029"),
@@ -283,7 +283,7 @@ def test_the_mobile_device_type_is_the_option_naming_a_mobile_phone_whatever_the
 ):
     (tmp_path / "workday.yaml").write_text(LABELS)
     device = {**MY_INFORMATION[1], "options": options}
-    application_id = _application(
+    application_id = add_application(
         engine,
         state="answers_checked",
         form_url=WORKDAY,
@@ -295,7 +295,7 @@ def test_the_mobile_device_type_is_the_option_naming_a_mobile_phone_whatever_the
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    assert _planned(_get(engine, application_id)) == {0: ("choose", [picked])}
+    assert _planned(get_application(engine, application_id)) == {0: ("choose", [picked])}
 
 
 @pytest.mark.parametrize(
@@ -311,7 +311,7 @@ def test_a_malformed_workday_yaml_stops_the_fill_before_any_field_naming_the_fil
     tmp_path: Path, engine: Engine, malformed: str
 ):
     (tmp_path / "workday.yaml").write_text(malformed)
-    application_id = _application(engine, state="answers_checked", form_url=WORKDAY,
+    application_id = add_application(engine, state="answers_checked", form_url=WORKDAY,
                                   read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
                                   form_fields=FIELDS)  # fmt: skip
     backend = Chrome(_shown(29, **AS_PLANNED), NO_PROBLEM, during=opens_its_tab(engine))
@@ -320,7 +320,7 @@ def test_a_malformed_workday_yaml_stops_the_fill_before_any_field_naming_the_fil
         plan_fill(client, application_id)
         ask_for_fills(client)
         error = client.get(review).json()["fill_error"]
-        stopped = _get(engine, application_id)
+        stopped = get_application(engine, application_id)
         (tmp_path / "workday.yaml").write_text(LABELS)  # fixed, « Réessayer » plans it again
         plan_fill(client, application_id)
         ask_for_fills(client)
@@ -330,6 +330,6 @@ def test_a_malformed_workday_yaml_stops_the_fill_before_any_field_naming_the_fil
     assert (stopped.state, stopped.fill_plan, stopped.fill_fields) == (
         "answers_checked", None, None
     )  # fmt: skip
-    retried = _get(engine, application_id)
+    retried = get_application(engine, application_id)
     assert (retried.state, retried.fill_error, _planned(retried)) == ("reviewed", None, EXPECTED)
     assert [spec.name for spec in backend.specs] == ["form_filler", "review"]  # one fill, after

@@ -16,15 +16,9 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import CV, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
     _authorize,  # pyright: ignore[reportPrivateUsage]
@@ -49,7 +43,7 @@ def _page(value: list[str] | None, unfilled: str | None = None) -> AgentResult:
 
 def _asking(engine: Engine, box: dict[str, Any]) -> int:
     """An application planned for the fictional Brightlake's form, the box its third field."""
-    return _application(
+    return add_application(
         engine, state="answers_checked", form_fields=[NAME, CV, box], read_in_chrome_at=NOW
     )
 
@@ -61,7 +55,7 @@ def _boxes(backend: Chrome, run: int) -> list[dict[str, Any]]:
 
 def _planned(engine: Engine, application_id: int) -> list[dict[str, Any]]:
     """The actions on the box of the plan stored, which a failed plan would not have."""
-    plan = _get(engine, application_id).fill_plan
+    plan = get_application(engine, application_id).fill_plan
     assert plan is not None
     return [a for a in plan if a["field"] == 2]
 
@@ -170,7 +164,7 @@ def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
         {"severity": "blocking", "field": label, "message": "required_empty"}
     ]
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
-    assert _get(engine, application_id).state == "reviewed"
+    assert get_application(engine, application_id).state == "reviewed"
 
 
 def test_a_box_the_page_would_not_tick_blocks_and_fill_again_ticks_it_once(
@@ -186,7 +180,7 @@ def test_a_box_the_page_would_not_tick_blocks_and_fill_again_ticks_it_once(
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
-        stayed = _get(engine, application_id).state
+        stayed = get_application(engine, application_id).state
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
         reviewed = client.get(f"/api/applications/{application_id}/review").json()

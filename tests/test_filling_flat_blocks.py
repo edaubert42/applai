@@ -14,6 +14,8 @@ from chrome_filling import (
     plan_fill,
     validate_and_authorize,
 )
+from chrome_reading import Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
@@ -33,8 +35,6 @@ from test_filling_workday import (  # type: ignore[import-not-found]
     _sent,  # pyright: ignore[reportPrivateUsage]
     _shown,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import FakeBackend
 from applai.form.review_form import UNFILLED
@@ -125,7 +125,7 @@ def candidate(tmp_path: Path, scanned_engine: Engine) -> Engine:
 def _reviewed(tmp_path: Path, engine: Engine, fields: list[dict[str, Any]], report: Any):
     """The form planned, filled with the report and reviewed: the application, its review, the
     form_filler's input and the form gate's answer."""
-    application_id = _application(
+    application_id = add_application(
         engine,
         state="answers_checked",
         form_url="https://jobs.lever.co/exemple/4f2a/apply",
@@ -138,7 +138,7 @@ def _reviewed(tmp_path: Path, engine: Engine, fields: list[dict[str, Any]], repo
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         gate = validate_and_authorize(client, application_id)
-    return _get(engine, application_id), review, backend, gate
+    return get_application(engine, application_id), review, backend, gate
 
 
 def test_code_plans_every_field_of_a_flat_experience_and_education_block_on_any_site(
@@ -223,14 +223,14 @@ def test_a_workday_yaml_applai_cannot_read_is_a_500_on_any_site_and_the_form_is_
 
     assert refused.status_code == 500 and "workday.yaml" in refused.text
     assert retried.status_code == 200 and len(retried.json()["actions"]) == 11
-    stored = _get(candidate, aid).form_fields or []
+    stored = get_application(candidate, aid).form_fields or []
     assert [f["label"] for f in stored] == [f["label"] for f in FORM]  # captured by the retry
 
 
 def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_plans_it_once(
     tmp_path: Path, candidate: Engine
 ):
-    application_id = _application(
+    application_id = add_application(
         candidate,
         state="answers_checked",
         form_url="https://jobs.lever.co/exemple/4f2a/apply",
@@ -241,11 +241,11 @@ def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_
     source.write_text("name: Jeanne\n")  # a CV source that is no CV
     with fill_client(tmp_path, Chrome()) as client:
         plan_fill(client, application_id)
-        no_source = _get(candidate, application_id)
+        no_source = get_application(candidate, application_id)
         source.write_bytes(kept)
         rows.write_text("education: [school")  # never closed: applAI cannot read it
         plan_fill(client, application_id)
-        no_rows = _get(candidate, application_id)
+        no_rows = get_application(candidate, application_id)
         rows.write_text(good)
         plan_fill(client, application_id)  # the retry
 
@@ -256,7 +256,7 @@ def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_
             None,
         )
         assert name in (failed.fill_error or "")  # the owner sees which file
-    retried = _get(candidate, application_id)
+    retried = get_application(candidate, application_id)
     planned = _planned(retried)
     assert planned[11] == ("choose", ["Bac+5"]) and planned[0] == ("fill", "Ingénieure data")
     assert retried.fill_error is None

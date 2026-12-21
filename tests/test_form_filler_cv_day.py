@@ -16,14 +16,9 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import EXTENSION, LINKEDIN, Chrome, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    EXTENSION,
-    LINKEDIN,
-    Chrome,
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, Usage
 from applai.watch.scan import local_now
@@ -89,7 +84,7 @@ def test_a_linkedin_cv_card_of_another_day_is_blocking_and_gets_no_send_authoriz
     assert authorized.status_code == gate
     if problems:
         assert authorized.json()["detail"] == "validation_fill_again"
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.send_authorized_at is None) == bool(problems)
 
 
@@ -126,7 +121,7 @@ def test_a_linkedin_upload_refused_moves_nothing_and_a_retry_uploads_the_cv_once
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         retried = plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()

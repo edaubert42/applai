@@ -19,6 +19,8 @@ from chrome_filling import (
     filled_result,
     open_its_tab,
 )
+from chrome_reading import EXTENSION, FORM_HOSTS, Chrome, chrome_app, get_application
+from chrome_reading import engine as engine  # fixture
 from chrome_refilling import (
     OLD_PNG,
     OLD_TAB,
@@ -31,14 +33,6 @@ from chrome_refilling import (
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    EXTENSION,
-    FORM_HOSTS,
-    Chrome,
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.control import supervisor
@@ -63,7 +57,7 @@ def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_
         served = ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     first = [] if state == "validated" else [  # its first tab stays locked until a new one
         {"application_id": application_id, "tab_id": OLD_TAB, "set": True,
          **FORM_HOSTS}]  # fmt: skip
@@ -140,7 +134,7 @@ def test_a_form_filled_again_replaces_its_fields_and_screenshot_and_is_reviewed_
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         review = client.get(f"/api/applications/{application_id}/review").json()
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.filled_fields, shown) == ("reviewed", FILLED, LAST)
     assert (application.fill_again_at, application.fill_error) == (None, None)
     assert (review["problems"], review["fill_again"]) == ([], False)  # the old ones dropped
@@ -168,7 +162,7 @@ def test_a_failed_fill_again_shows_its_code_moves_nothing_never_runs_by_itself_a
     application_id = filled_in_chrome(engine, tmp_path, state)
     relocking = Relocking(application_id, unlocked=1 if failure == "not locked" else 0)
     backend = Chrome(result, filled_result(), REVIEWED, during=relocking)
-    app = _app(tmp_path, backend, ADDRESS)
+    app = chrome_app(tmp_path, backend, ADDRESS)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         relocking.client = client
@@ -177,7 +171,7 @@ def test_a_failed_fill_again_shows_its_code_moves_nothing_never_runs_by_itself_a
         later = lambda: datetime.now(UTC) + timedelta(minutes=10)  # noqa: E731
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         review = client.get(f"/api/applications/{application_id}/review").json()
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         ran = len(backend.hooks)
@@ -189,7 +183,7 @@ def test_a_failed_fill_again_shows_its_code_moves_nothing_never_runs_by_itself_a
     assert (review["fill_error"], review["fill_again"]) == (code, True)
     assert (ran, retried) == (1, 204)  # never run again by itself
     assert [hook["state"]["tab"] for hook in backend.hooks] == [None, None]  # each a new tab
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.filled_fields) == ("reviewed", FILLED)
     runs = trace(engine, application.offer_id).runs
     assert [(run.agent, run.outcome) for run in runs[:2]] == [
@@ -225,7 +219,7 @@ def test_a_run_whose_application_was_sent_meanwhile_is_moved_on_not_a_failure(
         ask_for_fills(client)  # sent: nothing to fill any more, no second run
         agents = client.get("/api/services").json()["agents"]
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.fill_error) == ("sent", None)
     assert [run.outcome for run in trace(engine, application.offer_id).runs] == ["moved_on"]
     assert len(backend.hooks) == 1
@@ -242,6 +236,6 @@ def test_a_run_ending_without_a_screenshot_on_an_application_still_waiting_is_a_
         fill_again(client, application_id)
         ask_for_fills(client)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert application.fill_error == "fill_agent_no_screenshot"
     assert [run.outcome for run in trace(engine, application.offer_id).runs] == ["no_screenshot"]
