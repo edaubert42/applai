@@ -41,23 +41,20 @@ from applai.profile import Profile
 from applai.text import GENDER_MARKER, names_company, slugify, without_gender_marker
 from applai.texts import drafting
 from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
-from applai.texts.correct import NotFound
 from applai.texts.cv import Lang, RenderedCv, offer_language
 from applai.texts.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
 from applai.watch.ats import is_ats_host
 from applai.watch.details import (
     EXTENSION_SITES,
-    LOGOS_DIR,
     PageError,
-    cached_logo,
     describe_offer,
-    download_logo,
     on_linkedin,
     read_by_extension,
-    site_logos,
 )
+from applai.watch.page.logos import LOGOS_DIR, cached_logo, download_logo, site_logos
 
 BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
