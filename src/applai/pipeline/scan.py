@@ -32,6 +32,7 @@ from applai.offers.closed import check_closed
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError
+from applai.pipeline.short_link import Landed, hand_over, watching_landing
 from applai.profile import Profile, ProfileError, load_profile
 from applai.watch.aside import CLOSED, set_aside
 from applai.watch.details import (
@@ -188,7 +189,9 @@ def read_new_offer(
                     report(offer.source)
                 try:
                     if not not_http(session, offer):  # else set aside: nothing to read
-                        describe_offer(session, offer, data_dir, watch.http)
+                        describe_offer(session, offer, data_dir, watching_landing(watch.http, url))
+                except Landed as landed:  # the extension reads it, at the landing URL
+                    hand_over(session, offer, landed.url)
                 except PageError as error:
                     if not offer_removed(str(error)):
                         if offer.origin == OfferOrigin.OLD_WORKFLOW:

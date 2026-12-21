@@ -184,6 +184,7 @@
   "screened.rule.training": "trainer job",
   "screened.rule.board": "posted only on untrusted sites",
   "screened.rule.unreadable": "page cannot be read",
+  "screened.rule.duplicate": "same offer as another one",
   "screened.rescue": "Rescue",
   "applications.error": "The applications could not be loaded.",
   "applications.drop_failed": "Drop not saved: try again.",
