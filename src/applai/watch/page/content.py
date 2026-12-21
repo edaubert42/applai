@@ -20,21 +20,45 @@ from applai.text import fold
 from applai.watch.aside import REMOTE
 
 # How Google's consent page opens, in lowercase, in the languages of the candidate's alerts.
-_CONSENT_WALLS = ("before you continue to google", "avant d'accéder à google",
-                  "avant de continuer sur google")  # fmt: skip
+_CONSENT_WALLS = (
+    "before you continue to google",
+    "avant d'accéder à google",
+    "avant de continuer sur google",
+)
 _RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
 # What a page says when it no longer takes applications, folded (applai.text.fold).
 _CLOSED_MARKERS = tuple(
     fold(marker)
-    for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
-                   "offre expirée", "cette offre a expiré", "offre pourvue",
-                   "cette offre d'emploi n'est plus disponible",  # Workable's
-                   "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
-                   "les candidatures ne sont plus acceptées")  # LinkedIn's too
-)  # fmt: skip
+    for marker in (
+        "n'accepte plus de candidatures",
+        "no longer accepting applications",
+        "offre expirée",
+        "cette offre a expiré",
+        "offre pourvue",
+        "cette offre d'emploi n'est plus disponible",  # Workable's
+        "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
+        "les candidatures ne sont plus acceptées",
+    )  # LinkedIn's too
+)
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
-_BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquote", "pre",
-           "h1", "h2", "h3", "h4", "h5", "h6"}  # fmt: skip
+_BLOCKS = {
+    "br",
+    "p",
+    "div",
+    "li",
+    "tr",
+    "section",
+    "article",
+    "main",
+    "blockquote",
+    "pre",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+}
 
 
 @dataclass(frozen=True)

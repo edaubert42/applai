@@ -23,8 +23,11 @@ MISSIONS = "Vous construirez les pipelines de Pivoine Analytics."
 
 
 def test_a_posting_with_a_street_address_gives_the_offer_its_address():
-    address = {"streetAddress": "10 rue de l'Exemple", "postalCode": "75000",
-               "addressLocality": "Paris"}  # fmt: skip
+    address = {
+        "streetAddress": "10 rue de l'Exemple",
+        "postalCode": "75000",
+        "addressLocality": "Paris",
+    }
     posting = {**POSTING, "jobLocation": {"address": address}}
     page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
 
@@ -53,17 +56,19 @@ def _posting_page(**fields: Any) -> str:
 
 @pytest.mark.parametrize(("months", "years"), [(36, 3), (18, 1)])
 def test_a_posting_gives_the_years_required_and_its_estimated_salary(months: int, years: int):
-    details = read_page(_posting_page(
-        experienceRequirements={
-            "@type": "OccupationalExperienceRequirements",
-            "monthsOfExperience": months,
-        },
-        estimatedSalary={
-            "@type": "MonetaryAmount",
-            "currency": "EUR",
-            "value": {"minValue": 42000, "maxValue": 46000, "unitText": "YEAR"},
-        },
-    ))  # fmt: skip
+    details = read_page(
+        _posting_page(
+            experienceRequirements={
+                "@type": "OccupationalExperienceRequirements",
+                "monthsOfExperience": months,
+            },
+            estimatedSalary={
+                "@type": "MonetaryAmount",
+                "currency": "EUR",
+                "value": {"minValue": 42000, "maxValue": 46000, "unitText": "YEAR"},
+            },
+        )
+    )
 
     assert (details.years_required, details.salary) == (years, "42000-46000 EUR per year")
     assert details.work_mode is None  # schema.org says only whether it is remote
@@ -120,11 +125,13 @@ OG_TITLE = '<meta property="og:title" content="Data engineer (CDI)">'
     [
         (_HEAD.format(OG_TITLE) + POSTING_PAGE, "Data engineer"),  # the posting's first
         (_HEAD.format(OG_TITLE) + "<body><p>Missions</p></body></html>", "Data engineer (CDI)"),
-        (_HEAD.format("") + "<body><p>Missions</p></body></html>",
-         "Data engineer H/F - Pivoine Analytics"),
+        (
+            _HEAD.format("") + "<body><p>Missions</p></body></html>",
+            "Data engineer H/F - Pivoine Analytics",
+        ),
         ("<body><p>Missions</p></body>", None),
     ],
-)  # fmt: skip
+)
 def test_a_page_gives_its_title_from_the_posting_else_og_title_else_its_title_tag(
     html: str, title: str | None
 ):
