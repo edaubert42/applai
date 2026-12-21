@@ -36,15 +36,23 @@ POSTING = {
 PAGE = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
 CARD = {
     "score": 78,
-    "tags": {tag: {"text": "Non précisé", "verdict": "?"}
-             for tag in ("location", "work_mode", "contract", "experience", "salary")},
+    "tags": {
+        tag: {"text": "Non précisé", "verdict": "?"}
+        for tag in ("location", "work_mode", "contract", "experience", "salary")
+    },
     "about": "Pivoine Analytics aide les bibliothèques.",
     "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
     "pros": [{"text": "Data engineering", "topic": "job"}],
     "cons": [],
-    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": "cdi",
-    "seniority": None, "hands_on": None, "sells": None, "trains": None,
-}  # fmt: skip
+    "fixed_term_months": None,
+    "work_mode": None,
+    "years_required": None,
+    "contract": "cdi",
+    "seniority": None,
+    "hands_on": None,
+    "sells": None,
+    "trains": None,
+}
 
 
 class Network:
@@ -85,9 +93,14 @@ def _old_offer(
     engine: Engine, slug: str, status: str | None = TO_DO, url: str | None = None
 ) -> int:
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url or f"{SITE}/{slug}", title="Ingénieur IA (H/F)",
-                      company="Pivoine Analytics", origin="old_workflow",
-                      notion_status=status)  # fmt: skip
+        offer = Offer(
+            user_id=1,
+            url=url or f"{SITE}/{slug}",
+            title="Ingénieur IA (H/F)",
+            company="Pivoine Analytics",
+            origin="old_workflow",
+            notion_status=status,
+        )
         session.add(offer)
         session.flush()
         return offer.id
@@ -103,11 +116,15 @@ def _scans(data_dir: Path, network: Network, times: int) -> tuple[list[list[str]
     done = datetime(2026, 11, 20, 9, 31)  # 10:31 in Paris: no scan runs at startup
     engine = open_database(data_dir)
     with Session(engine) as session, session.begin():
-        session.add(Scan(user_id=1, by_hand=False, started_at=done, finished_at=done,
-                         new_offers=0, errors=[]))  # fmt: skip
+        session.add(
+            Scan(
+                user_id=1, by_hand=False, started_at=done, finished_at=done, new_offers=0, errors=[]
+            )
+        )
     engine.dispose()
-    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=network.watch(),
-                     clock=lambda: NOON)  # fmt: skip
+    app = create_app(
+        data_dir, frontend_dir=data_dir / "none", watch=network.watch(), clock=lambda: NOON
+    )
     errors: list[list[str]] = []
     with TestClient(app, base_url="http://127.0.0.1") as client:
         for _ in range(times):
