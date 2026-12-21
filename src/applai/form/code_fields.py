@@ -96,17 +96,17 @@ _CONSENT = re.compile(
     r"\b(privacy|confidentialite|donnees personnelles|personal data|rgpd|gdpr"
     r"|mes donnees|traitees|processed)\b"
 )
-# The candidate's own CV or application, kept for a stated time; never a box that refuses it before
-# saying so: « n'excédant pas deux ans », after it, is a limit. fold drops a curly apostrophe.
+# The candidate says yes, then their own CV or application is kept for a stated time, with no word
+# of refusal between the two. fold drops a curly apostrophe: jaccepte is a yes too.
+_AGREES = re.compile(
+    r"\b(i (agree|accept|consent|authori[sz]e|allow)|j ?(accepte|autorise)|je consens)\b"
+)
 _MINE = r"\b(my|mon|ma) (cv|resume|application|candidature|profile?|data)"
 _KEPT = re.compile(
     rf"{_MINE} ((soit|to|may|can|will|is|be|being) )*(conservee?|gardee?|retained|kept|stored)\b"
     rf"|\b(keep|retain|stor|conserv|gard)(e|er|s|es|ing)? {_MINE}\b"
 )
-_REFUSES = re.compile(
-    r"\b(not|\w+n t|dont|cant|wont|never|ne|pas|refuse|decline|object|forbid|interdis"
-    r"|\w*opposed?)\b"
-)
+_REFUSES = re.compile(r"\b(not|no|never|ne|n|pas|aucun\w*|refus\w*|object\w*|\w*oppos\w*)\b")
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
 _THOUSAND = r"\d{1,3}(?:[\s.,]\d{3})+"  # 40 000, with a no-break space too, 40.000 or 40,000
@@ -160,8 +160,12 @@ def consent_boxes(fields: list[dict[str, Any]]) -> dict[int, str]:
 
 
 def _consents(label: str) -> bool:
-    kept = _KEPT.search(label)
-    return bool((kept and not _REFUSES.search(label, 0, kept.end())) or _CONSENT.search(label))
+    """Whether a box's folded label consents to the use of personal data, or to the CV kept."""
+    yes = _AGREES.search(label)
+    kept = yes and _KEPT.search(label, yes.end())
+    if yes and kept and not _REFUSES.search(label, yes.end(), kept.end()):
+        return True
+    return _CONSENT.search(label) is not None
 
 
 def _yearly_range(text: str) -> tuple[int, int] | None:
