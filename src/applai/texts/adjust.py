@@ -119,9 +119,11 @@ def redraft_passage(
         edits = d.prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
     text, sentences, run_id = shown, old, 0
-    replaced = list[tuple[int, str, str]]()  # where each passage starts, it, its new words
+    replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
     for n, remark in enumerate(asked.remarks, 1):
         passage = remark["passage"]
+        if passage not in shown:  # the text was edited since the remarks were made
+            raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
         rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
         if asked.instruction:
             rejected["instruction"] = asked.instruction
@@ -140,12 +142,12 @@ def redraft_passage(
         if missing is not None:
             raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage {n}.")
         d._check_citations(database, run_id, [new], profile)
-        start, end = len(passage) - len(passage.lstrip()), len(passage.rstrip())
-        words = passage[:start] + d.rendered(new) + passage[end:]  # the passage's spaces kept
-        replaced.append((shown.find(passage), passage, words))
-        sentences = _merged(sentences, passage, new, words)
-    for at, passage, words in sorted(replaced, reverse=True):  # the last first: places hold
-        text = text[:at] + words + text[at + len(passage) :]
+        lead, tail = (
+            passage[: len(passage) - len(passage.lstrip())],
+            passage[len(passage.rstrip()) :],
+        )
+        replaced.append((shown.find(passage), passage, new, lead + d.rendered(new) + tail))
+    text, sentences = _placed(text, sentences, replaced)
     d._check_length(database, run_id, kind, fields[index], text)
     if kind == d.COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
         d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
@@ -168,6 +170,19 @@ def kept_error(application: Application) -> str | None:
     its Drafting fail (the page waits on it), else cleared."""
     early = application.state in (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED)
     return application.draft_error if early and application.by_hand_at is None else None
+
+
+def _placed(
+    text: str,
+    sentences: list[dict[str, Any]],
+    replaced: list[tuple[int, str, list[dict[str, Any]], str]],
+) -> tuple[str, list[dict[str, Any]]]:
+    """The text and sentences with each passage's new words in place, the last passage first:
+    the places of the earlier ones hold, and a sentence just written is never taken for old."""
+    for at, passage, new, words in sorted(replaced, key=lambda r: r[0], reverse=True):
+        sentences = _merged(sentences, passage, new, words)
+        text = text[:at] + words + text[at + len(passage) :]
+    return text, sentences
 
 
 def _merged(

@@ -53,9 +53,10 @@ class Meanwhile(Chrome):
     def __init__(self, *results: AgentResult | Exception) -> None:
         super().__init__(*results)
         self.then: Callable[[], None] = lambda: None
+        self.at = 2  # the drafting runs done when `then` runs
 
     def run(self, spec: AgentSpec) -> AgentResult:
-        if spec.name == "drafting" and agent_names(self).count("drafting") == 2:
+        if spec.name == "drafting" and agent_names(self).count("drafting") == self.at:
             self.then()
         return super().run(spec)
 
@@ -250,3 +251,47 @@ def test_an_application_sent_or_dropped_while_its_passages_are_drafted_keeps_its
     assert failed.status_code == 502
     assert _kept(stored_answer(engine, aid, 7)) == before
     assert answer_labels(engine, aid) == []
+
+
+def test_a_sentence_written_for_one_passage_is_not_taken_for_the_next_passages_own(
+    tmp_path: Path, engine: Engine
+):
+    runs = [redrafted(7, *paragraph(3))[0], redrafted(7, *paragraph(5))[0], NOT_JUDGED]
+    backend = Chrome(*lettered(), *runs)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, FORM)
+        rewrite = _rewrite(client, engine, aid, TICKED)
+
+    answer = stored_answer(engine, aid, 7)
+    assert rewrite.status_code == 200, rewrite.text
+    body = [[s["text"] for s in answer.sentences if s["paragraph"] == n] for n in range(3)]
+    assert body == [paragraph(1), paragraph(3), paragraph(5)]
+    assert answer.text.split("\n\n")[2:4] == [THIRD, NEW_THIRD]
+
+
+def test_a_letter_edited_during_another_answers_run_keeps_the_edit_and_is_not_garbled(
+    tmp_path: Path, engine: Engine
+):
+    backend = Meanwhile(*lettered(), *redrafted(5, "Une autre raison."), *_passages())
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, FORM)
+        letter, why = stored_answer(engine, aid, 7), stored_answer(engine, aid, 5)
+
+        def edit() -> None:
+            with Session(engine) as session, session.begin():
+                session.get_one(DraftAnswer, letter.id).edited_text = "Ma propre lettre."
+
+        backend.then, backend.at = edit, 1  # while the other answer is drafted
+        remarks = [{"answer_id": why.id, "passage": why.text, "text": "autre"}] + [
+            {"answer_id": letter.id, "passage": p, "text": t, "only_passage": True}
+            for p, t in TICKED
+        ]
+        failed = client.post(f"/api/applications/{aid}/rewrite", json={"remarks": remarks})
+
+    answer = stored_answer(engine, aid, 7)
+    assert failed.status_code == 502
+    assert agent_names(backend).count("drafting") == 2  # no run for the letter's passages
+    assert (answer.text, answer.edited_text) == (letter.text, "Ma propre lettre.")
+    assert answer.status == letter.status
