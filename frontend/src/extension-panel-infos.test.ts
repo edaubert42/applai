@@ -1,5 +1,8 @@
 // The applAI extension's side panel (extension/panel.js), « Mes infos »: the profile's values of a
 // fictional Northwind copilot application, each copied in one click. A fake tab and a fake applAI.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
@@ -170,6 +173,24 @@ test("« Mes infos » ends the overview, with what it holds", async () => {
   await openPanel(tab.view);
   await settle();
   expect(tab.view.lastElementChild?.textContent).toBe("Mes infosE-mail, téléphone, liens, salaire… à copier");
+});
+
+test("the subtitle and the cards' labels are left-aligned, as in the target", async () => {
+  const style = document.createElement("style");
+  style.textContent = ["popup.css", "panel.css"].map((name) => readFileSync(resolve(__dirname, "../../extension", name), "utf8")).join("\n");
+  document.head.append(style);
+  try {
+    const tab = setup();
+    await openPanel(tab.view);
+    await settle();
+    const aligned = (selector: string) => [...tab.view.querySelectorAll(selector)].map((node) => getComputedStyle(node).textAlign);
+    expect(aligned(".entry .note")).toEqual(["left"]);
+    tab.pick("Mes infos");
+    await settle();
+    expect(aligned("li .note")).toEqual(ROWS.map(() => "left"));
+  } finally {
+    style.remove();
+  }
 });
 
 test("« ‹ Tout » comes back to the overview", async () => {
