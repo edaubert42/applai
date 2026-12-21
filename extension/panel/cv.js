@@ -8,10 +8,10 @@ import { button, h } from "../popup.js";
 const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformulé", drop: "Point retiré", intro: "Intro adaptée" };
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last,
-// draft: the draft read last, refresh: reads it again, preview: the CV's « Aperçu » and PDF, files:
-// attaches the CV and says how it went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
+// draft: the draft read last, preview: the CV's « Aperçu » and PDF, files: attaches the CV and says
+// how it went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
 // overview's CV row), none before; row() is that way in while the status lists no CV file.
-export function cvSection({ applicationId: id, call, redraw, current, draft, refresh, preview, files, back }) {
+export function cvSection({ applicationId: id, call, redraw, current, draft, preview, files, back }) {
   let opened = false, posting = null; // the screen shown; the box whose post is running
   const boxOf = (input) => {
     const box = { input, typed: false, note: "" }; // the box typed in, what applAI answered
@@ -48,8 +48,14 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, ref
     if (cv) await files.attachNew(cv);
     await read;
   };
+  // Kept apart from the answers' draft, which is not replaced while an answer's post runs.
+  let own = null, reads = 0; // the draft read after the last edit, the reads begun
   const reread = async (box) => {
-    if (!await refresh().catch(() => false)) box.note += " Changements non relus : rouvre ce panneau.";
+    const mine = ++reads;
+    const fresh = await call(`/api/applications/${id}/draft`).catch(() => null);
+    if (mine !== reads) return; // an older read answered last is dropped
+    if (fresh?.ok) own = fresh.data;
+    else box.note += " Changements non relus : rouvre ce panneau.";
     redraw();
   };
   const noTitle = "applAI ne répond pas : le titre n'a pas changé.";
@@ -58,7 +64,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, ref
   const editIntro = () => post(intro, "intro", { text: intro.input.value.trim() }, "Intro modifiée : le CV est refait.", "applAI ne répond pas : l'intro n'a pas changé.");
   // What CV tailoring changed that the CV holds: not a change rejected, nor an intro dropped to fit one page.
   const changes = () => {
-    const { cv_changes: all, cv_warning: warning } = draft();
+    const { cv_changes: all, cv_warning: warning } = own ?? draft();
     const held = all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning === "cv_intro_over_one_page"));
     return held.length ? [h("h2", {}, "Ce qui a changé pour cette offre"), h("ul", { class: "changes" }, held.map((c) => h("li", {}, CHANGES[c.op])))] : [];
   };

@@ -220,6 +220,43 @@ test("after an intro edit the changes are read again; a read that fails is said,
   expect(tab.titled).toHaveLength(2);
 });
 
+test("an intro edited while variants are still being written shows its change", async () => {
+  let reads: unknown = DRAFT;
+  const tab = setup({ draft: () => reads, asks: [new Promise<never>(() => {})] });
+  await openPanel(tab.view);
+  await settle();
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  tab.pick("3 variantes"); // never answered
+  tab.pick("‹ Tout");
+  await settle();
+  openCv(tab);
+  reads = { ...DRAFT, cv_changes: [change("intro")] };
+  modifyIntro(tab);
+  await settle();
+  await settle();
+
+  expect(changes(tab)).toEqual(["Intro adaptée"]);
+});
+
+test("two edits whose re-reads overlap: the older one, answered last, does not put its changes back", async () => {
+  let release: (draft: unknown) => void = () => {};
+  let reads: unknown = DRAFT;
+  const tab = setup({ draft: () => reads });
+  await onCv(tab);
+  reads = new Promise((resolve) => { release = resolve; });
+  modifyIntro(tab);
+  await settle();
+  reads = { ...DRAFT, cv_changes: [change("intro")] };
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  release({ ...DRAFT, cv_changes: [change("reorder")] });
+  await settle();
+
+  expect([tab.titled.length, changes(tab)]).toEqual([2, ["Intro adaptée"]]);
+});
+
 test("the CV's screen says it is tailored to the offer and links its PDF, the new one after an edit", async () => {
   const tab = setup();
   await onCv(tab);
