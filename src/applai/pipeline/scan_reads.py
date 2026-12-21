@@ -37,7 +37,7 @@ from applai.offers.screening import screen_offer
 from applai.pipeline.scan import read_new_offer
 from applai.profile import ProfileError, load_profile
 from applai.watch import ats_search, glassdoor, wttj
-from applai.watch.details import LOGOS_DIR, cached_logo, keep_logo
+from applai.watch.page.logos import LOGOS_DIR, cached_logo, keep_logo
 from applai.watch.scan import SCAN_ERRORS_LOCK, Watch
 
 
@@ -175,6 +175,6 @@ def receive_rating(state: State, company: str, html: str | None) -> str | None:
 
 def receive_logo(state: State, company: str, content_type: str, content: bytes) -> bool:
     """Keep the logo the extension fetched from Glassdoor for a company that has none; one already
-    kept stays. Whether the image is one (details.keep_logo)."""
+    kept stays. Whether the image is one (logos.keep_logo)."""
     logos = state.data_dir / LOGOS_DIR
     return bool(keep_logo(company, content_type.lower(), content, logos))
