@@ -20,7 +20,7 @@ from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.form import review_form as review
 from applai.form import sent as kept
 from applai.form.fill_files import LETTER_PREFIX, Slot, letter_language
-from applai.form.review_form import ReviewProblem
+from applai.form.review.problems import ReviewProblem
 from applai.headline import CONTRACT_WORD, suggested
 from applai.models import Offer
 from applai.offers.contract import offer_contract_type
