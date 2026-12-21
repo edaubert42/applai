@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APPLAI, readApplyPages } from "./background.js";
+import { readApplyPages } from "./background.js";
+import { APPLAI } from "./background/connection.js";
 
 const LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000";
 const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";

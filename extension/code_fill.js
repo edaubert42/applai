@@ -18,8 +18,9 @@
 // The side panel's « Joindre ici » (attachFile) attaches one file to the page's slot picked, apart from the loop.
 // It also starts on the tab it opens for an application that asks for one (openAskedTabs), at the
 // minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
+import { APPLAI, applaiFetch, send } from "./background/connection.js";
 import {
-  APPLAI, applaiFetch, groupTab, lastLocks, loaded, lockedTabs, lockEntry, onLockHosts, READ, send, syncLocks, WAKE,
+  groupTab, lastLocks, loaded, lockedTabs, lockEntry, onLockHosts, READ, syncLocks, WAKE,
 } from "./background.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
