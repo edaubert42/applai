@@ -31,7 +31,7 @@ from applai.agents import AgentRunner
 from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
 from applai.form.filling import plan_in_background
-from applai.form.review_form import SCREENSHOT
+from applai.form.review.screen import SCREENSHOT
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline.review import review_in_background
