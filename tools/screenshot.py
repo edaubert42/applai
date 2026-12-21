@@ -18,7 +18,6 @@ import sys
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from fnmatch import fnmatch
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -115,15 +114,9 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         raise ScreenshotError(f"screen '{screen}' raised a page error: {errors[0]}")
 
 
-def _render(
-    out: Path,
-    label: str,
-    load: Callable[[Page], object],
-    timeout_ms: int,
-    viewport: ViewportSize = VIEWPORT,
-) -> None:
+def _render(out: Path, label: str, load: Callable[[Page], object], timeout_ms: int) -> None:
     def _capture(browser: Browser) -> bytes:
-        page = browser.new_page(viewport=viewport, color_scheme="dark", locale="fr-FR")
+        page = browser.new_page(viewport=VIEWPORT, color_scheme="dark", locale="fr-FR")
         try:
             page.set_default_timeout(timeout_ms)
             load(page)
@@ -154,8 +147,7 @@ def capture_screen(
     label = f"screen '{screen}'"
     try:
         if screen in panel_screen.SCREENS:  # no demo: it refuses the extension's routes
-            opened = partial(panel_screen.open_panel, root=root, screen=screen)
-            _render(out, label, opened, timeout_ms, panel_screen.VIEWPORT)
+            _render(out, label, lambda p: panel_screen.open_panel(p, root, screen), timeout_ms)
             return
         with nullcontext(base) if base is not None else running_demo(root=root) as url:
             _render(out, label, lambda p: _open_screen(p, url, screen), timeout_ms)

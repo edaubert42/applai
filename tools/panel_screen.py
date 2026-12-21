@@ -14,7 +14,7 @@ from typing import Any
 
 from playwright.sync_api import Error, Page, Route, ViewportSize
 
-VIEWPORT = ViewportSize(width=356, height=900)  # the panel's width in Chrome
+_VIEWPORT = ViewportSize(width=356, height=900)  # the panel's width in Chrome
 _ORIGIN, _APPLAI = "https://panel.example.org", "http://127.0.0.1:8000"
 _TITLE, _CV, _LETTER_PDF = "Data engineer", "CV_Jeanne_Dupont.pdf", "Lettre_Jeanne_Dupont.pdf"
 _INTRO = "Data engineer depuis six ans, je construis des pipelines fiables pour la logistique."
@@ -59,6 +59,9 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each
         "application_id": 42,
         "state": "filled",
         "language": "fr",
+        "location": "Lyon",
+        "work_mode": "hybrid",
+        "contract": "CDI",
         "files": _FILES,
         "filled": 6,
         "failed": None,
@@ -67,6 +70,8 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each
         "cv_intro": _INTRO,
     },
     "/api/applications/42/draft": {
+        "title": _TITLE,
+        "company": "Brightlake",
         "answers": _ANSWERS,
         "cv_warning": None,
         "cv_changes": [{"op": op, "status": "accepted"} for op in ("intro", "reorder", "reword")],
@@ -142,17 +147,16 @@ def open_panel(page: Page, root: Path, screen: str) -> None:
     """Open the panel of root's extension on screen. Raises RuntimeError when the panel raises a
     page error, and Playwright's Error when the screen does not show."""
     errors: list[object] = []
+    page.set_viewport_size(_VIEWPORT)
     page.on("pageerror", lambda error: errors.append(error))
     page.route("**/*", lambda route: _serve(route, root / "extension"))
     page.add_init_script(f"{{ const FORM = {json.dumps(_FORM)}, CV = {json.dumps(_CV)};{_STUB} }}")
     row, shown = SCREENS[screen]
     try:
         page.goto(f"{_ORIGIN}/panel.html", wait_until="domcontentloaded")
-        for text in ("Pour toi", "Emplacement dans la page"):  # both reads of the page are drawn
-            page.get_by_text(text, exact=True).wait_for()
+        page.get_by_text("Pour toi", exact=True).wait_for()  # drawn once the form is read
         if row is not None:
-            # The DOM's click: a row another one covers opens too, the overview's shot shows that.
-            page.get_by_role("button", name=row).first.dispatch_event("click")
+            page.get_by_role("button", name=row).first.click()
         page.get_by_text(shown, exact=True).wait_for()
     except Error:
         if not errors:

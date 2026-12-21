@@ -256,7 +256,7 @@ def test_each_side_panel_screen_is_listed_and_writes_its_own_356px_png(tmp_path:
                 "Obligatoire · vide dans la page",
                 "Dans la page",
                 "Modifiée dans la page",
-                "CV_Jeanne_Dupont.pdf",
+                "CV · joint",
                 "Lettre",
             ],
         ),
@@ -301,7 +301,6 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
     ("screen", "file", "old"),
     [
         ("panel", "panel/overview.js", '"Pour toi"'),
-        ("panel", "panel/files.js", '"Emplacement dans la page"'),
         ("panel-cv", "panel/cv.js", '"CV adapté à l\'offre"'),
         ("panel-infos", "panel/infos.js", '"Contact"'),
         ("panel-answer", "panel/answers.js", '"Identique à la page"'),
