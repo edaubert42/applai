@@ -4,9 +4,9 @@ sync_notion() reads every row of the database notion.yaml names and keeps one of
 row, keyed by its URL, with origin old_workflow and the row's Notion status copied as
 text. Read only. It creates no application and changes no state: it never calls move(),
 so the gates stay the candidate's (ADR 0003). An offer applAI found itself keeps its
-origin; only its title and company follow Notion. record_sent() writes a sent application
-back to Notion, updating the matching offer row (by URL, or by company and role) or creating one;
-write_refusal_in_background() sets that row's status to a refusal's, or back to sent_status.
+origin; only its title and company follow Notion, its logo its company. record_sent() writes a
+sent application to Notion, updating the matching offer row (by URL, or by company and role) or
+creating one; write_refusal_in_background() sets its status to a refusal's, or to sent_status.
 
 notion.yaml, in the data directory:
 
@@ -50,7 +50,7 @@ from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import without_gender_marker
 from applai.watch.ats import workday_offer
-from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, on_jobteaser, on_linkedin
+from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
 from applai.watch.mail import same_offer as same_company_and_title
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
@@ -149,6 +149,7 @@ def sync_notion(
     token = os.environ.get(TOKEN_VARIABLE) or _missing_token()
     config = load_config(data_dir)
     rows, errors = _rows(_pages(config, token, base_url), config.properties)
+    logos = Path(os.environ[DATA_DIR_VARIABLE] if data_dir is None else data_dir) / LOGOS_DIR
 
     offers = list(session.scalars(select(Offer).where(Offer.user_id == LOCAL_USER_ID)))
     created = updated = unchanged = 0
@@ -179,6 +180,7 @@ def sync_notion(
         changed = {name: value for name, value in followed.items() if getattr(offer, name) != value}
         for name, value in changed.items():
             setattr(offer, name, value)
+        offer.logo = cached_logo(row.company, logos) if "company" in changed else offer.logo
         updated, unchanged = (updated + 1, unchanged) if changed else (updated, unchanged + 1)
     session.flush()
     report = tuple(f"row {position}: {problem}" for position, problem in sorted(errors))
@@ -188,14 +190,12 @@ def sync_notion(
 def _matches(row: _Row, offers: list[Offer]) -> list[Offer]:
     """The offers a row stands for: its exact URL, else the same offer by URL, else the same
     company and title. Only offers already there: two rows never merge into one new offer."""
-    for found in (
+    found: tuple[list[Offer], ...] = (
         [o for o in offers if o.url == row.url],
         [o for o in offers if same_offer(o.url, row.url)],
         [o for o in offers if _same_title(o, row)],
-    ):
-        if found:
-            return found
-    return []
+    )
+    return next((offers for offers in found if offers), list[Offer]())
 
 
 def _same_title(offer: Offer, row: _Row) -> bool:
