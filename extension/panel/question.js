@@ -54,7 +54,10 @@ export function questionSection({ applicationId: id, tabId, call, redraw, back }
       message = "applAI ne répond pas : rien n'a changé dans la page.";
     }
     running = false;
-    if (!draft) return redraw();
+    if (!draft) {
+      shown = true; // left meanwhile (« ‹ Tout »): the screen comes back with why it failed
+      return redraw();
+    }
     chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
     await leave(draft);
   };

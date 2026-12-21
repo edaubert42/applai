@@ -53,7 +53,8 @@ export function markSlot(root, index, mark, any = false) {
   const yearOf = (c) => c.getAttribute("data-automation-id") === "dateSectionMonth-input"
     ? c.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null : null;
   const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
-    .filter((c) => !(RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || c.closest(CAPTCHA)));
+    .filter((c) => !(RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || c.closest(CAPTCHA) ||
+      c.closest('[data-automation-id="activeListContainer"]')));
   const widgets = new Set(found.filter(widgetOf));
   const usable = found.filter((c) => widgets.has(c) || (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled &&
     !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown))));
@@ -62,7 +63,9 @@ export function markSlot(root, index, mark, any = false) {
   const forms = new Set(visible.map(formOf).filter(Boolean));
   const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
   const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
-  const keyOf = (c) => `${widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName} ${c.name}`;
+  const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
+  const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
+  const keyOf = (c) => `${widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName} ${c.name} ${boxOf(c)}`;
   const sharing = new Map(), seen = new Set();
   for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
   const entries = controls.filter((c) => { // a group of radios or checkboxes sharing a name is one field

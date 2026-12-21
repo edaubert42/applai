@@ -59,6 +59,7 @@ class Answer(BaseModel):
     kind: str  # question or cover_letter
     field_index: int
     label: str
+    field_label: str | None = None  # the field's own, which label replaces with a question asked
     sentences: list[Sentence]
     text: str  # as drafted
     edited_text: str | None
@@ -151,6 +152,9 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
     answers = [
         answer_view(answer, profile, optional(fields, answer.field_index)) for answer in rows
     ]
+    for view in answers:
+        if view.field_index < len(fields):
+            view.field_label = fields[view.field_index]["label"]
     cv = gate_page(session, application) is None
     changes = [cv_change_view(c, profile) for c in cv_changes(session, application_id) if cv]
     resolved = all(_resolved(answer, fields) for answer in rows)

@@ -13,7 +13,8 @@ import { markField } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
 export const shownOf = (answer) => answer.edited_text || answer.text; // as applAI reads it
-export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+export const onPageAs = (answer) => answer.field_label ?? answer.label; // label: a question asked, if one was
+export const same =(a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 const QUICK = ["Plus court", "Plus concret", "Plus personnel"]; // remarks one click posts
 const paragraphsOf = (text) => text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
@@ -41,7 +42,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
   let onPage = null, copied = false, timer = 0; // onPage: the text of the picked answer's field in the page; copied: the check shows
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
-  const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, answer.label, mark] })
+  const inPage = (answer, mark) => chrome.scripting.executeScript({ target: { tabId }, func: markField, args: [null, onPageAs(answer), mark] })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
   // What the mouse selected in the text shown, kept: a click in the box takes the selection away.
   const look = () => {

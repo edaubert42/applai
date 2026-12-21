@@ -5,6 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error menu.js has no .d.ts, as code_fill.js
 import { addMenu, menuClicked } from "../../extension/background/menu.js";
 import { onAsk, openPanel } from "../../extension/panel.js";
+import { markSlot } from "../../extension/panel/page.js";
+import { readForm } from "../../extension/forms.js";
 import { answer, DRAFT, setup, settle } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
@@ -151,4 +153,55 @@ test("the panel already open on the tab: the menu's click shows « Nouvelle rép
   await opened(tab); // the window's tab shown again: the ask was taken once
   expect(tab.view.textContent).not.toContain("Nouvelle réponse");
   expect(tab.view.textContent).toContain("Réponses");
+});
+
+test("the box's index is readForm's when two Workday blocks share a checkbox name", async () => {
+  const block = (n: number) => `<div data-automation-id="formField-b${n}"><label><input type="checkbox" name="current">Oui</label>
+    <label><input type="checkbox" name="current">Non</label></div>`;
+  const tab = setup({ html: `<form>${block(1)}${block(2)}<label for="q">Why?</label><textarea id="q"></textarea></form>` });
+  Object.defineProperty(tab.page, "activeElement", { value: tab.page.getElementById("q"), configurable: true });
+
+  const fields = await readForm(tab.page, false, false);
+  expect(markSlot(tab.page, null, false, true)).toBe(fields.findIndex((f) => f.label === "Why?"));
+});
+
+test("the new answer's row finds its field by the field's own label, and « Ajuster » keeps what the candidate typed there", async () => {
+  const added = { ...answer(3, "question", IMPROVE, "Le suivi des délais de livraison."), field_label: "question_222" };
+  const tab = setup({ html: QUESTIONS, questions: [{ status: 200, body: { ...DRAFT, answers: [...DRAFT.answers, added] } }] });
+  const box = tab.page.getElementById("q2") as HTMLTextAreaElement;
+  await rightClick(tab, "q2", IMPROVE);
+  await opened(tab);
+  box.value = added.text; // as the code-fill loop puts it
+  await write(tab, IMPROVE);
+  for (let n = 0; n < 3; n++) await settle();
+  expect(tab.view.querySelector(".answers li:last-child .note")?.textContent).toBe("Dans la page");
+
+  box.value = "Ma propre phrase.";
+  tab.pick(IMPROVE);
+  await settle();
+  tab.remark("Plus court");
+  tab.buttons("Ajuster")[0]?.click();
+  await settle();
+  expect(tab.buttons("Remplacer")).toHaveLength(1);
+  expect(tab.posted).toEqual([]);
+});
+
+test("a failure after « ‹ Tout » during Drafting brings « Nouvelle réponse » back with its message", async () => {
+  let answered: (reply: { status: number; body: unknown }) => void = () => {};
+  const tab = setup({ html: QUESTIONS, questions: [new Promise((resolve) => { answered = resolve; })] });
+  await rightClick(tab, "q2", IMPROVE);
+  await opened(tab);
+  await write(tab, IMPROVE);
+  tab.buttons("‹ Tout")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).not.toContain("Nouvelle réponse");
+
+  answered({ status: 502, body: { detail: "Drafting found no fact to answer it." } });
+  await settle();
+  await settle();
+  expect(tab.view.textContent).toContain("Drafting found no fact to answer it.");
+  expect(boxes(tab)[0]?.value).toBe(IMPROVE);
+  expect(tab.woken()).toEqual([]);
+  await write(tab, IMPROVE); // the retry posts again, once
+  expect(tab.questioned).toHaveLength(2);
 });

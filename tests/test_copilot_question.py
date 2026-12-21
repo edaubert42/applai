@@ -96,7 +96,8 @@ def test_a_box_read_as_question_7_is_drafted_in_the_questions_words_and_handed_t
     assert _drafting_input(backend)["questions"] == [sent]
     answer = stored_answer(engine, aid, 7)
     assert (answer.label, answer.text, answer.status) == (QUESTION, ANSWER, "accepted")
-    assert [a["label"] for a in asked.json()["answers"] if a["text"] == ANSWER] == [QUESTION]
+    named = [(a["label"], a["field_label"]) for a in asked.json()["answers"] if a["text"] == ANSWER]
+    assert named == [(QUESTION, "question_7")]  # the panel matches the page on the field's own
     assert (_field(engine, aid, 7)["label"], _field(engine, aid, 7)["question"]) == (
         "question_7",
         QUESTION,
