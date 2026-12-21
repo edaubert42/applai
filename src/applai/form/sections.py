@@ -4,7 +4,7 @@ one block of fields the form repeats, planned before the fill (applai.form.filli
 On a Workday form, with workday.yaml in the data directory (applai.form.workday), a section of
 schools, languages or certifications, known by its first block's Workday labels, gets one block
 per row. Every text field that is not identity was drafted as a question
-(applai.texts.drafting.drafted_fields), but in an add-another section: with cv_sources the
+(applai.texts.draft.fields.drafted_fields), but in an add-another section: with cv_sources the
 filling agent plans those from the CV source, one block per entry of a kind, each citing its
 entry, or the plan fails; code checks each value (_checked_value), and fills only what the entry
 holds (ADR 0008). Blocks beyond those captured are inserted in the fields to fill (fill_fields),

@@ -37,13 +37,11 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.cv import CvError
+from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.drafting import (
     COVER_LETTER,
     AnswerStatus,
     Draft,
-    drafted_fields,
-    last_page,
-    page_range,
 )
 from applai.watch.scan import Clock
 

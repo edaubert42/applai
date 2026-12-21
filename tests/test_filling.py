@@ -30,7 +30,8 @@ from applai.form.filling import plan_fill
 from applai.models import DraftAnswer
 from applai.profile import BaseAnswer, Profile, ProfileError, load_profile
 from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
-from applai.texts.drafting import draft_application, drafted_fields
+from applai.texts.draft.fields import drafted_fields
+from applai.texts.drafting import draft_application
 
 PLAN = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"},
         {"field": 5, "label": "CV", "kind": "attach", "value": "cv"}]  # fmt: skip

@@ -44,9 +44,8 @@ from applai.form.workday import (
 from applai.models import Offer
 from applai.profile import Identity, Profile, Salary
 from applai.text import fold
-from applai.texts.drafting import (
+from applai.texts.draft.fields import (
     COUNTRY,
-    COVER_LETTER,
     POSTAL_CODE,
     SOURCE_QUESTION,
     STREET,
@@ -54,6 +53,7 @@ from applai.texts.drafting import (
     is_photo,
     shared_file,
 )
+from applai.texts.drafting import COVER_LETTER
 from applai.texts.drafting_base import asks_figure
 from applai.texts.flat_blocks import flat_indices
 

@@ -82,7 +82,8 @@ from applai.models import AgentRun, Application, Offer
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.texts.choice_picker import RULES, base_answers, choosing, json_object, pick_schema
-from applai.texts.drafting import COVER_LETTER, STREET
+from applai.texts.draft.fields import STREET
+from applai.texts.drafting import COVER_LETTER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
 from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
