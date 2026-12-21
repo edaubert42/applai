@@ -4,8 +4,9 @@
 import { button, h } from "../popup.js";
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last, attach:
-// the files' « Joindre ici »): nodes() are its section, none while the status has no title line.
-export function titleSection({ applicationId: id, call, redraw, current, attach }) {
+// the files' « Joindre ici », rendered: the CV's preview loads again): nodes() are its section, none
+// while the status has no title line.
+export function titleSection({ applicationId: id, call, redraw, current, attach, rendered }) {
   let typed = false, titleNote = "", titling = false; // the title's box typed in, what applAI answered, a post running
   const title = h("input", { type: "text", class: "title", oninput: () => { typed = true; } }); // the CV's title line
   const nodes = () => {
@@ -31,8 +32,10 @@ export function titleSection({ applicationId: id, call, redraw, current, attach 
     }
     titling = false;
     redraw();
+    if (!answered?.ok || !body) return;
+    rendered(); // the CV was rendered again
     const cv = current().files.find((f) => f.slot === "cv");
-    if (answered?.ok && body && cv) await attach(cv);
+    if (cv) await attach(cv);
   };
   const keepTitle = () => titleCall(`/api/applications/${id}/cv/headline/keep`, undefined, "Titre gardé.");
   const editTitle = () => titleCall(`/api/applications/${id}/cv/headline`, { text: title.value.trim() }, "Titre modifié : le CV est refait.");

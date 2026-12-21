@@ -31,11 +31,11 @@ const copyButton = (copied, onclick) => {
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, first: the draft read first,
-// back: reads the overview's page again): nodes() are the answer picked alone, none when no answer
-// is; answers() are the draft's and pick(a) picks one; refresh() reads the draft again, false when
-// applAI does not answer.
-export function answersSection({ applicationId: id, tabId, call, redraw, first, back }) {
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
+// « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
+// answer picked alone, none when no answer is; answers() are the draft's and pick(a) picks one;
+// refresh() reads the draft again, false when applAI does not answer.
+export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
@@ -96,7 +96,9 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
     message && h("p", { class: "note" }, message));
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
-    return answer ? [button("‹ Tout", leave), h("h2", {}, answer.label), asking(answer)] : [];
+    const letter = answer?.kind === "cover_letter" && preview.has("cover_letter");
+    return answer ? [h("div", { class: "head" }, button("‹ Tout", leave), letter && button("Aperçu", () => preview.open("cover_letter"))),
+      h("h2", {}, answer.label), asking(answer)] : [];
   };
   const leave = async () => { // the overview shows again, its page read again first
     await back();
