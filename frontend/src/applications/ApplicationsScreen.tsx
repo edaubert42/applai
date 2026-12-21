@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type Cause, type DropReason, type Group, type RetryStage, type Row } from "../api";
 import ContractFilter, { matches, useContractChoice } from "../shared/ContractFilter";
+import ConfirmPanel from "./ConfirmPanel";
 import CorrectScreen from "../correct/CorrectScreen";
 import DeclinePanel from "../shared/DeclinePanel";
 import { useDemo } from "../shared/lib/demo";
@@ -354,13 +355,9 @@ function ApplicationRow({
   const [refusal, setRefusal] = useState<string | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
-  const [sentBusy, setSentBusy] = useState(false);
-  const [sentFailed, setSentFailed] = useState(false);
   // « Repêcher »: asked first; the application goes back to its stage before the drop.
   const canRescue = id !== null && row.state === "dropped";
   const [confirmRescue, setConfirmRescue] = useState(false);
-  const [rescueBusy, setRescueBusy] = useState(false);
-  const [rescueFailed, setRescueFailed] = useState(false);
   // Fast apply is turned off while no send is queued (ADR 0012): the API answers 409 once one is.
   const canCancelFastApply = canDrop && row.fast_apply_at !== null && !(row.state === "validated" && row.send_authorized);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -380,42 +377,6 @@ function ApplicationRow({
         setCancelFailed(true);
         // 409: the send was queued meanwhile; the board shows it.
         if (error instanceof ApiError && error.status === 409) onStale();
-      },
-    );
-  }
-
-  function markSentOutside(id: number) {
-    if (sentBusy) return; // clicked again while the call is on its way
-    setSentBusy(true);
-    setSentFailed(false);
-    api.markSentOutside(id).then(
-      () => {
-        setSentBusy(false);
-        onStale(); // the board shows the row under Sent
-      },
-      (error: unknown) => {
-        setSentBusy(false);
-        // 409: the application moved on meanwhile; the board shows where it stands.
-        if (error instanceof ApiError && error.status === 409) onStale();
-        else setSentFailed(true);
-      },
-    );
-  }
-
-  function rescue(id: number) {
-    if (rescueBusy) return; // clicked again while the call is on its way
-    setRescueBusy(true);
-    setRescueFailed(false);
-    api.rescueApplication(id).then(
-      () => {
-        setRescueBusy(false);
-        onStale(); // the board shows the row in progress
-      },
-      (error: unknown) => {
-        setRescueBusy(false);
-        // 409: it is no longer dropped; the board shows where it stands.
-        if (error instanceof ApiError && error.status === 409) onStale();
-        else setRescueFailed(true);
       },
     );
   }
@@ -681,50 +642,10 @@ function ApplicationRow({
         </p>
       )}
       {canDrop && confirmSent && (
-        <div className="flex basis-full flex-wrap items-center gap-3">
-          <p className="basis-full">{t("applications.sent_outside.question")}</p>
-          <button type="button" disabled={sentBusy} onClick={() => markSentOutside(id)} className={button}>
-            {t("applications.sent_outside.confirm")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmSent(false);
-              setSentFailed(false);
-            }}
-            className={button}
-          >
-            {t("decline.cancel")}
-          </button>
-        </div>
-      )}
-      {sentFailed && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {t("applications.sent_outside.failed")}
-        </p>
+        <ConfirmPanel kind="sent_outside" call={() => api.markSentOutside(id)} onDone={onStale} onCancel={() => setConfirmSent(false)} />
       )}
       {canRescue && confirmRescue && (
-        <div className="flex basis-full flex-wrap items-center gap-3">
-          <p className="basis-full">{t("applications.rescue.question")}</p>
-          <button type="button" disabled={rescueBusy} onClick={() => rescue(id)} className={button}>
-            {t("applications.rescue.confirm")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmRescue(false);
-              setRescueFailed(false);
-            }}
-            className={button}
-          >
-            {t("decline.cancel")}
-          </button>
-        </div>
-      )}
-      {rescueFailed && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {t("applications.rescue.failed")}
-        </p>
+        <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />
       )}
       {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">

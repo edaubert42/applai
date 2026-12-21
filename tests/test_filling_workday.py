@@ -30,7 +30,7 @@ from workday_filling import (
 )
 
 from applai.agents import AgentResult
-from applai.form.review_form import UNFILLED
+from applai.form.review.problems import UNFILLED
 from applai.form.workday import workday_rows
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")

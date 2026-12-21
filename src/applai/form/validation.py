@@ -34,7 +34,7 @@ from pydantic import (
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.form.review_form import (
+from applai.form.review.problems import (
     CV_MISSING,
     CV_OTHER_DAY,
     GENDER,
