@@ -18,7 +18,7 @@ from applai.agents import AgentError, AlreadyRunning
 from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
-from applai.api.texts import _start_drafting, _start_reader, generated_cv
+from applai.api.texts import _start_drafting, _start_reader, _watch, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
@@ -396,12 +396,9 @@ def ask_question(
     """Draft the answer to a question the candidate points at on copilot, for its box
     (applai.apply.copilot_question): the draft. 409 when it takes none now or Drafting runs on
     it, 422 for a box that is no text field of the page, 502, kept as its draft_error."""
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    engine = request.app.state.engine
+    runner, engine = _watch(request).runner, request.app.state.engine
     try:
-        copilot_question.ask(watch.runner, engine, application_id, body, profile)
+        copilot_question.ask(runner, engine, application_id, body, profile)
     except correct.NotFound:
         raise HTTPException(404, "no such application") from None
     except (copilot_question.Refused, AlreadyRunning) as error:

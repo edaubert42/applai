@@ -64,9 +64,10 @@ from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, Appl
 from applai.profile import Diffusion, FactStatus, Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.text import fold
+from applai.texts import drafting_base
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
-from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, drafted_short
+from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, drafted_short, question_of
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.flat_blocks import flat_indices
 
@@ -264,12 +265,6 @@ CHARS_PROMPT = """
 max_chars, when a question has it: its answer's text, sentences joined by a space, is at most
 that many characters.
 """
-# Added only when the candidate gives an instruction with a question they point at on copilot
-# (applai.apply.copilot_question): without it the prompt is the bench's.
-INSTRUCTION_PROMPT = """
-instruction, when a question has it: what the candidate asks of that answer. Follow it, but it
-never allows a sentence without a valid fact from the fact list.
-"""
 
 
 class DraftingError(Exception):
@@ -428,12 +423,6 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
 
 
-def question_of(field: dict[str, Any]) -> str:
-    """The words a field asks: the question the candidate gave for its box, if any
-    (applai.apply.copilot_question), else its label."""
-    return field.get("question") or field["label"]
-
-
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
     """A question as Drafting receives it, marked when its field is short or a message, or has
     max_chars, with the candidate's instruction for this run, if any. An other textarea's is
@@ -445,8 +434,7 @@ def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
         question["message"] = True
     if field.get("max_chars"):
         question["max_chars"] = field["max_chars"]
-    if field.get("instruction"):
-        question["instruction"] = field["instruction"]
+    question |= {"instruction": field["instruction"]} if field.get("instruction") else {}
     return question
 
 
@@ -550,7 +538,7 @@ def drafting_spec(
     if any("max_chars" in question for question in sent["questions"]):
         prompt += CHARS_PROMPT
     if any("instruction" in question for question in sent["questions"]):
-        prompt += INSTRUCTION_PROMPT
+        prompt += drafting_base.INSTRUCTION_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=prompt, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -594,8 +582,8 @@ def draft_application(
 
     While Drafting runs on the application, another draft of it raises AlreadyRunning
     without calling the agent. lock is the caller's lock of Drafting on it, released at
-    the end; without it, this takes one. A field that has an answer already, a question the
-    candidate pointed at after a failed Drafting (applai.apply.copilot_question), keeps it.
+    the end; without it, this takes one. A field answered already keeps its answer: a question
+    the candidate pointed at after a failed Drafting (applai.apply.copilot_question).
     """
     if lock is None:
         lock = runner.lock(AGENT, application_id=application_id)
@@ -621,24 +609,15 @@ def _draft_application(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
-        letter_taken = (
-            session.scalar(
-                select(DraftAnswer.id).where(
-                    DraftAnswer.application_id == application_id,
-                    DraftAnswer.kind == COVER_LETTER,
-                )
-            )
-            is not None
-        )
+        kinds = select(DraftAnswer.field_index, DraftAnswer.kind)  # each answer's, a letter's
+        answered = dict(session.execute(kinds.filter_by(application_id=application_id)).all())
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language, copilot = application.copilot_language, application.copilot_at is not None
-        query = select(DraftAnswer.field_index).where(DraftAnswer.application_id == application_id)
-        answered = set(session.scalars(query))  # a question pointed at meanwhile, on copilot
     # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
     # (applai.pipeline.cv_tailoring).
     cv_dir = data_dir if page is None and not copilot else None
-    questions, letter = _drafted_on(fields, page, letter_taken)
+    questions, letter = _drafted_on(fields, page, COVER_LETTER in answered.values())
     items = ([i for i in questions if i not in answered], None if letter in answered else letter)
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
@@ -713,13 +692,8 @@ def draft_items(
                            formal=False)
             for i, (name, text) in copied.items()}  # fmt: skip
     for i in stipend:
-        row = DraftAnswer(
-            application_id=application_id,
-            agent_run_id=None,
-            field_index=i,
-            label=words[i],
-            formal=False,
-        )
+        row = DraftAnswer(application_id=application_id, field_index=i, label=words[i])
+        row.formal = False  # and no run: agent_run_id stays None
         rows[i] = _missing(row, STIPEND, fields)
     asked = [i for i in questions if i not in rows]
     if asked or letter is not None:
