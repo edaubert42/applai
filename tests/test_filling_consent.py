@@ -113,6 +113,11 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         "J'accepte que ma candidature soit conservée 24 mois",
         "Acme Sport may keep my résumé on file for one year",
         "Acme Sport can store my application for 12 months",
+        "I consent to my application being retained for two years",
+        "I agree for my CV to be kept on file",
+        "My résumé may be stored for 24 months",
+        "I consent to Acme Sport storing my CV",
+        "J'accepte qu'Acme Sport conserve ma candidature",
     ],
 )
 def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
@@ -151,7 +156,17 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
 
 
 @pytest.mark.parametrize(
-    "label", [ADULT["label"], "J'ai plus de 18 ans", "Keep me informed when my application moves"]
+    "label",
+    [
+        ADULT["label"],
+        "J'ai plus de 18 ans",
+        "Keep me informed when my application moves",
+        "Do not store my application",
+        "I don't want my CV to be kept",
+        "Je ne souhaite pas que mon CV soit conservé",
+        "Je refuse que ma candidature soit conservée",
+        "I have experience with data stored in a warehouse",
+    ],
 )
 def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
     tmp_path: Path, engine: Engine, label: str
