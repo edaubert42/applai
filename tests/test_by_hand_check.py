@@ -23,7 +23,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.cli import main
 from applai.database import open_database
-from applai.form.review_form import REVIEW_MODEL
+from applai.form.review.agent import REVIEW_MODEL
 from applai.models import AgentRun, Application, Offer
 from applai.watch.scan import Watch
 

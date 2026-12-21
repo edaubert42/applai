@@ -1,7 +1,7 @@
 """The model's answer to a review of the files sent outside applAI."""
 
 from applai.agents import AgentResult, Usage
-from applai.form.review_form import REVIEW_MODEL
+from applai.form.review.agent import REVIEW_MODEL
 
 
 def review_ok(*problems: dict[str, str]) -> AgentResult:
