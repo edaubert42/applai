@@ -2,7 +2,6 @@
 
 import json
 import threading
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -10,90 +9,42 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import client_with
 from letters import padded
+from pivoine_drafted import (
+    DEMO_DIR,
+    DRAFTED,
+    FIELDS,
+    FORECAST,
+    PROJECT,
+    REDRAFT,
+    REDRAFTED,
+    SIX_YEARS,
+    WHY,
+    _drafted,  # pyright: ignore[reportPrivateUsage]
+    _form_captured,  # pyright: ignore[reportPrivateUsage]
+    _result,  # pyright: ignore[reportPrivateUsage]
+    _supported,  # pyright: ignore[reportPrivateUsage]
+)
+from pivoine_drafted import backend as backend  # pyright: ignore[reportUnusedImport]
+from pivoine_drafted import client as client  # pyright: ignore[reportUnusedImport]
+from pivoine_drafted import data_dir as data_dir  # pyright: ignore[reportUnusedImport]
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.form.filling import plan_fill
-from applai.models import (
-    AgentRun,
-    Application,
-    DraftAnswer,
-    Label,
-    Offer,
-    StateChange,
-    WritingRule,
-)
+from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
 from applai.profile import load_profile
 from applai.texts.drafting import DRAFTING_MODEL, SYSTEM_PROMPT, draft_application
 from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
-DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 F1 = "Six years as a data engineer, at Brindille Logistique then at Ventolune Énergie."
 F3 = "Built the delivery-time forecast used by 120 warehouses at Brindille Logistique."
-WHY = "Pourquoi Pivoine Analytics ?"
-PROJECT = "Votre projet le plus marquant ?"
-FIELDS: list[dict[str, Any]] = [
-    {"label": label, "type": "textarea", "required": True, "options": []}
-    for label in (WHY, PROJECT)
-]
-SIX_YEARS = "Je suis data engineer depuis six ans."
-FORECAST = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
-REDRAFTED = "J'ai bâti une prévision utilisée par 120 entrepôts."
 REASON = "Parle du projet de prévision, pas de mon parcours."
-
-
-def _result(answers: dict[str, list[dict[str, Any]]]) -> AgentResult:
-    usage = Usage(model=DRAFTING_MODEL, duration_ms=9000, input_tokens=4000, output_tokens=600)
-    return AgentResult(output={"answers": answers}, usage=usage)
-
-
-DRAFTED = _result({"0": [{"text": f"{SIX_YEARS} (#F1)", "facts": ["F1"]}],
-                   "1": [{"text": SIX_YEARS, "facts": ["F1"]}]})  # fmt: skip
-REDRAFT = _result({"1": [{"text": REDRAFTED, "facts": ["F3"]}]})
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    return tmp_path
-
-
-@pytest.fixture
-def backend() -> FakeBackend:
-    return FakeBackend([REDRAFT])
-
-
-@pytest.fixture
-def client(data_dir: Path, engine: Engine, backend: FakeBackend) -> Iterator[TestClient]:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
-    app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
-
-
-def _drafted(engine: Engine, fields: list[dict[str, Any]] = FIELDS) -> tuple[int, list[int]]:
-    """A fictional Pivoine Analytics application drafted by a mocked Opus: its id, its answers'."""
-    with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title="Data engineer", company="Pivoine Analytics",
-                      state="accepted")  # fmt: skip
-        session.add(offer)
-        session.flush()
-        application = Application(user_id=1, offer_id=offer.id, state="form_captured",
-                                  form_fields=fields)  # fmt: skip
-        session.add(application)
-        session.flush()
-        application_id = application.id
-    runner = AgentRunner(FakeBackend([DRAFTED]))
-    rows = draft_application(runner, engine, application_id, load_profile(DEMO_DIR))
-    return application_id, [row.id for row in rows]
 
 
 def _answer(engine: Engine, answer_id: int) -> DraftAnswer:
@@ -657,12 +608,6 @@ def test_a_short_letter_not_in_3_paragraphs_of_150_to_200_words_give_or_take_10_
     assert retried.status_code == 200 and [label.note for label in _labels(engine)] == ["short"]
 
 
-def _supported(count: int = 1) -> AgentResult:
-    usage = Usage(model=JUDGE_MODEL, duration_ms=1000, input_tokens=500, output_tokens=50)
-    verdicts = [{"supported": True, "reason": None}] * count
-    return AgentResult(output={"verdicts": verdicts}, usage=usage)
-
-
 def test_two_remarks_on_answer_1_draft_only_answer_1_once_with_both_remarks_and_instruction(
     data_dir: Path, engine: Engine
 ):
@@ -859,18 +804,6 @@ def test_rewrite_refuses_empty_body_unknown_ids_wrong_state_watch_off_and_concur
         assert client.post(url, json={"instruction": "ton plus direct"}).status_code == 409
 
 
-def _form_captured(engine: Engine, company: str = "Brindille Logistique") -> int:
-    with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title="Data engineer", company=company, state="accepted")  # fmt: skip
-        session.add(offer)
-        session.flush()
-        app = Application(user_id=1, offer_id=offer.id, state="form_captured", form_fields=FIELDS)
-        session.add(app)
-        session.flush()
-        return app.id
-
-
 def test_rewrite_with_kept_and_unkept_remarks_creates_one_writing_rule(
     data_dir: Path, engine: Engine
 ):
@@ -986,106 +919,3 @@ def test_failed_rewrite_keeps_rules_and_retry_creates_no_duplicate(data_dir: Pat
     assert draft1["draft_error"] and res.json()["draft_error"] is None
     assert len(after1) == len(after2) == len(after3) == 1
     assert (after3[0]["passage"], after3[0]["text"]) == ("data engineer", "jamais cette formule")
-
-
-CORDIALEMENT = "Écrire « Cordialement, » quand l'offre tutoie."
-
-
-def _rules_in_db(engine: Engine) -> list[tuple[int | None, str, str]]:
-    with Session(engine) as session:
-        rows = session.scalars(select(WritingRule).order_by(WritingRule.id))
-        return [(rule.application_id, rule.passage, rule.text) for rule in rows]
-
-
-def test_post_creates_a_general_rule_and_refuses_a_blank_or_too_long_text(
-    engine: Engine, client: TestClient
-):
-    refused = (
-        client.post("/api/writing-rules", json={"text": "   "}).status_code,
-        client.post("/api/writing-rules", json={"text": "x" * 2001}).status_code,
-        client.post("/api/writing-rules", json={}).status_code,
-    )
-    assert refused == (422, 422, 422) and _rules_in_db(engine) == []
-
-    created = client.post("/api/writing-rules", json={"text": f"  {CORDIALEMENT} "})
-
-    assert created.status_code == 201
-    body = created.json()
-    assert (body["text"], body["passage"], body["application_id"]) == (CORDIALEMENT, "", None)
-    assert (body["title"], body["company"]) == (None, None)
-    assert _rules_in_db(engine) == [(None, "", CORDIALEMENT)]
-
-
-def _rule_from_remark(data_dir: Path, engine: Engine) -> int:
-    """A rule kept from a remark on a drafted Pivoine Analytics application: its application."""
-    app_id, [first, _] = _drafted(engine)
-    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
-    with client_with(data_dir, FakeBackend([ok, _supported()])) as client:
-        assert client.post(f"/api/applications/{app_id}/rewrite", json={"remarks": [
-            {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
-        ]}).status_code == 200  # fmt: skip
-    return app_id
-
-
-def test_general_rule_is_listed_beside_a_rule_from_a_remark(
-    data_dir: Path, engine: Engine, client: TestClient
-):
-    app_id = _rule_from_remark(data_dir, engine)
-    assert client.post("/api/writing-rules", json={"text": CORDIALEMENT}).status_code == 201
-
-    general, remark = client.get("/api/writing-rules").json()
-
-    assert (general["text"], general["passage"]) == (CORDIALEMENT, "")
-    assert (general["application_id"], general["title"], general["company"]) == (None, None, None)
-    assert (remark["application_id"], remark["company"]) == (app_id, "Pivoine Analytics")
-
-
-def test_drafting_receives_the_general_rule_with_the_others_oldest_first(
-    data_dir: Path, engine: Engine, client: TestClient
-):
-    _rule_from_remark(data_dir, engine)
-    assert client.post("/api/writing-rules", json={"text": CORDIALEMENT}).status_code == 201
-
-    backend = FakeBackend([DRAFTED, _supported(2)])
-    draft_application(AgentRunner(backend), engine, _form_captured(engine), load_profile(DEMO_DIR))
-
-    spec = next(s for s in backend.specs if s.name == "drafting")
-    assert json.loads(spec.input)["writing_rules"] == [
-        {"passage": "data engineer", "text": "jamais cette formule"},
-        {"passage": "", "text": CORDIALEMENT},
-    ]
-    assert "no passage holds for every text" in " ".join(SYSTEM_PROMPT.split())
-
-
-def test_patch_then_delete_edit_and_remove_a_general_rule(engine: Engine, client: TestClient):
-    rule_id = client.post("/api/writing-rules", json={"text": CORDIALEMENT}).json()["id"]
-
-    edited = client.patch(f"/api/writing-rules/{rule_id}", json={"text": "Partir de la lettre."})
-
-    assert edited.status_code == 200
-    body = edited.json()
-    assert (body["text"], body["application_id"]) == ("Partir de la lettre.", None)
-    assert _rules_in_db(engine) == [(None, "", "Partir de la lettre.")]
-    assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 204
-    assert _rules_in_db(engine) == [] and client.get("/api/writing-rules").json() == []
-
-
-def test_writing_rules_api_refuses_unknown_ids_and_blank_edit(data_dir: Path, engine: Engine):
-    app_id, [first, _] = _drafted(engine)
-    ok = _result({"0": [{"text": FORECAST, "facts": ["F3"]}]})
-    with client_with(data_dir, FakeBackend([ok, _supported()])) as client:
-        client.post(f"/api/applications/{app_id}/rewrite", json={"remarks": [
-            {"answer_id": first, "passage": "data engineer", "text": "jamais cette formule"},
-        ]})  # fmt: skip
-        rule_id = client.get("/api/writing-rules").json()[0]["id"]
-        codes = (
-            client.patch("/api/writing-rules/999", json={"text": "x"}).status_code,
-            client.delete("/api/writing-rules/999").status_code,
-            client.patch(f"/api/writing-rules/{rule_id}", json={"text": "   "}).status_code,
-        )
-        assert codes == (404, 404, 422)
-        assert client.get("/api/writing-rules").json()[0]["text"] == "jamais cette formule"
-        ed = client.patch(f"/api/writing-rules/{rule_id}", json={"text": "style direct"})
-        assert ed.status_code == 200
-        assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 204
-        assert client.delete(f"/api/writing-rules/{rule_id}").status_code == 404
