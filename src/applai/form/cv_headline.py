@@ -160,7 +160,7 @@ class IntroRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(max_length=20000)  # as an answer's edit (applai.texts.gate.cv)
+    text: str = Field(max_length=20000)  # as an answer's edit (applai.texts.gate.decision)
 
 
 def _intro_change(session: Session, application_id: int) -> CvChange | None:
