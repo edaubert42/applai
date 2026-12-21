@@ -21,7 +21,6 @@ from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[impo
 from applai.agents import AgentResult, Backend, FakeBackend, Usage
 from applai.control import supervisor
 from applai.models import Application, StateChange
-from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.capture import MAX_FIELDS
 
 TAB, OTHER_TAB = 812, 900
@@ -325,7 +324,7 @@ def test_after_a_report_the_next_post_sends_none_of_the_actions_that_hold_and_wa
     assert (rest.json()["answer"], _fills(rest)) == ("fill", IDENTITY[2:])
     assert waiting.json() == {"answer": "wait", "actions": []}  # not_held: the form_filler's
     assert done.json() == {"answer": "done", "actions": []}  # Drafting failed: nothing is left
-    reports = {"0": "held", "1": "held", "2": "held", "3": "not_held"}
+    reports = {"1:0": "held", "1:1": "held", "1:2": "held", "1:3": "not_held"}
     assert _get(engine, aid).code_fill_reports == reports
     assert _agents(backend) == ["drafting"]
 
@@ -357,7 +356,7 @@ def test_two_overlapping_reports_on_different_fields_are_both_kept(tmp_path: Pat
         )
 
     assert [answer.status_code for answer in answers] == [204, 204]
-    reports = {"0": "held", "1": "option_missing", "2": "held", "3": "not_held"}
+    reports = {"1:0": "held", "1:1": "option_missing", "1:2": "held", "1:3": "not_held"}
     assert _get(engine, aid).code_fill_reports == reports
 
 
@@ -385,7 +384,7 @@ def test_a_report_from_another_tab_than_the_copilot_one_is_refused_409_and_nothi
         right = _report(client, aid, {0: "held"})
 
     assert (other.status_code, kept, right.status_code) == (409, dict(), 204)
-    assert _get(engine, aid).code_fill_reports == {"0": "held"}
+    assert _get(engine, aid).code_fill_reports == {"1:0": "held"}
 
 
 def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agent(
@@ -566,7 +565,7 @@ def test_two_overlapping_reports_where_every_action_holds_move_it_once_and_revie
     assert [answer.status_code for answer in answers] == [204, 204]
     assert _moves(engine, aid).count(FILLED) == 1
     assert application.fill_count == 1
-    assert application.code_fill_reports == {str(i): "held" for i in ALL_HELD}
+    assert application.code_fill_reports == {f"1:{i}": "held" for i in ALL_HELD}
     assert _agents(backend).count("review") == 1
 
 
@@ -589,55 +588,6 @@ def test_a_profile_applai_cannot_read_at_the_last_report_answers_500_and_its_ret
     assert retried.status_code == 204
     assert _moves(engine, aid).count(FILLED) == 1
     assert _agents(backend).count("review") == 1
-
-
-JOB = _field("Intitulé du poste", "text") | {"section": "Expérience"}
-
-
-def test_a_block_the_plan_added_is_not_code_s_and_is_left_to_the_form_filler(
-    tmp_path: Path, engine: Engine
-):
-    read = [FORM[0], JOB, FORM[5], FORM[4]]  # Prénom, a job's title, the question, the CV
-    plan = [
-        (0, "fill", "Jeanne"),
-        (1, "fill", "Ingénieure data"),
-        (2, "fill", "Data analyst"),  # the second block's, which the page does not have
-        (3, "fill", WHY_TEXT),
-        (4, "attach", "cv"),
-    ]
-    backend = Chrome()  # Drafting fails: the plan is the one Filling stores with a second block
-
-    with _client(tmp_path, backend) as client:
-        aid = _start(client)
-        _post(client, aid, read)
-        with Session(engine) as session, session.begin():
-            application = session.get_one(Application, aid)
-            fields = application.form_fields or []
-            to_fill = [*fields[:2], fields[1], *fields[2:]]
-            application.fill_fields = to_fill
-            application.fill_plan = [
-                {"field": i, "label": to_fill[i]["label"], "kind": k, "value": v}
-                for i, k, v in plan
-            ]
-            application.draft_error = None
-            move(session, application, ApplicationState.DRAFTED, Actor.DRAFTING)
-            move(session, application, ApplicationState.ANSWERS_CHECKED, Actor.COPILOT)
-        answer = _post(client, aid, read)
-        report = _report(client, aid, {0: "held", 1: "held", 2: "held", 3: "held"})
-        state = _get(engine, aid).state
-        _locks(client)
-
-    assert _fills(answer) == [
-        (0, "Prénom", "Jeanne"),
-        (1, JOB["label"], "Ingénieure data"),
-        (2, "Pourquoi Northwind ?", WHY_TEXT),
-        (3, "CV", f"/api/applications/{aid}/files/cv"),
-    ]
-    assert (report.status_code, state) == (204, "answers_checked")
-    [sent] = _filler_inputs(backend)
-    assert sent["actions"] == [
-        {"field": 2, "label": JOB["label"], "kind": "fill", "value": "Data analyst"}
-    ]
 
 
 def test_a_reopened_form_is_no_code_first_fill_its_new_plan_is_all_the_form_fillers(

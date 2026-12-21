@@ -257,8 +257,8 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
         fill = cf._post(client, aid, cf.PLANNED)
 
     assert (rewrite.status_code, answered.status_code) == (200, 204)
-    held = {str(i): "held" for i in cf.ALL_HELD if i != 5}
-    assert cf._get(engine, aid).code_fill_reports == held | {"6": "not_held"}
+    held = {f"1:{i}": "held" for i in cf.ALL_HELD if i != 5}
+    assert cf._get(engine, aid).code_fill_reports == held | {"1:6": "not_held"}
     assert cf._fills(fill) == [(*WHY, NEW_WHY)]
 
 

@@ -1,10 +1,11 @@
 """Whose turn it is to fill an application: code's (applai.apply.code_fill, ADR 0019) or the
 form_filler agent's (applai.form.form_filler, ADR 0013). waiting says the agent is to fill it;
 code_fills_first, code_fills, choices_left and left_to_agent split a form code read between code
-and the agent; form_filled moves a form filled. room says whether the agent may start on one
-more application, waits which cap each waiting application stands behind: at most
-filling_agents_max runs and final_validation_max applications waiting for final validation (the
-runs included). This module imports neither of the two fillers."""
+and the agent, its last page's reports keyed by page_keys (planned_reports as a plan is stored);
+form_filled moves a form filled. room says whether the agent may start on one more application,
+waits which cap each waiting application stands behind: at most filling_agents_max runs and
+final_validation_max applications waiting for final validation (the runs included). This module
+imports neither of the two fillers."""
 
 from collections.abc import Mapping
 from pathlib import Path
@@ -55,13 +56,34 @@ def code_fills_first(application: Application) -> bool:
     return checked and application.fill_plan is not None and application.code_read
 
 
+def page_keys(fields: list[dict[str, Any]]) -> dict[int, str]:
+    """The fields of the last page, the one code fills (pages join in order), in order: each
+    one's key in code_fill_reports, "<page>:<its index among the page's fields>", by its index
+    in fields; a form read at once is page 1."""
+    page = fields[-1].get("page") if fields else None
+    on = [i for i, field in enumerate(fields) if field.get("page") == page]
+    return {i: f"{page or 1}:{n}" for n, i in enumerate(on)}
+
+
+def planned_reports(application: Application) -> dict[str, str] | None:
+    """code_fill_reports as a plan is stored: the last page's, kept by their field's index in
+    the read, go under its index in fields_to_fill (read_at); the turned pages' stay."""
+    reports, read = application.code_fill_reports, page_keys(application.form_fields or [])
+    if not reports or not read:
+        return reports
+    new = page_keys(application.fields_to_fill)
+    moved = {read[r]: new[i] for i, r in application.read_at.items() if r in read}
+    page = next(iter(read.values())).split(":")[0]
+    return {moved.get(k, k): v for k, v in reports.items() if k in moved or k.split(":")[0] != page}
+
+
 def code_fills(application: Application) -> bool:
-    """Whether code has not reported yet an action of its first fill's plan on a field the page
-    has, or turns a Workday form's pages, every action held and no choice field left
+    """Whether code has not reported yet an action of its first fill's plan on the last page,
+    or turns a Workday form's pages, every action held and no choice field left
     (applai.apply.code_fill.code_turns): the agent waits, as two fillers never type in one tab."""
-    at, reported = application.read_at, application.code_fill_reports or {}
+    keys, reported = page_keys(application.fields_to_fill), application.code_fill_reports or {}
     plan = application.fill_plan or []
-    unreported = any(str(at[a["field"]]) not in reported for a in plan if a["field"] in at)
+    unreported = any(keys[a["field"]] not in reported for a in plan if a["field"] in keys)
     whole = not left_to_agent(application) and not choices_left(application)
     turns = whole and on_workday(application.form_url or "")
     return code_fills_first(application) and (unreported or turns)
@@ -78,12 +100,12 @@ def choices_left(application: Application) -> list[int]:
 
 def left_to_agent(application: Application) -> list[dict[str, Any]]:
     """The plan's actions the agent carries out: every one, but on code's first fill only those
-    code reported not held, and those on a field the page lacks (a block the plan added)."""
+    of the last page code did not report held (a turned page held whole)."""
     plan = application.fill_plan or []
     if not code_fills_first(application):
         return plan
-    at, reported = application.read_at, application.code_fill_reports or {}
-    return [a for a in plan if a["field"] not in at or reported.get(str(at[a["field"]])) != "held"]
+    keys, reported = page_keys(application.fields_to_fill), application.code_fill_reports or {}
+    return [a for a in plan if a["field"] in keys and reported.get(keys[a["field"]]) != "held"]
 
 
 def form_filled(session: Session, application: Application) -> None:

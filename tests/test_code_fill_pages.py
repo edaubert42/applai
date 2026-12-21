@@ -121,7 +121,7 @@ def test_a_workday_form_is_filled_page_after_page_up_to_the_page_that_shows_subm
     assert application.filled_fields == [
         {"field": i, "value": value, "file": None, "unfilled": None} for i, _, value in IDENTITY
     ] + [{"field": 4, "value": WHY_TEXT, "file": None, "unfilled": None}]
-    assert application.code_fill_reports == {str(i): "held" for i in range(5)}
+    assert application.code_fill_reports == {f"1:{i}": "held" for i in range(4)} | {"2:0": "held"}
     assert _agents(backend) == ["drafting", "drafting_judge", "review"]  # no form_filler
 
 
