@@ -35,7 +35,9 @@ export function markField(root, label, mark) {
 
 // Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
 // helpers as fill.js has them), outlined and scrolled to when mark is true, the one outlined before put
-// back; whether the field at that index is a file input (any field when any is true).
+// back; whether the field at that index is a file input (any field when any is true). With index
+// null, the field is the one the page has focused (the box a right click took): its index is given,
+// else null when readForm does not list it.
 export function markSlot(root, index, mark, any = false) {
   root ??= document;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"], KEY = "applaiOutline";
@@ -67,7 +69,8 @@ export function markSlot(root, index, mark, any = false) {
     if (!(["radio", "checkbox"].includes(c.type) && !widgets.has(c) && c.name && sharing.get(keyOf(c)) > 1)) return true;
     return !seen.has(keyOf(c)) && Boolean(seen.add(keyOf(c)));
   });
-  const slot = any || entries[index]?.matches('input[type="file"]') ? entries[index] ?? null : null;
+  const at = index ?? entries.indexOf(root.activeElement);
+  const slot = any || entries[at]?.matches('input[type="file"]') ? entries[at] ?? null : null;
   if (mark) {
     for (const old of root.querySelectorAll("[data-applai-outline]")) {
       old.style.outline = old.dataset[KEY];
@@ -79,5 +82,6 @@ export function markSlot(root, index, mark, any = false) {
       slot.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
   }
+  if (index === null) return slot ? at : null;
   return Boolean(slot);
 }

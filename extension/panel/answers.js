@@ -18,7 +18,7 @@ let watching = null; // the one « selectionchange » listener: a panel opened a
 // What it shows (applicationId, tabId, call, redraw: the panel's draw, first: the draft read first,
 // back: reads the overview's page again): nodes() are the answer picked alone, none when no answer
 // is; answers() are the draft's and pick(a) picks one; refresh() reads the draft again, false when
-// applAI does not answer.
+// applAI does not answer; take(d) holds the draft d.
 export function answersSection({ applicationId: id, tabId, call, redraw, first, back }) {
   const box = h("textarea", { rows: 3 }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
@@ -127,5 +127,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, first, 
     if (before === edits && !running) draft = fresh.data;
     return true;
   };
-  return { nodes, refresh, pick, answers: () => draft.answers };
+  // The draft applAI answered another section's post with (question.js): an older read does not put it back.
+  const take = (fresh) => { [draft, edits] = [fresh, edits + 1]; };
+  return { nodes, refresh, pick, take, answers: () => draft.answers };
 }
