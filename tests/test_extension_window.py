@@ -431,6 +431,51 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
     ]
 
 
+# The tab of a filled form is closed: the window says it, and one click fills it in this tab.
+def test_a_filled_form_whose_tab_is_closed_is_filled_again_from_the_window(
+    engine: Engine, data_dir: Path
+):
+    plan = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="filled")
+    _set(
+        engine,
+        application_id,
+        fill_plan=plan,
+        fill_count=1,
+        copilot_tab_id=None,
+        fill_error="fill_lock_failed",
+        review_problems=[],
+    )
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        before = [state for _, state in _steps(page)]
+        said = page.get_by_text("L'onglet du formulaire est fermé").is_visible()
+        buttons = page.locator("button").all_inner_texts()
+        page.get_by_role("button", name=START).click()
+        page.locator('.steps li[data-state="running"]').wait_for()
+        return {
+            "before": before,
+            "said": said,
+            "buttons": buttons,
+            "reviews": page.locator(".review").count(),
+            "after": [state for _, state in _steps(page)],
+            "seen": seen,
+        }
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["before"] == ["done", "done", "error", "waiting"] and done["said"]
+    assert done["buttons"] == [ADJUST, START]  # nothing to finish by hand in a closed tab
+    assert done["after"] == ["done", "done", "running", "waiting"]  # not ready to send yet
+    assert done["reviews"] == 0  # the earlier fill's
+    [click] = done["seen"].posts("/api/browser/copilot")
+    assert (click["tab_id"], click["language"]) == (TAB, "fr")
+    application = application_of(engine, application_id)
+    assert (application.copilot_tab_id, application.fill_error) == (TAB, None)
+    assert application.fill_again_at is not None
+
+
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
     engine: Engine, data_dir: Path, action: str

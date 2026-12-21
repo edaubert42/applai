@@ -46,6 +46,7 @@ class Status(BaseModel):
     filled: int | None  # the actions of the fill plan; none before it is planned
     send_unconfirmed: bool = False
     fill_error: str | None = None
+    filling_again: bool = False  # a filled form asked to fill again, until that fill ends
     by_hand: bool = False
     sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
     send_read_error: str | None = None
@@ -80,6 +81,7 @@ def status(
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
                   fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
+                  filling_again=application.fill_again_at is not None,
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   failed=_failed(application), review=review_state(application),
