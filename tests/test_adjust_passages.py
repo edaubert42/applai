@@ -253,10 +253,11 @@ def test_an_application_sent_or_dropped_while_its_passages_are_drafted_keeps_its
     assert answer_labels(engine, aid) == []
 
 
-def test_a_sentence_written_for_one_passage_is_not_taken_for_the_next_passages_own(
-    tmp_path: Path, engine: Engine
+@pytest.mark.parametrize(("first", "second"), [(3, 5), (4, 2)])  # either repeats the other's
+def test_a_sentence_written_for_one_passage_is_not_taken_for_the_other_passages_own(
+    tmp_path: Path, engine: Engine, first: int, second: int
 ):
-    runs = [redrafted(7, *paragraph(3))[0], redrafted(7, *paragraph(5))[0], NOT_JUDGED]
+    runs = [redrafted(7, *paragraph(first))[0], redrafted(7, *paragraph(second))[0], NOT_JUDGED]
     backend = Chrome(*lettered(), *runs)
 
     with code_fill_client(tmp_path, backend) as client:
@@ -266,8 +267,8 @@ def test_a_sentence_written_for_one_passage_is_not_taken_for_the_next_passages_o
     answer = stored_answer(engine, aid, 7)
     assert rewrite.status_code == 200, rewrite.text
     body = [[s["text"] for s in answer.sentences if s["paragraph"] == n] for n in range(3)]
-    assert body == [paragraph(1), paragraph(3), paragraph(5)]
-    assert answer.text.split("\n\n")[2:4] == [THIRD, NEW_THIRD]
+    assert body == [paragraph(1), paragraph(first), paragraph(second)]
+    assert answer.text.split("\n\n")[2:4] == [" ".join(paragraph(n)) for n in (first, second)]
 
 
 def test_a_letter_edited_during_another_answers_run_keeps_the_edit_and_is_not_garbled(

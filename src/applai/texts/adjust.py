@@ -120,10 +120,10 @@ def redraft_passage(
         lang, ids = application.copilot_language, (offer.id, application.id)
     text, sentences, run_id = shown, old, 0
     replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
+    if any(r["passage"] not in shown for r in asked.remarks):  # edited since the remarks
+        raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
     for n, remark in enumerate(asked.remarks, 1):
         passage = remark["passage"]
-        if passage not in shown:  # the text was edited since the remarks were made
-            raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
         rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
         if asked.instruction:
             rejected["instruction"] = asked.instruction
@@ -177,31 +177,35 @@ def _placed(
     sentences: list[dict[str, Any]],
     replaced: list[tuple[int, str, list[dict[str, Any]], str]],
 ) -> tuple[str, list[dict[str, Any]]]:
-    """The text and sentences with each passage's new words in place, the last passage first:
-    the places of the earlier ones hold, and a sentence just written is never taken for old."""
+    """The text and sentences with each passage's new words in place, the last passage first so
+    the places of the earlier ones hold; each passage finds the sentences it holds among the
+    text's own, so a sentence just written is never taken for old."""
+    becomes: dict[int, list[dict[str, Any]]] = {}  # a sentence of the text: what it becomes
     for at, passage, new, words in sorted(replaced, key=lambda r: r[0], reverse=True):
-        sentences = _merged(sentences, passage, new, words)
+        becomes |= _merged(sentences, becomes, passage, new, words)
         text = text[:at] + words + text[at + len(passage) :]
-    return text, sentences
+    return text, [s for i, old in enumerate(sentences) for s in becomes.get(i, [old])]
 
 
 def _merged(
-    old: list[dict[str, Any]], passage: str, new: list[dict[str, Any]], words: str
-) -> list[dict[str, Any]]:
-    """The text's sentences, those the passage holds whole replaced by new, in their place and,
-    in a letter, their paragraph; a passage inside one sentence takes words there."""
+    old: list[dict[str, Any]],
+    becomes: dict[int, list[dict[str, Any]]],
+    passage: str,
+    new: list[dict[str, Any]],
+    words: str,
+) -> dict[int, list[dict[str, Any]]]:
+    """What the text's sentences the passage holds whole become: the first new, in its place
+    and, in a letter, its paragraph, the others nothing; a passage inside one sentence gives
+    that sentence (as becomes left it) the new words there, and their facts."""
     held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
     if not held:  # inside one sentence: that sentence takes the new words, and their facts
         inside = [i for i, x in enumerate(old) if passage in d.sentence_text(x["text"])]
         if not inside:
             raise d.DraftingError("The passage is in no sentence of the answer.")
-        sentence = old[inside[0]]
+        sentence = becomes.get(inside[0], [old[inside[0]]])[0]
         changed = d.sentence_text(sentence["text"]).replace(passage, words, 1)
         facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
-        merged = sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}
-        return [merged if i == inside[0] else x for i, x in enumerate(old)]
-    at = held[0]
-    if "paragraph" in old[at]:
-        new = [sentence | {"paragraph": old[at]["paragraph"]} for sentence in new]
-    kept = [sentence for i, sentence in enumerate(old) if i not in held]
-    return kept[:at] + new + kept[at:]
+        return {inside[0]: [sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}]}
+    if "paragraph" in old[held[0]]:
+        new = [sentence | {"paragraph": old[held[0]]["paragraph"]} for sentence in new]
+    return {i: new if i == held[0] else [] for i in held}
