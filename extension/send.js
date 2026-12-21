@@ -35,7 +35,7 @@ export function submitForm(root = document) {
     return said.length > 0 && said.every((l) => SENDS.test(l));
   };
   const image = [...root.querySelectorAll('input[type="image"]')].some((i) => i.form === form); // a submit too
-  const plain = form && !buttons.length && !image ? [...form.querySelectorAll('button[type="button"]')] : [];
+  const plain = form && holding.size === 1 && !buttons.length && !image ? [...form.querySelectorAll('button[type="button"]')] : [];
   const shownButtons = [...buttons, ...plain.filter(sends)].filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");

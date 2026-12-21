@@ -127,6 +127,15 @@ def test_a_plain_send_button_gets_no_click_beside_an_image_submit_tied_to_its_fo
     assert clicked == []
 
 
+def test_fields_in_two_forms_get_no_plain_button_clicked():
+    first = '<form><label>Mot-clé <input name="q"></label>'
+    first += '<button type="button">Submit application</button></form>'
+    result, clicked = _submit(first + '<form><label>Nom <input name="nom"></label></form>')
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
 def test_a_plain_send_button_out_of_the_filled_form_gets_no_click():
     result, clicked = _submit(_apply("") + '<button type="button">Submit application</button>')
 
