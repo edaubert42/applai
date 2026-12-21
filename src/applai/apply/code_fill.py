@@ -45,15 +45,16 @@ one). POST .../google keeps the click, under the database's write lock, before t
 makes it: a second one, 409, and the extension clicks nothing.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
-held or no option held its row (option_missing, #1128) with no choice field left, the
-form_filler waits, and a post of a page showing no send control is answered turn. A read that is
-no page stored, with no password field, then joins the form as its next page (each field's page)
-and goes back to form_captured: Drafting drafts it behind its own answers gate
-(applai.texts.drafting.gate_page), and the whole form is planned again. The actions and reports
-are those of the form's last page, at their index among its fields to fill (a page turned keeps
-its reports); a read of an earlier page is answered wait. A plan that failed is planned again at
-the next post, answered done. A page showing a send control with nothing left is answered done,
-and the form moves to filled, then is reviewed, at that post and not at a report.
+held with no choice field left, the form_filler waits, and a post of a page showing no send
+control is answered turn. A read that is no page stored, with no password field, then joins the
+form as its next page (each field's page) and goes back to form_captured: Drafting drafts it
+behind its own answers gate (applai.texts.drafting.gate_page), and the whole form is planned
+again. The actions and reports are those of the form's last page, at their index among its
+fields to fill (a page turned keeps its reports); a read of an earlier page is answered wait. A
+plan that failed is planned again at the next post, answered done. A page showing a send
+control with nothing left is answered done, and the form moves to filled, then is reviewed, at
+that post and not at a report. An action no option holds (option_missing) counts as held there,
+its field stored empty and unfilled (#1128).
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
 refill, in the transaction that replaces it: the next post sends it again.
@@ -482,8 +483,7 @@ def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
     """The fields code filled, as the form_filler stores them (applai.form.form_filler): a text,
-    the option a select or radio shows (a checkbox's, or several rows, as a list), the files;
-    empty and unfilled, one whose rows no option holds (option_missing)."""
+    the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
     fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
     lang = letter_language(session.get_one(Offer, app.offer_id), app)
     for action in app.fill_plan or []:

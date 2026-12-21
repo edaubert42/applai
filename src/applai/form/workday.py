@@ -31,9 +31,7 @@ from applai.texts.flat_blocks import flat_blocks
 WORKDAY_FILE = "workday.yaml"
 MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 DEVICE = re.compile(r"\b(device type|type d appareil)\b")  # a folded label
-_MOBILE = re.compile(
-    r"\b(mobile|portable|cell|cellular)\b"
-)  # a folded option naming a mobile phone
+_MOBILE = re.compile(r"\b(mobile|portable|cell(ular)?)\b")  # a folded option naming a mobile phone
 CHOICES = ("select", "radio", "checkbox")  # the field types that pick among options
 HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 

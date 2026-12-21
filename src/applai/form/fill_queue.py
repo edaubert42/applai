@@ -3,10 +3,10 @@ form_filler agent's (applai.form.form_filler, ADR 0013). waiting says the agent 
 code_fills_first, code_fills, choices_left and left_to_agent split a form code read between code
 and the agent, its last page's reports keyed by page_keys (planned_reports as a plan is stored);
 option_missing and missing_rows list the rows the site lacks (copilot's status, #1128);
-form_filled moves a form filled. room says whether
-the agent may start on one more application, waits which cap each waiting application stands
-behind: at most filling_agents_max runs and final_validation_max applications waiting for final
-validation (the runs included). This module imports neither of the two fillers."""
+form_filled moves a form filled. room says whether the agent may start on one more application,
+waits which cap each waiting application stands behind: at most filling_agents_max runs and
+final_validation_max applications waiting for final validation (the runs included). This module
+imports neither of the two fillers."""
 
 from collections.abc import Mapping
 from pathlib import Path

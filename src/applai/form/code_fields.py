@@ -348,12 +348,9 @@ def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, 
             label = workday_label(field)
             found = next((found for pattern, found in values if pattern.search(label)), None)
             if chosen := [row for row in found or [] if row]:
-                value, alternatives = site_rows(chosen, field["options"])
+                value, more = site_rows(chosen, field["options"])
+                value = site_device_type(label, value, field["options"])
                 listed[index] = FillAction(
-                    field=index,
-                    label=field["label"],
-                    kind="choose",
-                    alternatives=alternatives,
-                    value=site_device_type(label, value, field["options"]),
+                    field=index, label=field["label"], kind="choose", value=value, alternatives=more
                 )
     return listed
