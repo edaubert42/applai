@@ -1,4 +1,5 @@
-"""The routes of the form: filling, Review, the gates up to the send, drop and rescue."""
+"""The routes of the form: filling, Review, the gates up to the send, drop and rescue, and a
+question the candidate points at in it on copilot."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -12,9 +13,10 @@ from fastapi.responses import FileResponse
 from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
-from applai.agents import AlreadyRunning, RunLock
-from applai.api.deps import _for_agents, _Session
-from applai.apply import by_hand, by_hand_check, copilot
+from applai.agents import AgentError, AlreadyRunning, RunLock
+from applai.api.deps import _for_agents, _Profile, _Session
+from applai.api.texts import _watch
+from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, review_form, street_answers, validation
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language
 from applai.form.sent import sent_file
@@ -23,13 +25,36 @@ from applai.models.base import utc
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
+from applai.texts import correct
 from applai.texts.cv import cv_name
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring_again import tailor_again
-from applai.texts.drafting import COVER_LETTER
+from applai.texts.drafting import COVER_LETTER, DraftingError
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
+
+
+@router.post("/applications/{application_id}/questions")
+def ask_question(
+    application_id: int, body: copilot_question.Question, profile: _Profile, request: Request
+) -> correct.Draft:
+    """Draft the answer to a question the candidate points at on copilot, for its box
+    (applai.apply.copilot_question): the draft. 409 when it takes none now or Drafting runs on
+    it, 422 for a box that is no text field of the page, 502, kept as its draft_error."""
+    runner, engine = _watch(request).runner, request.app.state.engine
+    try:
+        copilot_question.ask(runner, engine, application_id, body, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except (copilot_question.Refused, AlreadyRunning) as error:
+        raise HTTPException(409, str(error)) from None
+    except copilot_question.BadField as error:
+        raise HTTPException(422, str(error)) from None
+    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
+        raise HTTPException(502, str(error)) from None
+    with Session(engine) as session:
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 
 
 @router.post("/applications/{application_id}/fill", status_code=202)

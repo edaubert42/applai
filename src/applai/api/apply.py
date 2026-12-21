@@ -18,8 +18,8 @@ from applai.agents import AgentError, AlreadyRunning
 from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
-from applai.api.texts import _start_drafting, _start_reader, _watch, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_question, copilot_tab
+from applai.api.texts import _start_drafting, _start_reader, generated_cv
+from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -287,6 +287,22 @@ def copilot_status(
         raise HTTPException(500, str(error)) from None
 
 
+@router.get("/browser/copilot/{application_id}/infos")
+def copilot_info_rows(
+    application_id: int, session: _Session, request: Request
+) -> list[copilot_infos.Info]:
+    """What the candidate may copy into a field code could not fill, read from the profile
+    (applai.apply.copilot_infos); 404 for an unknown application or another user's."""
+    try:
+        return copilot_infos.infos(
+            session, LOCAL_USER_ID, application_id, request.app.state.data_dir
+        )
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except ProfileError as error:  # its message quotes no value
+        raise HTTPException(500, str(error)) from None
+
+
 def _run_copilot[T](session: Session, fn: Callable[..., T], *args: Any, **kw: Any) -> T:
     try:
         with session.begin():
@@ -383,28 +399,6 @@ def generate_text(
         raise HTTPException(409, by_hand.NOT_BY_HAND) from None
     except AlreadyRunning:
         raise HTTPException(409, f"Application {application_id} is being drafted.") from None
-    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
-        raise HTTPException(502, str(error)) from None
-    with Session(engine) as session:
-        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-
-
-@router.post("/applications/{application_id}/questions")
-def ask_question(
-    application_id: int, body: copilot_question.Question, profile: _Profile, request: Request
-) -> correct.Draft:
-    """Draft the answer to a question the candidate points at on copilot, for its box
-    (applai.apply.copilot_question): the draft. 409 when it takes none now or Drafting runs on
-    it, 422 for a box that is no text field of the page, 502, kept as its draft_error."""
-    runner, engine = _watch(request).runner, request.app.state.engine
-    try:
-        copilot_question.ask(runner, engine, application_id, body, profile)
-    except correct.NotFound:
-        raise HTTPException(404, "no such application") from None
-    except (copilot_question.Refused, AlreadyRunning) as error:
-        raise HTTPException(409, str(error)) from None
-    except copilot_question.BadField as error:
-        raise HTTPException(422, str(error)) from None
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
     with Session(engine) as session:
