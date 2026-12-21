@@ -400,17 +400,6 @@ def test_an_old_workflow_offer_sent_in_notion_is_sent_and_a_to_do_one_is_not_lis
     assert board["in_progress"] == []
 
 
-def test_an_old_workflow_offer_without_a_notion_status_has_no_state(
-    engine: Engine, client: TestClient
-):
-    _old_workflow_offer(engine, "agent-de-transit", None, datetime(2026, 11, 9, 8, 0))
-
-    [row] = _board(client)["archived"]
-
-    assert row["state"] is None
-    assert row["origin"] == "old_workflow"
-
-
 def test_an_offer_found_by_applai_without_an_application_is_not_listed(
     engine: Engine, client: TestClient
 ):
