@@ -20,16 +20,18 @@ const ATTACHED = {
 // slots, attach(f) attaches the file f, attachNew(f) the one rendered again, note(slot) how it went.
 export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, openCv }) {
   let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
+  const renewed = new Set(); // the files rendered again that the page has not taken yet: what it holds is the old one
   // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
   const slots = () => (page() ?? []).map(({ label, type, file }, index) => ({ label, type, file, index })).filter((s) => s.type === "file");
   const slotOf = (all) => all.find((s) => s.index === picked?.index && s.label === picked.label) ?? (all.length === 1 ? all[0] : null);
-  const holding = (f) => slots().find((s) => s.file?.includes(f.name));
+  const holding = (f) => slots().find((s) => s.file?.split(", ").includes(f.name));
   // A page with no slot left: the site took what the fill attached.
-  const joined = (f) => page() !== null && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
+  const joined = (f) => page() !== null && !renewed.has(f.slot) && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
   const kind = (f) => {
     const name = f.slot !== "cv" ? "Lettre" : f.warning ? "CV non adapté" : "CV";
     if (!page()) return name;
     if (joined(f)) return `${name} · joint`;
+    if (renewed.has(f.slot) && holding(f)) return `${name} · ancienne version dans la page`;
     if (!f.attached) return `${name} · non joint, le site garde le sien`;
     return `${name} · ${slots().length ? "pas dans la page" : "aucun emplacement dans la page"}`;
   };
@@ -66,11 +68,12 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     notes = {};
     redraw();
     await readSlots();
-    const slot = slotOf(slots()) ?? holding(f); // none picked: the one that holds it
+    const slot = holding(f) ?? slotOf(slots()); // the one that holds it, before the one picked
     if (!slot) notes[f.slot] = slots().length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
+      if (reply === "attached") renewed.delete(f.slot);
       notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
       await reread();
     }
@@ -84,6 +87,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   // A file rendered again waits for the attach under way, then goes: it is never dropped.
   const attachNew = async (f) => {
     delete notes[f.slot];
+    renewed.add(f.slot);
     redraw();
     while (joining) await joining;
     await attach(f);

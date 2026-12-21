@@ -379,6 +379,29 @@ test("the overview shows the offer's card, and each file says whether the page h
   expect(tab.view.querySelector(".slots")).toBeNull();
 });
 
+test("a slot holding another file whose name ends like the CV's: the CV is not said joined", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  holding(attachables(tab)[0], new File(["cv"], "Mon_CV_Camille_Martin.pdf"));
+  await openPanel(tab.view);
+  await settle();
+  expect(fileRows(tab)[0]).toEqual(["CV · pas dans la page", "Joindre ici"]);
+});
+
+test("a CV replaced goes in the slot that holds it, not in the one picked for the letter", async () => {
+  const tab = setup({ html: FILE_PAGE("CV", "Lettre jointe") });
+  const old = new File(["old"], "CV_Camille_Martin.pdf");
+  holding(attachables(tab)[0], old);
+  await openPanel(tab.view);
+  await settle();
+  tab.pick("Lettre jointe"); // the slot picked for the letter
+  tab.pick("Aperçu");
+  await settle();
+  tab.pick("Joindre ici");
+  await settle();
+  await settle();
+  expect([attachables(tab)[0]?.files?.[0] === old, names(attachables(tab)[1])]).toEqual([false, []]);
+});
+
 test("a page with no file slot: what the fill attached is said joined, the CV the site keeps its own of is not; an unread page says neither", async () => {
   const files = [{ ...FILES[0], attached: false }, FILES[1]];
   const tab = setup({ status: { ...STATUS, files } });
