@@ -2,7 +2,7 @@
 
 title_line is what the panel shows: the tailored headline, else the CV source's line for the offer
 (source_line, which Review reads too, applai.form.review.problems.attachments). edit() replaces the
-headline as the Correct screen does (applai.texts.correct.edit_cv_headline), its rules and its
+headline as the Correct screen does (applai.texts.gate.cv.edit_cv_headline), its rules and its
 label, then, past drafted, renders cv.pdf again with it (applai.form.filling.write_cv). Both edit()
 and keep() hold Drafting's lock on the application: two edits never overlap. Past drafted, an edit
 is refused while copilot's CV tailoring runs (applai.pipeline.cv_tailoring stores its own headline);
@@ -35,12 +35,19 @@ from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile, ProfileError, load_profile
 from applai.text import word_diff
-from applai.texts import correct
 from applai.texts.cv import HEADLINE_SUFFIXES, CvError, contract_intro, source_dump
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring import INTRO_OVER_ONE_PAGE, INTRO_PATH, chosen_source
 from applai.texts.drafting import AGENT as DRAFTING
 from applai.texts.drafting import AnswerStatus
+from applai.texts.gate.cv import (
+    CV_LEVEL,
+    HeadlineRequest,
+    cv_draft,
+    cv_label,
+    edit_cv_headline,
+)
+from applai.texts.gate.decision import GateRefused
 
 KEPT = "headline kept"  # the note of « Garder »'s label: a CV change's accepted label has none
 
@@ -90,7 +97,7 @@ def _held(
         lock = runner.lock(agent, application_id=application_id) if runner else nullcontext()
     except AlreadyRunning:
         what = " is being drafted" if agent == DRAFTING else "'s CV is being tailored"
-        raise correct.GateRefused(f"Application {application_id}{what}.") from None
+        raise GateRefused(f"Application {application_id}{what}.") from None
     with lock:
         yield
 
@@ -100,16 +107,16 @@ def edit(
     database: Engine,
     data_dir: Path,
     profile: Profile,
-    asked: Edit[correct.HeadlineRequest],
+    asked: Edit[HeadlineRequest],
 ) -> None:
     """Replace the headline and, past drafted, render cv.pdf again. Raises NotFound, and
     GateRefused when a rule refuses it, a run holds the application, or the render fails."""
     aid = asked.application_id
     with _held(runner, aid):
         with Session(database) as session, session.begin():
-            app = correct.cv_draft(session, asked.user_id, aid, copilot=True)
+            app = cv_draft(session, asked.user_id, aid, copilot=True)
             before = app.cv_headline, app.cv_photo, app.cv_warning
-            correct.edit_cv_headline(session, asked.user_id, aid, asked.request, data_dir, profile)
+            edit_cv_headline(session, asked.user_id, aid, asked.request, data_dir, profile)
             label = session.scalar(select(func.max(Label.id)).where(Label.application_id == aid))
             offer = session.get_one(Offer, app.offer_id)
             text: OfferText = (offer.title, offer.description, offer.contract)
@@ -119,7 +126,7 @@ def edit(
                 and runner
                 and runner.held(CV_TAILORING, locked_subject(application_id=aid))
             ):
-                raise correct.GateRefused(f"Application {aid}'s CV is being tailored.")
+                raise GateRefused(f"Application {aid}'s CV is being tailored.")
         if drafted or profile.cv_sources is None:  # the plan renders it, or a fixed CV
             return
         try:
@@ -131,21 +138,21 @@ def edit(
                 session.execute(delete(Label).where(Label.id == label))
             if not isinstance(error, CvError | FillingError | ProfileError):
                 raise
-            raise correct.GateRefused(f"The CV could not be rendered: {error}") from None
+            raise GateRefused(f"The CV could not be rendered: {error}") from None
 
 
 def keep(runner: AgentRunner | None, database: Engine, user_id: int, application_id: int) -> None:
     """Record « Garder » as one accepted CV label, once."""
     with _held(runner, application_id), Session(database) as session, session.begin():
-        application = correct.cv_draft(session, user_id, application_id, copilot=True)
+        application = cv_draft(session, user_id, application_id, copilot=True)
         kept = select(Label.id).where(
             Label.application_id == application_id,
-            Label.level == correct.CV_LEVEL,
+            Label.level == CV_LEVEL,
             Label.decision == AnswerStatus.ACCEPTED,
             Label.note == KEPT,
         )
         if session.scalar(kept) is None:
-            session.add(correct.cv_label(application, AnswerStatus.ACCEPTED, False, note=KEPT))
+            session.add(cv_label(application, AnswerStatus.ACCEPTED, False, note=KEPT))
 
 
 class IntroRequest(BaseModel):
@@ -153,7 +160,7 @@ class IntroRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(max_length=20000)  # as an answer's edit (applai.texts.correct)
+    text: str = Field(max_length=20000)  # as an answer's edit (applai.texts.gate.cv)
 
 
 def _intro_change(session: Session, application_id: int) -> CvChange | None:
@@ -197,13 +204,13 @@ def shown_intro(
 def _intro_editable(session: Session, profile: Profile, asked: Edit[str]) -> Application:
     """The application whose intro the candidate edits. Raises NotFound and GateRefused."""
     aid = asked.application_id
-    app = correct.cv_draft(session, asked.user_id, aid, copilot=True)
+    app = cv_draft(session, asked.user_id, aid, copilot=True)
     if app.copilot_at is None:
-        raise correct.GateRefused(f"Application {aid} was not taken by copilot.")
+        raise GateRefused(f"Application {aid} was not taken by copilot.")
     if not profile.cv_sources:
-        raise correct.GateRefused(f"Application {aid}'s CV has no source.")
+        raise GateRefused(f"Application {aid}'s CV has no source.")
     if not asked.request.strip():
-        raise correct.GateRefused("The intro is empty.")
+        raise GateRefused("The intro is empty.")
     return app
 
 
@@ -231,7 +238,7 @@ def edit_intro(
             change.status, change.edited_text = AnswerStatus.EDITED, text
             if app.cv_photo is None:  # untailored: a tailoring of this intro alone, no photo
                 app.cv_photo, app.cv_warning = "without", None
-            label = correct.cv_label(app, AnswerStatus.EDITED, True, diff=word_diff(before, text))
+            label = cv_label(app, AnswerStatus.EDITED, True, diff=word_diff(before, text))
             session.add(label)
             session.flush()
             ids, rendered = (change.id, label.id), (offer.title, offer.description, offer.contract)
@@ -241,10 +248,10 @@ def edit_intro(
         except Exception as error:
             _put_back(database, aid, ids, undo)
             if isinstance(error, CvError) and str(error) == INTRO_OVER_ONE_PAGE:
-                raise correct.GateRefused("The intro takes the CV over one page.") from None
+                raise GateRefused("The intro takes the CV over one page.") from None
             if not isinstance(error, CvError | FillingError | ProfileError):
                 raise
-            raise correct.GateRefused(f"The CV could not be rendered: {error}") from None
+            raise GateRefused(f"The CV could not be rendered: {error}") from None
 
 
 @dataclass(frozen=True)
@@ -262,7 +269,7 @@ def _made_intro(data_dir: Path, profile: Profile, app: Application, offer: Offer
     try:
         contract = _contract_intro(data_dir, profile, offer, app.copilot_language)
     except CvError as error:
-        raise correct.GateRefused(f"The CV source could not be read: {error}") from None
+        raise GateRefused(f"The CV source could not be read: {error}") from None
     where = {"user_id": app.user_id, "application_id": app.id, "op": "intro", "path": INTRO_PATH}
     return CvChange(**where, old_text=contract, new_text=contract, facts=[])
 
