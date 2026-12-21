@@ -16,9 +16,9 @@ const ATTACHED = {
 
 // What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
 // preview: opens a file's « Aperçu », openCv: the CV's screen): nodes() are its section, readSlots()
-// reads the page's slots, attach(f) attaches the file f and note(slot) says how it went.
+// reads the page's slots, attachNew(f) attaches the file f rendered again and note(slot) says how it went.
 export function filesSection({ applicationId: id, tabId, redraw, current, preview, openCv }) {
-  let slots = [], slot = null, notes = {}, joining = false; // the page's file slots, the one picked, what each file says
+  let slots = [], slot = null, notes = {}, joining = null; // the page's file slots, the one picked, what each file says, the attach under way
   const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
   const rowOf = (f) => {
     const row = file(f, button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
@@ -48,9 +48,9 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
     mark(s.index);
   };
   // « Joindre ici »: the worker puts the file, under its name, in the slot picked; it posts nothing to applAI.
-  const attach = async (f) => {
-    if (joining) return; // a second click while the page is read or the file fetched attaches once
-    [joining, notes] = [true, {}];
+  const join = async (f) => {
+    notes = {};
+    redraw();
     await readSlots();
     if (!slot) notes[f.slot] = slots.length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
     else {
@@ -58,8 +58,19 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
       notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
     }
-    joining = false;
     redraw();
   };
-  return { nodes, readSlots, attach, note: (name) => notes[name] };
+  const attach = async (f) => {
+    if (joining) return; // a second click while the page is read or the file fetched attaches once
+    joining = join(f).finally(() => { joining = null; });
+    await joining;
+  };
+  // A file rendered again waits for the attach under way, then goes: it is never dropped.
+  const attachNew = async (f) => {
+    delete notes[f.slot];
+    redraw();
+    while (joining) await joining;
+    await attach(f);
+  };
+  return { nodes, readSlots, attachNew, note: (name) => notes[name] };
 }

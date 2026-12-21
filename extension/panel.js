@@ -79,7 +79,7 @@ function sections(show, tabId, first, draft) {
   const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
   const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
   const files = filesSection({ ...shared, tabId, preview, openCv: () => cv.open() });
-  const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
+  const cv = cvSection({ ...shared, call, draft: list.draft, refresh: list.refresh, preview, files, back: () => overview.read() });
   redraw();
   files.readSlots().then(redraw, () => {}); // the slots, once the page is read
   overview.read().then(redraw); // what the page shows

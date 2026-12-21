@@ -8,10 +8,10 @@ import { button, h } from "../popup.js";
 const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformulé", drop: "Point retiré", intro: "Intro adaptée" };
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last,
-// draft: the draft read last, preview: the CV's « Aperçu », files: attaches the CV and says how it
-// went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
+// draft: the draft read last, refresh: reads it again, preview: the CV's « Aperçu » and PDF, files:
+// attaches the CV and says how it went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
 // overview's CV row), none before; row() is that way in while the status lists no CV file.
-export function cvSection({ applicationId: id, call, redraw, current, draft, preview, files, back }) {
+export function cvSection({ applicationId: id, call, redraw, current, draft, refresh, preview, files, back }) {
   let opened = false, posting = null; // the screen shown; the box whose post is running
   const boxOf = (input) => {
     const box = { input, typed: false, note: "" }; // the box typed in, what applAI answered
@@ -43,8 +43,14 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     redraw();
     if (!answered?.ok || !body) return;
     preview.rendered("cv"); // the CV was rendered again
+    const read = reread(box); // its changes too, while it is attached
     const cv = current().files.find((f) => f.slot === "cv");
-    if (cv) await files.attach(cv);
+    if (cv) await files.attachNew(cv);
+    await read;
+  };
+  const reread = async (box) => {
+    if (!await refresh().catch(() => false)) box.note += " Changements non relus : rouvre ce panneau.";
+    redraw();
   };
   const noTitle = "applAI ne répond pas : le titre n'a pas changé.";
   const keepTitle = () => post(title, "headline/keep", undefined, "Titre gardé.", noTitle);
@@ -71,7 +77,8 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     const note = files.note("cv");
     return [
       h("div", { class: "head" }, button("‹ Tout", leave), preview.has("cv") && button("Aperçu", () => preview.open("cv"))),
-      h("h2", {}, "CV"),
+      h("h2", {}, "CV adapté à l'offre"),
+      preview.has("cv") && preview.link("cv"),
       note && h("p", { class: "note" }, note),
       ...section(title, "Titre du CV", current().cv_title_line, button("Garder", keepTitle), button("Modifier", editTitle, "start")),
       ...section(intro, "Intro du CV", current().cv_intro, button("Modifier", editIntro, "start")),

@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
-import { attachables, DRAFT, FILE_PAGE, FILES, INTRO, later, names, settle, setup, STATUS, TITLE } from "./tests/panel-setup";
+import { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, INTRO, later, names, settle, setup, STATUS, TITLE } from "./tests/panel-setup";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -175,6 +175,62 @@ test("with several file slots and none picked, the CV's screen says the new CV w
 });
 
 const change = (op: string, status = "accepted") => ({ op, status });
+
+test("a new CV rendered while another file is being attached is attached after it, not dropped", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  let release: () => void = () => {};
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const send = tab.chrome.runtime.sendMessage.getMockImplementation();
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(async (message) => { await busy; return send?.(message); });
+  await openPanel(tab.view);
+  await settle();
+  tab.buttons("Joindre ici")[1]?.click(); // the letter's, still running
+  await settle();
+  openCv(tab);
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await settle();
+  expect(tab.view.textContent).not.toContain("Joint.");
+  release();
+  await settle();
+  await settle();
+
+  expect(tab.woken().map((m) => (m as { slot: string }).slot)).toEqual(["cover_letter", "cv"]);
+  expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
+  expect(tab.view.textContent).toContain("Joint.");
+});
+
+test("after an intro edit the changes are read again; a read that fails is said, and the next edit reads them", async () => {
+  let reads: unknown = { ...DRAFT, cv_changes: [change("reorder")] };
+  const tab = setup({ draft: () => { if (reads === "unreachable") throw new TypeError("Failed to fetch"); return reads; } });
+  await onCv(tab);
+  reads = "unreachable";
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  expect(tab.view.textContent).toContain("Changements non relus");
+  expect(changes(tab)).toEqual(["Compétences réordonnées"]);
+
+  reads = { ...DRAFT, cv_changes: [change("reorder"), change("intro")] };
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  expect(changes(tab)).toEqual(["Compétences réordonnées", "Intro adaptée"]);
+  expect(tab.view.textContent).not.toContain("Changements non relus");
+  expect(tab.titled).toHaveLength(2);
+});
+
+test("the CV's screen says it is tailored to the offer and links its PDF, the new one after an edit", async () => {
+  const tab = setup();
+  await onCv(tab);
+  const link = () => tab.view.querySelector<HTMLAnchorElement>("a.voir");
+  expect(tab.view.textContent).toContain("CV adapté à l'offre");
+  expect([link()?.textContent, link()?.getAttribute("href")]).toEqual(["Ouvrir le PDF", `${APPLAI}/api/applications/42/files/cv`]);
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  expect(link()?.getAttribute("href")).toContain("?rendered=1");
+});
 
 test("the draft's CV changes show in words, one line each, the rejected ones left out; none, no section", async () => {
   const two = setup({ draft: { ...DRAFT, cv_changes: [change("reorder"), change("reword"), change("drop", "rejected")] } });
