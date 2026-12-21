@@ -16,7 +16,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec
-from applai.form.review_form import SYSTEM_PROMPT, review_form
+from applai.form.review.agent import SYSTEM_PROMPT
+from applai.form.review_form import review_form
 from applai.headline import headline_problem
 from applai.models import Application
 from applai.profile import load_profile
