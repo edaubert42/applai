@@ -17,10 +17,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
   const boxOf = (input, ...more) => {
     const label = h("span", { class: "note" });
     const box = { input, label, card: h("div", { class: "box" }, h("div", { class: "line" }, label, ...more), input), typed: false, note: "" }; // the box typed in, what applAI answered
-    input.addEventListener("input", () => {
-      box.typed = true;
-      redraw();
-    });
+    input.addEventListener("input", () => { box.typed = true; redraw(); });
     return box;
   };
   const title = boxOf(h("input", { type: "text", class: "title", "aria-label": "Titre du CV" }), button("Garder", () => keepTitle(), "back"));

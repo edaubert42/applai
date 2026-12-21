@@ -99,7 +99,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   };
   if (focusing) window.removeEventListener("focus", focusing);
   window.addEventListener("focus", (focusing = () => { const answer = draft.answers.find((a) => a.id === picked); if (answer) readPage(answer, false); }));
-  const copyText = async (answer) => {
+  const copy = async (answer) => {
     clearTimeout(timer);
     message = "";
     try {
@@ -127,7 +127,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     cards && h("h3", {}, "Paragraphes"),
     h("div", { class: "shown" },
       (current = h("div", { class: "current" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
-      copyButton(copied, () => copyText(answer))),
+      copyButton(copied, () => copy(answer))),
     h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphes`),
       onPage !== null && h("span", {}, same(onPage, shownOf(answer)) ? "Identique à la page" : "Modifiée dans la page")),
     scope,
@@ -149,12 +149,12 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
     if (!answer) return [];
-    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copy = () => copyButton(copied, () => copyText(answer));
+    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copying = copyButton(copied, () => copy(answer));
     const sides = filed && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
     if (!filed || !reading) return [head(answer.label, leave), sides, asking(answer)];
     const { again: attach, note } = join("cover_letter");
     return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"),
-      h("div", { class: "actions" }, preview.link("cover_letter"), copy(), button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
+      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
   };
   const read = (pdf) => {
     reading = pdf;
