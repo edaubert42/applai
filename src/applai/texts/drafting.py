@@ -3,10 +3,10 @@
 Code picks the fields and the cover letter's slot (applai.texts.draft.fields). A form with
 neither moves to drafted with no agent run. Each answer is a list of sentences, each citing the
 facts it states; code checks every cited fact is in the profile, validated, and not of diffusion
-never (ADR 0008, applai.texts.draft.checks), else nothing is stored, the run's outcome says why,
-and the application stays form_captured with its draft_error. Only those facts reach the agent.
-A question no fact answers gets what the facts do not say in place of sentences: it is stored
-with no text, missing, for the candidate to write (applai.texts.correct). A question on the salary expected, the start date, where
+never (ADR 0008), else nothing is stored, the run's outcome says why, and the application stays
+form_captured with its draft_error. Only those facts reach the agent. A question no fact answers
+gets what the facts do not say in place of sentences: it is stored with no text, missing, for the
+candidate to write (applai.texts.correct). A question on the salary expected, the start date, where
 the candidate lives, a work permit, or their current company or position is not sent: code copies
 the profile's base answer, which cites no fact (applai.texts.draft.base), when it has one; but a
 salary question on an internship or apprenticeship offer is missing, copied from nothing. Filling
@@ -23,7 +23,8 @@ that asks open questions after an answers gate is drafted alone (gate_page): the
 its answers only, and CV tailoring, decided at the first gate, does not run again. Drafting
 names nothing that follows it (ADR 0018): its caller hands in a gate, run in the transaction
 that moves the application to drafted, and starts what comes next (applai.pipeline). The agent,
-its prompts and what it is sent are applai.texts.draft.agent's.
+its prompts and what it is sent are applai.texts.draft.agent's; what code checks of a run before
+it is stored, applai.texts.draft.checks's.
 """
 
 from collections.abc import Callable
