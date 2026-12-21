@@ -328,7 +328,7 @@ def test_screenshots_workflow_and_real_demo_cli(tmp_path: Path):
     raw = WORKFLOW.read_text(encoding="utf-8")
     data = yaml.safe_load(raw)
     assert list(data[True].keys()) == ["pull_request"]
-    assert data[True]["pull_request"]["paths"] == ["frontend/**"]
+    assert data[True]["pull_request"]["paths"] == ["frontend/**", "extension/**"]
     assert data["permissions"] == {} and "secrets." not in raw
     perms = data["jobs"]["screenshots"]["permissions"]
     assert perms["contents"] == "write" and perms["pull-requests"] == "write"
