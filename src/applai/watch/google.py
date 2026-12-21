@@ -17,6 +17,7 @@ from applai.text import fold
 from applai.watch import details
 from applai.watch.ats import ats_offer, is_ats_host
 from applai.watch.linkedin import LinkedInError, read_linkedin_offer
+from applai.watch.page.content import is_consent_wall
 
 BOARD_RULE, UNTRUSTED_ONLY = "board", "posted only on untrusted sites"
 GOOGLE_SITES = ("google.com", "google.fr")
@@ -169,7 +170,7 @@ def parse_google_offer(
     page_text = " ".join(tree.root.raw_texts())
     if not page_text and not tree.root.links():
         raise details.PageError("the page has no text")
-    if details.is_consent_wall(page_text):
+    if is_consent_wall(page_text):
         raise details.PageError("Google's consent page, not the offer")
     ft, fc, candidates = fold(title), fold(company), list[_Node]()
 

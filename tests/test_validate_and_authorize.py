@@ -13,7 +13,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
-from applai.form.review_form import REQUIRED_EMPTY
+from applai.form.review.problems import REQUIRED_EMPTY
 from applai.models import Application, Label, Offer, StateChange
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
