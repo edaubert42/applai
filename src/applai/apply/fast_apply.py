@@ -17,7 +17,7 @@ from typing import Any, cast
 from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
-from applai.form.review_form import merged_fields, missing_required
+from applai.form.review.problems import merged_fields, missing_required
 from applai.models import BLOCKED, HANDED_OVER, Application, CvChange, DraftAnswer, Supervision
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile

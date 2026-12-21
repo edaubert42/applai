@@ -20,7 +20,7 @@ ALLOWED = {
     ("backup.py", "back_up_if_due"),
     ("bench/triage.py", "run_triage_bench"),
     ("watch/details.py", "describe_offer"),
-    ("watch/details.py", "_closed"),
+    ("watch/page/content.py", "_closed"),
     ("watch/linkedin.py", "_utc_now"),
     ("watch/mail.py", "read_alerts"),
     ("watch/replies.py", "read_replies"),

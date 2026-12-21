@@ -43,7 +43,7 @@ from applai.apply.by_hand import BY_HAND
 from applai.form import validation
 from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
-from applai.form.review_form import ReviewProblem
+from applai.form.review.problems import ReviewProblem
 from applai.models import (
     Application,
     CvChange,
@@ -63,9 +63,9 @@ from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.texts.cv import Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
-from applai.watch import mail
-from applai.watch.details import Details, PageError, describe_offer, read_page
-from applai.watch.notion import same_offer
+from applai.watch import mail, notion
+from applai.watch.details import PageError, describe_offer
+from applai.watch.page.content import Details, read_page
 
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
 UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."
@@ -536,7 +536,7 @@ def _known(
     oldest; none for an unknown offer."""
     known = select(Offer.id, Offer.url, Offer.company, Offer.title)
     rows = session.execute(known.where(Offer.user_id == user_id)).all()
-    ids = [offer_id for offer_id, known, _, _ in rows if same_offer(known, url)]
+    ids = [offer_id for offer_id, known, _, _ in rows if notion.same_offer(known, url)]
     if not ids and identity is not None:
         ids = [offer_id for offer_id, _, company, title in rows
                if mail.same_offer(company, title) == identity]  # fmt: skip

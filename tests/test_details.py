@@ -19,7 +19,6 @@ from applai.watch.details import (
     LOGOS_DIR,
     describe_offer,
     describe_offers,
-    read_page,
     watch_client,
 )
 
@@ -116,37 +115,6 @@ def test_a_posting_gives_the_offer_its_text_details_and_logo(
     with Session(engine) as session:
         change = session.scalars(select(StateChange).where(StateChange.offer_id == offer_id)).one()
     assert (change.from_state, change.to_state, change.actor) == ("new", "described", "watch")
-
-
-def test_a_posting_with_a_street_address_gives_the_offer_its_address(
-    engine: Engine, tmp_path: Path, site: Site
-):
-    address = {"streetAddress": "10 rue de l'Exemple", "postalCode": "75000",
-               "addressLocality": "Paris"}  # fmt: skip
-    posting = {**POSTING, "jobLocation": {"address": address}}
-    page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
-    with_street = add_offer(engine, site.page("/jobs/6", page))
-    without = add_offer(engine, site.page("/jobs/7", POSTING_PAGE))
-
-    _describe(engine, tmp_path)
-
-    assert _get(engine, with_street).address == "10 rue de l'Exemple, 75000 Paris"
-    assert _get(engine, with_street).location == "Paris 75000"
-    assert _get(engine, without).address is None  # no street: no address
-
-
-def test_a_page_without_a_posting_gives_its_main_text(engine: Engine, tmp_path: Path, site: Site):
-    html = (
-        "<html><head><title>Offre</title><style>p {color: red}</style></head><body>"
-        "<nav>Accueil Offres</nav><main><h1>Data engineer</h1><p>Rejoignez Pivoine.</p>"
-        "<script>track()</script></main><footer>Mentions légales</footer></body></html>"
-    )
-    offer_id = add_offer(engine, site.page("/jobs/2", html))
-
-    _describe(engine, tmp_path)
-
-    offer = _get(engine, offer_id)
-    assert (offer.state, offer.description) == ("described", "Data engineer\nRejoignez Pivoine.")
 
 
 @pytest.mark.parametrize(
@@ -247,120 +215,6 @@ def test_a_page_with_googles_consent_text_is_not_the_offer_and_the_offer_stays_n
     assert errors == [f"offer {offer_id}: {message}"]
     offer = _get(engine, offer_id)
     assert (offer.state, offer.description, offer.detail_error) == ("new", None, message)
-
-
-def _posting_page(**fields: Any) -> str:
-    """A HelloWork-like page: POSTING without its baseSalary's amount, with fields added."""
-    posting = POSTING | {"baseSalary": {"@type": "MonetaryAmount", "currency": "EUR"}} | fields
-    return f'<script type="application/ld+json">{json.dumps(posting)}</script>'
-
-
-@pytest.mark.parametrize(("months", "years"), [(36, 3), (18, 1)])
-def test_a_posting_gives_the_years_required_and_its_estimated_salary(
-    engine: Engine, tmp_path: Path, site: Site, months: int, years: int
-):
-    html = _posting_page(
-        experienceRequirements={
-            "@type": "OccupationalExperienceRequirements",
-            "monthsOfExperience": months,
-        },
-        estimatedSalary={
-            "@type": "MonetaryAmount",
-            "currency": "EUR",
-            "value": {"minValue": 42000, "maxValue": 46000, "unitText": "YEAR"},
-        },
-    )
-    offer_id = add_offer(engine, site.page("/jobs/7", html))
-
-    assert _describe(engine, tmp_path) == []
-
-    offer = _get(engine, offer_id)
-    assert (offer.years_required, offer.salary) == (years, "42000-46000 EUR per year")
-    assert offer.work_mode is None  # schema.org says only whether it is remote
-
-
-def test_a_telecommute_posting_gives_remote(engine: Engine, tmp_path: Path, site: Site):
-    offer_id = add_offer(engine, site.page("/jobs/8", _posting_page(jobLocationType="TELECOMMUTE")))
-
-    _describe(engine, tmp_path)
-
-    offer = _get(engine, offer_id)
-    assert (offer.work_mode, offer.years_required, offer.salary) == ("remote", None, None)
-
-
-MISSIONS = "Vous construirez les pipelines de Pivoine Analytics."
-
-
-def _page_with_posting(main: str) -> str:
-    """A page whose JSON-LD description holds only the missions, and whose body shows main."""
-    posting = POSTING | {"description": f"<p>{MISSIONS}</p>"}
-    return (
-        f'<html><head><script type="application/ld+json">{json.dumps(posting)}</script></head>'
-        f"<body><main>{main}</main></body></html>"
-    )
-
-
-def test_the_page_text_holding_the_posting_description_and_more_is_the_description(
-    engine: Engine, tmp_path: Path, site: Site
-):
-    main = (
-        f"<h1>Data engineer</h1><p>{MISSIONS}</p><h2>Profil recherché</h2>"
-        "<p>5 ans en Python</p><ul><li>Hybride</li><li>CDI</li></ul>"
-    )
-    offer_id = add_offer(engine, site.page("/jobs/9", _page_with_posting(main)))
-
-    assert _describe(engine, tmp_path) == []
-
-    description = _get(engine, offer_id).description or ""
-    assert MISSIONS in description
-    assert all(text in description for text in ("Profil recherché", "5 ans", "Hybride"))
-
-
-def test_the_posting_still_gives_the_location_and_contract_when_the_page_text_is_used(
-    engine: Engine, tmp_path: Path, site: Site
-):
-    main = f"<p>{MISSIONS}</p><h2>Profil recherché</h2><p>Contrat : stage</p><p>Lieu : Lyon</p>"
-    offer_id = add_offer(engine, site.page("/jobs/10", _page_with_posting(main)), company="")
-
-    _describe(engine, tmp_path)
-
-    offer = _get(engine, offer_id)
-    assert "Profil recherché" in (offer.description or "")
-    assert (offer.location, offer.contract) == ("Paris 75011", "CDI")
-
-
-def test_a_page_text_without_the_posting_description_keeps_the_posting_description(
-    engine: Engine, tmp_path: Path, site: Site
-):
-    main = "<p>Chargement de l'offre…</p>"  # a page drawn by script
-    offer_id = add_offer(engine, site.page("/jobs/11", _page_with_posting(main)))
-
-    _describe(engine, tmp_path)
-
-    assert _get(engine, offer_id).description == MISSIONS
-
-
-_HEAD = "<html><head><title>Data engineer H/F - Pivoine Analytics</title>{}</head>"
-OG_TITLE = '<meta property="og:title" content="Data engineer (CDI)">'
-
-
-@pytest.mark.parametrize(
-    ("html", "title"),
-    [
-        (_HEAD.format(OG_TITLE) + POSTING_PAGE, "Data engineer"),  # the posting's first
-        (_HEAD.format(OG_TITLE) + "<body><p>Missions</p></body></html>", "Data engineer (CDI)"),
-        (_HEAD.format("") + "<body><p>Missions</p></body></html>",
-         "Data engineer H/F - Pivoine Analytics"),
-        ("<body><p>Missions</p></body>", None),
-    ],
-)  # fmt: skip
-def test_a_page_gives_its_title_from_the_posting_else_og_title_else_its_title_tag(
-    html: str, title: str | None
-):
-    details = read_page(html)
-
-    assert details.title == title
-    assert "H/F" not in details.description  # the title tag is not the offer's text
 
 
 def test_a_manual_offer_gets_its_title_from_the_page_while_an_alert_keeps_its_own(
