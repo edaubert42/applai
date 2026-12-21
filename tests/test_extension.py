@@ -18,6 +18,7 @@ def test_the_extensions_loop_passes_its_tests():
         "background.test.js",
         "code_fill.test.js",
         "background/connection.test.js",
+        "background/copilot_edits.test.js",
         "background/reads.test.js",
         "background/send_lock.test.js",
         "background/sends.test.js",
