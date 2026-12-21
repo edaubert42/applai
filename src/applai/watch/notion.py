@@ -51,8 +51,9 @@ from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import without_gender_marker
 from applai.watch.ats import workday_offer
-from applai.watch.details import IMAGE_TYPES, LOGOS_DIR, cached_logo, on_jobteaser, on_linkedin
+from applai.watch.details import on_jobteaser, on_linkedin
 from applai.watch.mail import same_offer as same_company_and_title
+from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR, cached_logo
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
 CONFIG_FILE = "notion.yaml"
@@ -67,9 +68,8 @@ _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
 _JOBTEASER_OFFER = re.compile(
     r"/job-offers/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE
 )
-_LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())} | {
-    ".ico": "image/vnd.microsoft.icon"  # Notion refuses image/x-icon
-}
+_LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())}
+_LOGO_TYPES[".ico"] = "image/vnd.microsoft.icon"  # Notion refuses image/x-icon
 _LEGAL_SUFFIXES = frozenset({"sas", "sa", "sarl", "inc", "ltd", "gmbh"})
 _PAREN = re.compile(r"\(([^)]*)\)")
 _DOT_ABBREV = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
