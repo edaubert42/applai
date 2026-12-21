@@ -2,6 +2,9 @@
 
 Counts added plus deleted lines between BASE and HEAD, tests (`tests/`, `*.test.*`) and
 everything else apart, each against its own limit; lock files are generated and not counted.
+A line deleted in one file and added unchanged (leading and trailing spaces apart) in another
+is moved, not changed: it is not counted. Blank lines and lines without a letter or a digit
+(`)`, `},`) never match.
 A PR that adds more lines ending in `# fmt: skip` than it removes fails too: such a line hides
 code from the formatter. The owner's `big-ok` label skips the check (see the `size` job in ci.yml).
 
@@ -12,6 +15,7 @@ import fnmatch
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 
 CODE_LIMIT = 200
 TEST_LIMIT = 400
@@ -29,8 +33,38 @@ def is_test(path: str) -> bool:
     return path.startswith("tests/") or "/tests/" in path or fnmatch.fnmatch(path, "*.test.*")
 
 
+def _diff_lines(base: str) -> Iterator[tuple[str, str, str]]:
+    """Each added or deleted line of the diff, as (path, "+" or "-", text)."""
+    path = ""
+    in_header = False
+    for line in _git_diff(base, "-U0", "--no-color").splitlines():
+        if match := re.match(r"diff --git a/.* b/(.*)$", line):
+            path, in_header = match.group(1), True
+        elif line.startswith("@@"):
+            in_header = False
+        elif not in_header and line[:1] in "+-":
+            yield path, line[0], line[1:]
+
+
+def moved_lines(base: str) -> tuple[int, int]:
+    """The lines of code and of tests, deleted and added, that moved unchanged between files."""
+    texts: dict[tuple[bool, str], dict[str, list[int]]] = {}  # (is test, text) -> path -> [-, +]
+    for path, sign, text in _diff_lines(base):
+        text = text.strip()
+        if path not in IGNORED and re.search(r"\w", text):
+            per_path = texts.setdefault((is_test(path), text), {})
+            per_path.setdefault(path, [0, 0])[sign == "+"] += 1
+    moved = [0, 0]
+    for (test, _), per_path in texts.items():
+        deleted = sum(d for d, _ in per_path.values())
+        added = sum(a for _, a in per_path.values())
+        busiest = max(d + a for d, a in per_path.values())  # Its lines match nothing of its own.
+        moved[test] += 2 * min(deleted, added, deleted + added - busiest)
+    return moved[0], moved[1]
+
+
 def changed_lines(base: str) -> tuple[int, int]:
-    """The changed lines of code and of tests."""
+    """The changed lines of code and of tests, the lines moved unchanged left out."""
     code = tests = 0
     for line in _git_diff(base, "--numstat").splitlines():
         added, deleted, path = line.split("\t", 2)
@@ -40,7 +74,8 @@ def changed_lines(base: str) -> tuple[int, int]:
             tests += int(added) + int(deleted)
         else:
             code += int(added) + int(deleted)
-    return code, tests
+    moved_code, moved_tests = moved_lines(base)
+    return code - moved_code, tests - moved_tests
 
 
 def new_fmt_skips(base: str) -> list[str]:
@@ -49,15 +84,9 @@ def new_fmt_skips(base: str) -> list[str]:
     The balance is over the whole diff, so moving a line from one file to another is no gain.
     """
     balance: dict[str, int] = {}
-    path = ""
-    in_header = False
-    for line in _git_diff(base, "-U0", "--no-color").splitlines():
-        if match := re.match(r"diff --git a/.* b/(.*)$", line):
-            path, in_header = match.group(1), True
-        elif line.startswith("@@"):
-            in_header = False
-        elif not in_header and line[:1] in "+-" and line[1:].rstrip().endswith(SKIP_MARKER):
-            balance[path] = balance.get(path, 0) + (1 if line[0] == "+" else -1)
+    for path, sign, text in _diff_lines(base):
+        if text.rstrip().endswith(SKIP_MARKER):
+            balance[path] = balance.get(path, 0) + (1 if sign == "+" else -1)
     if sum(balance.values()) <= 0:
         return []
     return sorted(path for path, gain in balance.items() if gain > 0)
@@ -70,7 +99,8 @@ def main(argv: list[str]) -> int:
     if code > CODE_LIMIT or tests > TEST_LIMIT:
         print(
             f"PR size: code {code} changed lines, limit {CODE_LIMIT}; "
-            f"tests {tests} changed lines, limit {TEST_LIMIT} (lock files not counted)."
+            f"tests {tests} changed lines, limit {TEST_LIMIT} "
+            "(lock files and lines moved unchanged between files not counted)."
         )
         print("Split the work into smaller issues, or the owner labels the PR `big-ok`.")
     if skips:
