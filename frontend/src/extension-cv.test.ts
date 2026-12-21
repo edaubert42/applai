@@ -145,6 +145,23 @@ test("an intro refused shows applAI's message, kept with the text on coming back
   expect([tab.titled.length, attaches(tab)]).toEqual([3, 1]);
 });
 
+test("the panel opened again while an intro is posted: the late reply draws nothing over it, and the CV is attached once in its own tab", async () => {
+  let answer: (reply: { status: number; body: unknown }) => void = () => {};
+  const held = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
+  const tab = setup({ html: FILE_PAGE("CV"), titles: [held] });
+  await onCv(tab);
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await openPanel(tab.view);
+  await settle();
+  answer({ status: 204, body: null });
+  await settle();
+  await settle();
+
+  expect([introBox(tab), tab.view.textContent?.includes("Intro modifiée")]).toEqual([null, false]);
+  expect([tab.titled.length, attaches(tab), names(attachables(tab)[0])]).toEqual([1, 1, ["CV_Camille_Martin.pdf"]]);
+});
+
 test("with several file slots and none picked, the CV's screen says the new CV was not attached", async () => {
   const tab = setup({ html: FILE_PAGE("CV", "Lettre jointe") });
   await onCv(tab);
