@@ -98,8 +98,8 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, FormField, on_workday
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.fields import last_page
-from applai.texts.drafting import DraftingError
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 DRAW_WAIT = timedelta(seconds=20)  # how long a Workday apply page read with no field is waited for

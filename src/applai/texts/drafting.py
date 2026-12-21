@@ -23,21 +23,22 @@ that asks open questions after an answers gate is drafted alone (gate_page): the
 its answers only, and CV tailoring, decided at the first gate, does not run again. Drafting
 names nothing that follows it (ADR 0018): its caller hands in a gate, run in the transaction
 that moves the application to drafted, and starts what comes next (applai.pipeline). The agent,
-its prompts and what it is sent are applai.texts.draft.agent's.
+its prompts and what it is sent are applai.texts.draft.agent's; what code checks of a run before
+it is stored, applai.texts.draft.checks's.
 """
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, RunLock, locked_subject
-from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, StateChange
+from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
-from applai.profile import Diffusion, FactStatus, Profile
+from applai.profile import Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.draft.agent import (
@@ -49,25 +50,17 @@ from applai.texts.draft.agent import (
 )
 from applai.texts.draft.answer import (
     COVER_LETTER,
-    LETTER_WORDS,
     QUESTION,
     SHORT_LETTER_WORDS,
-    WORDS_MARGIN,
     AnswerStatus,
     answer_text,
-    length_problem,
-    letter_problem,
     paragraphed,
 )
 from applai.texts.draft.base import SALARY, asks, base_answer, question_of
+from applai.texts.draft.checks import Drafted, DraftingError, check
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
 
-INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
-# The outcome of a run whose letter code refused for its structure; past runs have
-# letter_too_long, when a letter was refused only over 300 words.
-LETTER_STRUCTURE = "letter_structure"
-ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or words
 TRAINEESHIPS = ("internship", "apprenticeship")  # offers paying a stipend, not a salary
 # What a salary question on such an offer leaves the candidate: their salary expected is a job's.
 STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut pour un emploi."
@@ -76,10 +69,6 @@ STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut 
 Gate = Callable[[Session, Application], None]
 # Drafting started in the background, as a stage's caller hands it on (applai.pipeline).
 Draft = Callable[[Engine, Path, AgentRunner, int], None]
-
-
-class DraftingError(Exception):
-    """An application not drafted. The message names facts by id, never their text."""
 
 
 def gate_page(session: Session, application: Application) -> range | None:
@@ -111,23 +100,6 @@ def drafts_open(application: Application, copilot: bool = False) -> bool:
     if application.by_hand_at is not None or (copilot and application.copilot_at is not None):
         return application.state not in ENDED_STATES
     return application.state == ApplicationState.DRAFTED
-
-
-def citation_problem(sentences: list[dict[str, Any]], profile: Profile) -> str | None:
-    """Why a sentence may not be written, or None: each cites only facts it may use."""
-    facts = {fact.id: fact for fact in profile.facts}
-    for sentence in sentences:
-        if not sentence["facts"]:
-            return "a sentence cites no fact"
-        for fact_id in sentence["facts"]:
-            fact = facts.get(fact_id)
-            if fact is None:
-                return f"a sentence cites #{fact_id}, which is not in the profile"
-            if fact.status != FactStatus.VALIDATED:
-                return f"a sentence cites #{fact_id}, which is {fact.status}"
-            if fact.diffusion == Diffusion.NEVER:
-                return f"a sentence cites #{fact_id}, whose diffusion is never"
-    return None
 
 
 def draft_application(
@@ -294,16 +266,17 @@ def _draft_by_agent(
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
-    run_id = _run_id(result.run_id)
     answers = {i: _sentences_or_missing(result.output["answers"][str(i)]) for i in questions}
     missing = {i: reason for i, (_, reason) in answers.items() if reason is not None}
     drafted = [(i, QUESTION, sentences) for i, (sentences, reason) in answers.items() if not reason]
     if letter is not None:
         drafted.append((letter, COVER_LETTER, paragraphed(result.output["cover_letter"])))
-    _check_citations(database, run_id, [sentences for _, _, sentences in drafted], profile)
-    if letter is not None:
-        _check_structure(database, run_id, drafted[-1][2], LETTER_WORDS)
-    texts = {i: (kind, sentences) for i, kind, sentences in drafted}
+    formal = letter is not None and bool(result.output["formal"])
+    texts: dict[int, Drafted] = {}
+    for i, kind, sentences in drafted:
+        text = answer_text(kind, fields[i], sentences, offer, profile, language, formal)
+        texts[i] = (kind, fields[i], sentences, text)
+    run_id = check(database, result.run_id, profile, list(texts.values()))
     rows: list[DraftAnswer] = []
     for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
         row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
@@ -311,11 +284,8 @@ def _draft_by_agent(
         if i in missing:
             rows.append(_missing(row, missing[i], fields))
             continue
-        row.kind, row.sentences = texts[i]
-        row.formal = row.kind == COVER_LETTER and bool(result.output["formal"])
-        row.text = answer_text(row.kind, fields[i], row.sentences, offer, profile, language,
-                               row.formal)  # fmt: skip
-        _check_length(database, run_id, row.kind, fields[i], row.text)
+        row.kind, _, row.sentences, row.text = texts[i]
+        row.formal = row.kind == COVER_LETTER and formal
         rows.append(row)
     return rows
 
@@ -340,45 +310,6 @@ def _missing(answer: DraftAnswer, reason: str, fields: list[dict[str, Any]]) -> 
         AnswerStatus.MISSING)  # fmt: skip
     answer.edited_text, answer.judge_issues = None, []
     return answer
-
-
-def _run_id(run_id: int | None) -> int:
-    if run_id is None:  # run_agent records it, given the database
-        raise DraftingError("Drafting: the agent run was not recorded.")
-    return run_id
-
-
-def _check_citations(
-    database: Engine, run_id: int, answers: list[list[dict[str, Any]]], profile: Profile
-) -> None:
-    """Refuse the run if a sentence of its answers cites a fact it may not use (ADR 0008)."""
-    for sentences in answers:
-        if problem := citation_problem(sentences, profile):
-            _refuse(database, run_id, INVALID_CITATION, problem)
-
-
-def _check_structure(
-    database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
-) -> None:
-    """Refuse the run if its letter's body misses its structure (letter_problem), its words
-    given WORDS_MARGIN on each side; the bench keeps the range itself."""
-    low, high = round(words[0] * (1 - WORDS_MARGIN)), round(words[1] * (1 + WORDS_MARGIN))
-    if problem := letter_problem(letter, (low, high)):
-        _refuse(database, run_id, LETTER_STRUCTURE, problem)
-
-
-def _check_length(
-    database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
-) -> None:
-    """Refuse the run if an answer's text is too long (length_problem)."""
-    if problem := length_problem(kind, field, text):
-        _refuse(database, run_id, ANSWER_TOO_LONG, problem)
-
-
-def _refuse(database: Engine, run_id: int, outcome: str, problem: str) -> NoReturn:
-    with Session(database) as session, session.begin():
-        session.get_one(AgentRun, run_id).outcome = outcome
-    raise DraftingError(f"Drafting refused: {problem}.")
 
 
 def redraft_answer(
@@ -429,17 +360,14 @@ def redraft_answer(
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
-    run_id = _run_id(result.run_id)
     output = result.output
     sentences, missing = _sentences_or_missing(
         paragraphed(output["cover_letter"]) if is_letter else output["answers"][str(index)]
     )
-    _check_citations(database, run_id, [sentences], profile)
-    if is_letter:
-        _check_structure(database, run_id, sentences, LETTER_WORDS)
     kind = COVER_LETTER if is_letter else QUESTION
     text = answer_text(kind, fields[index], sentences, sent, profile, language, formal)
-    _check_length(database, run_id, kind, fields[index], text)  # a missing answer's is empty
+    # a missing answer's text is empty
+    run_id = check(database, result.run_id, profile, [(kind, fields[index], sentences, text)])
     # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
@@ -471,9 +399,9 @@ def redraft_short_letter(
     """Draft a cover letter again in 3 paragraphs of 150 to 200 words, and replace it, pending.
 
     Refuses a short letter of other than LETTER_PARAGRAPHS paragraphs, or outside
-    SHORT_LETTER_WORDS words, or with invalid citations; on any failure the earlier letter, its
-    status and its edited_text stay unchanged and no label is recorded. Only the drafted text is
-    sent to the agent (ADR 0008); the label keeps it.
+    SHORT_LETTER_WORDS words, or over its field's max_chars, or with invalid citations; on any
+    failure the earlier letter, its status and its edited_text stay unchanged and no label is
+    recorded. Only the drafted text is sent to the agent (ADR 0008); the label keeps it.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)
@@ -497,10 +425,10 @@ def redraft_short_letter(
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
-    run_id = _run_id(result.run_id)
     sentences = paragraphed(result.output["cover_letter"])
-    _check_citations(database, run_id, [sentences], profile)
-    _check_structure(database, run_id, sentences, SHORT_LETTER_WORDS)
+    text = answer_text(COVER_LETTER, fields[index], sentences, sent, profile, language, formal)
+    drafted: Drafted = (COVER_LETTER, fields[index], sentences, text)
+    run_id = check(database, result.run_id, profile, [drafted], SHORT_LETTER_WORDS)
     judged = DraftAnswer(sentences=sentences, kind=COVER_LETTER, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
                   sent["company"] or "")  # fmt: skip
@@ -516,9 +444,7 @@ def redraft_short_letter(
                   reasons=[], note="short", correction=True, answer_id=answer.id,
                   rejected_text=answer.text)  # the long letter, replaced below
         )  # fmt: skip
-        answer.agent_run_id, answer.sentences = run_id, sentences
-        answer.text = answer_text(answer.kind, fields[index], sentences, sent, profile, language,
-                                  formal)  # fmt: skip
+        answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
     return answer

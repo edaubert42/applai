@@ -45,8 +45,9 @@ from applai.texts.cv import Lang, offer_language
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.agent import prompt_edits, prompt_writing_rules, prompt_written
 from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus
+from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.judge import judge_answers
-from applai.texts.drafting import DraftingError, drafts_open
+from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
 from applai.texts.pdf.printing import RenderedCv
