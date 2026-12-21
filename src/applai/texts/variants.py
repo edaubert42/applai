@@ -171,7 +171,7 @@ def _drafted(
     for n, version in enumerate(result.output["variants"], 1):
         sentences = paragraphed(version) if letter else version
         text = answer_text(kind, fields[index], sentences, sent, profile, lang, formal)
-        try:  # check marks the run's outcome with its refusal
+        try:  # each check marks the run's outcome with its refusal
             check(database, run_id, profile, [(kind, fields[index], sentences, text)])
         except DraftingError as error:
             dropped.append(f"variant {n}: {error}")
