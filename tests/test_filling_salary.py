@@ -26,8 +26,9 @@ from applai.form.filling import plan_fill
 from applai.form.review_form import review_form
 from applai.models import DraftAnswer
 from applai.profile import load_profile
-from applai.texts.correct import AnswerDecision, AnswerRequest, check_answers, decide
+from applai.texts.correct import check_answers, decide
 from applai.texts.drafting import draft_application
+from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 
 FIRST_NAME = form_field("Prénom", "text")
 SALARY = form_field("What are your salary expectations for this role?", "number")

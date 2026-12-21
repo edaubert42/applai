@@ -96,6 +96,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 "src/applai/texts/drafting.py" = ["C901", "PLR0913"]
 "src/applai/texts/drafting_judge.py" = ["PLC0415", "PLR0913"]
 "src/applai/texts/form_reader.py" = ["PLR0913"]
+"src/applai/texts/gate/cv.py" = ["PLR0913"]
 "src/applai/texts/letter.py" = ["PLR0913"]
 "src/applai/watch/details.py" = ["PLC0415", "PLR0913"]
 "src/applai/watch/google.py" = ["C901", "PLR0913"]

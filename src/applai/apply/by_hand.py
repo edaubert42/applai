@@ -41,10 +41,10 @@ from applai.profile import Profile
 from applai.text import GENDER_MARKER, names_company, slugify, without_gender_marker
 from applai.texts import drafting
 from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
-from applai.texts.correct import NotFound
 from applai.texts.cv import Lang, RenderedCv, offer_language
 from applai.texts.drafting import COVER_LETTER, DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
+from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
 from applai.watch.ats import is_ats_host
 from applai.watch.details import (

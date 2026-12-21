@@ -27,10 +27,10 @@ from applai.form.sent import FILES, file_hash
 from applai.form.sent_check import check_read
 from applai.models import Application, Offer
 from applai.profile import Profile
-from applai.texts.correct import NotFound
 from applai.texts.cv import Lang, cv_name
 from applai.texts.cv_generate import Contract, generate_cv
 from applai.texts.drafting import COVER_LETTER, drafts_open
+from applai.texts.gate.decision import NotFound
 
 CHECKED_DIR, MADE = "checked", "made.json"  # in the application's directory
 
