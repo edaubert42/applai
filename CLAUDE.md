@@ -12,7 +12,7 @@ Read before working:
 
 - **Fictional candidate only.** Code, tests, fixtures, commits, PR text and screenshots use invented people and companies. The real candidate's data lives in a private repository, is reached only through `APPLAI_DATA_DIR`, and is never copied here.
 - **Sending is never an agent tool.** No agent gets a tool that submits an application (ADR 0003).
-- **One issue, one branch, one PR**, at most 200 lines of code and 400 lines of tests (`tools/pr_size.py`; a new `# fmt: skip` line fails it), tests first. PR title: `Area: outcome sentence`. Fill in `.github/pull_request_template.md`: at most 150 words, CI checks it. To change a description, rewrite it; never append to it. Push only to your branch; the owner merges, except what merges itself (ADR 0015).
+- **One issue, one branch, one PR**, at most 200 lines of code and 400 lines of tests (`tools/pr_size.py`; a line moved unchanged from one file to another is not counted; a new `# fmt: skip` line fails it), tests first. PR title: `Area: outcome sentence`. Fill in `.github/pull_request_template.md`: at most 150 words, CI checks it. To change a description, rewrite it; never append to it. Push only to your branch; the owner merges, except what merges itself (ADR 0015).
 - **Smallest complete change.** Reuse existing helpers and patterns; skip speculative abstractions, wrappers, or unrequested options. Never cut validation, error handling, tests, or security.
 
 ## Tests
@@ -50,6 +50,8 @@ An issue is `hard` when any of these holds; otherwise it is normal:
 The owner questions a `hard` issue (numbered questions, a recommended answer each) before it is labeled `ready-for-agent`: most review rounds come from an unclear issue, not from the code. Once the owner has answered every question, the session that wrote the issue puts the answers in it and labels it `ready-for-agent` itself, without asking again.
 
 Whoever writes or labels an issue first reads the code each acceptance criterion touches, and puts in that questioning the questions the coder would ask: a state or transition that does not exist, a criterion an ADR contradicts, a step the issue leaves to no one.
+
+A split of a file into modules, when it only moves code, is one issue (one PR), not one issue per module: moved lines are not counted.
 
 Target image for a frontend issue (optional):
 1. Draw the mock-up in an HTML file and render it: `uv run python tools/screenshot.py --html /tmp/mock.html /tmp/target.png`.

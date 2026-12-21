@@ -114,12 +114,17 @@ _RANGE = re.compile(rf"(?<![\d.,]){_ONE}\s*{_TO}\s*{_ONE}", re.IGNORECASE)
 def salary_fills(fields: list[dict[str, Any]], salary: Salary, offer: Offer) -> dict[int, str]:
     """The figure each number field asking the salary gets, by its index; none without one."""
     asked = [i for i, field in enumerate(fields) if asks_figure(field)]
-    found = _yearly_range(f"{offer.salary or ''}\n{offer.description or ''}") if asked else None
+    figure = salary_figure(salary, offer) if asked else None
+    return {} if figure is None else {i: str(figure) for i in asked}
+
+
+def salary_figure(salary: Salary, offer: Offer) -> int | None:
+    """The yearly figure code enters for the offer: the profile's minimum when inside the offer's
+    yearly range in euros, else the range's top; with no range, announced; none without it."""
+    found = _yearly_range(f"{offer.salary or ''}\n{offer.description or ''}")
     if found is None:
-        figure = salary.announced
-    else:  # the minimum when inside the range, else its top
-        figure = salary.minimum if found[0] <= salary.minimum <= found[1] else found[1]
-    return {} if figure is None or not asked else {i: str(figure) for i in asked}
+        return salary.announced
+    return salary.minimum if found[0] <= salary.minimum <= found[1] else found[1]
 
 
 def consent_boxes(fields: list[dict[str, Any]]) -> dict[int, str]:

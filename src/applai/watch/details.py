@@ -1,13 +1,10 @@
 """The full text and the logo of each offer the first screening kept, read from its page.
 
-describe_offers() reads the page of each offer applAI found that is still new: its JobPosting
-JSON-LD when it has one, else its main text. The description always comes from the page: its
-main text when that holds the JSON-LD's description and more (a posting often stops before the
-profile and the key facts), else the JSON-LD's. The rest only fills what the offer lacks, since
-screening judged the alert's location and contract: from the JSON-LD, the work mode (remote
-only: schema.org has no hybrid), the years required (monthsOfExperience ÷ 12, rounded down)
-and the salary (baseSalary, else estimatedSalary). The offer then moves new → described. A page
-that fails records its error on the offer, which stays new and is read again on the next run.
+describe_offers() reads the page of each offer applAI found that is still new; what a page says
+is read by applai.watch.page.content. The description always comes from the page; the rest only
+fills what the offer lacks, since screening judged the alert's location and contract. The offer
+then moves new → described. A page that fails records its error on the offer, which stays new
+and is read again on the next run.
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
 An ATS offer whose page redirects to an address that is no offer (its company's list of offers,
@@ -25,14 +22,12 @@ carries a generic User-Agent, never anything about the candidate.
 """
 
 import json
-import math
 import re
 import threading
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime
-from html.parser import HTMLParser
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, cast
@@ -44,9 +39,10 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, move
-from applai.text import fold, slugify
-from applai.watch.aside import CLOSED, REMOTE, set_aside
+from applai.text import slugify
+from applai.watch.aside import CLOSED, set_aside
 from applai.watch.ats import ats_offer, workday_brand, workday_company
+from applai.watch.page.content import Details, is_consent_wall, page_images, read_page
 
 LOGOS_DIR = "logos"
 TIMEOUT = 20.0  # seconds
@@ -65,44 +61,8 @@ ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert'
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
                 "image/webp": ".webp", "image/x-icon": ".ico",
                 "image/vnd.microsoft.icon": ".ico"}  # fmt: skip
-# How Google's consent page opens, in lowercase, in the languages of the candidate's alerts.
-_CONSENT_WALLS = ("before you continue to google", "avant d'accéder à google",
-                  "avant de continuer sur google")  # fmt: skip
-_RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
 LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/"
 _LESJEUDIS_OFFER = re.compile(r"/offers/([A-Za-z0-9_-]+)/?")
-# What a page says when it no longer takes applications, folded (applai.text.fold).
-_CLOSED_MARKERS = tuple(
-    fold(marker)
-    for marker in ("n'accepte plus de candidatures", "no longer accepting applications",
-                   "offre expirée", "cette offre a expiré", "offre pourvue",
-                   "cette offre d'emploi n'est plus disponible",  # Workable's
-                   "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
-                   "les candidatures ne sont plus acceptées")  # LinkedIn's too
-)  # fmt: skip
-_SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
-_BLOCKS = {"br", "p", "div", "li", "tr", "section", "article", "main", "blockquote", "pre",
-           "h1", "h2", "h3", "h4", "h5", "h6"}  # fmt: skip
-
-
-@dataclass(frozen=True)
-class Details:
-    """What a page says about its offer; logos and page_logos are candidate URLs, best first, as
-    written: the posting's own logo, and the page's og:image and icons, which are the site's."""
-
-    description: str
-    title: str | None = None  # the posting's, else og:title, else the page's <title>
-    company: str | None = None
-    location: str | None = None
-    address: str | None = None  # the street, postal code and city of a place that gives a street
-    contract: str | None = None
-    salary: str | None = None
-    work_mode: str | None = None  # only remote: schema.org has no hybrid
-    years_required: int | None = None
-    logos: tuple[str, ...] = ()
-    page_logos: tuple[str, ...] = ()
-    closed: bool = False  # the posting ended (validThrough) or the page says it is closed
-    sign_in: bool = False  # no posting, and a password field outside header, nav and footer
 
 
 @dataclass
@@ -253,61 +213,6 @@ def read_description(http: httpx2.Client, url: str) -> str:
     return read_details(http, url).description
 
 
-def read_page(html: str) -> Details:
-    """What an offer's page says: from its JobPosting JSON-LD, else from its main text."""
-    page = _Page.of(html)
-    posting = next((item for block in page.json_ld for item in _postings(_json(block))), None)
-    title = page.og_title or " ".join(page.title.split()) or None
-    if posting is None:
-        text = page.text()
-        return Details(
-            text,
-            title=title,
-            page_logos=(*page.og_images, *page.icons),
-            closed=_closed(text, None),
-            sign_in=page.password,
-        )
-    organization = posting.get("hiringOrganization")
-    logo = json_at(organization, "logo")
-    location_type = posting.get("jobLocationType")
-    return Details(
-        _description(page.text(), _Page.of(str(posting.get("description") or "")).text()),
-        title=_string(posting.get("title")) or title,
-        company=_string(json_at(organization, "name")) or _string(organization),
-        location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
-        address=next(filter(None, map(_address, _list(posting.get("jobLocation")))), None),
-        contract=", ".join(_strings(posting.get("employmentType"))) or None,
-        salary=_salary(posting.get("baseSalary")) or _salary(posting.get("estimatedSalary")),
-        work_mode=REMOTE if "TELECOMMUTE" in map(str.upper, _strings(location_type)) else None,
-        years_required=_years(posting.get("experienceRequirements")),
-        logos=tuple(_strings(json_at(logo, "url") or logo)),
-        page_logos=(*page.og_images, *page.icons),
-        closed=_closed(page.text(), posting.get("validThrough")),
-    )
-
-
-def _closed(text: str, valid_through: Any) -> bool:
-    """Whether a posting's validThrough is before today (UTC), or its page text says it closed."""
-    ended = _string(valid_through)
-    try:
-        if ended and date.fromisoformat(ended[:10]) < datetime.now(UTC).date():
-            return True
-    except ValueError:
-        pass  # not a date: the text still tells
-    folded = f" {fold(text.replace(_RIGHT_QUOTE, "'"))} "
-    return any(f" {marker} " in folded for marker in _CLOSED_MARKERS)
-
-
-def _description(page: str, posting: str) -> str:
-    """The page's text when it holds the posting's description and more, else the posting's.
-
-    A posting's description often stops before the profile and the key facts the page shows;
-    a page drawn by script has no such text, and the posting is all there is.
-    """
-    squeezed = " ".join(page.split())
-    return page if posting and " ".join(posting.split()) in squeezed else posting
-
-
 def lesjeudis_api_url(url: str) -> str | None:
     """The API address of a LesJeudis offer's page, else None.
 
@@ -370,12 +275,6 @@ def _parse(url: str, html: str) -> tuple[str, Details]:
     return url, details
 
 
-def is_consent_wall(text: str) -> bool:
-    """Whether text is Google's consent page, which a request without cookies gets."""
-    text = text.replace(_RIGHT_QUOTE, "'").lower()
-    return any(opening in text for opening in _CONSENT_WALLS)
-
-
 def download_logo(
     http: httpx2.Client, company: str, candidates: list[str], logos: Path
 ) -> str | None:
@@ -427,14 +326,14 @@ def site_logos(http: httpx2.Client, site: str) -> list[str]:
     its home page's icon links, /apple-touch-icon.png, /favicon.ico, then its og:image. A home
     page that cannot be read leaves the two fixed paths."""
     parts = urlsplit(site)
-    base, page = f"{parts.scheme}://{parts.netloc}/", _Page()
+    base, icons, og_images = f"{parts.scheme}://{parts.netloc}/", [], []
     try:
         response = http.get(base)
         if response.is_success:
-            base, page = str(response.url), _Page.of(response.text)
+            base, (icons, og_images) = str(response.url), page_images(response.text)
     except httpx2.HTTPError:
         pass  # the fixed paths may still answer
-    found = (*page.icons, "/apple-touch-icon.png", "/favicon.ico", *page.og_images)
+    found = (*icons, "/apple-touch-icon.png", "/favicon.ico", *og_images)
     return [joined for url in found if (joined := _joined(base, url))]
 
 
@@ -451,155 +350,3 @@ def cached_logo(company: str, logos: Path) -> str | None:
     stem = slugify(company)
     cached = sorted(logos.glob(f"{stem}.*")) if stem else []
     return cached[0].name if cached else None
-
-
-class _Page(HTMLParser):
-    """A page's JSON-LD blocks, its og:image and icon links, its title, og:title's first, and
-    its text, main's apart."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.json_ld: list[str] = []
-        self.og_images: list[str] = []
-        self.icons: list[str] = []
-        self.og_title = ""
-        self.title = ""  # the <title> tag's text
-        self.password = False  # a password field outside the skipped tags: a sign-in page
-        self._all: list[str] = []
-        self._main: list[str] = []
-        self._skipped = self._in_main = 0
-        self._in_json = self._in_title = False
-
-    @classmethod
-    def of(cls, html: str) -> "_Page":
-        page = cls()
-        page.feed(html)
-        page.close()
-        return page
-
-    def text(self) -> str:
-        """The main element's text if it has any, else the page's; one line per block."""
-        chunks = self._main if "".join(self._main).strip() else self._all
-        lines = "".join(chunks).split("\n")
-        return "\n".join(" ".join(line.split()) for line in lines if line.strip())
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values = {name: value or "" for name, value in attrs}
-        if tag == "script" and values.get("type", "").lower() == "application/ld+json":
-            self._in_json = True
-            self.json_ld.append("")
-        elif tag == "meta" and "og:image" in (values.get("property"), values.get("name")):
-            self.og_images += filter(None, [values.get("content")])
-        elif tag == "meta" and "og:title" in (values.get("property"), values.get("name")):
-            self.og_title = self.og_title or " ".join(values.get("content", "").split())
-        elif tag == "link" and "icon" in values.get("rel", "").lower().split():
-            self.icons += filter(None, [values.get("href")])
-        elif tag == "input" and values.get("type", "").lower() == "password":
-            self.password = self.password or not self._skipped
-        # The first one only: an <svg> of the page has its own titles.
-        self._in_title = self._in_title or (tag == "title" and not self.title.strip())
-        self._skipped += tag in _SKIPPED
-        self._in_main += tag == "main"
-        self._break(tag)
-
-    def handle_endtag(self, tag: str) -> None:
-        self._in_json = self._in_json and tag != "script"
-        self._in_title = self._in_title and tag != "title"
-        self._skipped = max(0, self._skipped - (tag in _SKIPPED))
-        self._in_main = max(0, self._in_main - (tag == "main"))
-        self._break(tag)
-
-    def handle_data(self, data: str) -> None:
-        if self._in_json:
-            self.json_ld[-1] += data
-        elif self._in_title:
-            self.title += data
-        elif not self._skipped:
-            self._all.append(data)
-            if self._in_main:
-                self._main.append(data)
-
-    def _break(self, tag: str) -> None:
-        if tag in _BLOCKS:
-            self._all.append("\n")
-            self._main.append("\n")
-
-
-def _json(block: str) -> Any:
-    try:
-        return json.loads(block)
-    except json.JSONDecodeError:
-        return None
-
-
-def _postings(data: Any) -> Iterator[dict[str, Any]]:
-    for item in _list(data):
-        if isinstance(item, list):
-            yield from _postings(item)
-        elif isinstance(item, dict):
-            if "JobPosting" in _strings(json_at(item, "@type")):
-                yield cast(dict[str, Any], item)
-            yield from _postings(json_at(item, "@graph") or [])
-
-
-def _place(place: Any) -> str | None:
-    address = json_at(place, "address")
-    if isinstance(address, dict):
-        parts = [json_at(address, "addressLocality"), json_at(address, "postalCode")]
-        return " ".join(_strings(parts)) or None
-    return _string(address or place)
-
-
-def _address(place: Any) -> str | None:
-    """A place's street, postal code and city, when its address gives a street; else None."""
-    address = json_at(place, "address")
-    if not (street := _string(json_at(address, "streetAddress"))):
-        return None
-    city = " ".join(_strings([json_at(address, "postalCode"), json_at(address, "addressLocality")]))
-    return ", ".join(filter(None, [street, city]))
-
-
-def _salary(salary: Any) -> str | None:
-    """A baseSalary as text: its amount or range, its currency, its unit."""
-    value = json_at(salary, "value")
-    bounds = _strings([json_at(value, "minValue"), json_at(value, "maxValue")])
-    amount = "-".join(bounds) or _string(json_at(value, "value")) or _string(value)
-    if not amount:
-        return _string(salary)
-    text = " ".join(_strings([amount, json_at(salary, "currency")]))
-    unit = _string(json_at(value, "unitText"))
-    return f"{text} per {unit.lower()}" if unit else text
-
-
-def _years(requirements: Any) -> int | None:
-    """The years an experienceRequirements asks: its monthsOfExperience ÷ 12, rounded down."""
-    for requirement in _list(requirements):
-        try:
-            months = float(_string(json_at(requirement, "monthsOfExperience")) or "nan")
-        except ValueError:
-            continue
-        if math.isfinite(months) and months >= 0:
-            return int(months // 12)
-    return None
-
-
-def json_at(value: Any, *keys: str) -> Any:
-    """The value at keys in nested JSON objects; None where one is missing."""
-    for key in keys:
-        value = cast(dict[str, Any], value).get(key) if isinstance(value, dict) else None
-    return value
-
-
-def _list(value: Any) -> list[Any]:
-    return cast(list[Any], value) if isinstance(value, list) else [value]
-
-
-def _strings(value: Any) -> list[str]:
-    return [text for item in _list(value) if (text := _string(item))]
-
-
-def _string(value: Any) -> str | None:
-    """A JSON-LD value as text, when it is a string or a number."""
-    if isinstance(value, bool) or not isinstance(value, str | int | float):
-        return None
-    return str(value).strip() or None
