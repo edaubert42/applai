@@ -27,7 +27,7 @@ from applai.models import Application, CvChange, DraftAnswer, Label, Offer, Writ
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
-from applai.texts.adjust import Asked, Refill, kept_error, overlap, redraft, rewrite_key
+from applai.texts.adjust import Asked, Refill, kept_error, passage_problem, redraft, rewrite_key
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
 from applai.texts.drafting import (
@@ -466,14 +466,12 @@ def rewrite(
     answer copied from a base answer: no model writes it unasked).
 
     Refuses with InvalidPassage (422) before drafting anything if a passage is missing from
-    its text, or overlaps another of its only_passage remarks. Kept remarks become writing
-    rules before Drafting runs, so a failed Drafting run still keeps them and posting the same
-    rewrite again creates no duplicate rule. Each remark is stored as a correction label at the
-    answers level once its text succeeds; on failure, that text keeps its previous version,
-    draft_error shows on the application, and posting the same rewrite again skips texts
-    already rewritten. Remarks with only_passage have their passages alone drafted again
-    (applai.texts.adjust); refill, if handed in, gives the page each new text in the
-    transaction that stores it."""
+    its text or overlaps another (applai.texts.adjust). Kept remarks become writing rules
+    before Drafting runs: a failed run keeps them, and posting the same rewrite again adds no
+    rule. Each remark is a correction label at the answers level once its text succeeds; on
+    failure, that text keeps its previous version, draft_error shows, and posting the same
+    rewrite again skips texts already rewritten. A remark with only_passage has its passage
+    alone drafted again; refill, if handed in, gives the page each new text as it is stored."""
     with runner.lock(DRAFTING, application_id=application_id):
         key = rewrite_key(request)
         with Session(database) as session, session.begin():
@@ -500,11 +498,8 @@ def rewrite(
             remaining = [aid for aid in targets if aid not in done]
             for aid in remaining:
                 shown = by_id[aid].edited_text or by_id[aid].text
-                items = by_answer.get(aid, [])
-                if any(r.passage not in shown for r in items):
-                    raise InvalidPassage(f"Passage not found in answer {aid}.")
-                if items and items[0].only_passage and overlap(shown, [r.passage for r in items]):
-                    raise InvalidPassage(f"Passages overlap in answer {aid}.")
+                if problem := passage_problem(shown, by_answer.get(aid, [])):
+                    raise InvalidPassage(f"{problem} in answer {aid}.")
             kept = [r for r in request.remarks if r.keep]
             if kept and not rules_saved:
                 session.add_all(

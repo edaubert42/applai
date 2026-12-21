@@ -14,10 +14,10 @@ the text as it was.
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy import Engine
@@ -82,10 +82,21 @@ def redraft(
     )
 
 
-def overlap(text: str, passages: list[str]) -> bool:
-    """Whether two of passages, each where it first appears in text, share a character."""
-    spans = sorted((text.find(p), text.find(p) + len(p)) for p in passages)
-    return any(after[0] < before[1] for before, after in pairwise(spans))
+class Ticked(Protocol):
+    """A remark's passage, and whether it alone is written again (correct.Remark)."""
+
+    passage: str
+    only_passage: bool
+
+
+def passage_problem(text: str, remarks: Sequence[Ticked]) -> str | None:
+    """Why the remarks on a text cannot be drafted: a passage missing from it, or two passages
+    written again alone that overlap, each where it first appears; None when they can."""
+    if any(r.passage not in text for r in remarks):
+        return "Passage not found"
+    alone = [r.passage for r in remarks if r.only_passage]
+    spans = sorted((text.find(p), text.find(p) + len(p)) for p in alone)
+    return "Passages overlap" if any(b[0] < a[1] for a, b in pairwise(spans)) else None
 
 
 def redraft_passage(
