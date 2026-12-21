@@ -1,8 +1,12 @@
-// What several test files of the worker share: fictional pages, and Chrome's tab groups and overlay, faked.
+// What several test files of the worker share: fictional pages, and Chrome's tab groups, overlay and copilot tab, faked.
+import { saveEdits } from "../background.js";
+import { readForm } from "../forms.js";
 import manifest from "../manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "../overlay.js";
+import { isConfirmed } from "../send.js";
 import { APPLAI } from "./connection.js";
 import { syncLocks } from "./send_lock.js";
+import { copilotSend } from "./sends.js";
 
 export const VERSION = { "X-ApplAI-Extension": manifest.version };
 export const SENT = { method: "POST", headers: { "Content-Type": "application/json", ...VERSION } };
@@ -39,6 +43,13 @@ export function faked(log, { groups = [], inGroup = new Map() } = {}) {
       return true;
     },
   };
+}
+
+const MARKS = ["group", "group-update", "overlay"]; // the log's calls faked() adds: plain() leaves them out
+
+export function plain(log) {
+  const calls = log.filter(([kind]) => !MARKS.includes(kind));
+  return Object.defineProperty(calls, "log", { value: log }); // not enumerable: deepEqual ignores it
 }
 
 // The send lock of the filling agents' tabs (ADR 0011): applAI lists them, Chrome has these tabs.
@@ -99,4 +110,35 @@ export async function validatedThen(end, tabs, meanwhile = () => {}) {
   const ended = locksWith([], tabs, { known, statuses: { 3: end } });
   await ended.sync();
   return { validated, ended, known };
+}
+
+export const COPILOT_PAGE = [{ label: "Ville", value: "Lyon 3e" }, { label: "CV", file: "CV_Jeanne_Dupont.pdf" }];
+
+export function copilotEnv({ locks = { 7: LOCKED(42, true) }, confirmedAfter = true, postStatus = 204, stored = {}, pending = new Map(), watching = new Set(), waitImpl, read = null, hang = false } = {}) {
+  const calls = [];
+  const chrome = {
+    runtime: { getManifest: () => manifest },
+    tabs: { get: async (id) => ({ id, status: "complete", url: LEVER }) },
+    storage: { local: {
+      get: async (k) => (k === null ? structuredClone(stored) : k in stored ? { [k]: structuredClone(stored[k]) } : {}),
+      set: async (v) => calls.push(["store", Object.keys(v)]) && Object.assign(stored, structuredClone(v)),
+      remove: async (k) => { delete stored[k]; },
+    } },
+    scripting: { executeScript: async ({ target, func }) => {
+      calls.push(["run", target, func.name]);
+      if (hang && func === readForm) return new Promise(() => {});
+      return [{ result: func === isConfirmed ? confirmedAfter : func === readForm ? read : null }];
+    } },
+  };
+  const fetch = async (url, init) => {
+    calls.push([url, init]);
+    if (postStatus === null) throw new TypeError("fetch failed");
+    return new Response(null, { status: postStatus });
+  };
+  const wait = waitImpl ?? (async (ms) => { calls.push(["wait", ms]); });
+  const known = { tabs: locks };
+  const posts = () => calls.filter(([k]) => typeof k === "string" && k.startsWith(APPLAI));
+  const runSend = (msg) => copilotSend(7, { url: LEVER, beforeText: "Form", ...msg }, fetch, chrome, wait, known, pending, watching);
+  const save = () => saveEdits(fetch, chrome, wait, known, pending);
+  return { calls, posts, runSend, save, chrome, fetch, known, stored, pending, watching };
 }
