@@ -222,7 +222,7 @@ applAI runs locally, for one candidate.
 │   ├── models/, database.py, backup.py, migrations/      # the tables, their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
 │   ├── applications.py       # the Applications dashboard
-│   ├── watch/                # finding offers: scan.py: Watch and the mail and LinkedIn readers, alerts, wttj, google, glassdoor, notion, details; page/ (`content`: what an offer's page says; `logos`: a company's logo, found and kept once)
+│   ├── watch/                # finding offers: scan.py: Watch and the mail and LinkedIn readers, alerts, wttj, google, glassdoor, notion, details, match/ (offer); page/ (`content`: what an offer's page says; `logos`: a company's logo, found and kept once)
 │   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, extension_pages, quota...
 │   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings, and the send lock that keeps an agent's tab from sending before final validation (ADR 0011); the applAI extension's copy, version and connection (ADR 0005)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...; pdf/ (cv_source: the CV source, read, refused, tailored; printing: an HTML page printed to a checked A4 PDF); gate/ (the answers gate's decisions: decision, cv)
