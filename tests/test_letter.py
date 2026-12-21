@@ -115,6 +115,19 @@ def test_the_letters_subject_holds_the_offers_title_in_the_masculine_form_withou
     assert "Objet : Ingénieur data" in text and "H/F" not in text and "(e)" not in text
 
 
+def test_the_letters_subject_has_no_middle_dot_of_inclusive_writing(data_dir: Path, engine: Engine):
+    application_id = _checked(engine, None, _letter("fr", FIRST))
+    with Session(engine) as session, session.begin():
+        offer = session.get_one(Offer, _get(engine, application_id).offer_id)
+        offer.title = "Agentic Coder / Développeur·se augmenté·e par l'IA (H/F)"
+
+    _plan(data_dir, engine, application_id)
+
+    text = " ".join(_pdf(data_dir, application_id).pages[0].extract_text().split())
+    assert "Objet : Agentic Coder / Développeur augmenté par l'IA" in text
+    assert "·" not in text
+
+
 def test_the_letters_subject_has_no_third_part_of_a_gender_marker(data_dir: Path, engine: Engine):
     application_id = _checked(engine, None, _letter("fr", FIRST))
     with Session(engine) as session, session.begin():

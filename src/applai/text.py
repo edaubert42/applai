@@ -44,12 +44,15 @@ GENDER_MARKER = re.compile(
 )
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
 _DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
+# Inclusive writing: one or two letter groups after a middle dot stuck to a word (·se, ·rice·s).
+_MIDDLE_DOT_SUFFIX = re.compile(r"(?<=\w)(?:·[^\W\d_]+){1,2}")
 
 
 def without_gender_marker(title: str) -> str:
-    """title without its gender marker (GENDER_MARKER), so in the masculine form: Ingénieur(e)
-    gives Ingénieur; any other slash or middle dot stays."""
-    bare = _EMPTY_PARENS.sub("", GENDER_MARKER.sub("", title))
+    """title without its gender marker (GENDER_MARKER) and its middle-dot suffixes, so in the
+    masculine form: Ingénieur(e) gives Ingénieur, Développeur·se gives Développeur; any other slash
+    or middle dot (« Data · IA ») stays."""
+    bare = _EMPTY_PARENS.sub("", _MIDDLE_DOT_SUFFIX.sub("", GENDER_MARKER.sub("", title)))
     return _DANGLING.sub("", " ".join(bare.split())) or title
 
 

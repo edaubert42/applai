@@ -54,10 +54,29 @@ def test_a_three_part_gender_marker_is_removed_whole_from_a_title(marker: str) -
 @pytest.mark.parametrize(
     ("title", "bare"),
     [
+        (
+            "Agentic Coder / Développeur·se augmenté·e par l'IA (H/F)",
+            "Agentic Coder / Développeur augmenté par l'IA",
+        ),
+        ("Directeur·rice·s", "Directeur"),
+        ("Chef·fe", "Chef"),
+        ("Consultant·e", "Consultant"),
+    ],
+)
+def test_a_title_in_inclusive_writing_with_a_middle_dot_is_put_in_the_masculine_form(
+    title: str, bare: str
+) -> None:
+    assert without_gender_marker(title) == bare
+
+
+@pytest.mark.parametrize(
+    ("title", "bare"),
+    [
         ("Ingénieur(e) data H/F", "Ingénieur data"),
         ("Data engineer (F/H)", "Data engineer"),
         ("Lead M/F - Paris", "Lead - Paris"),
         ("Dev R/X", "Dev R/X"),
+        ("Data · IA", "Data · IA"),
     ],
 )
 def test_a_two_part_gender_marker_and_other_slashes_are_unchanged(title: str, bare: str) -> None:

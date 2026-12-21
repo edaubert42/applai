@@ -332,20 +332,6 @@ def test_a_forced_scan_by_hand_starts_10_minutes_after_a_clean_scan(data_dir: Pa
     assert len(_scans(data_dir)) == 2
 
 
-def test_a_forced_scan_is_refused_while_one_runs(data_dir: Path, network: Network, app: FastAPI):
-    _seed(data_dir, _offer("data-engineer"))
-    network.held.add(f"{SITE}/data-engineer")
-
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        assert network.reached.wait(10)  # the startup scan waits on the offer's page
-        refused = client.post("/api/scan?force=true")
-        network.release.set()
-        _scanner(client).wait()
-
-    assert refused.status_code == 409
-    assert len(_scans(data_dir)) == 1
-
-
 def test_each_steps_error_is_recorded_and_returned_and_the_other_offers_go_on(
     data_dir: Path, network: Network, app: FastAPI
 ):

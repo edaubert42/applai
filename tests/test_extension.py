@@ -19,6 +19,7 @@ def test_the_extensions_loop_passes_its_tests():
         "code_fill.test.js",
         "apply_pages.test.js",
         "background/connection.test.js",
+        "background/send_lock.test.js",
         "background/tabs.test.js",
     ]
     run = subprocess.run([node, "--test", *tests], cwd=extension,
