@@ -1,5 +1,4 @@
 frontend/src/review/ReviewScreen.test.tsx 1389
-src/applai/apply/copilot.py 608
 src/applai/api/browser.py 518
 src/applai/texts/drafting.py 533
 tests/test_capture.py 1507
