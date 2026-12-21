@@ -12,7 +12,7 @@ from applai.models import LOCAL_USER_ID
 from applai.models.base import utc
 from applai.pipeline.scanner import ScanRefused, ScanStatus
 from applai.watch import refusal_notice
-from applai.watch.details import IMAGE_TYPES, LOGOS_DIR
+from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR
 
 router = APIRouter(prefix="/api")
 
