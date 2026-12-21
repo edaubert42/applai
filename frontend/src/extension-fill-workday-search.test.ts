@@ -81,12 +81,12 @@ test("a field of study is searched and its row chosen", async () => {
   expect(picked("study")).toEqual(["Computer Science"]);
 });
 
-test("a skills field holds its 5 rows; a sixth no row holds is option_missing within a second", async () => {
+test("a skills field holds its 5 rows; a sixth no row holds is not_held, alone option_missing, within a second", async () => {
   northwind();
   const skills: FillAction = { field: 0, label: SKILLS, kind: "choose", value: [...FIVE, "Rust"] };
 
   const start = Date.now();
-  expect(await fill(null, [skills], {})).toEqual([{ field: 0, result: "option_missing" }]);
+  expect(await fill(null, [skills], {})).toEqual([{ field: 0, result: "not_held" }]);
   expect(picked("skills")).toEqual(FIVE);
 
   const missing: FillAction = { field: 0, label: SKILLS, kind: "choose", value: ["Rust"] };
@@ -119,14 +119,14 @@ test("a row the page picks itself on Enter is held and never clicked again", asy
   expect([site.keyups, site.removed]).toEqual([1, 0]);
 });
 
-test("a row's alternatives are searched in order, the first row found held; none found: option_missing", async () => {
+test("a row's alternatives are searched in order, the first row found held; a row none finds: not_held", async () => {
   northwind();
   const study: FillAction = { field: 1, label: STUDY, kind: "choose", value: ["Informatique et sciences de l'information"],
     alternatives: [["Data Science", "Mathematics", "Computer Science"]] };
   const skills: FillAction = { field: 0, label: SKILLS, kind: "choose", value: ["Python", "Rust"],
     alternatives: [[], ["Rust (Programming Language)", "Haskell"]] };
 
-  expect(await fill(null, [study, skills], {})).toEqual([{ field: 1, result: "held" }, { field: 0, result: "option_missing" }]);
+  expect(await fill(null, [study, skills], {})).toEqual([{ field: 1, result: "held" }, { field: 0, result: "not_held" }]);
   expect([picked("study"), picked("skills")]).toEqual([["Mathematics"], ["Python"]]); // never Computer Science after it
   expect(await fill(null, [study], {})).toEqual([{ field: 1, result: "held" }]); // an alternative shown holds
   expect(picked("study")).toEqual(["Mathematics"]);
