@@ -21,7 +21,7 @@ from applai.models import Label
 from applai.offers.review import OFFER_LEVEL, Decision
 from applai.settings import control_max_rate, control_min_labels, control_window
 from applai.texts.correct import ANSWERS_LEVEL
-from applai.texts.drafting import AnswerStatus
+from applai.texts.draft.answer import AnswerStatus
 from applai.texts.gate.cv import CV_LEVEL
 
 _LABELS = {OFFER_LEVEL: (OFFER_LEVEL,), ANSWERS_LEVEL: (ANSWERS_LEVEL, CV_LEVEL),

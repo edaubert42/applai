@@ -53,7 +53,7 @@ from applai.texts.capture import on_workday
 from applai.texts.choice_picker import offer_known, pick_choices
 from applai.texts.cv import CV_DIR, PHOTO_FILE, offer_language, render_cv
 from applai.texts.cv_tailoring import chosen_source, tailored_pdf
-from applai.texts.drafting import (
+from applai.texts.draft.answer import (
     COVER_LETTER,
     AnswerStatus,
 )

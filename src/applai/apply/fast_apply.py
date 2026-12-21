@@ -22,7 +22,7 @@ from applai.models import BLOCKED, HANDED_OVER, Application, CvChange, DraftAnsw
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.correct import check_answers, judge_warnings
-from applai.texts.drafting import AnswerStatus
+from applai.texts.draft.answer import AnswerStatus
 
 _CHECKABLE = (AnswerStatus.PENDING, AnswerStatus.ACCEPTED, AnswerStatus.EDITED)
 

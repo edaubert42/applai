@@ -42,7 +42,8 @@ from applai.text import GENDER_MARKER, names_company, slugify, without_gender_ma
 from applai.texts import drafting
 from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
 from applai.texts.cv import Lang, offer_language
-from applai.texts.drafting import COVER_LETTER, DraftingError, drafts_open
+from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus
+from applai.texts.drafting import DraftingError, drafts_open
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
@@ -250,7 +251,7 @@ class Item(BaseModel):
     @model_validator(mode="after")
     def _what_each_kind_needs(self) -> "Item":
         self.label = (self.label or "").strip() or None
-        if (self.kind == drafting.QUESTION) != (self.label is not None):
+        if (self.kind == QUESTION) != (self.label is not None):
             raise ValueError("a question, and only a question, has a label")
         if self.kind == COVER_LETTER and self.max_chars is not None:
             raise ValueError("only a question has max_chars")
@@ -337,7 +338,7 @@ def take_draft(answer: DraftAnswer, row: DraftAnswer) -> None:
     for name in ("agent_run_id", "kind", "label", "sentences", "text", "missing",
                  "base_answer", "judge_issues", "formal"):  # fmt: skip
         setattr(answer, name, getattr(row, name))
-    answer.status, answer.edited_text = row.status or drafting.AnswerStatus.PENDING, None
+    answer.status, answer.edited_text = row.status or AnswerStatus.PENDING, None
 
 
 def letter_pdf(

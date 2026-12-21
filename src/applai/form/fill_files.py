@@ -19,7 +19,7 @@ from pypdf import PdfReader, PdfWriter
 from applai.models import Application, Offer
 from applai.profile import cv_file, load_profile
 from applai.texts.cv import CV_DIR, PHOTO_FILE, Lang, cv_name, offer_language
-from applai.texts.drafting import COVER_LETTER
+from applai.texts.draft.answer import COVER_LETTER
 from applai.watch.details import on_linkedin
 
 CV = "cv"  # the file slots: CV, COVER_LETTER and PHOTO (file_path, the form_filler's uploads)

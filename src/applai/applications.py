@@ -24,7 +24,7 @@ from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
-from applai.texts.drafting import AnswerStatus
+from applai.texts.draft.answer import AnswerStatus
 from applai.watch.glassdoor import Rating
 from applai.watch.match.offer import same_form_url
 

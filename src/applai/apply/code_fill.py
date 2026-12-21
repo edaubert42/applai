@@ -56,9 +56,8 @@ that post and not at a report. An action no option holds (option_missing) counts
 its field stored empty and unfilled (#1128).
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
-refill, in the transaction that replaces it: the next post sends it again.
-
-A profile or a workday.yaml applAI cannot read answers 500, and nothing is stored.
+refill, in the transaction that replaces it: the next post sends it again. A profile or a
+workday.yaml applAI cannot read answers 500, and nothing is stored.
 """
 
 from datetime import datetime, timedelta
@@ -98,8 +97,9 @@ from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, FormField, on_workday
+from applai.texts.draft.answer import AnswerStatus
 from applai.texts.draft.fields import last_page
-from applai.texts.drafting import AnswerStatus, DraftingError
+from applai.texts.drafting import DraftingError
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 DRAW_WAIT = timedelta(seconds=20)  # how long a Workday apply page read with no field is waited for
