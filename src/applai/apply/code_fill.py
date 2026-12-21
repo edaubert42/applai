@@ -25,19 +25,17 @@ at their index in the fields to fill, a block the plan added included (the exten
 the page), an attach carrying the URL that serves its file, as copilot's status gives it.
 
 POST .../filled takes, per action of a form code read, held, option_missing or not_held, and
-keeps each action's last report (code_fill_reports, by its page and its index among the page's
-fields to fill: applai.form.fill_queue.page_keys; re-keyed as a plan is stored), merged under the
-database's write lock with what an overlapping report kept: a field with no action, 422 and
-nothing kept. A report whose label is not its field's (a fill answered before the plan added
-blocks, posted after it) is dropped, and its action sent again. An action
+keeps each action's last report (code_fill_reports, keyed by applai.form.fill_queue.page_keys),
+merged under the database's write lock with what an overlapping report kept: a field with no
+action, 422 and nothing kept; one whose label is not its field's, dropped (_stale). An action
 reported is not sent again: one that does not hold is the form_filler's (ADR 0019). The report
 that leaves no action of the plan unreported, every one held, with no choice field left to pick
 (choices_left: the choice_picker picks them as the form is planned, applai.texts.choice_picker)
 and no form_filler running, stores the fields as the form_filler stores them, moves the
-application to filled (form_filled) and runs Review; no screenshot is kept: on
-copilot the candidate sees the page. Else the form_filler fills, once code reported every
-action of the plan, only what is left (applai.form.fill_queue.code_fills, left_to_agent): two
-fillers never type in one tab.
+application to filled (form_filled) and runs Review; no screenshot is kept: on copilot the
+candidate sees the page. Else the form_filler fills, once code reported every action of the
+plan, only what is left (applai.form.fill_queue.code_fills, left_to_agent): two fillers never
+type in one tab.
 
 A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
 answered before the rest, and locks the tab, so the loop reads again at each page load: google
@@ -52,10 +50,10 @@ control is answered turn. A read that is no page stored, with no password field,
 form as its next page (each field's page) and goes back to form_captured: Drafting drafts it
 behind its own answers gate (applai.texts.drafting.gate_page), and the whole form is planned
 again. The actions and reports are those of the form's last page, at their index among its
-fields to fill; a page turned keeps its reports as they are; a read of an earlier page is
-answered wait. A plan that failed is planned again at the next post,
-answered done. A page showing a send control with nothing left is answered done, and the form
-moves to filled, then is reviewed, at that post and not at a report.
+fields to fill (a page turned keeps its reports); a read of an earlier page is answered wait. A
+plan that failed is planned again at the next post, answered done. A page showing a send
+control with nothing left is answered done, and the form moves to filled, then is reviewed, at
+that post and not at a report.
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
 refill, in the transaction that replaces it: the next post sends it again.
@@ -102,9 +100,7 @@ from applai.texts.capture import MAX_FIELDS, MAX_LABEL, FormField, on_workday
 from applai.texts.drafting import AnswerStatus, DraftingError, last_page
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
-DRAW_WAIT = timedelta(
-    seconds=20
-)  # how long a Workday apply page, read with no field, is waited for
+DRAW_WAIT = timedelta(seconds=20)  # how long a Workday apply page read with no field is waited for
 
 
 class PageRead(BaseModel):
@@ -205,8 +201,7 @@ def code_filled(
                 raise HTTPException(
                     409, f"Application {application_id}'s form was not read by code."
                 )
-            fields = app.fields_to_fill
-            keys = page_keys(fields)
+            fields, keys = app.fields_to_fill, page_keys(app.fields_to_fill)
             on = list(keys)  # the page code fills: a report's field is its place there
             acted = {a.field for a in _code_actions(session, app, profile, s.data_dir)}
             known = {n for n, i in enumerate(on) if i in acted}
@@ -240,9 +235,8 @@ def google_clicked(application_id: int, body: LockedTab, request: Request) -> No
 
 
 def _stale(report: ActionReport, fields: list[dict[str, Any]], on: list[int]) -> bool:
-    """Whether a report names a field on the page whose label is not its action's: a fill
-    answered before the plan added blocks, posted after it. Nothing is kept for it; the next
-    post sends its action again. A report with no label (an older extension) is not checked."""
+    """Whether a report's label (an older extension sends none) is not its field's: a fill answered
+    before the plan added blocks, posted after it. None is kept: the next post sends it again."""
     named = report.label is not None and report.field < len(on)
     return named and fields[on[report.field]]["label"] != report.label
 
@@ -308,19 +302,16 @@ def _left(
 ) -> CodeFill:
     """What is left for code on the page it fills: its actions with no report yet, at their
     index among the page's fields to fill (one that does not hold is the form_filler's, ADR
-    0019); none, wait
-    while Drafting or the plan runs, turn a Workday page code_turns that shows no send control.
+    0019); none, wait while Drafting or the plan runs, turn a Workday page code_turns that shows
+    no send control.
     A read of an earlier page waits: the candidate turned back to it."""
     reported, keys = app.code_fill_reports or {}, page_keys(app.fields_to_fill)
     fields = app.form_fields or []
     if _stored_page(fields, read) not in (None, last_page(fields) or 1):
         return CodeFill(answer="wait")
-    at = {i: n for n, i in enumerate(keys)}  # each field's place in the page
+    at: dict[int | None, int] = {i: n for n, i in enumerate(keys)}  # each field's place there
     actions = [
-        action.model_copy(
-            update={"field": at[action.field]}
-            | ({} if action.dial is None else {"dial": at.get(action.dial)})
-        )
+        action.model_copy(update={"field": at[action.field], "dial": at.get(action.dial)})
         for action in _code_actions(session, app, profile, data_dir)
         if action.field in at and keys[action.field] not in reported
     ]
@@ -430,9 +421,8 @@ def known_actions(
 def _code_actions(
     session: Session, app: Application, profile: Profile, data_dir: Path
 ) -> list[FillAction]:
-    """What code fills in a form it read, at their index in its fields to fill: the known
-    actions until it is planned, then the plan's, a block it added included (the extension adds
-    it to the page), an attach with its file's URL."""
+    """What code fills in a form it read, at their index in its fields to fill: the known actions
+    until it is planned, then the plan's (a block it added too), an attach with its file's URL."""
     if app.fill_plan is None:
         return known_actions(session, app, profile, data_dir)
     actions = [dict(action) for action in app.fill_plan]
