@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 from applai.agents import AlreadyRunning, RunLock
 from applai.api.deps import _for_agents, _Session
 from applai.apply import by_hand, by_hand_check, copilot
-from applai.form import choice_answers, review_form, street_answers, validation
+from applai.form import choice_answers, street_answers, validation
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language
+from applai.form.review import screen
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
 from applai.models.base import utc
@@ -125,13 +126,13 @@ _REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", 
 
 
 @router.get("/applications/{application_id}/review")
-def read_review(application_id: int, session: _Session, request: Request) -> review_form.FormReview:
+def read_review(application_id: int, session: _Session, request: Request) -> screen.FormReview:
     """Filled fields and Review problems for an application."""
     try:
-        return review_form.read_review(
+        return screen.read_review(
             session, LOCAL_USER_ID, application_id, request.app.state.data_dir
         )
-    except review_form.NotFound:
+    except screen.NotFound:
         raise HTTPException(404, "no such application") from None
 
 
@@ -206,7 +207,7 @@ def application_screenshot(
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
-    path = review_form.screenshot_path(request.app.state.data_dir, application_id)
+    path = screen.screenshot_path(request.app.state.data_dir, application_id)
     if path is None:
         raise HTTPException(404, "no screenshot")
     with path.open("rb") as image:
