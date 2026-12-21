@@ -88,7 +88,7 @@ function sections(show, tabId, first, draft, ask) {
   const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
   const files = filesSection({ ...shared, tabId, preview });
   const cvTitle = titleSection({ ...shared, call, attach: files.attach, rendered: () => preview.rendered("cv") });
-  const back = (fresh) => { if (fresh) list.take(fresh); return overview.read(); };
+  const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);
   redraw();

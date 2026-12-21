@@ -60,6 +60,7 @@ class Answer(BaseModel):
     field_index: int
     label: str
     field_label: str | None = None  # the field's own, which label replaces with a question asked
+    field_nth: int = 0  # how many fields of its page have that label before it
     sentences: list[Sentence]
     text: str  # as drafted
     edited_text: str | None
@@ -152,9 +153,11 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
     answers = [
         answer_view(answer, profile, optional(fields, answer.field_index)) for answer in rows
     ]
+    shown = [(f["label"], f.get("page")) for f in application.fields_to_fill]  # added blocks too
+    at = {read: index for index, read in application.read_at.items()}
     for view in answers:
-        if view.field_index < len(fields):
-            view.field_label = fields[view.field_index]["label"]
+        if (n := at.get(view.field_index)) is not None:
+            view.field_label, view.field_nth = shown[n][0], shown[:n].count(shown[n])
     cv = gate_page(session, application) is None
     changes = [cv_change_view(c, profile) for c in cv_changes(session, application_id) if cv]
     resolved = all(_resolved(answer, fields) for answer in rows)

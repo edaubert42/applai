@@ -165,6 +165,15 @@ test("the box's index is readForm's when two Workday blocks share a checkbox nam
   expect(markSlot(tab.page, null, false, true)).toBe(fields.findIndex((f) => f.label === "Why?"));
 });
 
+test("the box's index is readForm's when a Workday search list, which has no role, comes before it", async () => {
+  const tab = setup({ html: `<form><input data-uxi-widget-type="selectinput" type="button" name="skills">
+    <label for="q">Why?</label><textarea id="q"></textarea></form>` });
+  Object.defineProperty(tab.page, "activeElement", { value: tab.page.getElementById("q"), configurable: true });
+
+  const fields = await readForm(tab.page, false, false);
+  expect(markSlot(tab.page, null, false, true)).toBe(fields.findIndex((f) => f.label === "Why?"));
+});
+
 test("the new answer's row finds its field by the field's own label, and « Ajuster » keeps what the candidate typed there", async () => {
   const added = { ...answer(3, "question", IMPROVE, "Le suivi des délais de livraison."), field_label: "question_222" };
   const tab = setup({ html: QUESTIONS, questions: [{ status: 200, body: { ...DRAFT, answers: [...DRAFT.answers, added] } }] });
@@ -182,6 +191,35 @@ test("the new answer's row finds its field by the field's own label, and « Ajus
   tab.remark("Plus court");
   tab.buttons("Ajuster")[0]?.click();
   await settle();
+  expect(tab.buttons("Remplacer")).toHaveLength(1);
+  expect(tab.posted).toEqual([]);
+});
+
+test("two boxes under one label: the second's answer is read, outlined and kept from its own box, not the first's", async () => {
+  const PLACE = "Votre réponse";
+  const own = (id: number, label: string, text: string, nth: number) => ({ ...answer(id, "question", label, text), field_label: PLACE, field_nth: nth });
+  const [first, second] = [own(0, PLACE, "Pour vos entrepôts.", 0), own(1, IMPROVE, "Le suivi des délais de livraison.", 1)];
+  // The hidden box is none of readForm's fields: it does not count.
+  const html = `<form><textarea placeholder="${PLACE}" hidden></textarea>
+    <textarea id="q1" placeholder="${PLACE}"></textarea><textarea id="q2" placeholder="${PLACE}"></textarea></form>`;
+  const tab = setup({ html, draft: { ...DRAFT, answers: [first] }, questions: [{ status: 200, body: { ...DRAFT, answers: [first, second] } }] });
+  const [q1, q2] = ["q1", "q2"].map((id) => tab.page.getElementById(id) as HTMLTextAreaElement) as [HTMLTextAreaElement, HTMLTextAreaElement];
+  await rightClick(tab, "q2", IMPROVE);
+  await opened(tab);
+  [q1.value, q2.value] = [first.text, second.text]; // as the code-fill loop puts them
+  await write(tab, IMPROVE);
+  for (let n = 0; n < 3; n++) await settle();
+  expect(tab.questioned).toEqual([{ field: 1, label: IMPROVE }]);
+  expect([...tab.view.querySelectorAll(".answers .note")].map((n) => n.textContent)).toEqual(["Dans la page", "Dans la page"]);
+
+  q2.value = "Ma propre phrase.";
+  tab.pick(IMPROVE);
+  await settle();
+  expect([q1.style.outline, q2.style.outline === ""]).toEqual(["", false]);
+  tab.remark("Plus court");
+  tab.buttons("Ajuster")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Ma propre phrase.");
   expect(tab.buttons("Remplacer")).toHaveLength(1);
   expect(tab.posted).toEqual([]);
 });

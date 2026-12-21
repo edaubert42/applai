@@ -41,7 +41,7 @@ export function markField(root, label, mark) {
 export function markSlot(root, index, mark, any = false) {
   root ??= document;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"], KEY = "applaiOutline";
-  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"]';
+  const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"], input[data-uxi-widget-type="selectinput"]';
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
   const shown = (el) => !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
