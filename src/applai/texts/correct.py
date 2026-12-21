@@ -23,14 +23,16 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
 from applai.texts.cv import offer_language
-from applai.texts.drafting import (
+from applai.texts.draft.answer import (
     COVER_LETTER,
     AnswerStatus,
+    letter_closing,
+    sentence_text,
+)
+from applai.texts.drafting import (
     drafts_open,
     gate_page,
-    letter_closing,
     optional,
-    sentence_text,
 )
 from applai.texts.gate.cv import CvChangeView, cv_change_view, cv_changes
 from applai.texts.gate.decision import (

@@ -18,7 +18,8 @@ from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.text import word_diff
 from applai.texts.cv_tailoring import headline_problem, title_line_problem
-from applai.texts.drafting import AnswerStatus, drafts_open, gate_page
+from applai.texts.draft.answer import AnswerStatus
+from applai.texts.drafting import drafts_open, gate_page
 from applai.texts.gate.decision import (
     STATUS,
     AnswerDecision,

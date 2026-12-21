@@ -61,7 +61,7 @@ from applai.profile import ProfileError, load_profile
 from applai.texts.correct import ANSWERS_LEVEL, close_gate, word_diff
 from applai.texts.cv import Lang, offer_language
 from applai.texts.cv_tailoring import UNTAILORED
-from applai.texts.drafting import AnswerStatus
+from applai.texts.draft.answer import AnswerStatus
 from applai.watch import mail
 from applai.watch.details import PageError, describe_offer
 from applai.watch.match.offer import same_offer

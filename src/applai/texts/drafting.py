@@ -10,18 +10,12 @@ candidate to write (applai.texts.correct). A question on the salary expected, th
 the candidate lives, a work permit, or their current company or position is not sent: code copies
 the profile's base answer, which cites no fact (applai.texts.drafting_base), when it has one; but a
 salary question on an internship or apprenticeship offer is missing, copied from nothing. Filling
-answers a number field asking the salary (asks_figure). A short field
-(type text or number) is asked for its value alone; a message (a textarea labeled message) for a
-note to the company; any other open question for about 150 words, refused over 200, or over a lower
-limit in words its label states, as one over its field's max_chars is. The cover letter's body
-comes in 3 paragraphs of cited sentences (Vous, Moi, Nous), 200 to 250 words give or take 10 %, or
-is refused the same way; it follows the candidate's base letter in its language, when the profile
-has one. Opus also says whether the company is very formal (a draft without that
-answer is refused as malformed): the letter then gets the formal closing, which the candidate may
-switch in Review (applai.texts.correct.set_formal) without drafting it again; a redraft keeps it.
-Code adds its greeting and sign-off, and a message's, which cite no fact,
-in the offer's language, or the one the candidate chose in the extension (copilot): that one
-Drafting receives as an input, and writes in. Then the judge checks
+answers a number field asking the salary (asks_figure). An answer's kinds, statuses, text and
+length limits are applai.texts.draft.answer's: a run that misses a limit is refused. The cover
+letter follows the candidate's base letter in its language, when the profile has one. Opus also
+says whether the company is very formal (a draft without that answer is refused as malformed).
+The language the candidate chose in the extension (copilot), Drafting receives as an input, and
+writes in. Then the judge checks
 each sentence against its facts (applai.texts.drafting_judge); its warnings are kept, never
 blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
@@ -33,10 +27,8 @@ receives the candidate's writing rules and, as examples, their last edits (promp
 """
 
 import json
-import re
 from collections.abc import Callable
 from datetime import datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -59,10 +51,21 @@ from applai.offers.triage import prompt_facts
 from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Diffusion, FactStatus, Profile
 from applai.settings import SettingsError, cv_reword_bullets
-from applai.text import fold
 from applai.texts import drafting_base
 from applai.texts.cv import offer_language
 from applai.texts.cv_tailoring import store, tailor_cv
+from applai.texts.draft.answer import (
+    COVER_LETTER,
+    LETTER_WORDS,
+    QUESTION,
+    SHORT_LETTER_WORDS,
+    WORDS_MARGIN,
+    AnswerStatus,
+    answer_text,
+    length_problem,
+    letter_problem,
+    paragraphed,
+)
 from applai.texts.draft.fields import drafted_fields, is_message, last_page, page_range
 from applai.texts.drafting_base import SALARY, SHORT, asks, base_answer, question_of
 from applai.texts.drafting_judge import judge_answers
@@ -70,17 +73,11 @@ from applai.texts.drafting_judge import judge_answers
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
 DRAFTING_EFFORT: Effort = "high"
-QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 # The outcome of a run whose letter code refused for its structure; past runs have
 # letter_too_long, when a letter was refused only over 300 words.
 LETTER_STRUCTURE = "letter_structure"
 ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or words
-ANSWER_WORDS = 200  # the most words of an open answer neither short nor a message; 150 asked
-LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
-LETTER_WORDS = (200, 250)  # from and to, in the letter's body
-SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
-WORDS_MARGIN = 0.1  # a letter this much shorter or longer than its range still passes (owner)
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 TRAINEESHIPS = ("internship", "apprenticeship")  # offers paying a stipend, not a salary
 # What a salary question on such an offer leaves the candidate: their salary expected is a job's.
@@ -90,59 +87,6 @@ STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut 
 Gate = Callable[[Session, Application], None]
 # Drafting started in the background, as a stage's caller hands it on (applai.pipeline).
 Draft = Callable[[Engine, Path, AgentRunner, int], None]
-# The greeting and the sign-off code adds to a letter, in the offer's language.
-_LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
-                "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
-# What closes a letter whose company is very formal (a bank, an administration, a large group).
-_FORMAL_CLOSINGS = {"fr": "Je vous prie d'agréer, Madame, Monsieur, mes salutations distinguées.",
-                    "en": "Yours faithfully,"}  # fmt: skip
-# The greeting and the closing line code adds to a message (is_message), likewise.
-_MESSAGE_ENDS = {"fr": ("Bonjour,", "Cordialement,"), "en": ("Hello,", "Kind regards,")}
-
-
-class AnswerStatus(StrEnum):
-    """draft_answers.status: pending until the candidate's label (applai.texts.correct); missing
-    when no fact answers the question, until the candidate writes its text (edited); cleared
-    when its optional field asks what the facts do not say (Drafting stores it so) or the
-    candidate emptied it (applai.texts.correct): Filling leaves
-    the field blank."""
-
-    PENDING = "pending"
-    ACCEPTED = "accepted"
-    EDITED = "edited"
-    REJECTED = "rejected"
-    MISSING = "missing"
-    CLEARED = "cleared"
-
-
-# A number of words in a folded clause of a label (« 250 words max », « 1 100 mots »): a part
-# number before it (« question 2 100 words ») is not its thousands.
-_WORDS_LIMIT = re.compile(
-    r"(?:\b(?:question|q|part|partie|section|step|etape) \d+ )?"
-    r"\b(?P<n>\d{1,3}(?: \d{3})+|\d+) (?:words?|mots?)\b"
-)
-# A word that negates the bound it comes right before (« no more than », « pas moins de »).
-_NEGATION = r"(?:no|not|never|without|cannot|pas|non|jamais|sans)"
-# A bound on a number of words, in a folded clause: a maximum or a minimum, which a negation
-# right before it turns into the other.
-_BOUND = (
-    rf"(?P<bound>(?P<neg>{_NEGATION} )?(?:"
-    r"(?P<max>maximum of|maximum|max|at most|au plus|up to|jusqu a|less than|fewer than"
-    r"|moins de|or less|or fewer|ou moins|limit of|limited to|limit|limite de|limite a|limite"
-    r"|under|below|within)"
-    r"|(?P<min>minimum of|minimum|min|at least|au moins|more than|plus de|or more|ou plus"
-    r"|over|above)))"
-)
-_BOUND_BEFORE = re.compile(rf"\b{_BOUND} $")  # right before a number
-_BOUND_AFTER = re.compile(rf" {_BOUND}\b")  # right after it, matched where it ends
-_BOUNDS = re.compile(rf"\b{_BOUND}\b")  # every bound of a clause
-# Every negation of a clause; fold reads « don't » as « don t ».
-_NEGATIONS = re.compile(rf"\b(?:{_NEGATION}|\w+n t)\b")
-# Where a clause of a label ends: fold drops this punctuation, so a label is cut there first.
-# A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
-_CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
-_THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
-_CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
 
 
 def _object(properties: dict[str, Any]) -> dict[str, Any]:
@@ -651,19 +595,6 @@ def _check_citations(
             _refuse(database, run_id, INVALID_CITATION, problem)
 
 
-def letter_problem(
-    letter: list[dict[str, Any]], words: tuple[int, int] = LETTER_WORDS
-) -> str | None:
-    """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
-    paragraphs, of words words in all, from and to."""
-    if (paragraphs := len({s.get("paragraph", 0) for s in letter})) != LETTER_PARAGRAPHS:
-        return f"the cover letter has {paragraphs} paragraphs, not {LETTER_PARAGRAPHS}"
-    low, high = words
-    if not low <= (count := len(rendered(letter).split())) <= high:
-        return f"the cover letter has {count} words, not {low} to {high}"
-    return None
-
-
 def _check_structure(
     database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
 ) -> None:
@@ -674,52 +605,11 @@ def _check_structure(
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 
-def words_limit(kind: str, field: dict[str, Any]) -> int | None:
-    """The most words of an open answer neither short nor a message: ANSWER_WORDS, or a lower
-    limit its label states. None for a short field, a message and the letter: their own
-    rules hold."""
-    if kind == COVER_LETTER or field["type"] in SHORT or is_message(field):
-        return None
-    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", question_of(field)))
-    stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]
-    return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
-
-
-def _maximums(clause: str) -> list[int]:
-    """The numbers of words a folded clause of a label states as a maximum. A number takes the
-    bound right before it, unless the number before took that one as its bound after
-    (« 50 words min 100 words max »); else the bound right after it. A number with a minimum,
-    or with no bound this reads, is no limit, and neither is any number of a clause with more
-    bounds than numbers (« minimum word limit: 100 words ») or a negation apart from its bound
-    (« not be under 100 words »): refusing an answer the label asks for blocks its
-    application, while a limit this misses leaves ANSWER_WORDS."""
-    numbers = list(_WORDS_LIMIT.finditer(clause))
-    bounds = list(_BOUNDS.finditer(clause))
-    negated = sum(1 for bound in bounds if bound["neg"])
-    if len(bounds) > len(numbers) or len(_NEGATIONS.findall(clause)) > negated:
-        return []
-    maximums: list[int] = []
-    taken = -1
-    for m in numbers:
-        bound = _BOUND_BEFORE.search(clause, 0, m.start("n"))
-        if not bound or bound.start("bound") == taken:
-            bound = _BOUND_AFTER.match(clause, m.end())
-            taken = bound.start("bound") if bound else -1
-        if bound and bool(bound["max"]) != bool(bound["neg"]):
-            maximums.append(int(m["n"].replace(" ", "")))
-    return maximums
-
-
 def _check_length(
     database: Engine, run_id: int, kind: str, field: dict[str, Any], text: str
 ) -> None:
-    """Refuse the run if an answer's text is over its field's max_chars, when it has one, or
-    over its words_limit."""
-    if (limit := field.get("max_chars")) and len(text) > limit:
-        problem = f"the answer has {len(text)} characters, more than {limit}"
-        _refuse(database, run_id, ANSWER_TOO_LONG, problem)
-    if (most := words_limit(kind, field)) and (count := len(text.split())) > most:
-        problem = f"the answer has {count} words, more than {most}"
+    """Refuse the run if an answer's text is too long (length_problem)."""
+    if problem := length_problem(kind, field, text):
         _refuse(database, run_id, ANSWER_TOO_LONG, problem)
 
 
@@ -727,55 +617,6 @@ def _refuse(database: Engine, run_id: int, outcome: str, problem: str) -> NoRetu
     with Session(database) as session, session.begin():
         session.get_one(AgentRun, run_id).outcome = outcome
     raise DraftingError(f"Drafting refused: {problem}.")
-
-
-def paragraphed(paragraphs: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """A letter's paragraphs as one list of sentences, each with its paragraph's index."""
-    return [{**s, "paragraph": index} for index, sentences in enumerate(paragraphs)
-            for s in sentences]  # fmt: skip
-
-
-def sentence_text(text: str) -> str:
-    """A drafted sentence without the facts' ids the agent may have written in it."""
-    return _CITED_IDS.sub("", text)
-
-
-def rendered(sentences: list[dict[str, Any]]) -> str:
-    """An answer's text, without the facts' ids: its sentences joined with a space, and a
-    letter's paragraphs with a blank line. An answer is one paragraph."""
-    paragraphs: dict[int, list[str]] = {}
-    for sentence in sentences:
-        paragraphs.setdefault(sentence.get("paragraph", 0), []).append(
-            sentence_text(sentence["text"])
-        )
-    return "\n\n".join(" ".join(paragraph) for paragraph in paragraphs.values())
-
-
-def letter_closing(language: str, formal: bool) -> str:
-    """The line that closes a letter in language: the formal closing, else the usual one."""
-    return _FORMAL_CLOSINGS[language] if formal else _LETTER_ENDS[language][1]
-
-
-def answer_text(
-    kind: str,
-    field: dict[str, Any],
-    sentences: list[dict[str, Any]],
-    offer: dict[str, str | None],
-    profile: Profile,
-    chosen: str | None = None,
-    formal: bool = False,
-) -> str:
-    """An answer's text; a letter's or a message's body between its greeting and its sign-off,
-    in the language chosen, else the offer's, signed with the candidate's name; a formal
-    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008)."""
-    if kind != COVER_LETTER and not is_message(field):
-        return rendered(sentences)
-    language = offer_language(offer["title"] or "", offer["description"], ("fr", "en"), chosen)
-    greeting, sign_off = (_LETTER_ENDS if kind == COVER_LETTER else _MESSAGE_ENDS)[language]
-    if kind == COVER_LETTER:
-        sign_off = letter_closing(language, formal)
-    name = f"{profile.identity.first_name} {profile.identity.last_name}"
-    return f"{greeting}\n\n{rendered(sentences)}\n\n{sign_off}\n{name}"
 
 
 def redraft_answer(

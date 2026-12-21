@@ -21,8 +21,8 @@ from applai.orchestrator import FILL_AGAIN_STATES
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, fold
 from applai.texts.cv import offer_language
+from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.fields import CV_LABEL, STREET, is_photo
-from applai.texts.drafting import COVER_LETTER
 from applai.texts.letter import letter_subject
 
 # The problems code finds, each blocking; the page words them ("message.<code>").

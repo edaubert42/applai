@@ -30,8 +30,9 @@ from applai.models import Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
+from applai.texts.draft.answer import COVER_LETTER, AnswerStatus
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
-from applai.texts.drafting import COVER_LETTER, AnswerStatus, Draft
+from applai.texts.drafting import Draft
 from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Clock
 

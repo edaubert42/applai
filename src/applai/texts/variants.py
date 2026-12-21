@@ -28,6 +28,14 @@ from applai.texts import correct as c
 from applai.texts import drafting as d
 from applai.texts.adjust import Refill, kept_error
 from applai.texts.cv_tailoring import REFUSED
+from applai.texts.draft.answer import (
+    COVER_LETTER,
+    LETTER_WORDS,
+    AnswerStatus,
+    answer_text,
+    paragraphed,
+    sentence_text,
+)
 from applai.texts.drafting_judge import judge_answers
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
@@ -141,7 +149,7 @@ def _drafted(
         lang, formal = application.copilot_language, answer.formal
         by_hand = application.by_hand_at is not None  # as a rewrite's
         written = d.prompt_written(session, application.id, index) if by_hand else None
-    letter, ids = kind == d.COVER_LETTER, (offer.id, on.application_id)
+    letter, ids = kind == COVER_LETTER, (offer.id, on.application_id)
     questions, letter_at = ([], index) if letter else ([index], None)
     spec = d.drafting_spec(
         sent, fields, questions, letter_at, profile, None, None, rules, edits, lang, written
@@ -151,12 +159,12 @@ def _drafted(
     run_id = d._run_id(result.run_id)
     kept, dropped = list[DraftAnswer](), list[str]()
     for n, version in enumerate(result.output["variants"], 1):
-        sentences = d.paragraphed(version) if letter else version
-        text = d.answer_text(kind, fields[index], sentences, sent, profile, lang, formal)
+        sentences = paragraphed(version) if letter else version
+        text = answer_text(kind, fields[index], sentences, sent, profile, lang, formal)
         try:  # each check marks the run's outcome with its refusal
             d._check_citations(database, run_id, [sentences], profile)
             if letter:
-                d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
+                d._check_structure(database, run_id, sentences, LETTER_WORDS)
             d._check_length(database, run_id, kind, fields[index], text)
         except d.DraftingError as error:
             dropped.append(f"variant {n}: {error}")
@@ -178,7 +186,7 @@ def _view(version: dict[str, Any], profile: Profile) -> Variant:
     facts = {fact.id: fact.text for fact in profile.facts}
     sentences = [
         c.Sentence(
-            text=d.sentence_text(s["text"]),
+            text=sentence_text(s["text"]),
             facts=[CitedFact(id=i, text=facts.get(i)) for i in s["facts"]],
         )
         for s in version["sentences"]
@@ -206,7 +214,7 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
         offer = session.get_one(Offer, application.offer_id)  # read before the first write
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         field = (application.form_fields or [])[answer.field_index]
-        text = d.answer_text(
+        text = answer_text(
             answer.kind,
             field,
             version["sentences"],
@@ -218,11 +226,11 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
         answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
         answer.text = text
         answer.judge_issues = version["judge_issues"]
-        answer.status, answer.edited_text = d.AnswerStatus.PENDING, None
+        answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.missing = answer.base_answer = None
         refill(session, application, answer)  # first write: it may take the write lock
         label = answer_label(
-            application, answer.id, before, d.AnswerStatus.REJECTED, stored["instruction"]
+            application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]
         )
         session.add(label)
         variants = (application.answer_variants or {}).items()

@@ -21,8 +21,9 @@ from applai.texts.capture import landed
 from applai.texts.cv import Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
+from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.drafting import AGENT as DRAFTING
-from applai.texts.drafting import COVER_LETTER, DraftingError, redraft_answer, redraft_short_letter
+from applai.texts.drafting import DraftingError, redraft_answer, redraft_short_letter
 from applai.texts.gate import cv as gate_cv
 from applai.texts.gate import rewrite as gate_rewrite
 from applai.texts.gate import writing_rules as rules
@@ -153,10 +154,9 @@ def _start_reader(
 
 @router.post("/applications/{application_id}/draft", status_code=202)
 def draft(application_id: int, session: _Session, request: Request, later: BackgroundTasks) -> None:
-    """Draft a form_captured application again, after a failure, in the background.
-
-    Refused while Drafting runs on it: its lock is taken here and released by the
-    background task, however it ends."""
+    """Draft a form_captured application again, after a failure, in the background. Refused
+    while Drafting runs on it: its lock is taken here and released by the background task,
+    however it ends."""
     application = _for_agents(session, application_id)
     if application.state != ApplicationState.FORM_CAPTURED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Drafting.")

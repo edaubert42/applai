@@ -28,6 +28,13 @@ from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
 from applai.texts import drafting as d
+from applai.texts.draft.answer import (
+    COVER_LETTER,
+    LETTER_WORDS,
+    AnswerStatus,
+    rendered,
+    sentence_text,
+)
 from applai.texts.drafting_judge import judge_answers
 
 PASSAGE_PROMPT = """
@@ -146,11 +153,11 @@ def redraft_passage(
             passage[: len(passage) - len(passage.lstrip())],
             passage[len(passage.rstrip()) :],
         )
-        replaced.append((shown.find(passage), passage, new, lead + d.rendered(new) + tail))
+        replaced.append((shown.find(passage), passage, new, lead + rendered(new) + tail))
     text, sentences = _placed(text, sentences, replaced)
     d._check_length(database, run_id, kind, fields[index], text)
-    if kind == d.COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        d._check_structure(database, run_id, sentences, d.LETTER_WORDS)
+    if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
+        d._check_structure(database, run_id, sentences, LETTER_WORDS)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
     with Session(database, expire_on_commit=False) as session, session.begin():
@@ -160,7 +167,7 @@ def redraft_passage(
         if now != before or not d.drafts_open(application, copilot=True):
             raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
-        answer.status, answer.edited_text, answer.base_answer = d.AnswerStatus.PENDING, None, None
+        answer.status, answer.edited_text, answer.base_answer = AnswerStatus.PENDING, None, None
         answer.judge_issues = judged.judge_issues
         on_replace(session, application, answer, shown)
 
@@ -197,13 +204,13 @@ def _merged(
     """What the text's sentences the passage holds whole become: the first new, in its place
     and, in a letter, its paragraph, the others nothing; a passage inside one sentence gives
     that sentence (as becomes left it) the new words there, and their facts."""
-    held = [i for i, sentence in enumerate(old) if d.sentence_text(sentence["text"]) in passage]
+    held = [i for i, sentence in enumerate(old) if sentence_text(sentence["text"]) in passage]
     if not held:  # inside one sentence: that sentence takes the new words, and their facts
-        inside = [i for i, x in enumerate(old) if passage in d.sentence_text(x["text"])]
+        inside = [i for i, x in enumerate(old) if passage in sentence_text(x["text"])]
         if not inside:
             raise d.DraftingError("The passage is in no sentence of the answer.")
         sentence = becomes.get(inside[0], [old[inside[0]]])[0]
-        changed = d.sentence_text(sentence["text"]).replace(passage, words, 1)
+        changed = sentence_text(sentence["text"]).replace(passage, words, 1)
         facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
         return {inside[0]: [sentence | {"text": changed, "facts": list(dict.fromkeys(facts))}]}
     if "paragraph" in old[held[0]]:

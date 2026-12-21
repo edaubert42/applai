@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, Usage
 from applai.models import DraftAnswer, Label
-from applai.texts.drafting import AnswerStatus
+from applai.texts.draft.answer import AnswerStatus
 
 FILES: dict[str, Any] = {"label": "Déposer des fichiers", "type": "file", "required": True,
                          "options": [], "multiple": True}  # fmt: skip

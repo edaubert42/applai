@@ -18,6 +18,8 @@ from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import DraftAnswer
 from applai.profile import Profile
 from applai.text import names_company
+from applai.texts.draft.answer import COVER_LETTER, QUESTION, rendered
+from applai.texts.draft.fields import is_message
 from applai.texts.drafting_base import SHORT
 
 JUDGE = "drafting_judge"
@@ -71,9 +73,6 @@ def judge_spec(sentences: list[dict[str, Any]], profile: Profile) -> AgentSpec:
 def _answer_issues(answer: DraftAnswer, fields: list[dict[str, Any]], company: str) -> list[str]:
     """What code finds wrong in a whole answer: a short field's value written as a sentence, or
     a letter or a message that never names the company (folded, applai.text.names_company)."""
-    from applai.texts.draft.fields import is_message
-    from applai.texts.drafting import COVER_LETTER, QUESTION, rendered  # imports this
-
     if not answer.sentences:  # missing: nothing drafted
         return []
     text, field = rendered(answer.sentences), fields[answer.field_index]
