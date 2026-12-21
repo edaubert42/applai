@@ -88,18 +88,23 @@ def test_a_refusal_after_a_wait_is_kept_with_what_another_call_wrote_meanwhile(
     agent = ch.Agent(tmp_path / "run", applai)
     agent.open_tab(locked=False)
     agent.edit_state(lock_within_s=2)
-    click = {"hook_event_name": "PreToolUse", "tool_name": f"{ch.CHROME}computer",
-             "tool_input": {"action": "left_click", "coordinate": [1, 1], "tabId": ch.AGENT_TAB}}
-    command = agent.hook("PreToolUse", click["tool_name"])
+    tool = f"{ch.CHROME}computer"
+    click = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": {"action": "left_click", "coordinate": [1, 1], "tabId": ch.AGENT_TAB},
+    }
+    command = agent.hook("PreToolUse", tool)
     assert command is not None
-    waiting = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True)
+    waiting = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
     assert waiting.stdin is not None
     waiting.stdin.write(json.dumps(click))
     waiting.stdin.close()
     time.sleep(0.5)  # the click waits for the lock, outside the state's lock
     shot = {"tool_input": ch.SCREENSHOT, "tool_response": ch.screenshot(ch.PNG, "image/png")}
-    assert agent.run("PostToolUse", click["tool_name"], shot).returncode == 0
+    assert agent.run("PostToolUse", tool, shot).returncode == 0
     assert waiting.wait(timeout=30) == 2  # refused once its wait ends
     assert waiting.stderr is not None and "not locked" in waiting.stderr.read()
 
