@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readAtsSearch, readGlassdoor, readMatches, readPages, reportTabs, saveEdits, sendForms } from "./background.js";
+import { copilotFields, copilotSaved, copilotSend, flushCopilotSends, readApplyPages, readAtsSearch, readGlassdoor, readMatches, readPages, saveEdits, sendForms } from "./background.js";
 import { APPLAI } from "./background/connection.js";
 import {
-  AGENT_TAB, ENDED, EVERY_FRAME, faked, IN_GROUP, LEVER, LIFTED, LINKEDIN, LOCKED, locksWith, OFFER, validatedThen,
+  AGENT_TAB, ENDED, EVERY_FRAME, faked, IN_GROUP, LEVER, LIFTED, LINKEDIN, LOCKED, locksWith, OFFER, SENT, validatedThen, VERSION,
 } from "./background/fakes.test.js";
 import { lastLocks, tabLeft } from "./background/send_lock.js";
 import { matchesDrawn, readForm, readHtml } from "./forms.js";
@@ -435,9 +435,7 @@ test("a page answering 200 without a redirect, or redirected within the offer's 
 });
 
 const FIELDS = [{ label: "CV", type: "file", required: true, options: [] }];
-const VERSION = { "X-ApplAI-Extension": manifest.version };
 const ASKED = { headers: VERSION };
-const SENT = { method: "POST", headers: { "Content-Type": "application/json", ...VERSION } };
 
 const MARKS = ["group", "group-update", "overlay"]; // the log's calls fakes.test.js adds: plain() leaves them out
 
@@ -655,47 +653,6 @@ test("sendForms shows the frame while it submits, and removes it whether or not 
   assert.deepEqual(steps(refused.log, ["overlay", "run"]), ["overlay show", "run readForm", "run submitForm", "overlay hide"]);
 });
 
-// The URLs of the tabs of the applAI group, posted each minute so applAI shows which forms are still open.
-async function reportTabsWith(tabs, { groups = IN_GROUP, queryGroups, postStatus = 204 } = {}) {
-  const calls = [];
-  const chrome = {
-    runtime: { getManifest: () => manifest },
-    tabGroups: { query: queryGroups ?? (async ({ title }) => groups.filter((g) => g.title === title)) },
-    tabs: { query: async () => tabs },
-  };
-  await reportTabs(async (url, init) => {
-    calls.push([url, init]);
-    if (postStatus === null) throw new Error("down");
-    return new Response(null, { status: postStatus });
-  }, chrome);
-  return calls;
-}
-
-test("reportTabs posts the URLs of the tabs in the applAI group, and never another tab's", async () => {
-  const calls = await reportTabsWith([
-    { id: 1, url: LEVER, groupId: 100 },
-    { id: 2, url: "https://mail.example.org/inbox", groupId: -1 },
-    { id: 3, url: OFFER, groupId: 200 }, // another group
-    { id: 4, url: `${LEVER}?b`, groupId: 100 },
-  ]);
-
-  assert.deepEqual(calls, [[`${APPLAI}/api/browser/tabs`, { ...SENT, body: JSON.stringify({ urls: [LEVER, `${LEVER}?b`] }) }]]);
-});
-
-test("reportTabs posts an empty list when the group has no tab, and nothing when it cannot tell", async () => {
-  const empty = await reportTabsWith([{ id: 2, url: OFFER, groupId: -1 }], { groups: [] });
-  const throws = await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], {
-    queryGroups: async () => { throw new Error("no groups"); },
-  });
-
-  assert.deepEqual(empty, [[`${APPLAI}/api/browser/tabs`, { ...SENT, body: JSON.stringify({ urls: [] }) }]]);
-  assert.deepEqual(throws, []); // unknown is not "closed"
-});
-
-test("reportTabs survives a post that fails or is refused", async () => {
-  await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: null });
-  await reportTabsWith([{ id: 1, url: LEVER, groupId: 100 }], { postStatus: 422 });
-});
 // The worker as Chrome starts it: chrome and fetch stubbed, background.js imported afresh, so its
 // real listeners are registered. asked lists the applAI paths the worker fetched; reloads, each
 // chrome.runtime.reload() it called.

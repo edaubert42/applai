@@ -2,8 +2,8 @@
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
 // authorized (ADR 0003). The form_filler agent, and on copilot code_fill.js, fill the forms. Setup: docs/extension.md.
 import { matchesDrawn, readForm, readHtml } from "./forms.js";
-import { hideOverlay, showOverlay } from "./overlay.js";
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
+import { framed, groupTab, loaded, reportTabs, sleep } from "./background/tabs.js";
 import {
   clearLocksOnStartup, lastLocks, LOCK, lockAnswer, lockedTabs, lockEntry, lockLost, readingEntry, syncLocks, tabLeft,
 } from "./background/send_lock.js";
@@ -12,7 +12,6 @@ import { isConfirmed, submitForm } from "./send.js";
 export const READ = "read-pages";
 export const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
-const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 const DRAWN_WITHIN_MS = 15_000; // WTTJ's matches page, then its HTML is read as it is
@@ -224,13 +223,6 @@ async function inTab(url, browser, wait, work) {
   }
 }
 
-export async function loaded(tab, browser, wait) {
-  for (let waited = 0; (await browser.tabs.get(tab.id)).status !== "complete"; waited += 500) {
-    if (waited >= LOADED_WITHIN_MS) throw new Error("not_loaded");
-    await wait(500);
-  }
-}
-
 // Google's script draws the jobs after the page loads.
 async function htmlOf(tab, browser, wait) {
   await wait(2000);
@@ -435,60 +427,6 @@ export async function flushCopilotSends(
   }
 }
 
-// The title stays "ApplAI": the extension finds its open group by it, so a new one would lose the tabs.
-const GROUP = { title: "ApplAI", color: "green" };
-
-// Post the URLs of the tabs in the applAI tab group, and only those, so applAI shows whether a filled
-// form's tab is still open. A group list that cannot be read posts nothing: applAI then says
-// "unknown" after a while, never "closed". A post that fails changes nothing there.
-export async function reportTabs(fetch = globalThis.fetch, browser = globalThis.chrome) {
-  let urls;
-  try {
-    urls = (await groupedTabs(browser)).map((t) => t.url);
-  } catch {
-    return;
-  }
-  await send(fetch, browser, "/api/browser/tabs", { urls });
-}
-
-// The tabs in the applAI tab group, and only those. Throws when the groups cannot be listed.
-async function groupedTabs(browser) {
-  const groups = new Set((await browser.tabGroups.query({ title: GROUP.title })).map((g) => g.id));
-  return ((await browser.tabs.query({})) ?? []).filter((t) => t.url && groups.has(t.groupId));
-}
-
-// Put a tab the extension uses in its window's applAI tab group, made when missing, so the candidate
-// sees which tabs it uses. A tab already in the group is left there. Never fatal: a tab that is not
-// grouped is still read, filled or submitted.
-export async function groupTab(tab, browser) {
-  try {
-    const where = tab.windowId === undefined ? {} : { windowId: tab.windowId };
-    const [group] = await browser.tabGroups.query({ ...where, title: GROUP.title });
-    if (!group) {
-      const created = await browser.tabs.group({ tabIds: [tab.id], createProperties: where });
-      await browser.tabGroups.update(created, GROUP);
-    } else if (tab.groupId !== group.id) {
-      await browser.tabs.group({ groupId: group.id, tabIds: [tab.id] });
-    }
-  } catch { /* the tab goes on ungrouped */ }
-}
-
-// Run work while the page shows the frame of a tab in use, and remove it when the work ends, success
-// or failure. A frame that cannot be drawn or removed (a page Chrome does not script) is not an error.
-async function framed(tab, browser, work) {
-  const run = async (func) => {
-    try {
-      await browser.scripting.executeScript({ target: { tabId: tab.id }, func });
-    } catch { /* the page is gone or not scriptable */ }
-  };
-  await run(showOverlay);
-  try {
-    return await work();
-  } finally {
-    await run(hideOverlay);
-  }
-}
-
 async function confirmedIn(tabId, url, beforeText, browser, wait) {
   for (let tries = 0; tries <= TRIES; tries++) {
     if (tries) await wait(1000);
@@ -512,10 +450,6 @@ function sameFormUrl(a, b) {
     const u1 = new URL(a), u2 = new URL(b);
     return u1.origin === u2.origin && u1.pathname.replace(/\/$/, "") === u2.pathname.replace(/\/$/, "") && u1.search === u2.search;
   } catch { return a === b; }
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // Whether url is https on a host of the manifest's "https://*.host/*" patterns.

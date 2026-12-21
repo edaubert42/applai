@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readApplyPages, readPages, reportTabs, sendForms } from "../background.js";
+import { readApplyPages, readPages, sendForms } from "../background.js";
 import manifest from "../manifest.json" with { type: "json" };
 import { isConfirmed } from "../send.js";
 import { APPLAI } from "./connection.js";
 import { faked, IN_GROUP, LEVER, LINKEDIN, OFFER } from "./fakes.test.js";
+import { reportTabs } from "./tabs.js";
 
 // The extension at the manifest's version, asking applAI for its pages; applAI answers with this
 // shipped version. reloads counts chrome.runtime.reload(); stored is chrome.storage.local.
