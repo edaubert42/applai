@@ -8,7 +8,6 @@ src/applai/form/review_form.py 560
 src/applai/texts/correct.py 744
 src/applai/texts/cv.py 585
 src/applai/texts/drafting.py 1071
-src/applai/watch/details.py 605
 src/applai/watch/notion.py 710
 tests/test_capture.py 1507
 tests/test_correct.py 1091
