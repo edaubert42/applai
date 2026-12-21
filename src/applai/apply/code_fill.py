@@ -17,8 +17,7 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   Workday apply page, or a sign-in page's password field) waits, then follows its form's URL
   step once, the tab locked (applai.apply.code_step); a Workday apply page read with no field
   waits up to 20 s after the click, or after that step, for Workday to draw them; else the
-  form_reader reads that tab
-  (applai.texts.form_reader), and a form the form_reader reads, or read, is answered agent.
+  form_reader reads that tab (applai.texts.form_reader): its form, read now or before, is agent.
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's,
 at their index in the fields to fill, a block the plan added included (the extension adds it to
@@ -99,7 +98,8 @@ from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, FormField, on_workday
-from applai.texts.drafting import AnswerStatus, DraftingError, last_page
+from applai.texts.draft.fields import last_page
+from applai.texts.drafting import AnswerStatus, DraftingError
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 DRAW_WAIT = timedelta(seconds=20)  # how long a Workday apply page read with no field is waited for

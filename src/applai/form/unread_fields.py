@@ -8,7 +8,7 @@ from typing import Any
 
 from applai.models import Application
 from applai.texts.capture import MAX_LABEL
-from applai.texts.drafting import drafted_fields
+from applai.texts.draft.fields import drafted_fields
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
 
 # As the reader's fields; the field of an entry the site left in error has the page's error.
