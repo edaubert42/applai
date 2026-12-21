@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pytest
 from demo_profile import profile_without_cv_sources
+from review_results import review_ok
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from text_pdf import text_pdf
 
-from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
+from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.cli import main
 from applai.database import open_database
 from applai.form.review_form import REVIEW_MODEL
@@ -23,11 +24,6 @@ CV, TITLE = "CV_Jeanne_Dupont.pdf", "Data engineer · Stage 6 mois"
 LETTER = ("Objet : Candidature au poste de Data engineer", "Je rejoins Pivoine Analytics.")
 ANSWERS = {"questions": [{"label": "Pourquoi nous ?", "answer": "J'ai prévu 120 entrepôts."}],
            "notes": ["Salaire non demandé."]}  # fmt: skip
-
-
-def review_ok(*problems: dict[str, str]) -> AgentResult:
-    usage = Usage(model=REVIEW_MODEL, duration_ms=90, input_tokens=300, output_tokens=40)
-    return AgentResult(output={"problems": list(problems)}, usage=usage)
 
 
 @pytest.fixture

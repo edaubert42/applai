@@ -8,14 +8,14 @@ from typing import cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from scan_setup import SITE, Clock, scanner_of, seed_rows
+from scan_setup import app as app  # fixture
+from scan_setup import backend as backend  # fixture
+from scan_setup import cards as cards  # fixture
+from scan_setup import clock as clock  # fixture
+from scan_setup import data_dir as data_dir  # fixture
+from scan_setup import network as network  # fixture
 from sqlalchemy.orm import Session
-from test_scan import SITE, Clock, _scanner, _seed  # pyright: ignore[reportPrivateUsage]
-from test_scan import app as app  # pyright: ignore[reportUnusedImport]
-from test_scan import backend as backend  # pyright: ignore[reportUnusedImport]
-from test_scan import cards as cards  # pyright: ignore[reportUnusedImport]
-from test_scan import clock as clock  # pyright: ignore[reportUnusedImport]
-from test_scan import data_dir as data_dir  # pyright: ignore[reportUnusedImport]
-from test_scan import network as network  # pyright: ignore[reportUnusedImport]
 
 from applai.agents import FakeBackend
 from applai.database import open_database
@@ -28,14 +28,14 @@ BRIGHTLAKE = "Brightlake"
 def _twin_of(data_dir: Path, title: str, company: str = BRIGHTLAKE, **fields: object) -> int:
     """A fictional offer of another URL, with an application in the given state if one is given."""
     application = cast(str | None, fields.pop("application", None))
-    [offer_id] = _seed(
+    [offer_id] = seed_rows(
         data_dir,
         Offer(
             user_id=1, url=f"{SITE}/twin", title=title, company=company, state="accepted", **fields
         ),
     )
     if application:
-        _seed(data_dir, Application(user_id=1, offer_id=offer_id, state=application))
+        seed_rows(data_dir, Application(user_id=1, offer_id=offer_id, state=application))
     return offer_id
 
 
@@ -50,9 +50,9 @@ def _read(data_dir: Path, offer_id: int) -> Offer:
 def _scanned(data_dir: Path, app: FastAPI, **fields: object) -> Offer:
     """Seed a new offer « AI Engineer » at Brightlake, run the startup scan, read the offer."""
     values: dict[str, object] = {"title": "AI Engineer", "company": BRIGHTLAKE} | fields
-    [offer_id] = _seed(data_dir, Offer(user_id=1, url=f"{SITE}/again", **values))
+    [offer_id] = seed_rows(data_dir, Offer(user_id=1, url=f"{SITE}/again", **values))
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
     return _read(data_dir, offer_id)
 
 
@@ -64,7 +64,7 @@ def _scanned(data_dir: Path, app: FastAPI, **fields: object) -> Offer:
 def test_a_triaged_twin_is_set_aside_at_the_next_scan_after_the_send(
     data_dir: Path, app: FastAPI, clock: Clock, twin: dict[str, str]
 ):
-    [waiting] = _seed(
+    [waiting] = seed_rows(
         data_dir,
         Offer(
             user_id=1,
@@ -76,13 +76,13 @@ def test_a_triaged_twin_is_set_aside_at_the_next_scan_after_the_send(
         ),
     )
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()  # the profile is read: its rules are not applied again
+        scanner_of(client).wait()  # the profile is read: its rules are not applied again
         first = _read(data_dir, waiting)
         assert (first.state, first.screened_rule) == ("triaged", None)
         _twin_of(data_dir, "AI Engineer (H/F)", **twin)
         clock.now += timedelta(minutes=11)
         assert client.post("/api/scan").status_code == 202
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     offer = _read(data_dir, waiting)
     assert (offer.state, offer.screened_rule) == ("screened_out", "already_applied")
