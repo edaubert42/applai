@@ -110,13 +110,14 @@ def flat_actions(
 
 def write_cv(
     database: Engine, data_dir: Path, application_id: int, profile: Profile,
-    offer: tuple[str, str | None, str | None], language: str | None = None,
+    offer: tuple[str, str | None, str | None], language: str | None = None, strict: bool = False,
 ) -> None:  # fmt: skip
     """Render the CV of the offer's language, or of the one chosen in the extension, and of its
     contract to the application's cv.pdf: the one the candidate's choices tailored, else the
-    source's, no photo. A CV that fails its checks is a failure, never a fallback to another CV."""
+    source's, no photo. A CV that fails its checks is a failure, never a fallback to another CV;
+    strict, never a fallback to the untailored CV or the contract's intro either (tailored_pdf)."""
     chosen = chosen_source(data_dir, profile, *offer, language)
-    pdf = tailored_pdf(database, data_dir, application_id, chosen)
+    pdf = tailored_pdf(database, data_dir, application_id, chosen, strict)
     if pdf is None:
         lang, source, contract = chosen
         rendered = render_cv(data_dir, lang, contract, source_file=source)

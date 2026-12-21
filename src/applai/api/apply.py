@@ -374,13 +374,30 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     """« Garder » in the side panel: the CV's title line accepted, one label, once."""
     s = request.app.state
     try:
-        cv_headline.keep(
-            s.watch.runner if s.watch else None, s.engine, LOCAL_USER_ID, application_id
-        )
+        cv_headline.keep(s.watch and s.watch.runner, s.engine, LOCAL_USER_ID, application_id)
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
         raise HTTPException(409, str(error)) from None
+
+
+@router.post("/applications/{application_id}/cv/intro")
+def edit_cv_intro(
+    application_id: int,
+    body: cv_headline.IntroRequest,
+    session: _Session,
+    profile: _Profile,
+    request: Request,
+) -> correct.Draft:
+    """The candidate's own intro on copilot: the draft. 409 when refused or a render fails."""
+    s, edit = request.app.state, cv_headline.Edit(LOCAL_USER_ID, application_id, body.text)
+    try:
+        cv_headline.edit_intro(s.watch and s.watch.runner, s.engine, s.data_dir, profile, edit)
+    except NotFound:
+        raise HTTPException(404, "no such application") from None
+    except GateRefused as error:
+        raise HTTPException(409, str(error)) from None
+    return correct.draft(session, LOCAL_USER_ID, application_id, profile)  # a read, as read_draft
 
 
 @router.post("/applications/{application_id}/generate")
