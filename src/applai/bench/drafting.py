@@ -2,9 +2,9 @@
 
 bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (an offer, its
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
-refuses its citation (applai.texts.drafting.citation_problem), and an answer misses its form when a
-short field gets more than a short value (is_short_title), a message is too long, cites too
-many facts or does not name the company, or a letter does not name it or is not in 3
+refuses its citation (applai.texts.draft.checks.citation_problem), and an answer misses its form
+when a short field gets more than a short value (is_short_title), a message is too long, cites
+too many facts or does not name the company, or a letter does not name it or is not in 3
 paragraphs of 200 to 250 words (form_mismatch): the bench fails when any is. A letter is
 drafted with the demo candidate's base letter, as Drafting receives it. An offer case may give
 the candidate's past edits, as Drafting receives them, and questions whose answer must then be
@@ -35,9 +35,9 @@ from applai.texts.draft.answer import (
     paragraphed,
     rendered,
 )
+from applai.texts.draft.checks import citation_problem
 from applai.texts.draft.fields import drafted_fields, is_message
 from applai.texts.draft.judge import JUDGE_MODEL, judge_spec
-from applai.texts.drafting import citation_problem
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6

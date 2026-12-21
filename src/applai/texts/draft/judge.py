@@ -1,7 +1,7 @@
 """The fact-faithfulness judge: Sonnet checks each drafted sentence against its cited facts.
 
 The second half of ADR 0008: code checks that every cited fact may be used
-(applai.texts.drafting.citation_problem), then this judge, in a fresh context and with no tool,
+(applai.texts.draft.checks), then this judge, in a fresh context and with no tool,
 reads each sentence beside the exact text of the facts it cites, and only those, and says
 whether the sentence claims nothing more. Its verdicts warn the candidate on the Correct
 screen; they never block the application, and a judge that fails leaves no verdict. Beside the

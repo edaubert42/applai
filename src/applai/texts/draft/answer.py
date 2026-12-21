@@ -8,7 +8,7 @@ Nous), 200 to 250 words give or take 10 %, or is refused the same way (letter_pr
 formal company's letter gets the formal closing, which the candidate may switch in Review
 (applai.texts.correct.set_formal) without drafting it again; a redraft keeps it. Code adds its
 greeting and sign-off, and a message's, which cite no fact, in the offer's language, or the one
-the candidate chose in the extension (copilot). Drafting (applai.texts.drafting) refuses a run
+the candidate chose in the extension (copilot). Code (applai.texts.draft.checks) refuses a run
 that misses a limit: nothing here reads or writes the database.
 """
 

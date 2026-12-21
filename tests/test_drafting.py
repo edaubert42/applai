@@ -22,10 +22,10 @@ from applai.models import AgentRun, Application, DraftAnswer, Offer, StateChange
 from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.correct import judge_warnings
 from applai.texts.draft.agent import DRAFTING_MODEL
+from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.fields import drafted_fields
 from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import (
-    DraftingError,
     draft_application,
     redraft_answer,
 )
