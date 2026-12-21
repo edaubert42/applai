@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
-from applai.form.review_form import merged_fields, street_asked
+from applai.form.review.problems import merged_fields, street_asked
 from applai.models import Application, StreetAnswer
 
 MAX_STREET = 200
