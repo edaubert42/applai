@@ -1,0 +1,107 @@
+"""The mails a sent application gets back, read by the watch against a fake Graph and model."""
+
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+from fake_microsoft import NOW, FakeMicrosoft, Mail, signed_in_mailbox
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.models import Application, MailRead, Offer, StateChange
+from applai.watch.replies import read_replies
+
+RECEIVED, SENT_AT = NOW - timedelta(hours=1), NOW - timedelta(days=9)
+QUOTE = "nous ne donnerons pas suite à votre candidature"
+# The three kinds of mail a sent application gets back, from fictional companies.
+REFUSAL = (
+    "Bonjour Jeanne, merci pour l'intérêt porté à Brindille. Après étude de votre profil,"
+    f" {QUOTE} pour le poste de Data Engineer. Bonne continuation, l'équipe Brindille."
+)
+ACKNOWLEDGMENT = (
+    "Bonjour Jeanne, nous avons bien reçu votre candidature au poste de Data Engineer chez"
+    " Brindille. Notre équipe l'étudie et revient vers vous sous deux semaines."
+)
+INTERVIEW = (
+    "Bonjour Jeanne, votre candidature chez Pivoine Analytics a retenu notre attention :"
+    " seriez-vous disponible jeudi pour un premier entretien de trente minutes ?"
+)
+
+
+def sent_application(engine: Engine, company: str, title: str, state: str = "sent") -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"https://jobs.example.org/{company}/{title}", title=title,
+                      company=company)  # fmt: skip
+        session.add(offer)
+        session.flush()
+        application = Application(user_id=1, offer_id=offer.id, state=state)
+        session.add(application)
+        session.flush()
+        session.add(StateChange(user_id=1, offer_id=offer.id, application_id=application.id,
+                                from_state="validated", to_state="sent", actor="candidate",
+                                changed_at=SENT_AT.replace(tzinfo=None)))  # fmt: skip
+        return application.id
+
+
+def reply_mail(text: str, id: str = "reply-1", subject: str = "Votre candidature") -> Mail:
+    return Mail(id, "talents@example.org", RECEIVED, text, subject)
+
+
+def agent_answer(kind: str, applications: list[int], sure: bool = True) -> AgentResult:
+    output = {"kind": kind, "applications": applications, "sure": sure, "quote": QUOTE}
+    return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+
+
+def read_the_replies(
+    engine: Engine, tmp_path: Path, microsoft: FakeMicrosoft, backend: FakeBackend
+):
+    return read_replies(
+        engine, signed_in_mailbox(tmp_path, microsoft), AgentRunner(backend), tmp_path
+    )
+
+
+def application_of(engine: Engine, app_id: int) -> Application:
+    with Session(engine) as session:
+        return session.get_one(Application, app_id)
+
+
+def changes_after_send(engine: Engine, app_id: int) -> list[tuple[str | None, str, str]]:
+    with Session(engine) as session:
+        rows = session.scalars(select(StateChange).where(
+            StateChange.application_id == app_id, StateChange.from_state != "validated"
+        ).order_by(StateChange.id))  # fmt: skip  # those after the send sent_application records
+        return [(c.from_state, c.to_state, c.actor) for c in rows]
+
+
+def mail_kinds_read(engine: Engine) -> list[tuple[str, str]]:
+    with Session(engine) as session:
+        return [(m.message_id, m.kind) for m in session.scalars(select(MailRead))]
+
+
+def board_row(client: TestClient, app_id: int) -> tuple[str, dict[str, Any]]:
+    board = client.get("/api/applications").json()
+    return next((g, r) for g, rows in board.items() for r in rows if r["id"] == app_id)
+
+
+SAID = "nous avons bien reçu votre candidature au poste de Data Engineer"
+AT = f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}"
+STORED = RECEIVED.replace(tzinfo=None)  # as the database keeps it
+
+
+def acknowledgment_answer(applications: list[int], sure: bool = True) -> AgentResult:
+    output = {"kind": "acknowledgment", "applications": applications, "sure": sure, "quote": SAID}
+    return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+
+
+FOLDER, FOLDER_ID = "Suivi candidatures", "job-updates-id"
+
+
+def updates_settings(tmp_path: Path, folder: str = FOLDER) -> None:
+    (tmp_path / "settings.yaml").write_text(f"updates_folder: {folder}\n", encoding="utf-8")
+
+
+def with_updates_folder(tmp_path: Path, microsoft: FakeMicrosoft) -> None:
+    updates_settings(tmp_path)
+    microsoft.folders[FOLDER] = FOLDER_ID

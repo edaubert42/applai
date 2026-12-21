@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from review_results import review_ok
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_sent_check import review_ok
 from text_pdf import text_pdf
 
 from applai.agents import AgentRunner, FakeBackend

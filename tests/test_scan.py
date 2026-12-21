@@ -5,26 +5,28 @@ import shlex
 import sqlite3
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
-from zoneinfo import ZoneInfo
 
-import httpx2
 import pytest
-from demo_profile import write_profile_without_cv_sources
+from fake_notion import NOTION_YAML, FakeNotion, notion_row
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from scan_setup import CARD, NOON, PARIS, SITE, Clock, Network, scanner_of, seed_rows
+from scan_setup import app as app  # fixture
+from scan_setup import backend as backend  # fixture
+from scan_setup import cards as cards  # fixture
+from scan_setup import clock as clock  # fixture
+from scan_setup import data_dir as data_dir  # fixture
+from scan_setup import network as network  # fixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_notion import NOTION_YAML, FakeNotion
-from test_notion import _row as notion_row  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, LinkedInRead, Offer, OfferState, Scan
+from applai.models import LinkedInRead, Offer, OfferState, Scan
 from applai.offers.triage import AGENT as TRIAGE_AGENT
 from applai.offers.triage import TRIAGE_MODEL
 from applai.orchestrator import Actor, move
@@ -32,9 +34,6 @@ from applai.watch.linkedin import COMMAND_VARIABLE, MAX_READS_PER_DAY
 from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
-PARIS = ZoneInfo("Europe/Paris")
-NOON = datetime(2026, 11, 20, 12, 0, tzinfo=PARIS)
-SITE = "https://jobs.example.org/pivoine-analytics"
 LINKEDIN_SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
 POSTING = {
     "@context": "https://schema.org",
@@ -42,66 +41,10 @@ POSTING = {
     "description": "<p>Pivoine Analytics aide les bibliothèques. Python et SQL, à Paris.</p>",
     "hiringOrganization": {"@type": "Organization", "name": "Pivoine Analytics"},
 }
-CARD = {
-    "score": 78,
-    "tags": {tag: {"text": "Non précisé", "verdict": "?"}
-             for tag in ("location", "work_mode", "contract", "experience", "salary")},
-    "about": "Pivoine Analytics aide les bibliothèques.",
-    "mission": ["Construire les pipelines de données", "Écrire du Python et du SQL"],
-    "pros": [{"text": "Data engineering", "topic": "job"}],
-    "cons": [],
-    "fixed_term_months": None, "work_mode": None, "years_required": None, "contract": "cdi",
-    "seniority": None, "hands_on": None, "sells": None, "trains": None,
-}  # fmt: skip
-
-
-class Clock:
-    """The time the app sees, moved by the test, and by the scan's waits instead of sleeping."""
-
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-        self.slept: list[float] = []
-        self.on_sleep: Callable[[], None] = lambda: None  # runs in the scan's thread
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.on_sleep()
-        self.slept.append(seconds)
-        self.now += timedelta(seconds=seconds)
-
-
-class Network:
-    """Offer pages; a page in held waits for release once the scan has reached it."""
-
-    def __init__(self) -> None:
-        self.pages: dict[str, tuple[int, str]] = {}
-        self.held: set[str] = set()
-        self.reached, self.release = threading.Event(), threading.Event()
-        self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
-
-    def _handle(self, request: httpx2.Request) -> httpx2.Response:
-        url = str(request.url)
-        if url in self.held:
-            self.reached.set()
-            assert self.release.wait(10)
-        status, html = self.pages.get(url, (404, "absent"))
-        return httpx2.Response(status, text=html, headers={"Content-Type": "text/html"})
 
 
 def _utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(tzinfo=None)
-
-
-def _seed(data_dir: Path, *rows: Scan | Offer | LinkedInRead | Application) -> list[int]:
-    engine = open_database(data_dir)
-    with Session(engine) as session:
-        session.add_all(rows)
-        session.commit()
-        ids = [row.id for row in rows]
-    engine.dispose()
-    return ids
 
 
 def _scan(started: datetime, errors: list[str] | None = None) -> Scan:
@@ -172,55 +115,14 @@ def _scans(data_dir: Path) -> list[Scan]:
     return scans
 
 
-def _scanner(client: TestClient) -> Any:  # applai.pipeline.scanner.Scanner
-    return cast(FastAPI, client.app).state.scanner
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_profile_without_cv_sources(tmp_path)
-    return tmp_path
-
-
-@pytest.fixture
-def network() -> Network:
-    return Network()
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock(NOON)
-
-
-@pytest.fixture
-def cards() -> int:
-    """How many Triage cards the agent backend has: a test parametrizes it for more."""
-    return 1
-
-
-@pytest.fixture
-def backend(cards: int) -> FakeBackend:
-    usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
-    return FakeBackend([AgentResult(output=CARD, usage=usage)] * cards)
-
-
-@pytest.fixture
-def app(data_dir: Path, network: Network, clock: Clock, backend: FakeBackend) -> Iterator[FastAPI]:
-    """The app, not started: a test seeds the database first, then starts it."""
-    watch = Watch(
-        http=network.client, runner=AgentRunner(backend), ms_client_id=None, sleep=clock.sleep
-    )
-    yield create_app(data_dir, frontend_dir=data_dir / "no-frontend", watch=watch, clock=clock)
-
-
 @pytest.mark.parametrize("cut_off", [False, True], ids=["yesterday", "cut-off-by-a-stop"])
 def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastAPI, cut_off: bool):
     last = _scan(datetime(2026, 11, 20 if cut_off else 19, 10, 35, tzinfo=PARIS))
     last.finished_at = None if cut_off else last.finished_at  # applAI stopped during it
-    _seed(data_dir, last)
+    seed_rows(data_dir, last)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     scans = _scans(data_dir)
     assert len(scans) == 2
@@ -230,9 +132,9 @@ def test_at_startup_after_a_missed_slot_one_scan_runs(data_dir: Path, app: FastA
 
 @pytest.mark.parametrize(("hour", "n"), [(10, 1), (8, 2)], ids=["slot-done", "08:31-too-early"])
 def test_at_startup_only_a_scan_after_10_30_counts(data_dir: Path, app: FastAPI, hour: int, n: int):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, hour, 31, tzinfo=PARIS)))
+    seed_rows(data_dir, _scan(datetime(2026, 11, 20, hour, 31, tzinfo=PARIS)))
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         assert client.get("/api/scan").json()["running"] is False
 
     assert len(_scans(data_dir)) == n
@@ -241,7 +143,7 @@ def test_at_startup_only_a_scan_after_10_30_counts(data_dir: Path, app: FastAPI,
 def test_a_scan_by_hand_10_minutes_after_a_clean_scan_is_refused_with_the_time_left(
     data_dir: Path, app: FastAPI
 ):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.post("/api/scan")
@@ -255,10 +157,10 @@ def test_a_scan_by_hand_10_minutes_after_a_clean_scan_is_refused_with_the_time_l
 def test_right_after_a_clean_scan_the_status_gives_the_seconds_before_a_manual_scan(
     data_dir: Path, app: FastAPI, clock: Clock
 ):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         in_20_minutes = client.get("/api/scan").json()["manual_scan_in_s"]
         clock.now = NOON + timedelta(minutes=20, seconds=1)
         over = client.get("/api/scan").json()["manual_scan_in_s"]
@@ -267,21 +169,21 @@ def test_right_after_a_clean_scan_the_status_gives_the_seconds_before_a_manual_s
 
 
 def test_after_a_scan_with_errors_the_status_allows_a_manual_scan_now(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     assert status["manual_scan_in_s"] is None
 
 
 def test_a_scan_by_hand_after_a_scan_with_an_error_starts(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.post("/api/scan")
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert response.status_code == 202
     scans = _scans(data_dir)
@@ -290,18 +192,18 @@ def test_a_scan_by_hand_after_a_scan_with_an_error_starts(data_dir: Path, app: F
 
 
 def test_a_scan_by_hand_posted_from_another_site_is_refused(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15), ["Outlook connection expired."]))
 
     with TestClient(app, base_url="http://localhost:8000") as client:
         response = client.post("/api/scan", headers={"Origin": "https://evil.example"})
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert response.status_code == 403
     assert len(_scans(data_dir)) == 1
 
 
 def test_a_second_scan_is_refused_while_one_runs(data_dir: Path, network: Network, app: FastAPI):
-    _seed(data_dir, _offer("data-engineer"))
+    seed_rows(data_dir, _offer("data-engineer"))
     network.held.add(f"{SITE}/data-engineer")
 
     with TestClient(
@@ -310,9 +212,9 @@ def test_a_second_scan_is_refused_while_one_runs(data_dir: Path, network: Networ
         assert network.reached.wait(10)
         refused = client.post("/api/scan")
         running = client.get("/api/scan").json()["running"]
-        ticked = _scanner(client).tick()
+        ticked = scanner_of(client).tick()
         network.release.set()
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert refused.status_code == 409
     assert refused.json()["detail"] == "A scan is running."
@@ -322,11 +224,11 @@ def test_a_second_scan_is_refused_while_one_runs(data_dir: Path, network: Networ
 
 
 def test_a_forced_scan_by_hand_starts_10_minutes_after_a_clean_scan(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
+    seed_rows(data_dir, _scan(NOON - timedelta(minutes=15)))  # ended at 11:50
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.post("/api/scan?force=true")
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert response.status_code == 202
     assert len(_scans(data_dir)) == 2
@@ -338,10 +240,10 @@ def test_each_steps_error_is_recorded_and_returned_and_the_other_offers_go_on(
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
     network.pages[f"{SITE}/broken"] = (500, "error")
     network.pages[f"{SITE}/data-engineer"] = (200, page)
-    broken, kept = _seed(data_dir, _offer("broken"), _offer("data-engineer"))
+    broken, kept = seed_rows(data_dir, _offer("broken"), _offer("data-engineer"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     errors = [
@@ -363,10 +265,10 @@ def test_a_new_offer_whose_page_the_site_took_down_is_set_aside_as_closed_withou
     data_dir: Path, network: Network, app: FastAPI
 ):
     network.pages[f"{SITE}/gone"] = (410, "gone")
-    absent, gone = _seed(data_dir, _offer("absent"), _offer("gone"))  # absent: HTTP 404
+    absent, gone = seed_rows(data_dir, _offer("absent"), _offer("gone"))  # absent: HTTP 404
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert not any(error.startswith("Offer ") for error in errors)
@@ -382,7 +284,7 @@ def test_a_new_offer_whose_page_the_site_took_down_is_set_aside_as_closed_withou
 def test_a_taken_down_offer_another_reader_described_meanwhile_is_left_to_it(
     data_dir: Path, network: Network, app: FastAPI
 ):
-    (offer_id,) = _seed(data_dir, _offer("gone"))  # HTTP 404
+    (offer_id,) = seed_rows(data_dir, _offer("gone"))  # HTTP 404
     network.held.add(f"{SITE}/gone")
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -392,7 +294,7 @@ def test_a_taken_down_offer_another_reader_described_meanwhile_is_left_to_it(
             move(session, session.get_one(Offer, offer_id), OfferState.DESCRIBED, Actor.WATCH)
         engine.dispose()
         network.release.set()
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert not any(error.startswith("The scan stopped") for error in errors)
@@ -405,10 +307,10 @@ def test_a_triage_error_is_recorded_and_the_other_offers_go_on(
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
     network.pages[f"{SITE}/first"] = (200, page)
     network.pages[f"{SITE}/second"] = (200, page)
-    first, second = _seed(data_dir, _offer("first"), _offer("second"))  # one card is scripted
+    first, second = seed_rows(data_dir, _offer("first"), _offer("second"))  # one card is scripted
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     errors = status["last_scan"]["errors"]
@@ -426,16 +328,16 @@ def test_the_slots_follow_the_clock_given_without_sleeping(
     data_dir: Path, clock: Clock, app: FastAPI
 ):
     clock.now = datetime(2026, 11, 20, 10, 0, tzinfo=PARIS)
-    _seed(data_dir, _scan(datetime(2026, 11, 19, 17, 31, tzinfo=PARIS)))
+    seed_rows(data_dir, _scan(datetime(2026, 11, 19, 17, 31, tzinfo=PARIS)))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert client.get("/api/scan").json()["next_slot"] == "2026-11-20T10:30:00+01:00"
-        assert _scanner(client).tick() is None  # 10:30 has not come yet
+        assert scanner_of(client).tick() is None  # 10:30 has not come yet
         clock.now = datetime(2026, 11, 20, 10, 30, tzinfo=PARIS)
-        assert _scanner(client).tick() == 2
-        _scanner(client).wait()
+        assert scanner_of(client).tick() == 2
+        scanner_of(client).wait()
         clock.now = datetime(2026, 11, 20, 10, 45, tzinfo=PARIS)
-        assert _scanner(client).tick() is None  # 10:30 is done
+        assert scanner_of(client).tick() is None  # 10:30 is done
         assert client.get("/api/scan").json()["next_slot"] == "2026-11-20T17:30:00+01:00"
 
     assert len(_scans(data_dir)) == 2
@@ -443,7 +345,7 @@ def test_the_slots_follow_the_clock_given_without_sleeping(
 
 def test_the_status_gives_the_linkedin_reads_of_the_day_and_their_limit(app: FastAPI):
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     assert (status["linkedin_reads_today"], status["linkedin_reads_per_day"]) == (0, 50)
@@ -460,7 +362,7 @@ def test_the_status_counts_the_offers_of_the_last_24_hours_by_source_and_by_hand
             setattr(offer, name, value)
         return offer
 
-    _seed(
+    seed_rows(
         data_dir,
         _scan(NOON - timedelta(minutes=30)),  # a scan just ended: none starts
         created("a", 1, source="alert_linkedin"),
@@ -483,10 +385,10 @@ def test_a_scan_reads_a_linkedin_offer_through_the_server_and_triage_takes_it(
     calls = _serve_linkedin(
         data_dir, monkeypatch, {"4000000001": {"sections": {"job_posting": posting}}}
     )
-    (offer_id,) = _seed(data_dir, _linkedin_offer("4000000001"))
+    (offer_id,) = seed_rows(data_dir, _linkedin_offer("4000000001"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     assert _states(data_dir) == {offer_id: "triaged"}
@@ -509,7 +411,7 @@ def test_a_scan_reads_every_new_linkedin_offer_10_seconds_apart_then_triages_the
     job_ids = ("4000000001", "4000000002", "4000000003")
     jobs: dict[str, object] = dict.fromkeys(job_ids, LINKEDIN_JOB)
     calls = _serve_linkedin(data_dir, monkeypatch, jobs)
-    ids = _seed(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
+    ids = seed_rows(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
     progress: list[tuple[int, int]] = []
 
     def meanwhile() -> None:  # while the scan waits, the rest of the app may write
@@ -521,7 +423,7 @@ def test_a_scan_reads_every_new_linkedin_offer_10_seconds_apart_then_triages_the
     clock.on_sleep = meanwhile
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     assert _calls(calls) == list(jobs)  # oldest first
@@ -541,12 +443,12 @@ def test_a_scan_triages_each_linkedin_offer_before_reading_the_next(
 ):
     jobs: dict[str, object] = dict.fromkeys(("4000000001", "4000000002"), LINKEDIN_JOB)
     _serve_linkedin(data_dir, monkeypatch, jobs)
-    first, second = _seed(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
+    first, second = seed_rows(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
     during_wait: list[dict[int, str]] = []
     clock.on_sleep = lambda: during_wait.append(_states(data_dir))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert during_wait == [{first: "triaged", second: "new"}]
     assert _states(data_dir) == {first: "triaged", second: "triaged"}
@@ -566,7 +468,7 @@ def test_offers_that_failed_the_same_way_are_one_french_error_and_the_next_scan_
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
     for slug in ("first", "second", "third"):
         network.pages[f"{SITE}/{slug}"] = (200, page)
-    offers = _seed(data_dir, _offer("first"), _offer("second"), _offer("third"))
+    offers = seed_rows(data_dir, _offer("first"), _offer("second"), _offer("third"))
     usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
     card = AgentResult(output=CARD, usage=usage)
     failed = AgentError(TRIAGE_AGENT, kind, "code 1")
@@ -575,12 +477,12 @@ def test_offers_that_failed_the_same_way_are_one_french_error_and_the_next_scan_
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", watch=watch, clock=clock)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         first_scan = client.get("/api/scan").json()["last_scan"]["errors"]
         states_between = _states(data_dir)
         specs_between = len(backend.specs)
         assert client.post("/api/scan").status_code == 202
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert [e for e in first_scan if e.startswith("Tri ")] == [
         f"Tri impossible pour 3 offres : {cause}. Nouvel essai au prochain scan."
@@ -596,13 +498,13 @@ def test_one_offer_whose_triage_failed_is_a_french_error_in_the_singular(
 ):
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
     network.pages[f"{SITE}/first"] = (200, page)
-    _seed(data_dir, _offer("first"))
+    seed_rows(data_dir, _offer("first"))
     backend = FakeBackend([AgentError(TRIAGE_AGENT, FailureKind.RATE_LIMIT, "code 1")])
     watch = Watch(http=network.client, runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend", watch=watch, clock=clock)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert errors[-1] == (
@@ -616,19 +518,19 @@ def test_with_50_reads_made_today_no_call_is_made_and_the_next_days_scan_reads_t
 ):
     jobs: dict[str, object] = dict.fromkeys(("4000000001", "4000000002"), LINKEDIN_JOB)
     calls = _serve_linkedin(data_dir, monkeypatch, jobs)
-    first, second = _seed(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
-    _seed(data_dir, *(
+    first, second = seed_rows(data_dir, *(_linkedin_offer(job_id) for job_id in jobs))
+    seed_rows(data_dir, *(
         LinkedInRead(user_id=1, offer_id=first, read_at=_utc(NOON) - timedelta(minutes=i))
         for i in range(1, 51)
     ))  # fmt: skip
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         assert _calls(calls) == []
         assert _states(data_dir) == {first: "new", second: "new"}
         clock.now = datetime(2026, 11, 21, 10, 30, tzinfo=PARIS)
-        assert _scanner(client).tick() is not None
-        _scanner(client).wait()
+        assert scanner_of(client).tick() is not None
+        scanner_of(client).wait()
 
     assert _calls(calls) == list(jobs)
     assert _states(data_dir) == {first: "triaged", second: "triaged"}
@@ -638,10 +540,10 @@ def test_after_3_failed_linkedin_calls_in_a_row_the_scan_stops_reading_linkedin_
     data_dir: Path, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ):
     calls = _serve_linkedin(data_dir, monkeypatch, {})  # the server knows no job: each call fails
-    ids = _seed(data_dir, *(_linkedin_offer(f"400000000{i}") for i in range(1, 5)))
+    ids = seed_rows(data_dir, *(_linkedin_offer(f"400000000{i}") for i in range(1, 5)))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert _calls(calls) == ["4000000001", "4000000002", "4000000003"]
@@ -656,10 +558,12 @@ def test_without_the_linkedin_variable_the_offers_stay_new_with_one_error_naming
     data_dir: Path, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.delenv(COMMAND_VARIABLE, raising=False)
-    first, second = _seed(data_dir, _linkedin_offer("4000000001"), _linkedin_offer("4000000002"))
+    first, second = seed_rows(
+        data_dir, _linkedin_offer("4000000001"), _linkedin_offer("4000000002")
+    )
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert _states(data_dir) == {first: "new", second: "new"}
@@ -674,10 +578,10 @@ def test_a_failed_linkedin_read_is_an_error_of_the_scan_and_the_other_offers_go_
     page = f'<script type="application/ld+json">{json.dumps(POSTING)}</script>'
     network.pages[f"{SITE}/data-engineer"] = (200, page)
     _serve_linkedin(data_dir, monkeypatch, {})  # the server knows no job
-    linkedin, public = _seed(data_dir, _linkedin_offer("4000000001"), _offer("data-engineer"))
+    linkedin, public = seed_rows(data_dir, _linkedin_offer("4000000001"), _offer("data-engineer"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
     assert _states(data_dir) == {linkedin: "new", public: "triaged"}
@@ -688,14 +592,14 @@ def test_a_failed_linkedin_read_is_an_error_of_the_scan_and_the_other_offers_go_
 def test_the_status_counts_the_linkedin_reads_of_the_day_by_the_modules_count(
     data_dir: Path, app: FastAPI
 ):
-    (offer_id,) = _seed(data_dir, _linkedin_offer("4000000001"))
+    (offer_id,) = seed_rows(data_dir, _linkedin_offer("4000000001"))
     reads = [LinkedInRead(user_id=1, offer_id=offer_id, read_at=_utc(at)) for at in (
         NOON - timedelta(days=1), NOON - timedelta(hours=3), NOON - timedelta(hours=1),
     )]  # fmt: skip
-    _seed(data_dir, *reads)
+    seed_rows(data_dir, *reads)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         status = client.get("/api/scan").json()
 
     assert (status["linkedin_reads_today"], status["linkedin_reads_per_day"]) == (
@@ -723,7 +627,7 @@ def test_stop_scan_stops_a_running_scan_and_reports_active_services(
     first_offer.source = "alert_hellowork"
     second_offer = _offer("second")
     second_offer.source = "alert_lesjeudis"
-    first_id, second_id = _seed(data_dir, first_offer, second_offer)
+    first_id, second_id = seed_rows(data_dir, first_offer, second_offer)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert network.reached.wait(10)
@@ -732,7 +636,7 @@ def test_stop_scan_stops_a_running_scan_and_reports_active_services(
         stopped_again = client.post("/api/scan/stop")
         while_stopping = client.get("/api/scan").json()
         network.release.set()
-        _scanner(client).wait()
+        scanner_of(client).wait()
         after = client.get("/api/scan").json()
 
     assert while_running["running"] is True
@@ -751,10 +655,10 @@ def test_stop_scan_stops_a_running_scan_and_reports_active_services(
 
 
 def test_stop_scan_when_no_scan_runs_returns_409(data_dir: Path, app: FastAPI):
-    _seed(data_dir, _scan(datetime(2026, 11, 20, 10, 31, tzinfo=PARIS)))
+    seed_rows(data_dir, _scan(datetime(2026, 11, 20, 10, 31, tzinfo=PARIS)))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         refused = client.post("/api/scan/stop")
         status = client.get("/api/scan").json()
 
@@ -793,7 +697,7 @@ def _seed_northwind(data_dir: Path, network: Network) -> int:
     network.pages[f"{SITE}/northwind"] = (200, page)
     offer = _offer("northwind")
     offer.company = "Northwind"
-    return _seed(data_dir, offer)[0]
+    return seed_rows(data_dir, offer)[0]
 
 
 def _queries(notion: FakeNotion) -> list[str]:
@@ -822,7 +726,7 @@ def test_each_scan_reads_notion_once_before_triage(
     notion_setup.on_query = lambda: triaged_at_query.append(len(backend.specs))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert len(_queries(notion_setup)) == 1
     assert triaged_at_query == [0]  # the only query came before the only triage
@@ -846,7 +750,7 @@ def test_without_the_token_or_notion_yaml_the_scan_goes_on_and_records_nothing(
         (data_dir / "notion.yaml").unlink()
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         row = _notion_row(client)
 
     assert notion_setup.requests == []
@@ -861,7 +765,7 @@ def test_an_offer_of_northwind_shows_the_old_workflows_row_of_northwind_on_revie
     offer_id = _seed_northwind(data_dir, network)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         [card] = client.get("/api/review", params={"view": "to_review"}).json()
 
     assert card["id"] == offer_id
@@ -880,7 +784,7 @@ def test_the_offers_the_sync_creates_for_applied_rows_are_never_triaged_nor_list
     notion_setup.rows.append(notion_row(f"{SITE}/other", "Ingénieur", "Autre", "Refus"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         cards = {
             view: [card["id"] for card in client.get("/api/review", params={"view": view}).json()]
             for view in ("to_review", "later", "screened_out")
@@ -907,10 +811,10 @@ def test_a_to_do_old_workflow_offer_is_described_and_triaged_by_one_scan_and_lis
     data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend
 ):
     network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
-    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia"))
+    (offer_id,) = seed_rows(data_dir, _todo("ingenieur-ia"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         cards = client.get("/api/review", params={"view": "to_review"}).json()
 
     [offer] = _old_workflow(data_dir)
@@ -925,10 +829,10 @@ def test_an_old_workflow_offer_that_is_sent_refused_or_without_status_is_neither
     data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, status: str | None
 ):
     network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
-    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia", status))
+    (offer_id,) = seed_rows(data_dir, _todo("ingenieur-ia", status))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert _states(data_dir) == {offer_id: "new"}
     assert backend.specs == []
@@ -939,17 +843,17 @@ def test_a_page_that_fails_leaves_the_to_do_offer_new_and_the_next_scan_reads_it
     data_dir: Path, network: Network, app: FastAPI, backend: FakeBackend, clock: Clock
 ):
     network.pages[f"{SITE}/ingenieur-ia"] = (503, "down")
-    (offer_id,) = _seed(data_dir, _todo("ingenieur-ia"))
+    (offer_id,) = seed_rows(data_dir, _todo("ingenieur-ia"))
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         [failed] = _old_workflow(data_dir)
         first_errors = client.get("/api/scan").json()["last_scan"]["errors"]
 
         network.pages[f"{SITE}/ingenieur-ia"] = (200, TODO_PAGE)
         clock.now += timedelta(hours=1)
         assert client.post("/api/scan").status_code == 202
-        _scanner(client).wait()
+        scanner_of(client).wait()
 
     assert (failed.state, failed.detail_error) == ("new", "the page answered HTTP 503")
     assert failed.description is None
@@ -966,14 +870,14 @@ def test_a_notion_failure_writes_nothing_shows_in_french_and_the_next_scan_tries
     notion_setup.answer = (503, {"object": "error", "message": "upstream-secret"})
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         failed = _notion_row(client)
         assert _old_workflow(data_dir) == []
         assert _states(data_dir) == {offer_id: "triaged"}  # the scan went on
 
         notion_setup.answer = None
         assert client.post("/api/scan").status_code == 202  # the scan had errors: no cooldown
-        _scanner(client).wait()
+        scanner_of(client).wait()
         retried = _notion_row(client)
 
     assert failed["state"] == "red"
@@ -999,7 +903,7 @@ def test_a_scan_reading_notion_never_hides_nor_replaces_a_failed_write(
         notion_setup.answer = (503, {"object": "error", "message": "upstream-secret"})
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        _scanner(client).wait()
+        scanner_of(client).wait()
         row = _notion_row(client)
 
     assert row["state"] == ("red" if read_fails else "green")  # a read after the failed write

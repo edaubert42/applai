@@ -1,12 +1,22 @@
-import json
-import threading
-from collections.abc import Callable, Iterator
 from datetime import date
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
+from fake_notion import (
+    ANALYST,
+    DATA_ENGINEER,
+    DATABASE_ID,
+    ML_ENGINEER,
+    NOTION_YAML,
+    PAGE_ID,
+    TOKEN,
+    FakeNotion,
+    notion_row,
+    sent_notion_application,
+)
+from fake_notion import data_dir as data_dir  # fixture
+from fake_notion import notion as notion  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -25,204 +35,6 @@ from applai.watch.notion import (
     same_offer,
     sync_notion,
 )
-
-TOKEN = "fictional-token"
-DATABASE_ID = "0f1e2d3c-4b5a-4968-8776-655443322110"
-NOTION_YAML = f"""\
-database_id: {DATABASE_ID}
-properties:
-  url: Lien
-  title: Poste
-  company: Entreprise
-  status: Statut
-"""
-DATA_ENGINEER = "https://jobs.example.org/brindille-logistique/data-engineer"
-ANALYST = "https://jobs.example.org/atelier-casoar/analyste-donnees"
-ML_ENGINEER = "https://jobs.example.org/verger-numerique/ml-engineer"
-PAGE_ID = "11111111-1111-4111-8111-111111111111"
-
-
-def _row(
-    url: str,
-    title: str,
-    company: str,
-    status: str | None,
-    kind: str = "status",
-    *,
-    page_id: str = PAGE_ID,
-    sent_date: str | None = None,
-) -> dict[str, Any]:
-    """A page of the Notion database, as the API returns it."""
-    props: dict[str, Any] = {
-        "Lien": {"type": "url", "url": url},
-        "Poste": {"type": "title", "title": [{"plain_text": title}]},
-        "Entreprise": {"type": "select", "select": {"name": company}},
-        "Statut": {"type": kind, kind: status and {"name": status}},
-    }
-    if sent_date is not None:
-        props["Date"] = {"type": "date", "date": {"start": sent_date} if sent_date else None}
-    return {"object": "page", "id": page_id, "properties": props}
-
-
-ROWS = [
-    _row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "Envoyée"),
-    _row(ANALYST, "Analyste données", "Atelier Casoar", "Entretien"),
-]
-
-
-class FakeNotion(ThreadingHTTPServer):
-    """Notion's API at the HTTP boundary: serves rows one per page, records each request."""
-
-    def __init__(self) -> None:
-        super().__init__(("127.0.0.1", 0), _Handler)
-        self.rows = list(ROWS)
-        self.answer: tuple[int, dict[str, Any]] | None = None  # replaces the rows if set
-        self.cursor_answers: dict[str, tuple[int, dict[str, Any]]] = {}
-        self.write_answer: tuple[int, dict[str, Any]] | None = None
-        self.upload_answer: tuple[int, dict[str, Any]] | None = None
-        self.uploads: dict[str, bytes] = {}
-        self.status_type: str = "status"
-        self.property_types: dict[str, str] = {}
-        self.methods: list[str] = []
-        self.on_query: Callable[[], None] = lambda: None  # runs in the server's thread
-        self.requests: list[tuple[str, dict[str, str], dict[str, Any]]] = []
-
-    @property
-    def url(self) -> str:
-        return f"http://127.0.0.1:{self.server_address[1]}"
-
-
-class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self) -> None:
-        self._handle("GET")
-
-    def do_POST(self) -> None:
-        self._handle("POST")
-
-    def do_PATCH(self) -> None:
-        self._handle("PATCH")
-
-    def _handle(self, method: str) -> None:
-        notion = cast(FakeNotion, self.server)
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length) if length else b""
-        ctype = self.headers.get("Content-Type", "")
-        body: dict[str, Any] = (
-            json.loads(raw) if raw and ctype.startswith("application/json") else {}
-        )
-        notion.methods.append(method)
-        notion.requests.append((self.path, dict(self.headers), body))
-        status, answer = _reply(notion, method, self.path, body, raw)
-        content = json.dumps(answer).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        self.wfile.write(content)
-
-    def log_message(self, format: str, *args: Any) -> None:
-        pass
-
-
-def _reply(
-    notion: FakeNotion, method: str, path: str, body: dict[str, Any], raw: bytes = b""
-) -> tuple[int, Any]:
-    if path.endswith("/query"):
-        notion.on_query()
-        cursor = body.get("start_cursor")
-        if isinstance(cursor, str) and cursor in notion.cursor_answers:
-            return notion.cursor_answers[cursor]
-        flt = body.get("filter")
-        rows = notion.rows
-        if flt:
-            p, uflt = flt["property"], flt["url"]
-            if "equals" in uflt:
-                rows = [r for r in rows if r["properties"].get(p, {}).get("url") == uflt["equals"]]
-            elif "contains" in uflt:
-                needle = uflt["contains"].lower()
-                rows = [
-                    r
-                    for r in rows
-                    if needle in (r["properties"].get(p, {}).get("url") or "").lower()
-                ]
-        return notion.answer or (200, _page(rows, int(body.get("start_cursor", 0))))
-    if method == "GET" and path.startswith("/v1/databases/"):
-        props = {name: {"type": kind} for name, kind in notion.property_types.items()}
-        props.setdefault("Statut", {"type": notion.status_type})
-        return notion.answer or (200, {"object": "database", "properties": props})
-    if method == "POST" and path == "/v1/file_uploads":
-        if notion.upload_answer:
-            return notion.upload_answer
-        if body.get("content_type") == "image/x-icon":  # Notion refuses this name for .ico
-            return 400, {"object": "error", "code": "validation_error"}
-        uid = f"fu-{len(notion.uploads) + 1}"
-        notion.uploads[uid] = b""
-        return 200, {"object": "file_upload", "id": uid, "status": "pending"}
-    if method == "POST" and path.startswith("/v1/file_uploads/") and path.endswith("/send"):
-        if notion.upload_answer:
-            return notion.upload_answer
-        uid = path.split("/")[3]
-        notion.uploads[uid] = raw
-        return 200, {"object": "file_upload", "id": uid, "status": "uploaded"}
-    if forced := notion.write_answer or notion.answer:
-        return forced
-    if method == "POST" and path == "/v1/pages":
-        page: dict[str, Any] = {
-            "object": "page",
-            "id": f"p-{len(notion.rows) + 1}",
-            "properties": {name: _as_read(value) for name, value in body["properties"].items()},
-        }
-        if "icon" in body:
-            page["icon"] = body["icon"]
-        notion.rows.append(page)
-        return 200, page
-    if method == "PATCH" and path.startswith("/v1/pages/"):
-        pid = path.removeprefix("/v1/pages/")
-        for row in notion.rows:
-            if row["id"] == pid:
-                row["properties"].update(body.get("properties", {}))
-                if "icon" in body:
-                    row["icon"] = body["icon"]
-                return 200, row
-    return 404, {"object": "error", "code": "object_not_found"}
-
-
-def _as_read(written: dict[str, Any]) -> dict[str, Any]:
-    """A property as the API returns it once written: with its type and the parts' plain_text."""
-    (kind, value), *_ = written.items()
-    if isinstance(value, list):
-        parts = cast(list[dict[str, Any]], value)
-        value = [{**part, "plain_text": part["text"]["content"]} for part in parts]
-    return {"type": kind, kind: value}
-
-
-def _page(rows: list[dict[str, Any]], start: int) -> dict[str, Any]:
-    more = start + 1 < len(rows)
-    return {
-        "object": "list",
-        "results": rows[start : start + 1],
-        "has_more": more,
-        "next_cursor": str(start + 1) if more else None,
-    }
-
-
-@pytest.fixture
-def notion() -> Iterator[FakeNotion]:
-    server = FakeNotion()
-    thread = threading.Thread(target=server.serve_forever)
-    thread.start()
-    yield server
-    server.shutdown()
-    thread.join()
-    server.server_close()
-
-
-@pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    (tmp_path / "notion.yaml").write_text(NOTION_YAML)
-    monkeypatch.setenv("APPLAI_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
-    return tmp_path
 
 
 def _sync(engine: Engine, notion: FakeNotion) -> SyncReport:
@@ -280,7 +92,7 @@ def test_a_row_whose_url_is_known_updates_that_offer_instead_of_creating_a_secon
         session.add(Offer(user_id=1, url=DATA_ENGINEER, title="Data eng.", company="Brindille"))
         session.commit()
     _sync(engine, notion)
-    notion.rows[1] = _row(ANALYST, "Analyste données senior", "Atelier Casoar", "Refusée")
+    notion.rows[1] = notion_row(ANALYST, "Analyste données senior", "Atelier Casoar", "Refusée")
 
     report = _sync(engine, notion)
 
@@ -313,7 +125,7 @@ def test_a_row_at_another_linkedin_url_of_the_same_job_id_finds_the_offer_applai
     engine: Engine, notion: FakeNotion
 ):
     _seed(engine, Offer(user_id=1, url=LINKEDIN_APPLAI, title="AI Engineer", company="Nordlys"))
-    notion.rows = [_row(LINKEDIN_NOTION, "AI Engineer", "Nordlys Robotics", "À préparer")]
+    notion.rows = [notion_row(LINKEDIN_NOTION, "AI Engineer", "Nordlys Robotics", "À préparer")]
 
     report = _sync(engine, notion)
 
@@ -336,7 +148,7 @@ def test_a_row_on_a_jobteaser_subdomain_finds_the_old_workflow_offer_and_its_sta
             origin=OfferOrigin.OLD_WORKFLOW,
         ),
     )
-    notion.rows = [_row(JOBTEASER_NOTION, "Stage data", "Nordlys", "Candidature envoyée")]
+    notion.rows = [notion_row(JOBTEASER_NOTION, "Stage data", "Nordlys", "Candidature envoyée")]
 
     report = _sync(engine, notion)
 
@@ -358,7 +170,7 @@ def test_a_row_with_the_same_company_and_title_finds_the_offer_whatever_its_url(
             company="Nordlys Robotics",
         ),
     )
-    notion.rows = [_row(CAREERS_PAGE, "AI Engineer", "Nordlys Robotics", "À préparer")]
+    notion.rows = [notion_row(CAREERS_PAGE, "AI Engineer", "Nordlys Robotics", "À préparer")]
 
     _sync(engine, notion)
     second = _sync(engine, notion)
@@ -376,7 +188,7 @@ def test_a_row_matching_two_offers_creates_nothing_changes_neither_and_is_report
         Offer(user_id=1, url="https://b.example.org/2", title="AI engineer H/F", company="NORDLYS"),
     )
     before = _offers(engine)
-    notion.rows = [_row(CAREERS_PAGE, "AI Engineer", "Nordlys", "Candidature envoyée")]
+    notion.rows = [notion_row(CAREERS_PAGE, "AI Engineer", "Nordlys", "Candidature envoyée")]
 
     for _ in range(2):  # a retry changes nothing either
         report = _sync(engine, notion)
@@ -389,7 +201,7 @@ def test_a_row_of_another_company_or_title_still_creates_its_offer(
     engine: Engine, notion: FakeNotion
 ):
     _seed(engine, Offer(user_id=1, url=CAREERS_PAGE, title="Data Scientist", company="Nordlys"))
-    notion.rows = [_row("https://x.example.org/1", "AI Engineer", "Nordlys", "À préparer")]
+    notion.rows = [notion_row("https://x.example.org/1", "AI Engineer", "Nordlys", "À préparer")]
 
     report = _sync(engine, notion)
 
@@ -552,7 +364,9 @@ def test_record_sent_matches_database_schema_types_when_creating_a_page(
 def test_record_sent_updates_existing_page_by_url_without_creating_a_duplicate(
     data_dir: Path, notion: FakeNotion, kind: str
 ):
-    notion.rows = [_row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer", kind)]
+    notion.rows = [
+        notion_row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer", kind)
+    ]
     record_sent(
         data_dir, "Data engineer", "Brindille Logistique", DATA_ENGINEER, base_url=notion.url
     )
@@ -704,7 +518,7 @@ def test_an_offer_declined_as_already_applied_writes_back_to_notion_once_and_kee
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
-    notion.rows = [_row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer")]
+    notion.rows = [notion_row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer")]
     with Session(engine) as s:
         offers = [
             Offer(user_id=1, url=DATA_ENGINEER, title="Data engineer",
@@ -764,8 +578,10 @@ def test_existing_row_without_date_gets_it_and_existing_row_with_date_keeps_it(
     (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  sent_date: Date\n")
     other_id = "22222222-2222-4222-8222-222222222222"
     notion.rows = [
-        _row(DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer", sent_date=""),
-        _row(
+        notion_row(
+            DATA_ENGINEER, "Data engineer", "Brindille Logistique", "À préparer", sent_date=""
+        ),
+        notion_row(
             ANALYST,
             "Analyste données",
             "Atelier Casoar",
@@ -904,14 +720,14 @@ def test_linkedin_alert_url_updates_existing_row_with_canonical_url(
 ):
     other_id = "22222222-2222-4222-8222-222222222222"
     notion.rows = [
-        _row(
+        notion_row(
             "https://www.linkedin.com/jobs/view/1234/",
             "Autre poste",
             "Atelier Casoar",
             "À préparer",
             page_id=other_id,
         ),
-        _row(
+        notion_row(
             "https://www.linkedin.com/jobs/view/123/",
             "Data engineer",
             "Brindille Logistique",
@@ -964,7 +780,7 @@ def test_same_company_and_role_with_different_url_updates_existing_row(
     data_dir: Path, notion: FakeNotion
 ):
     notion.rows = [
-        _row(
+        notion_row(
             "https://careers.brightlake.example.org/data-engineer",
             "Data Engineer (H/F)",
             "Brightlake",
@@ -988,7 +804,7 @@ def test_same_company_and_role_with_different_url_updates_existing_row(
 
 def test_parenthetical_client_company_name_matches_existing_row(data_dir: Path, notion: FakeNotion):
     notion.rows = [
-        _row(
+        notion_row(
             "https://careers.nordwind.example.org/data-engineer",
             "Data Engineer",
             "Nordwind Conseil (client : Brightlake)",
@@ -1011,7 +827,7 @@ def test_different_role_at_same_company_creates_new_row_and_leaves_existing_unto
     data_dir: Path, notion: FakeNotion
 ):
     notion.rows = [
-        _row(
+        notion_row(
             "https://careers.brightlake.example.org/data-analyst",
             "Data Analyst",
             "Brightlake",
@@ -1039,14 +855,14 @@ def test_several_matching_rows_write_nothing_and_retry_after_archive_updates_onc
 ):
     second_id = "22222222-2222-4222-8222-222222222222"
     notion.rows = [
-        _row(
+        notion_row(
             "https://careers.brightlake.example.org/de-1",
             "Data Engineer (H/F)",
             "Brightlake",
             "À préparer",
             page_id=PAGE_ID,
         ),
-        _row(
+        notion_row(
             "https://careers.brightlake.example.org/de-2",
             "Data Engineer Senior",
             "Brightlake SAS",
@@ -1099,7 +915,7 @@ def test_keep_statuses_preserves_matched_row_status_while_updating_rest(
         f"{NOTION_YAML}  sent_date: Date\nkeep_statuses:\n  - Refusée\n  - Entretien\n"
     )
     notion.rows = [
-        _row(DATA_ENGINEER, "Data Engineer", "Brightlake", "Entretien", sent_date=""),
+        notion_row(DATA_ENGINEER, "Data Engineer", "Brightlake", "Entretien", sent_date=""),
     ]
     day = date(2026, 11, 28)
     record_sent(
@@ -1127,8 +943,8 @@ def test_second_page_query_failure_writes_nothing_and_retry_updates_once(
 ):
     second_id = "22222222-2222-4222-8222-222222222222"
     notion.rows = [
-        _row(ANALYST, "Analyste données", "Atelier Casoar", "Entretien", page_id=PAGE_ID),
-        _row(
+        notion_row(ANALYST, "Analyste données", "Atelier Casoar", "Entretien", page_id=PAGE_ID),
+        notion_row(
             "https://careers.brightlake.example.org/de",
             "Data Engineer",
             "Brightlake",
@@ -1173,34 +989,6 @@ def test_second_page_query_failure_writes_nothing_and_retry_updates_once(
     assert status.last_error is None and status.last_ok_at is not None
 
 
-def _sent_application(
-    engine: Engine, title: str, url: str, *, letter: bool | None = None, company: str = "Brindille"
-) -> int:
-    """A sent application of a fictional offer; letter says whether its form got a letter."""
-    application = Application(user_id=1, offer_id=0, state=ApplicationState.SENT)
-    if letter is not None:
-        application.form_fields = [
-            {"label": "CV", "type": "file", "required": True, "options": []},
-            {"label": "Lettre", "type": "file", "required": False, "options": []},
-        ]
-        application.fill_plan = [
-            {"field": 0, "kind": "attach", "value": "cv"},
-            {"field": 1, "kind": "attach", "value": "cover_letter"},
-        ]
-        application.filled_fields = [
-            {"field": 0, "file": "cv.pdf"},
-            {"field": 1, "file": "cover_letter.pdf" if letter else None},
-        ]
-    with Session(engine) as session:
-        offer = Offer(user_id=1, url=url, title=title, company=company)
-        session.add(offer)
-        session.flush()
-        application.offer_id = offer.id
-        session.add(application)
-        session.commit()
-        return application.id
-
-
 def test_the_written_title_has_no_gender_marker_but_the_row_is_still_matched_by_it(
     data_dir: Path, engine: Engine, notion: FakeNotion
 ):
@@ -1211,15 +999,15 @@ def test_the_written_title_has_no_gender_marker_but_the_row_is_still_matched_by_
         ("Data/ML Engineer", ML_ENGINEER, "Verger"),
     )
     for title, url, company in offers:
-        app_id = _sent_application(engine, title, url, company=company)
+        app_id = sent_notion_application(engine, title, url, company=company)
         write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
     titles = [row["properties"]["Poste"]["title"][0]["text"]["content"] for row in notion.rows]
     assert titles == ["Data Engineer", "Chargé de projet", "Data/ML Engineer"]
 
     # The row exists under its marked title: the offer is found by it, not duplicated.
-    notion.rows = [_row(ML_ENGINEER, "Data/ML Engineer (H/F)", "Brindille", "À faire")]
+    notion.rows = [notion_row(ML_ENGINEER, "Data/ML Engineer (H/F)", "Brindille", "À faire")]
     other = "https://board.example.org/jobs/ml"
-    app_id = _sent_application(engine, "Data/ML Engineer (H/F)", other)
+    app_id = sent_notion_application(engine, "Data/ML Engineer (H/F)", other)
     write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
     assert len(notion.rows) == 1 and notion.methods[-1] == "PATCH"
 
@@ -1235,7 +1023,9 @@ def test_cover_letter_property_is_checked_when_a_letter_was_attached_and_uncheck
         (None, ML_ENGINEER, "V"),
     ]
     for letter, url, company in cases:
-        app_id = _sent_application(engine, "Data Engineer", url, letter=letter, company=company)
+        app_id = sent_notion_application(
+            engine, "Data Engineer", url, letter=letter, company=company
+        )
         write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
     boxes = [row["properties"]["Lettre"]["checkbox"] for row in notion.rows]
     assert boxes == [True, False, False]
@@ -1245,7 +1035,7 @@ def test_without_cover_letter_configured_the_request_holds_no_such_property(
     data_dir: Path, engine: Engine, notion: FakeNotion
 ):
     notion.rows.clear()
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER, letter=True)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER, letter=True)
     write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
     assert set(notion.requests[-1][2]["properties"]) == {"Poste", "Entreprise", "Lien", "Statut"}
 
@@ -1255,7 +1045,7 @@ def test_a_notion_500_keeps_the_application_sent_and_the_retries_leave_one_row(
 ):
     (data_dir / "notion.yaml").write_text(f"{NOTION_YAML}  cover_letter: Lettre\n")
     notion.rows.clear()
-    app_id = _sent_application(engine, "Data Engineer (H/F)", DATA_ENGINEER, letter=True)
+    app_id = sent_notion_application(engine, "Data Engineer (H/F)", DATA_ENGINEER, letter=True)
     notion.write_answer = (500, {"object": "error", "message": "upstream-secret"})
     write_sent_in_background(engine, data_dir, app_id, base_url=notion.url)
 

@@ -4,15 +4,11 @@ fake Notion, on a real database and a real logos/ folder."""
 from pathlib import Path
 
 import pytest
+from fake_notion import ANALYST, FakeNotion, notion_row
+from fake_notion import data_dir as data_dir  # fixture
+from fake_notion import notion as notion  # fixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_notion import (  # type: ignore[import-not-found]
-    ANALYST,
-    FakeNotion,
-    _row,  # pyright: ignore[reportPrivateUsage]
-)
-from test_notion import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_notion import notion as notion  # type: ignore[import-not-found]  # fixture
 
 from applai.models import Offer
 from applai.watch.notion import sync_notion
@@ -31,7 +27,7 @@ def _logo_after_sync(
             Offer(user_id=1, url=ANALYST, title="Analyste", company="Paris", logo="paris.png")
         )
         session.commit()
-    notion.rows = [_row(ANALYST, "Analyste", company, "Entretien")]
+    notion.rows = [notion_row(ANALYST, "Analyste", company, "Entretien")]
 
     with Session(engine) as session:
         sync_notion(session, base_url=notion.url)

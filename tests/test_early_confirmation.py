@@ -8,27 +8,23 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
-from test_acknowledgment_mail import (  # type: ignore[import-not-found]
-    _ack,  # pyright: ignore[reportPrivateUsage]
-)
-from test_mail import NOW, FakeMicrosoft  # type: ignore[import-not-found]
-from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
-from test_refusal_mail import (  # type: ignore[import-not-found]
+from fake_microsoft import NOW, FakeMicrosoft
+from fake_microsoft import microsoft as microsoft  # fixture
+from reply_mails import (
     ACKNOWLEDGMENT,
-    REFUSAL,
-    _answer,  # pyright: ignore[reportPrivateUsage]
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _mail,  # pyright: ignore[reportPrivateUsage]
-    _mails_read,  # pyright: ignore[reportPrivateUsage]
-    _read,  # pyright: ignore[reportPrivateUsage]
-)
-from test_updates_folder import (  # type: ignore[import-not-found]
     FOLDER,
     FOLDER_ID,
-    _with_folder,  # pyright: ignore[reportPrivateUsage]
+    REFUSAL,
+    acknowledgment_answer,
+    agent_answer,
+    application_of,
+    mail_kinds_read,
+    read_the_replies,
+    reply_mail,
+    with_updates_folder,
 )
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, FailureKind, FakeBackend
 from applai.models import Application, MailRead, Offer
@@ -66,11 +62,11 @@ def _unread_confirmation(
 ) -> int:
     """The watch reads a confirmation (or the text given) whose application is not marked sent
     yet, and has no agent run for it; then the application is validated and marked sent."""
-    mail = _mail(text)
+    mail = reply_mail(text)
     mail.received = NOW - age
     microsoft.mails.append(mail)
     backend = FakeBackend([])
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     assert backend.specs == [] and _agent_read(engine) == [("reply-1", False)]
     app_id = _validated(engine)
     _mark_sent(engine, app_id)
@@ -80,31 +76,31 @@ def _unread_confirmation(
 def test_a_confirmation_read_before_the_send_is_read_by_the_agent_at_the_next_run(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
-    _with_folder(tmp_path, microsoft)
+    with_updates_folder(tmp_path, microsoft)
     app_id = _unread_confirmation(tmp_path, engine, microsoft)
     stored = (NOW - timedelta(hours=1)).replace(tzinfo=None)
-    backend = FakeBackend([_ack([app_id])])
+    backend = FakeBackend([acknowledgment_answer([app_id])])
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
-    assert _app(engine, app_id).acknowledged_at == stored
+    assert application_of(engine, app_id).acknowledged_at == stored
     assert microsoft.moves == [("reply-1", FOLDER_ID)]
     assert len(backend.specs) == 1
     assert _agent_read(engine) == [("reply-1", True)]
-    assert _mails_read(engine) == [("reply-1", "reply")]
+    assert mail_kinds_read(engine) == [("reply-1", "reply")]
 
 
 def test_a_refusal_read_before_the_send_is_moved_to_the_folder_and_refuses_it_at_the_next_run(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
-    _with_folder(tmp_path, microsoft)
+    with_updates_folder(tmp_path, microsoft)
     app_id = _unread_confirmation(tmp_path, engine, microsoft, text=REFUSAL)
-    backend = FakeBackend([_answer("refusal", [app_id])])
+    backend = FakeBackend([agent_answer("refusal", [app_id])])
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert microsoft.moves == [("reply-1", FOLDER_ID)]
-    assert _app(engine, app_id).state == "refused"
+    assert application_of(engine, app_id).state == "refused"
     assert _agent_read(engine) == [("reply-1", True)]
     assert len(backend.specs) == 1
 
@@ -114,12 +110,12 @@ def test_only_a_reply_received_at_most_3_days_before_the_send_is_read_again(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, age: timedelta, read: bool
 ):
     app_id = _unread_confirmation(tmp_path, engine, microsoft, age)
-    backend = FakeBackend([_ack([app_id])])
+    backend = FakeBackend([acknowledgment_answer([app_id])])
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert len(backend.specs) == int(read)
-    assert (_app(engine, app_id).acknowledged_at is not None) == read
+    assert (application_of(engine, app_id).acknowledged_at is not None) == read
     assert _agent_read(engine) == [("reply-1", read)]
 
 
@@ -127,11 +123,11 @@ def test_a_reply_the_agent_read_is_not_read_again_nor_fetched_again(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
     app_id = _unread_confirmation(tmp_path, engine, microsoft)
-    backend = FakeBackend([_ack([app_id])])
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    backend = FakeBackend([acknowledgment_answer([app_id])])
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     listings = len(microsoft.filters)
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert len(backend.specs) == 1
     assert len(microsoft.filters) == listings + 1  # the new mail, nothing else
@@ -140,15 +136,15 @@ def test_a_reply_the_agent_read_is_not_read_again_nor_fetched_again(
 def test_a_reply_that_does_not_name_the_companys_application_is_checked_once_more_only(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
-    mail = _mail("Les soldes d'hiver commencent : -30 % sur tout le rayon.")
+    mail = reply_mail("Les soldes d'hiver commencent : -30 % sur tout le rayon.")
     microsoft.mails.append(mail)
     backend = FakeBackend([])
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     _mark_sent(engine, _validated(engine))
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     listings = len(microsoft.filters)
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert backend.specs == [] and _agent_read(engine) == [("reply-1", False)]
     assert len(microsoft.filters) == listings + 1  # the new mail, nothing else
@@ -157,18 +153,18 @@ def test_a_reply_that_does_not_name_the_companys_application_is_checked_once_mor
 def test_the_rows_read_before_the_column_existed_count_as_read_by_the_agent(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
-    microsoft.mails.append(_mail(ACKNOWLEDGMENT))
+    microsoft.mails.append(reply_mail(ACKNOWLEDGMENT))
     received = (NOW - timedelta(hours=1)).replace(tzinfo=None)
     with Session(engine) as session, session.begin():
         session.add(MailRead(user_id=1, message_id="reply-1", kind="reply", agent_read=None,
                              sender="talents@example.org", received_at=received))  # fmt: skip
     app_id = _validated(engine)
     _mark_sent(engine, app_id)
-    backend = FakeBackend([_ack([app_id])])
+    backend = FakeBackend([acknowledgment_answer([app_id])])
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
-    assert backend.specs == [] and _app(engine, app_id).acknowledged_at is None
+    assert backend.specs == [] and application_of(engine, app_id).acknowledged_at is None
     assert _agent_read(engine) == [("reply-1", None)]
 
 
@@ -176,26 +172,26 @@ def test_the_rows_read_before_the_column_existed_count_as_read_by_the_agent(
 def test_a_failed_agent_or_move_records_nothing_and_the_next_run_reads_the_reply_again_once(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, failure: str
 ):
-    _with_folder(tmp_path, microsoft)
+    with_updates_folder(tmp_path, microsoft)
     app_id = _unread_confirmation(tmp_path, engine, microsoft)
     if failure == "agent":
         failed = AgentError("mail_reply", FailureKind.API_ERROR)
-        backend = FakeBackend([failed, _ack([app_id])])
+        backend = FakeBackend([failed, acknowledgment_answer([app_id])])
     else:
-        backend = FakeBackend([_ack([app_id])] * 2)
+        backend = FakeBackend([acknowledgment_answer([app_id])] * 2)
         microsoft.move_failures.append(503)
 
-    errors = _read(engine, tmp_path, microsoft, backend)
+    errors = read_the_replies(engine, tmp_path, microsoft, backend)
 
     assert len(errors) == 1 and errors[0].startswith("talents@example.org: ")
     assert _agent_read(engine) == [("reply-1", False)]
-    assert _app(engine, app_id).acknowledged_at is None and microsoft.moves == []
+    assert application_of(engine, app_id).acknowledged_at is None and microsoft.moves == []
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert _agent_read(engine) == [("reply-1", True)]
-    assert _app(engine, app_id).acknowledged_at is not None
+    assert application_of(engine, app_id).acknowledged_at is not None
     assert microsoft.moves == [("reply-1", FOLDER_ID)]
     assert len(backend.specs) == 2
 
@@ -205,27 +201,29 @@ def test_an_unreachable_mailbox_while_reading_them_again_is_an_error_not_a_crash
 ):
     app_id = _unread_confirmation(tmp_path, engine, microsoft)
     microsoft.move_failures.append(httpx2.ConnectError("connection reset by peer"))
-    _with_folder(tmp_path, microsoft)
-    backend = FakeBackend([_ack([app_id])] * 2)
+    with_updates_folder(tmp_path, microsoft)
+    backend = FakeBackend([acknowledgment_answer([app_id])] * 2)
 
-    errors = _read(engine, tmp_path, microsoft, backend)
+    errors = read_the_replies(engine, tmp_path, microsoft, backend)
 
     assert len(errors) == 1 and FOLDER in errors[0]
     assert _agent_read(engine) == [("reply-1", False)]
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     assert _agent_read(engine) == [("reply-1", True)]
 
 
 def test_two_overlapping_runs_read_such_a_reply_once_one_records_what_it_says(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
-    _with_folder(tmp_path, microsoft)
+    with_updates_folder(tmp_path, microsoft)
     app_id = _unread_confirmation(tmp_path, engine, microsoft)
     hold = threading.Event()
-    backend = FakeBackend([_ack([app_id])] * 2, hold=hold)
+    backend = FakeBackend([acknowledgment_answer([app_id])] * 2, hold=hold)
     errors: list[list[str]] = []
     runs = [
-        threading.Thread(target=lambda: errors.append(_read(engine, tmp_path, microsoft, backend)))
+        threading.Thread(
+            target=lambda: errors.append(read_the_replies(engine, tmp_path, microsoft, backend))
+        )
         for _ in range(2)
     ]
     for run in runs:
@@ -240,5 +238,5 @@ def test_two_overlapping_runs_read_such_a_reply_once_one_records_what_it_says(
 
     assert errors == [[], []]
     assert _agent_read(engine) == [("reply-1", True)]
-    assert _app(engine, app_id).acknowledged_at is not None
-    assert _mails_read(engine) == [("reply-1", "reply")]
+    assert application_of(engine, app_id).acknowledged_at is not None
+    assert mail_kinds_read(engine) == [("reply-1", "reply")]

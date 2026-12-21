@@ -6,19 +6,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_microsoft import FakeMicrosoft, Mail
+from fake_microsoft import microsoft as microsoft  # fixture
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
-from test_mail import FakeMicrosoft, Mail  # type: ignore[import-not-found]
-from test_mail import microsoft as microsoft  # type: ignore[import-not-found]  # fixture
-from test_refusal_mail import (  # type: ignore[import-not-found]
+from reply_mails import (
     QUOTE,
     RECEIVED,
     REFUSAL,
-    _answer,  # pyright: ignore[reportPrivateUsage]
-    _mail,  # pyright: ignore[reportPrivateUsage]
-    _read,  # pyright: ignore[reportPrivateUsage]
-    _sent,  # pyright: ignore[reportPrivateUsage]
+    agent_answer,
+    read_the_replies,
+    reply_mail,
+    sent_application,
 )
+from sqlalchemy import Engine
 
 from applai.agents import AgentResult, FakeBackend, Usage
 
@@ -45,7 +45,7 @@ def _read_again(
     )
     output = {"kind": "refusal", "applications": [app_id], "sure": False, "quote": quote}
     answer = AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
-    assert _read(engine, tmp_path, microsoft, FakeBackend([answer])) == []
+    assert read_the_replies(engine, tmp_path, microsoft, FakeBackend([answer])) == []
 
 
 @pytest.mark.parametrize(("sure", "state"), [(True, "refused"), (False, "sent")])
@@ -53,12 +53,12 @@ def test_a_refusal_read_in_a_mail_is_listed_with_its_state_quote_and_date(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient,
     sure: bool, state: str,
 ):  # fmt: skip
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    other = _sent(engine, "Pivoine Analytics", "Analytics Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    backend = FakeBackend([_answer("refusal", [app_id], sure=sure)])
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    other = sent_application(engine, "Pivoine Analytics", "Analytics Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    backend = FakeBackend([agent_answer("refusal", [app_id], sure=sure)])
 
-    assert _read(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert _unseen(client) == [{
         "id": app_id, "company": "Brindille", "title": "Data Engineer", "state": state,
@@ -70,9 +70,9 @@ def test_a_refusal_read_in_a_mail_is_listed_with_its_state_quote_and_date(
 def test_marking_it_seen_empties_the_list_moves_nothing_and_a_second_time_is_a_409(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    _read(engine, tmp_path, microsoft, FakeBackend([_answer("refusal", [app_id])]))
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id])]))
     board = client.get("/api/applications").json()
 
     assert _seen(client, app_id).status_code == 204
@@ -87,9 +87,11 @@ def test_marking_it_seen_empties_the_list_moves_nothing_and_a_second_time_is_a_4
 def test_a_second_refusal_mail_after_it_was_seen_lists_the_application_again_with_the_new_quote(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    _read(engine, tmp_path, microsoft, FakeBackend([_answer("refusal", [app_id], sure=False)]))
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(
+        engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id], sure=False)])
+    )
     assert _seen(client, app_id).status_code == 204
     assert _unseen(client) == []
 
@@ -102,9 +104,11 @@ def test_a_second_refusal_mail_after_it_was_seen_lists_the_application_again_wit
 def test_an_older_date_after_a_new_refusal_was_written_is_a_409_and_it_stays_listed(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    _read(engine, tmp_path, microsoft, FakeBackend([_answer("refusal", [app_id], sure=False)]))
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(
+        engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id], sure=False)])
+    )
     _read_again(engine, tmp_path, microsoft, app_id, SECOND)  # while the first was on screen
 
     assert _seen(client, app_id, SEEN).status_code == 409
@@ -119,9 +123,11 @@ def test_an_older_date_after_a_new_refusal_was_written_is_a_409_and_it_stays_lis
 def test_confirming_a_probable_refusal_takes_it_off_the_list(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    _read(engine, tmp_path, microsoft, FakeBackend([_answer("refusal", [app_id], sure=False)]))
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(
+        engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id], sure=False)])
+    )
     assert [row["state"] for row in _unseen(client)] == ["sent"]
 
     assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
@@ -133,9 +139,9 @@ def test_confirming_a_probable_refusal_takes_it_off_the_list(
 def test_undoing_a_refusal_takes_it_off_the_list(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
-    microsoft.mails.append(_mail(REFUSAL))
-    _read(engine, tmp_path, microsoft, FakeBackend([_answer("refusal", [app_id])]))
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id])]))
     assert len(_unseen(client)) == 1
 
     assert client.delete(f"/api/applications/{app_id}/refusal").status_code == 204
@@ -146,7 +152,7 @@ def test_undoing_a_refusal_takes_it_off_the_list(
 def test_a_refusal_the_candidate_marks_without_any_mail_creates_no_row(
     engine: Engine, client: TestClient
 ):
-    app_id = _sent(engine, "Brindille", "Data Engineer")
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
 
     assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
 

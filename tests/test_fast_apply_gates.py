@@ -15,6 +15,8 @@ from chrome_filling import filled_in_chrome
 from cv_tailoring import BULLETS, cv_change, tailored_cv
 from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import profile_without_cv_sources
+from fake_notion import NOTION_YAML, TOKEN, FakeNotion
+from fake_notion import notion as notion  # fixture
 from fastapi.testclient import TestClient
 from helpers import EXTENSION_ID
 from letters import padded
@@ -22,8 +24,6 @@ from pivoine_filling import ANSWER, EXTENSION, FORM, IDENTITY, NOON, QUESTION, R
 from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
-from test_notion import NOTION_YAML, TOKEN, FakeNotion
-from test_notion import notion as notion  # fixture
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app

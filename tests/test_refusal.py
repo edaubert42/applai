@@ -8,19 +8,13 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from fake_notion import DATA_ENGINEER, NOTION_YAML, FakeNotion, notion_row, sent_notion_application
+from fake_notion import data_dir as data_dir  # fixture
+from fake_notion import notion as notion  # fixture
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
-from test_notion import (  # type: ignore[import-not-found]
-    DATA_ENGINEER,
-    NOTION_YAML,
-    FakeNotion,
-    _row,  # pyright: ignore[reportPrivateUsage]
-    _sent_application,  # pyright: ignore[reportPrivateUsage]
-)
-from test_notion import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_notion import notion as notion  # type: ignore[import-not-found]  # fixture
 
 from applai.app import create_app
 from applai.models import Application, Offer, StateChange
@@ -37,7 +31,7 @@ def client(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
     monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
-    notion.rows = [_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Candidature envoyée")]
+    notion.rows = [notion_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Candidature envoyée")]
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend")
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client
@@ -76,7 +70,7 @@ def _status(notion: FakeNotion) -> str:
 def test_refusing_a_sent_application_records_one_change_and_the_board_serves_it_in_refused(
     engine: Engine, client: TestClient
 ):
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
 
     assert _refuse(client, app_id) == 204
 
@@ -87,7 +81,7 @@ def test_refusing_a_sent_application_records_one_change_and_the_board_serves_it_
 def test_the_undo_moves_it_back_to_sent_and_the_board_serves_it_in_sent(
     engine: Engine, client: TestClient
 ):
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
     assert _refuse(client, app_id) == 204
 
     assert _undo(client, app_id) == 204
@@ -125,7 +119,7 @@ def test_refusing_an_application_that_is_not_sent_is_a_409_that_changes_nothing(
 def test_two_overlapping_refusals_leave_one_change_and_the_application_refused(
     engine: Engine, client: TestClient
 ):
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
     both = threading.Barrier(2, timeout=10)
     began = itertools.count()
 
@@ -156,7 +150,7 @@ def test_two_overlapping_refusals_leave_one_change_and_the_application_refused(
 def test_notion_follows_the_refusal_and_its_undo_with_the_configured_status(
     data_dir: Path, engine: Engine, client: TestClient, notion: FakeNotion
 ):
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
 
     assert _refuse(client, app_id) == 204
     assert _status(notion) == "Refus"
@@ -170,7 +164,9 @@ def test_notion_follows_the_refusal_and_its_undo_with_the_configured_status(
 
     # A refused row counts as applied, and a later send write keeps its status.
     assert "Refusée" in applied_statuses(data_dir)
-    notion.rows = [_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Refusée")]  # as Notion reads
+    notion.rows = [
+        notion_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Refusée")
+    ]  # as Notion reads
     record_sent(data_dir, "Data Engineer", "Brindille", DATA_ENGINEER, base_url=notion.url)
     assert _status(notion) == "Refusée"
 
@@ -178,7 +174,7 @@ def test_notion_follows_the_refusal_and_its_undo_with_the_configured_status(
 def test_a_refusal_write_overlapped_by_its_undo_leaves_notion_with_the_later_status(
     data_dir: Path, engine: Engine, client: TestClient, notion: FakeNotion
 ):
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
     assert _refuse(client, app_id) == 204
     held, release = threading.Event(), threading.Event()
 
@@ -208,7 +204,7 @@ def test_without_a_matching_notion_row_a_refusal_creates_none(
     data_dir: Path, engine: Engine, client: TestClient, notion: FakeNotion
 ):
     notion.rows = []
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
 
     assert _refuse(client, app_id) == 204
 
@@ -221,7 +217,7 @@ def test_a_failed_notion_write_keeps_it_refused_shows_and_a_retry_writes_once(
     data_dir: Path, engine: Engine, client: TestClient, notion: FakeNotion,
     monkeypatch: pytest.MonkeyPatch, failure: str,
 ):  # fmt: skip
-    app_id = _sent_application(engine, "Data Engineer", DATA_ENGINEER)
+    app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
     if failure == "500":
         notion.write_answer = (500, {"object": "error", "message": "upstream-secret"})
     else:
