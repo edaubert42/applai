@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readApplyPages, readPages } from "../background.js";
 import manifest from "../manifest.json" with { type: "json" };
 import { isConfirmed } from "../send.js";
 import { APPLAI } from "./connection.js";
 import { faked, IN_GROUP, LEVER, LINKEDIN, OFFER } from "./fakes.test.js";
+import { readApplyPages, readPages } from "./reads.js";
 import { sendForms } from "./sends.js";
 import { reportTabs } from "./tabs.js";
 

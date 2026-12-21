@@ -90,7 +90,32 @@ export function locksWith(listed, tabs, { scriptable = true, known = { tabs: nul
   return { sync: () => syncLocks(fetch, browser, known), posted, ran, moved, closed, stored, known, browser, fetch };
 }
 
-export const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
+export const FIELDS = [{ label: "CV", type: "file", required: true, options: [] }];
+export const ASKED = { headers: VERSION };
+
+// Chrome's tabs and scripting, mocked: a tab with this status, a page whose script returns these fields.
+export function chromeWith(calls, { status = "complete", fields = FIELDS, groups = [] } = {}) {
+  const fake = faked(calls, { groups });
+  let opened = 2;
+  return {
+    runtime: { getManifest: () => manifest },
+    tabs: {
+      ...fake.tabs,
+      create: async (options) => calls.push(["open", options]) && { id: ++opened, windowId: 1, groupId: -1 },
+      get: async (id) => ({ id, status, windowId: 1, groupId: fake.groupOf(id) }),
+      remove: async (id) => calls.push(["close", id]),
+    },
+    tabGroups: fake.tabGroups,
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    scripting: {
+      executeScript: async ({ target, func, args }) =>
+        fake.overlay(target.tabId, func) ||
+        (calls.push(["run", target, func, ...(args ? [args] : [])]) && [{ result: fields }]),
+    },
+  };
+}
+
+export const EVERY_FRAME =(tabId) => ({ tabId, allFrames: true });
 
 export const LOCKED = (applicationId, reads = false) => ({ applicationId, reads });
 
