@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from chrome_filling import filled_in_chrome
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 from test_copilot_gate import _agents  # type: ignore[import-not-found]
@@ -23,7 +24,6 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
 )
 from test_filling import NOON
 from test_filling import data_dir as data_dir  # fixture
-from test_form_filler import filled_in_chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor

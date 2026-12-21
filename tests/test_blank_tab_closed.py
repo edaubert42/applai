@@ -10,15 +10,15 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import chrome_filling as cf
 import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
-import test_form_filler as ff  # type: ignore[import-not-found]
 import test_form_reader as fr  # type: ignore[import-not-found]
 from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]  # fixture
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.chrome.settings import STATE
 from applai.form import form_filler
@@ -48,7 +48,7 @@ def test_both_prompts_close_the_groups_blank_tab_last_and_never_their_own():
 
 def _run_ends(agent: ch.Agent, tab: int) -> None:
     """The agent fills its tab, locked, then takes its screenshot."""
-    shot = [{"type": "image", "data": base64.b64encode(ff.PNG).decode(), "mimeType": "image/png"}]
+    shot = [{"type": "image", "data": base64.b64encode(cf.PNG).decode(), "mimeType": "image/png"}]
     for name, tool_input in (("navigate", {"url": ch.FORM, "tabId": tab}),
                              ("computer", {**ct.CLICK, "tabId": tab}),
                              ("find", {"query": "Envoyer", "tabId": tab})):  # fmt: skip
@@ -136,15 +136,15 @@ def test_a_reader_run_whose_close_is_refused_or_fails_keeps_its_fields(
 def test_a_filler_run_whose_close_is_refused_or_fails_keeps_its_fields_and_screenshot(
     tmp_path: Path, engine: Engine, closing: str
 ):
-    application_id = ff._checked(engine)
+    application_id = cf.checked_application(engine)
 
     def during(settings: Path) -> None:
         fr._opens_its_tab(settings, url, application_id)
-        ff.take_screenshots(settings, tab=MINE)
+        cf.take_screenshots(settings, tab=MINE)
         _closes_last(settings, closing)
         assert json.loads((settings.parent / STATE).read_text())["tab"] == MINE
 
-    app = fr._app(tmp_path, fr.Chrome(ff._filled(), during=during))
+    app = fr._app(tmp_path, fr.Chrome(cf.filled_result(), during=during))
     with fr._served(app) as url:
         assert httpx2.post(f"{url}/api/applications/{application_id}/fill").status_code == 202
         fr._until(lambda: fr._get(engine, application_id).fill_plan is not None)
@@ -153,8 +153,8 @@ def test_a_filler_run_whose_close_is_refused_or_fails_keeps_its_fields_and_scree
         lock = httpx2.get(f"{url}/api/browser/locks/{application_id}").json()
 
     application = fr._get(engine, application_id)
-    assert (application.filled_fields, application.fill_error) == (ff.FILLED, None)
+    assert (application.filled_fields, application.fill_error) == (cf.FILLED, None)
     assert application.state in ("filled", "reviewed")  # Review runs on after it
     stored = tmp_path / "applications" / str(application_id) / SCREENSHOT
-    assert stored.read_bytes() == ff.LAST
+    assert stored.read_bytes() == cf.LAST
     assert (lock["status"], lock["tab_id"]) == ("set", MINE)

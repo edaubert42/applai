@@ -7,14 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
 from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
-    CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
 from test_form_reader import (  # type: ignore[import-not-found]
     CV,
     NAME,
@@ -70,10 +64,10 @@ def test_a_photo_field_gets_the_photo_attached_and_the_review_shows_the_file_on_
     application_id = _checked(engine, [NAME, PHOTO, CV])
     backend = Chrome(_filled([PHOTO_NAME]), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
         plan = _get(engine, application_id).fill_plan
-        _fills(client)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     assert _get(engine, application_id).fill_error is None
@@ -104,9 +98,9 @@ def test_a_photo_field_without_the_photo_file_is_left_unfilled_with_a_reason_and
     application_id = _checked(engine, [NAME, PHOTO, CV])
     backend = Chrome(_filled([]), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     [filler, _] = backend.specs
@@ -124,14 +118,14 @@ def test_a_photo_removed_after_the_plan_fails_the_fill_where_the_owner_sees_it_a
     application_id = _checked(engine, [NAME, PHOTO, CV])
     backend = Chrome(_filled([PHOTO_NAME]), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
         (tmp_path / "cv" / "photo.jpg").unlink()
-        _fills(client)
+        ask_for_fills(client)
         planned = _get(engine, application_id)
         _photo(tmp_path)  # restored: a retry plans and fills it once
-        _plan(client, application_id)
-        _fills(client)
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert (planned.state, planned.fill_error, planned.filled_fields) == (
         "answers_checked", "fill_agent_failed", None)  # fmt: skip
@@ -146,9 +140,9 @@ def test_the_photo_is_served_as_the_cv_is_and_404_when_the_plan_attaches_none(
     with_photo = _checked(engine, [NAME, PHOTO, CV])
     without = _checked(engine, [NAME, CV])
 
-    with _client(tmp_path, Chrome()) as client:
-        _plan(client, with_photo)
-        _plan(client, without)
+    with fill_client(tmp_path, Chrome()) as client:
+        plan_fill(client, with_photo)
+        plan_fill(client, without)
         served = client.get(f"/api/applications/{with_photo}/files/photo")
         refused = client.get(f"/api/applications/{without}/files/photo")
 

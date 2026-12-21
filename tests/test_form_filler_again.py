@@ -6,33 +6,39 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
+from chrome_filling import (
+    ADDRESS,
+    FILLED,
+    LAST,
+    TAB,
+    append_setting,
+    ask_for_fills,
+    fill_client,
+    filled_result,
+    open_its_tab,
+)
+from chrome_refilling import (
+    OLD_PNG,
+    OLD_TAB,
+    PLAN,
+    REFUSED,
+    Relocking,
+    fill_again,
+    filled_in_chrome,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    ADDRESS,
-    CV,
+from test_form_reader import (  # type: ignore[import-not-found]
     EXTENSION,
-    FILLED,
     FORM_HOSTS,
-    LAST,
-    NAME,
-    TAB,
     Chrome,
     _app,  # pyright: ignore[reportPrivateUsage]
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _filled,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    _setting,  # pyright: ignore[reportPrivateUsage]
-    open_its_tab,
-    take_screenshots,
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.control import supervisor
@@ -42,72 +48,19 @@ from applai.trace import trace
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
-OLD_TAB = 77  # the tab the first run filled
-OLD_PNG = b"\x89PNG\r\n\x1a\nold"
-PLAN = [{"field": 0, "label": "Nom complet", "kind": "fill", "value": "Jeanne Dupont"},
-        {"field": 1, "label": "CV", "kind": "attach", "value": "cv"}]  # fmt: skip
-REFUSED = [FILLED[0], {"field": 1, "value": None, "file": None, "unfilled": "refused"}]
-CV_EMPTY = [{"severity": "blocking", "field": "CV", "message": "required_empty"}]
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=30000, cost_usd=0.2)
 REVIEWED = AgentResult(output={"problems": []}, usage=USAGE)  # no problem in the new fields
-
-
-def _filled_in_chrome(engine: Engine, data_dir: Path, state: str, read: bool = True) -> int:
-    """Jeanne Dupont's application to « Brightlake », filled in Chrome with the CV field unfilled
-    and reviewed, then in state, fast apply on; validated, its send authorized and its lock
-    lifted, else its first tab locked. read: its form read in Chrome, else by the extension."""
-    now = datetime.now(UTC).replace(tzinfo=None)
-    validated = state == "validated"
-    application_id = _application(
-        engine, state=state, form_fields=[NAME, CV], read_in_chrome_at=now if read else None,
-        fill_plan=PLAN,
-        filled_fields=REFUSED, review_problems=CV_EMPTY, fast_apply_at=now,
-        send_authorized_at=now if validated else None, lock_tab=None if validated else OLD_TAB,
-        lock_set_at=None if validated else now)  # fmt: skip
-    stored = data_dir / "applications" / str(application_id)
-    stored.mkdir(parents=True)
-    (stored / "filled.png").write_bytes(OLD_PNG)
-    return application_id
-
-
-class Relocking:
-    """The agent opens a new tab; through applAI's routes the hook posts it and the extension
-    reports it locked, but not in the first unlocked runs; the agent asks whether it may act
-    there, then takes its screenshots."""
-
-    def __init__(self, application_id: int, unlocked: int = 0) -> None:
-        self.application_id, self.unlocked = application_id, unlocked
-        self.client: TestClient | None = None
-        self.posted: list[int] = []
-        self.status: list[dict[str, Any]] = []
-
-    def __call__(self, settings: Path) -> None:
-        assert self.client is not None
-        locks = f"/api/browser/locks/{self.application_id}"
-        open_its_tab(settings)
-        self.posted.append(self.client.post(locks, json={"tab_id": TAB}).status_code)
-        self.unlocked -= 1
-        if self.unlocked < 0:
-            self.posted.append(self.client.post(f"{locks}/set", json={"tab_id": TAB},
-                                                headers=EXTENSION).status_code)  # fmt: skip
-        self.status.append(self.client.get(locks).json())
-        take_screenshots(settings)
-
-
-def _again(client: TestClient, application_id: int) -> int:
-    """« Réessayer » on the final validation screen."""
-    return client.post(f"/api/applications/{application_id}/fill-again").status_code
 
 
 @pytest.mark.parametrize("state", ["reviewed", "form_checked", "validated"])
 def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_fast_apply_stopped(
     tmp_path: Path, engine: Engine, state: str
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, state)
+    application_id = filled_in_chrome(engine, tmp_path, state)
 
-    with _client(tmp_path, Chrome(), None) as client:  # without applAI's address: no run
-        asked = _again(client, application_id)
-        served = _fills(client)
+    with fill_client(tmp_path, Chrome(), None) as client:  # without applAI's address: no run
+        asked = fill_again(client, application_id)
+        served = ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     application = _get(engine, application_id)
@@ -125,16 +78,16 @@ def test_a_form_filled_in_chrome_is_filled_again_its_send_authorization_cleared_
 def test_the_next_ask_runs_the_agent_once_in_a_new_tab_with_the_same_plan_and_moves_the_lock(
     tmp_path: Path, engine: Engine, state: str
 ):
-    _setting(tmp_path, "final_validation_max: 1\n")  # this application alone waits for it
-    application_id = _filled_in_chrome(engine, tmp_path, state)
+    append_setting(tmp_path, "final_validation_max: 1\n")  # this application alone waits for it
+    application_id = filled_in_chrome(engine, tmp_path, state)
     relocking = Relocking(application_id)
-    backend = Chrome(_filled(), REVIEWED, during=relocking)
+    backend = Chrome(filled_result(), REVIEWED, during=relocking)
 
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         relocking.client = client
-        _again(client, application_id)
-        _fills(client)
-        _fills(client)  # the next minute's ask: filled again, nothing runs
+        fill_again(client, application_id)
+        ask_for_fills(client)
+        ask_for_fills(client)  # the next minute's ask: filled again, nothing runs
         locks = client.get("/api/browser/locks", headers=EXTENSION).json()
 
     [hook] = backend.hooks
@@ -150,14 +103,14 @@ def test_the_next_ask_runs_the_agent_once_in_a_new_tab_with_the_same_plan_and_mo
 def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_final_validation(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, "validated", read=False)
+    application_id = filled_in_chrome(engine, tmp_path, "validated", read=False)
     relocking = Relocking(application_id)
-    backend = Chrome(_filled(), REVIEWED, during=relocking)
+    backend = Chrome(filled_result(), REVIEWED, during=relocking)
 
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         relocking.client = client
-        _again(client, application_id)
-        _fills(client)
+        fill_again(client, application_id)
+        ask_for_fills(client)
         locked = client.get("/api/browser/locks", headers=EXTENSION).json()
         stale = client.post(f"/api/browser/locks/{application_id}/failure",
                             json={"tab_id": OLD_TAB}, headers=EXTENSION).status_code  # fmt: skip
@@ -176,14 +129,14 @@ def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_fin
 def test_a_form_filled_again_replaces_its_fields_and_screenshot_and_is_reviewed_again(
     tmp_path: Path, engine: Engine, state: str
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, state)
+    application_id = filled_in_chrome(engine, tmp_path, state)
     relocking = Relocking(application_id)
-    backend = Chrome(_filled(), REVIEWED, during=relocking)
+    backend = Chrome(filled_result(), REVIEWED, during=relocking)
 
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         relocking.client = client
-        _again(client, application_id)
-        _fills(client)
+        fill_again(client, application_id)
+        ask_for_fills(client)
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         review = client.get(f"/api/applications/{application_id}/review").json()
 
@@ -200,9 +153,9 @@ def test_a_form_filled_again_replaces_its_fields_and_screenshot_and_is_reviewed_
 
 FAILURES: dict[str, tuple[AgentResult | Exception, str, str]] = {
     "timeout": (AgentError("form_filler", FailureKind.TIMEOUT), "fill_agent_timeout", "timeout"),
-    "chrome_not_connected": (_filled("chrome_not_connected"), "fill_agent_chrome",
+    "chrome_not_connected": (filled_result("chrome_not_connected"), "fill_agent_chrome",
                              "chrome_not_connected"),
-    "not locked": (_filled(), "fill_agent_failed", "not_locked"),
+    "not locked": (filled_result(), "fill_agent_failed", "not_locked"),
 }  # fmt: skip
 
 
@@ -212,24 +165,24 @@ def test_a_failed_fill_again_shows_its_code_moves_nothing_never_runs_by_itself_a
     tmp_path: Path, engine: Engine, state: str, failure: str
 ):
     result, code, outcome = FAILURES[failure]
-    application_id = _filled_in_chrome(engine, tmp_path, state)
+    application_id = filled_in_chrome(engine, tmp_path, state)
     relocking = Relocking(application_id, unlocked=1 if failure == "not locked" else 0)
-    backend = Chrome(result, _filled(), REVIEWED, during=relocking)
+    backend = Chrome(result, filled_result(), REVIEWED, during=relocking)
     app = _app(tmp_path, backend, ADDRESS)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         relocking.client = client
-        _again(client, application_id)
-        _fills(client)
+        fill_again(client, application_id)
+        ask_for_fills(client)
         later = lambda: datetime.now(UTC) + timedelta(minutes=10)  # noqa: E731
         supervisor.tick(engine, tmp_path, app.state.watch.runner, later)
-        _fills(client)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
         review = client.get(f"/api/applications/{application_id}/review").json()
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         ran = len(backend.hooks)
-        retried = _again(client, application_id)
-        _fills(client)
+        retried = fill_again(client, application_id)
+        ask_for_fills(client)
 
     assert (failed.state, failed.filled_fields, shown) == (state, REFUSED, OLD_PNG)
     assert (failed.fill_error, failed.fill_again_at is not None) == (code, True)
@@ -257,19 +210,19 @@ def _sent_meanwhile(engine: Engine, application_id: int) -> Callable[[Path], Non
 
 @pytest.mark.parametrize(
     "result",
-    [_filled(), AgentError("form_filler", FailureKind.TIMEOUT)],
+    [filled_result(), AgentError("form_filler", FailureKind.TIMEOUT)],
     ids=["no screenshot", "timeout"],
 )
 def test_a_run_whose_application_was_sent_meanwhile_is_moved_on_not_a_failure(
     tmp_path: Path, engine: Engine, result: AgentResult | Exception
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, "validated")
+    application_id = filled_in_chrome(engine, tmp_path, "validated")
     backend = Chrome(result, during=_sent_meanwhile(engine, application_id))
 
-    with _client(tmp_path, backend) as client:
-        _again(client, application_id)
-        _fills(client)
-        _fills(client)  # sent: nothing to fill any more, no second run
+    with fill_client(tmp_path, backend) as client:
+        fill_again(client, application_id)
+        ask_for_fills(client)
+        ask_for_fills(client)  # sent: nothing to fill any more, no second run
         agents = client.get("/api/services").json()["agents"]
 
     application = _get(engine, application_id)
@@ -282,12 +235,12 @@ def test_a_run_whose_application_was_sent_meanwhile_is_moved_on_not_a_failure(
 def test_a_run_ending_without_a_screenshot_on_an_application_still_waiting_is_a_failure(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, "validated")
-    backend = Chrome(_filled(), during=lambda settings: open_its_tab(settings))
+    application_id = filled_in_chrome(engine, tmp_path, "validated")
+    backend = Chrome(filled_result(), during=lambda settings: open_its_tab(settings))
 
-    with _client(tmp_path, backend) as client:
-        _again(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        fill_again(client, application_id)
+        ask_for_fills(client)
 
     application = _get(engine, application_id)
     assert application.fill_error == "fill_agent_no_screenshot"

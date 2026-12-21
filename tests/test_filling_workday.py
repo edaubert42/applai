@@ -8,19 +8,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
+from chrome_filling import (
     CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
-from test_form_filler_options import (  # type: ignore[import-not-found]
     NO_PROBLEM,
     USAGE,
-    _validate,  # pyright: ignore[reportPrivateUsage]
+    ask_for_fills,
+    fill_client,
+    opens_its_tab,
+    plan_fill,
+    validate_and_authorize,
 )
+from sqlalchemy import Engine
 from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
@@ -94,11 +92,11 @@ def _filled_in(tmp_path: Path, engine: Engine, report: AgentResult, url: str = W
                                   read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
                                   form_fields=FIELDS)  # fmt: skip
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        gate = _validate(client, application_id)
+        gate = validate_and_authorize(client, application_id)
     return _get(engine, application_id), review, backend, gate
 
 
@@ -200,9 +198,9 @@ def test_the_first_step_s_choices_of_workday_yaml_are_planned_by_code(
     report = _shown(5)
     report.output["choices"] = {"4": {"options": None, "rests_on": None}}
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert _planned(_get(engine, application_id)) == {
         0: ("choose", ["France (+33)"]), 1: ("choose", ["Mobile Phone"]),
@@ -259,9 +257,11 @@ def test_the_certifications_of_workday_yaml_are_planned_in_the_certifications_se
         read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
         form_fields=CERTIFICATIONS,
     )
-    with _client(tmp_path, Chrome(_shown(3), NO_PROBLEM, during=opens_its_tab(engine))) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(
+        tmp_path, Chrome(_shown(3), NO_PROBLEM, during=opens_its_tab(engine))
+    ) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert _planned(_get(engine, application_id)) == {
         0: ("fill", "Example Cert"),
@@ -291,9 +291,9 @@ def test_the_mobile_device_type_is_the_option_naming_a_mobile_phone_whatever_the
         form_fields=[device],
     )
     backend = Chrome(_shown(1), NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert _planned(_get(engine, application_id)) == {0: ("choose", [picked])}
 
@@ -316,14 +316,14 @@ def test_a_malformed_workday_yaml_stops_the_fill_before_any_field_naming_the_fil
                                   form_fields=FIELDS)  # fmt: skip
     backend = Chrome(_shown(29, **AS_PLANNED), NO_PROBLEM, during=opens_its_tab(engine))
     review = f"/api/applications/{application_id}/review"
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         error = client.get(review).json()["fill_error"]
         stopped = _get(engine, application_id)
         (tmp_path / "workday.yaml").write_text(LABELS)  # fixed, « Réessayer » plans it again
-        _plan(client, application_id)
-        _fills(client)
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert "workday.yaml" in error
     assert not any(word in error for word in ("Institut", "grade", "Tres", "SQL"))

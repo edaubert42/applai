@@ -14,7 +14,7 @@ import test_copilot_tab as ct  # type: ignore[import-not-found]
 import test_form_reader as fr  # type: ignore[import-not-found]
 from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
-from test_form_filler import engine as engine  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.texts import form_reader
 from applai.trace import trace

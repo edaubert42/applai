@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from chrome_filling import filled_result, opens_its_tab
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
     ALL_HELD,
@@ -28,7 +29,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _start,  # pyright: ignore[reportPrivateUsage]
 )
 from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler import _filled, opens_its_tab  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_validation_choices import REVIEWED  # type: ignore[import-not-found]
 
@@ -163,7 +163,7 @@ def test_a_pick_that_did_not_hold_is_all_the_form_filler_gets_and_every_pick_is_
     tmp_path: Path, engine: Engine
 ):
     picks = {7: BLANK, 8: {"options": ["Oui"], "rests_on": "base_answers"}, 9: BLANK}
-    backend = Chrome(*_drafted(), _picked(picks), _filled(), during=opens_its_tab(engine))
+    backend = Chrome(*_drafted(), _picked(picks), filled_result(), during=opens_its_tab(engine))
 
     with _client(tmp_path, backend) as client:
         aid = _planned(client, engine, CHOOSING)

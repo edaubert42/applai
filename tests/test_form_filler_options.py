@@ -5,35 +5,30 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from choice_fields import CHOOSING, CONTRACT, HOW, PICKS, REMOTE, chose_picks
+from chrome_filling import (
+    FILLED,
+    NO_PROBLEM,
+    NOW,
+    USAGE,
+    ask_for_fills,
+    fill_client,
+    opens_its_tab,
+    plan_fill,
+    validate_and_authorize,
+)
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    _NOW,  # pyright: ignore[reportPrivateUsage]
-    CHOOSING,
-    CONTRACT,
-    FILLED,
-    HOW,
-    PICKS,
-    REMOTE,
-    _chose,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
 from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
-from applai.agents import AgentResult, Usage
+from applai.agents import AgentResult
 from applai.form.review_form import UNFILLED
 from applai.models import Application, Offer
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 JOBTEASER = {"contract": "CDI", "source": "alert_jobteaser"}
-USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
-NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
 
 
 def _shown(**values: Any) -> AgentResult:
@@ -44,14 +39,14 @@ def _shown(**values: Any) -> AgentResult:
             **shown[int(i)],
             **(value if isinstance(value, dict) else {"value": value}),
         }
-    picked = _chose(PICKS)
+    picked = chose_picks(PICKS)
     return picked.model_copy(update={"output": {
         **picked.output, "fields": [*FILLED, *shown.values()]}})  # fmt: skip
 
 
 def _form(engine: Engine, fields: list[dict[str, Any]]) -> int:
     """A planned application of the offer, whose form is fields."""
-    application_id = _application(engine, state="answers_checked", read_in_chrome_at=_NOW,
+    application_id = _application(engine, state="answers_checked", read_in_chrome_at=NOW,
                                   form_fields=fields)  # fmt: skip
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, application_id).offer_id
@@ -64,9 +59,9 @@ def _fill(tmp_path: Path, engine: Engine, report: AgentResult, fields: list[dict
     and the review the candidate sees."""
     application_id = _form(engine, fields)
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
     return _get(engine, application_id), review
 
@@ -113,7 +108,7 @@ def test_a_select_not_showing_the_planned_option_is_unfilled_and_keeps_its_choic
 def test_a_radio_not_showing_the_option_chosen_for_it_is_unfilled(tmp_path: Path, engine: Engine):
     fields = [*CHOOSING[:4], {**REMOTE, "required": False}]
     picks = {**PICKS, "4": {"options": ["Oui"], "rests_on": "base_answers"}}
-    picked = _chose(picks)
+    picked = chose_picks(picks)
     report = picked.model_copy(
         update={
             "output": {
@@ -160,11 +155,11 @@ def test_an_optional_field_left_unfilled_is_a_blocking_problem_the_form_gate_ref
 
     application_id = _form(engine, fields)
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        gate = _validate(client, application_id)
+        gate = validate_and_authorize(client, application_id)
 
     assert _get(engine, application_id).state == "reviewed"
     assert review["problems"] == [
@@ -183,10 +178,3 @@ def test_a_field_left_unfilled_is_flagged_once_even_when_required(tmp_path: Path
     assert [p["message"] for p in review["problems"] if p["field"] == REMOTE["label"]] == [
         "required_empty"
     ]
-
-
-def _validate(client: TestClient, application_id: int):
-    """« Tout est bon, envoyer » on the screen of a reviewed form."""
-    return client.post(
-        f"/api/applications/{application_id}/validate-and-authorize", json={"state": "reviewed"}
-    )

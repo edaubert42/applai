@@ -9,19 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, update
-from sqlalchemy.orm import Session
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler_employers import (  # type: ignore[import-not-found]
-    BLANK,
+from choice_fields import BLANK
+from employer_answers import (
     EMPLOYERS,
     FR,
     REVIEWED,
-    _asking,  # pyright: ignore[reportPrivateUsage]
-    _employers,  # pyright: ignore[reportPrivateUsage]
-    _filled_and_reviewed,  # pyright: ignore[reportPrivateUsage]
-    _page,  # pyright: ignore[reportPrivateUsage]
+    asking_application,
+    filled_and_reviewed,
+    filled_page,
+    write_employers,
 )
+from sqlalchemy import Engine, update
+from sqlalchemy.orm import Session
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.form.choice_answers import CANDIDATE
 from applai.form.form_filler import NON_FACT_SOURCES
@@ -82,8 +82,8 @@ def _unlabelled(sources: list[str], screen: str, locales: Path) -> dict[str, lis
 def _emitted(tmp_path: Path, engine: Engine) -> list[str]:
     """The non-fact sources the form_filler's run lets a pick rest on: its schema's, less the
     ids of the profile's facts."""
-    _employers(tmp_path, EMPLOYERS)
-    application_id = _asking(engine, "Exemple Auto", FR)
+    write_employers(tmp_path, EMPLOYERS)
+    application_id = asking_application(engine, "Exemple Auto", FR)
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, application_id).offer_id
         session.execute(
@@ -91,8 +91,8 @@ def _emitted(tmp_path: Path, engine: Engine) -> list[str]:
             .where(Offer.id == offer_id)
             .values(contract="CDI", source="alert_jobteaser")
         )
-    backend, _ = _filled_and_reviewed(
-        tmp_path, engine, application_id, _page("Non", BLANK), REVIEWED
+    backend, _ = filled_and_reviewed(
+        tmp_path, engine, application_id, filled_page("Non", BLANK), REVIEWED
     )
     [pick, _blank] = backend.specs[0].json_schema["properties"]["choices"]["properties"]["2"][
         "anyOf"

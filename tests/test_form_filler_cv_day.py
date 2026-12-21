@@ -7,16 +7,16 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
+from chrome_filling import (
     CV_NAME,
     FILLED,
-    _checked,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
+    ask_for_fills,
+    checked_application,
+    fill_client,
     opens_its_tab,
+    plan_fill,
 )
+from sqlalchemy import Engine
 from test_form_reader import (  # type: ignore[import-not-found]
     EXTENSION,
     LINKEDIN,
@@ -48,7 +48,7 @@ def _filled(cv_date: str | None) -> AgentResult:
 
 def _linkedin(engine: Engine) -> int:
     """An Easy Apply application whose answers are checked: its form opens from the offer."""
-    return _checked(engine, LINKEDIN, form_url=None)
+    return checked_application(engine, LINKEDIN, form_url=None)
 
 
 def _fillers(backend: Chrome) -> list[AgentSpec]:
@@ -78,9 +78,9 @@ def test_a_linkedin_cv_card_of_another_day_is_blocking_and_gets_no_send_authoriz
     backend = Chrome(_filled(cv_date), NO_PROBLEM, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"{path}/review").json()
         note = {"state": "reviewed", "note": "C'est bien mon CV."}  # it lets none through
         authorized = client.post(f"{path}/validate-and-authorize", json=note)
@@ -101,12 +101,12 @@ def test_a_linkedin_fill_again_uploads_the_plans_cv_once_more_and_clears_the_oth
     backend = Chrome(*fills, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         blocked = client.get(f"{path}/review").json()["problems"]
         again = client.post(f"{path}/fill-again").status_code
-        _fills(client)
+        ask_for_fills(client)
         review = client.get(f"{path}/review").json()
 
     first, second = _fillers(backend)
@@ -123,12 +123,12 @@ def test_a_linkedin_upload_refused_moves_nothing_and_a_retry_uploads_the_cv_once
     application_id = _linkedin(engine)
     backend = Chrome(refused, _filled(_day(0)), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
-        retried = _plan(client, application_id)
-        _fills(client)
+        retried = plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 

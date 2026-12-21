@@ -8,15 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
 from test_form_reader import (  # type: ignore[import-not-found]
     EXTENSION,
     NAME,
@@ -72,9 +66,9 @@ def test_the_cv_then_the_letter_are_attached_to_the_one_field_and_review_lists_b
     application_id = _checked(engine)
     backend = Chrome(_filled(CV_NAME, LETTER_NAME), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        planned = _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        planned = plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     [filler, _] = backend.specs
@@ -95,14 +89,14 @@ def test_a_letter_upload_that_failed_blocks_moves_nothing_and_a_fill_again_adds_
                      during=opens_its_tab(engine))  # fmt: skip
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"{path}/review").json()
         checked = client.post(f"{path}/form-checked", json={}).status_code
         stayed = _get(engine, application_id)
         again = client.post(f"{path}/fill-again").status_code
-        _fills(client)  # « Reprendre la candidature »: the next ask fills it once more
+        ask_for_fills(client)  # « Reprendre la candidature »: the next ask fills it once more
         reviewed = client.get(f"{path}/review").json()
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
@@ -131,9 +125,9 @@ def test_a_lone_field_holding_only_the_cv_is_missing_the_letter_emptied_at_the_g
         draft.status = AnswerStatus.CLEARED  # the candidate emptied the letter at the gate
     backend = Chrome(_filled(CV_NAME), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         checked = client.post(f"/api/applications/{application_id}/form-checked", json={})
 

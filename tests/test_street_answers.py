@@ -8,23 +8,25 @@ from typing import Any
 
 import pytest
 import yaml
+from chrome_filling import (
+    FILLED,
+    NOW,
+    ask_for_fills,
+    fill_client,
+    filled_result,
+    opens_its_tab,
+    plan_fill,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    _NOW,  # pyright: ignore[reportPrivateUsage]
-    FILLED,
+from test_form_reader import (  # type: ignore[import-not-found]
+    CV,
     NAME,
     Chrome,
     _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _filled,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_reader import CV  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
     _authorize,  # pyright: ignore[reportPrivateUsage]
@@ -44,13 +46,13 @@ def _page(street: str | None = None) -> AgentResult:
     """The form_filler's run: the page shows the street once filled, or empty."""
     shown = [*FILLED, {"field": 2, "value": street, "file": None, "unfilled": None}]
     output = {"fields": shown, "error": None, "unread_fields": []}
-    return _filled().model_copy(update={"output": output})
+    return filled_result().model_copy(update={"output": output})
 
 
 def _asking(engine: Engine, street: dict[str, Any] = STREET) -> int:
     """An application planned for the fictional Exemple Pharma's form."""
     return _application(engine, state="answers_checked", form_fields=[NAME, CV, street],
-                        read_in_chrome_at=_NOW)  # fmt: skip
+                        read_in_chrome_at=NOW)  # fmt: skip
 
 
 def _answer(client: TestClient, application_id: int, value: str) -> int:
@@ -79,9 +81,9 @@ def test_a_required_street_with_no_source_is_asked_in_review_once_and_blocks(
     application_id = _asking(engine)
     backend = Chrome(_page(), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
 
@@ -97,13 +99,13 @@ def test_the_answer_fills_the_field_on_fill_again_and_is_asked_no_more(
     application_id = _asking(engine)
     backend = Chrome(_page(), REVIEWED, _page(MINE), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         answered = _answer(client, application_id, f"  {MINE} ")
         still = _asked(client, application_id)  # the page does not have it yet
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
-        _fills(client)
+        ask_for_fills(client)
         asked = _asked(client, application_id)
         authorized = _authorize(client, application_id).status_code
 
@@ -121,13 +123,13 @@ def test_the_answer_is_kept_and_fills_the_next_form_without_asking_again(
     other = _asking(engine, {**STREET, "label": "Address Line 1"})
     backend = Chrome(_page(), REVIEWED, _page(MINE), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, first)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, first)
+        ask_for_fills(client)
         _answer(client, first, "1 impasse du Test")
         _answer(client, first, MINE)  # answered again: the answer kept is replaced
-        _plan(client, other)
-        _fills(client)
+        plan_fill(client, other)
+        ask_for_fills(client)
         asked = _asked(client, other)
 
     assert _kept(engine) == [MINE]
@@ -145,9 +147,9 @@ def test_a_profile_street_is_the_source_and_nothing_is_asked(tmp_path: Path, eng
     application_id = _asking(engine)
     backend = Chrome(_page(), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         asked = _asked(client, application_id)
         refused = _answer(client, application_id, MINE)
 
@@ -162,10 +164,10 @@ def test_a_refused_answer_keeps_nothing_leaves_the_field_asked_and_a_retry_keeps
     optional = _asking(engine, {**STREET, "required": False})
     backend = Chrome(_page(), REVIEWED, _page(), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _plan(client, optional)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        plan_fill(client, optional)
+        ask_for_fills(client)
         blank = _answer(client, application_id, "   ")
         too_long = _answer(client, application_id, "x" * 300)
         not_asked = _answer(client, optional, MINE)  # optional: nobody asks it
@@ -187,16 +189,16 @@ def test_an_answer_given_while_the_form_is_filled_again_is_kept(tmp_path: Path, 
     def during(settings: Path) -> None:  # the candidate answers while the agent fills
         opening(settings)
         if len(backend.hooks) == 2:
-            with _client(tmp_path, Chrome()) as other:
+            with fill_client(tmp_path, Chrome()) as other:
                 answered.append(_answer(other, application_id, MINE))
 
     backend = Chrome(_page(), REVIEWED, _page(), REVIEWED, during=during)
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         client.post(f"/api/applications/{application_id}/fill-again")
-        _fills(client)
+        ask_for_fills(client)
         asked = _asked(client, application_id)
 
     assert (answered, _kept(engine), asked) == ([204], [MINE], [2])  # the page never got it

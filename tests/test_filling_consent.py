@@ -7,21 +7,24 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
-    _NOW,  # pyright: ignore[reportPrivateUsage]
+from chrome_filling import (
     FILLED,
+    NOW,
+    ask_for_fills,
+    fill_client,
+    filled_result,
+    opens_its_tab,
+    plan_fill,
+)
+from sqlalchemy import Engine
+from test_form_reader import (  # type: ignore[import-not-found]
+    CV,
     NAME,
     Chrome,
     _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _filled,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
+    _get,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_reader import CV, _get  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
     _authorize,  # pyright: ignore[reportPrivateUsage]
@@ -41,13 +44,13 @@ def _page(value: list[str] | None, unfilled: str | None = None) -> AgentResult:
     """The form_filler's run: the page shows the box ticked (its label), or not."""
     shown = [*FILLED, {"field": 2, "value": value, "file": None, "unfilled": unfilled}]
     output = {"fields": shown, "error": None, "unread_fields": []}
-    return _filled().model_copy(update={"output": output})
+    return filled_result().model_copy(update={"output": output})
 
 
 def _asking(engine: Engine, box: dict[str, Any]) -> int:
     """An application planned for the fictional Brightlake's form, the box its third field."""
     return _application(
-        engine, state="answers_checked", form_fields=[NAME, CV, box], read_in_chrome_at=_NOW
+        engine, state="answers_checked", form_fields=[NAME, CV, box], read_in_chrome_at=NOW
     )
 
 
@@ -69,9 +72,9 @@ def test_a_required_privacy_box_is_planned_ticked_and_final_validation_shows_it_
     application_id = _asking(engine, CONSENT)
     backend = Chrome(_page([PRIVACY]), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         authorized = _authorize(client, application_id).status_code
 
@@ -94,9 +97,9 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
     application_id = _asking(engine, {**CONSENT, "label": label})
     backend = Chrome(_page([label]), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         authorized = _authorize(client, application_id).status_code
 
@@ -120,8 +123,8 @@ def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
 ):
     application_id = _asking(engine, {**CONSENT, "label": label})
 
-    with _client(tmp_path, Chrome()) as client:
-        planned = _plan(client, application_id)
+    with fill_client(tmp_path, Chrome()) as client:
+        planned = plan_fill(client, application_id)
 
     assert planned == 202
     assert _planned(engine, application_id) == [
@@ -142,8 +145,8 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
 ):
     application_id = _asking(engine, box)
 
-    with _client(tmp_path, Chrome()) as client:
-        planned = _plan(client, application_id)
+    with fill_client(tmp_path, Chrome()) as client:
+        planned = plan_fill(client, application_id)
 
     assert planned == 202
     assert _planned(engine, application_id) == []
@@ -156,9 +159,9 @@ def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
     application_id = _asking(engine, {**ADULT, "label": label})
     backend = Chrome(_page(None), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
 
@@ -178,14 +181,14 @@ def test_a_box_the_page_would_not_tick_blocks_and_fill_again_ticks_it_once(
         _page(None, "not_found"), REVIEWED, _page([PRIVACY]), REVIEWED, during=opens_its_tab(engine)
     )
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
         stayed = _get(engine, application_id).state
         again = client.post(f"/api/applications/{application_id}/fill-again").status_code
-        _fills(client)
+        ask_for_fills(client)
         reviewed = client.get(f"/api/applications/{application_id}/review").json()
         authorized = _authorize(client, application_id).status_code
 

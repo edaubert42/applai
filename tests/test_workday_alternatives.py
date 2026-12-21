@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import NO_PROBLEM, ask_for_fills, fill_client, opens_its_tab, plan_fill
 from sqlalchemy import Engine
 from test_filling_workday import (  # type: ignore[import-not-found]
     FIELDS,
@@ -16,8 +17,6 @@ from test_filling_workday import (  # type: ignore[import-not-found]
     _sent,  # pyright: ignore[reportPrivateUsage]
     _shown,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_filler import _client, _fills, _plan, opens_its_tab  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_filler_options import NO_PROBLEM  # type: ignore[import-not-found]
 from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
@@ -47,9 +46,9 @@ def _planned_on(tmp_path: Path, engine: Engine, rows: str, fields: list[dict[str
         form_fields=fields,
     )
     backend = Chrome(_shown(len(fields)), NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
     plan: list[dict[str, Any]] = _get(engine, application_id).fill_plan or []
     return {
         a["field"]: {k: v for k, v in a.items() if k not in ("field", "label")} for a in plan

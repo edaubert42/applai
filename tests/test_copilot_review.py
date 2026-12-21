@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import ADDRESS, opens_its_tab
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -27,7 +28,6 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
 )
 from test_filling import EXTENSION
 from test_filling import data_dir as data_dir  # fixture
-from test_form_filler import ADDRESS, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import CV_NAME, fill_client, opens_its_tab
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_copilot_send import (  # type: ignore[import-not-found]
@@ -20,11 +21,16 @@ from test_copilot_send import (  # type: ignore[import-not-found]
     _review,  # pyright: ignore[reportPrivateUsage]
 )
 from test_copilot_send import env as env  # type: ignore[import-not-found]  # fixture
-from test_form_filler import CV_NAME, Chrome, opens_its_tab  # type: ignore[import-not-found]
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler_again import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_reader import CV, EXTENSION, NAME, _application, _get  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
+from test_form_reader import (  # type: ignore[import-not-found]
+    CV,
+    EXTENSION,
+    NAME,
+    Chrome,
+    _application,  # pyright: ignore[reportPrivateUsage]
+    _get,  # pyright: ignore[reportPrivateUsage]
+)
 from test_form_reader import WHY as WHY_FIELD  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Label, SendCorrection
@@ -140,7 +146,7 @@ def _retry(tmp_path: Path, engine: Engine, saved: Any, backend: Chrome) -> tuple
         copilot_language="fr", copilot_photo="auto", copilot_saved=saved)  # fmt: skip
     (tmp_path / "applications" / str(app_id)).mkdir(parents=True)
     (tmp_path / "applications" / str(app_id) / "cv.pdf").write_bytes(b"%PDF-1.4 the CV")
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
         client.get("/api/browser/locks", headers=EXTENSION)  # the extension's ask starts the agent
     return app_id, backend
@@ -177,7 +183,7 @@ def test_an_edit_kept_across_a_retry_is_still_a_correction_against_the_draft_at_
             {"label": "Pourquoi nous ?", "value": WHY},
             {"label": "CV", "value": "", "file": CV_NAME}]  # fmt: skip
 
-    with _client(tmp_path, Chrome()) as client:
+    with fill_client(tmp_path, Chrome()) as client:
         body = {"fields": sent}
         assert client.post(f"/api/browser/copilot/{app_id}/sent", json=body,
                            headers=EXTENSION).status_code == 204  # fmt: skip
