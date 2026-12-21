@@ -11,29 +11,16 @@ supervisor clear every report (test_code_fill.py); overlapping reports merge
 from pathlib import Path
 from typing import Any
 
+from chrome_reading import EXTENSION, Chrome, get_application
+from code_filling import code_fill_client, filler_inputs, read_field, read_locks, report_fills
+from code_filling import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_code_fill import (  # type: ignore[import-not-found]
-    EXTENSION,
-    Chrome,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-    _filler_inputs,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _locks,  # pyright: ignore[reportPrivateUsage]
-    _report,  # pyright: ignore[reportPrivateUsage]
-)
-from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_code_fill_pages import (  # type: ignore[import-not-found]
-    JOB,
-    _answer,  # pyright: ignore[reportPrivateUsage]
-    _post,  # pyright: ignore[reportPrivateUsage]
-    _start_workday,  # pyright: ignore[reportPrivateUsage]
-)
+from workday_pages import JOB, post_workday_page, start_workday, workday_answer
 
 CERTIFICATIONS = "Certifications"
 PAGE = [  # « My Experience », a certification's name a search list (no options read)
-    _field("Certification", "select") | {"section": CERTIFICATIONS, "required": False},
-    _field("Issued Date", "month") | {"section": CERTIFICATIONS, "required": False},
+    read_field("Certification", "select") | {"section": CERTIFICATIONS, "required": False},
+    read_field("Issued Date", "month") | {"section": CERTIFICATIONS, "required": False},
 ]
 ROWS = "certifications:\n  - {name: [Example Cert, Example Certificate], issued: '03/2026'}\n"
 TRIED = ["Example Cert", "Example Certificate"]
@@ -49,15 +36,15 @@ CERTIFICATION = {
 def _missing_reported(client: Any, tmp_path: Path) -> int:
     """A Workday page read by code, planned, its certification reported option_missing."""
     (tmp_path / "workday.yaml").write_text(ROWS, encoding="utf-8")
-    aid = _start_workday(client)
-    _post(client, aid, PAGE)  # captured: Drafting and the plan run after it
-    fill = _post(client, aid, PAGE)
+    aid = start_workday(client)
+    post_workday_page(client, aid, PAGE)  # captured: Drafting and the plan run after it
+    fill = post_workday_page(client, aid, PAGE)
     assert fill.json()["actions"] == [
         CERTIFICATION,
         {"field": 1, "label": "Issued Date", "kind": "fill", "value": "03/2026"},
     ]
-    assert _report(client, aid, {0: "option_missing", 1: "held"}).status_code == 204
-    _locks(client)
+    assert report_fills(client, aid, {0: "option_missing", 1: "held"}).status_code == 204
+    read_locks(client)
     return aid
 
 
@@ -72,26 +59,26 @@ def test_a_certification_no_option_holds_is_listed_by_the_status_and_the_page_tu
 ):
     backend = Chrome()
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _missing_reported(client, tmp_path)
-        turn = _answer(_post(client, aid, PAGE))
+        turn = workday_answer(post_workday_page(client, aid, PAGE))
         missing = _missing(client)
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert turn == "turn"
     assert missing == [{"label": "Certification", "tried": TRIED}]
     assert application.code_fill_reports == {"1:0": "option_missing", "1:1": "held"}
-    assert _filler_inputs(backend) == []  # code turns the page: no form_filler
+    assert filler_inputs(backend) == []  # code turns the page: no form_filler
 
 
 def test_at_the_page_showing_submit_the_field_option_missing_is_stored_unfilled(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, Chrome()) as client:
+    with code_fill_client(tmp_path, Chrome()) as client:
         aid = _missing_reported(client, tmp_path)
-        done = _answer(_post(client, aid, PAGE, send=True))
+        done = workday_answer(post_workday_page(client, aid, PAGE, send=True))
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert (done, application.state) == ("done", "filled")
     assert application.filled_fields == [
         {"field": 0, "value": None, "file": None, "unfilled": "option_missing"},

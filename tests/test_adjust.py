@@ -11,12 +11,26 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import test_code_fill as cf  # type: ignore[import-not-found]
-from chrome_reading import Chrome
+from chrome_reading import Chrome, get_application
+from code_filling import (
+    ALL_HELD,
+    PLANNED,
+    WHEN_TEXT,
+    WHY_TEXT,
+    agent_names,
+    code_fill_client,
+    drafted_answers,
+    fill_actions,
+    planned_application,
+    post_form,
+    read_field,
+    report_fills,
+    start_code_fill,
+)
+from code_filling import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
-from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, Usage
 from applai.models import Application, DraftAnswer, Label, WritingRule
@@ -36,9 +50,9 @@ def _redrafted(field: int, *texts: str) -> list[AgentResult | Exception]:
 
 def _filled(client: TestClient, engine: Engine) -> int:
     """Northwind's form planned, then filled whole by code; Review runs and fails."""
-    aid = cf._planned(client, engine)
-    assert cf._report(client, aid, cf.ALL_HELD).status_code == 204
-    assert cf._get(engine, aid).state == ApplicationState.FILLED
+    aid = planned_application(client, engine)
+    assert report_fills(client, aid, ALL_HELD).status_code == 204
+    assert get_application(engine, aid).state == ApplicationState.FILLED
     return aid
 
 
@@ -70,23 +84,23 @@ def _rules(engine: Engine) -> int:
 def test_a_remark_on_a_filled_copilot_answer_changes_it_labels_it_and_the_next_post_fills_it(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_WHY))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_redrafted(5, NEW_WHY))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         rewrite = _rewrite(client, aid, 5, PASSAGE, REMARK)
-        fill = cf._post(client, aid, cf.PLANNED)
+        fill = post_form(client, aid, PLANNED)
 
     assert rewrite.status_code == 200, rewrite.text
     assert _answer(engine, aid, 5).text == NEW_WHY
     assert _labels(engine, aid) == [("remark", True, PASSAGE, REMARK)]
-    assert (fill.json()["answer"], cf._fills(fill)) == ("fill", [(*WHY, NEW_WHY)])
-    application = cf._get(engine, aid)
+    assert (fill.json()["answer"], fill_actions(fill)) == ("fill", [(*WHY, NEW_WHY)])
+    application = get_application(engine, aid)
     assert application.state == ApplicationState.FILLED
     assert [e["value"] for e in application.filled_fields or [] if e["field"] == 5] == [NEW_WHY]
 
 
-LETTER = cf._field("Lettre de motivation", "textarea")
+LETTER = read_field("Lettre de motivation", "textarea")
 
 
 def _paragraph(n: int) -> list[str]:
@@ -100,8 +114,8 @@ def _paragraph(n: int) -> list[str]:
 def _lettered() -> list[AgentResult | Exception]:
     """Drafting's run, answering both questions and the letter, then its judge's, which fails."""
     answers = {
-        "5": [{"text": cf.WHY_TEXT, "facts": ["F3"]}],
-        "6": [{"text": cf.WHEN_TEXT, "facts": ["F3"]}],
+        "5": [{"text": WHY_TEXT, "facts": ["F3"]}],
+        "6": [{"text": WHEN_TEXT, "facts": ["F3"]}],
     }
     letter = [[{"text": t, "facts": ["F3"]} for t in _paragraph(n)] for n in (1, 2, 3)]
     output = {"answers": answers, "cover_letter": letter, "formal": False}
@@ -114,11 +128,11 @@ def test_only_passage_on_the_second_of_three_paragraphs_keeps_the_first_and_thir
     second, new = " ".join(_paragraph(2)), " ".join(_paragraph(4))
     backend = Chrome(*_lettered(), *_redrafted(7, *_paragraph(4)))
 
-    with cf._client(tmp_path, backend) as client:
-        aid = cf._planned(client, engine, [*cf.PLANNED, LETTER])
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, [*PLANNED, LETTER])
         before = _answer(engine, aid, 7).text
         rewrite = _rewrite(client, aid, 7, second, "plus concret", only_passage=True)
-        fill = cf._post(client, aid, [*cf.PLANNED, LETTER])
+        fill = post_form(client, aid, [*PLANNED, LETTER])
 
     after = _answer(engine, aid, 7).text
     assert rewrite.status_code == 200, rewrite.text
@@ -128,17 +142,17 @@ def test_only_passage_on_the_second_of_three_paragraphs_keeps_the_first_and_thir
     assert after.split("\n\n")[3:] == before.split("\n\n")[3:]
     asked = json.loads(backend.specs[-2].input)["rejected"]
     assert (asked["text"], asked["passage"]) == (before, second)
-    assert (7, LETTER["label"], after) in cf._fills(fill)
+    assert (7, LETTER["label"], after) in fill_actions(fill)
 
 
 @pytest.mark.parametrize("past", ["not_copilot", "sent"])
 def test_a_rewrite_past_drafted_not_on_copilot_or_once_sent_is_refused_as_today(
     tmp_path: Path, engine: Engine, past: str
 ):
-    backend = Chrome(*cf._drafted())
+    backend = Chrome(*drafted_answers())
 
-    with cf._client(tmp_path, backend) as client:
-        aid = cf._planned(client, engine)
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine)
         with Session(engine) as session, session.begin():
             application = session.get_one(Application, aid)
             if past == "sent":
@@ -148,8 +162,8 @@ def test_a_rewrite_past_drafted_not_on_copilot_or_once_sent_is_refused_as_today(
         refused = _rewrite(client, aid, 5, PASSAGE, REMARK)
 
     assert refused.status_code == 409
-    assert _answer(engine, aid, 5).text == cf.WHY_TEXT
-    assert cf._agents(backend) == ["drafting", "drafting_judge"]
+    assert _answer(engine, aid, 5).text == WHY_TEXT
+    assert agent_names(backend) == ["drafting", "drafting_judge"]
     assert _labels(engine, aid) == []
 
 
@@ -168,26 +182,26 @@ NEW_PASSAGE = "les 120 entrepôts de Northwind"
 def test_a_failed_drafting_keeps_the_text_shows_the_error_sends_nothing_and_its_retry_labels_once(
     tmp_path: Path, engine: Engine, failure: AgentResult | Exception, only_passage: bool
 ):
-    new = cf.WHY_TEXT.replace(PASSAGE, NEW_PASSAGE) if only_passage else NEW_WHY
+    new = WHY_TEXT.replace(PASSAGE, NEW_PASSAGE) if only_passage else NEW_WHY
     written = NEW_PASSAGE if only_passage else NEW_WHY
-    backend = Chrome(*cf._drafted(), LookupError("review"), failure, *_redrafted(5, written))
+    backend = Chrome(*drafted_answers(), LookupError("review"), failure, *_redrafted(5, written))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         failed = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=only_passage)
-        kept = (_answer(engine, aid, 5).text, cf._get(engine, aid).draft_error)
+        kept = (_answer(engine, aid, 5).text, get_application(engine, aid).draft_error)
         draft = client.get(f"/api/applications/{aid}/draft").json()
-        nothing = cf._post(client, aid, cf.PLANNED)
+        nothing = post_form(client, aid, PLANNED)
         again = _rewrite(client, aid, 5, PASSAGE, REMARK, only_passage=only_passage)
-        fill = cf._post(client, aid, cf.PLANNED)
+        fill = post_form(client, aid, PLANNED)
 
     assert failed.status_code == 502
-    assert kept[0] == cf.WHY_TEXT and kept[1] and draft["draft_error"] == kept[1]
+    assert kept[0] == WHY_TEXT and kept[1] and draft["draft_error"] == kept[1]
     assert nothing.json() == {"answer": "done", "actions": []}
     assert again.status_code == 200, again.text
     assert (_labels(engine, aid), _rules(engine)) == ([("remark", True, PASSAGE, REMARK)], 1)
-    assert cf._get(engine, aid).draft_error is None
-    assert cf._fills(fill) == [(*WHY, new)]
+    assert get_application(engine, aid).draft_error is None
+    assert fill_actions(fill) == [(*WHY, new)]
 
 
 class _Held(Chrome):
@@ -208,10 +222,10 @@ class _Held(Chrome):
 def test_two_rewrites_at_once_one_runs_the_other_is_refused_and_no_text_is_lost(
     tmp_path: Path, engine: Engine
 ):
-    backend = _Held(*cf._drafted(), *_redrafted(5, NEW_WHY))
+    backend = _Held(*drafted_answers(), *_redrafted(5, NEW_WHY))
 
-    with cf._client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
-        aid = cf._planned(client, engine)
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = planned_application(client, engine)
         backend.free.clear()
         first = pool.submit(_rewrite, client, aid, 5, PASSAGE, REMARK)
         try:
@@ -220,20 +234,20 @@ def test_two_rewrites_at_once_one_runs_the_other_is_refused_and_no_text_is_lost(
         finally:
             backend.free.set()
         done = first.result(30)
-        fill = cf._post(client, aid, cf.PLANNED)
+        fill = post_form(client, aid, PLANNED)
 
     assert (done.status_code, second.status_code) == (200, 409)
     assert _answer(engine, aid, 5).text == NEW_WHY
     assert _labels(engine, aid) == [("remark", True, PASSAGE, REMARK)]
-    assert (*WHY, NEW_WHY) in cf._fills(fill)
+    assert (*WHY, NEW_WHY) in fill_actions(fill)
 
 
 def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent_again(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_WHY))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_redrafted(5, NEW_WHY))
 
-    with cf._client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
         aid = _filled(client, engine)
         drafted, reported = list[str](), list[Any]()
 
@@ -244,7 +258,7 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
                 drafted.append(statement)
             writes = statement.startswith(("BEGIN", "UPDATE", "INSERT"))
             if drafted and writes and not reported and "agent_runs" not in statement:
-                reported.append(pool.submit(cf._report, client, aid, {6: "not_held"}))
+                reported.append(pool.submit(report_fills, client, aid, {6: "not_held"}))
                 with suppress(TimeoutError):  # it waits while the rewrite holds the write lock
                     reported[0].result(1)
 
@@ -254,37 +268,37 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
         finally:
             event.remove(client.app.state.engine, "before_cursor_execute", report)  # type: ignore[attr-defined]
         answered = reported[0].result(30)
-        fill = cf._post(client, aid, cf.PLANNED)
+        fill = post_form(client, aid, PLANNED)
 
     assert (rewrite.status_code, answered.status_code) == (200, 204)
-    held = {f"1:{i}": "held" for i in cf.ALL_HELD if i != 5}
-    assert cf._get(engine, aid).code_fill_reports == held | {"1:6": "not_held"}
-    assert cf._fills(fill) == [(*WHY, NEW_WHY)]
+    held = {f"1:{i}": "held" for i in ALL_HELD if i != 5}
+    assert get_application(engine, aid).code_fill_reports == held | {"1:6": "not_held"}
+    assert fill_actions(fill) == [(*WHY, NEW_WHY)]
 
 
 def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_WHY))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_redrafted(5, NEW_WHY))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
         failed = _rewrite(client, aid, 5, PASSAGE, REMARK)
 
     assert failed.status_code == 502
-    assert _answer(engine, aid, 5).text == cf.WHY_TEXT
-    assert cf._get(engine, aid).draft_error
+    assert _answer(engine, aid, 5).text == WHY_TEXT
+    assert get_application(engine, aid).draft_error
 
 
 @pytest.mark.parametrize("passage", [PASSAGE, "délais ", " de livraison"])
 def test_a_passage_inside_a_sentence_keeps_the_sentences_matching_the_text(
     tmp_path: Path, engine: Engine, passage: str
 ):
-    backend = Chrome(*cf._drafted(), LookupError("review"), *_redrafted(5, NEW_PASSAGE))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_redrafted(5, NEW_PASSAGE))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         done = _rewrite(client, aid, 5, passage, REMARK, only_passage=True)
 
@@ -298,12 +312,12 @@ def test_an_instruction_after_a_failed_first_drafting_keeps_its_error_for_the_pa
 ):
     backend = Chrome(AgentError("drafting", FailureKind.OVERLOADED))
 
-    with cf._client(tmp_path, backend) as client:
-        aid = cf._start(client)
-        cf._post(client, aid, cf.PLANNED)
-        failed = cf._get(engine, aid)
+    with code_fill_client(tmp_path, backend) as client:
+        aid = start_code_fill(client)
+        post_form(client, aid, PLANNED)
+        failed = get_application(engine, aid)
         rewrite = client.post(f"/api/applications/{aid}/rewrite", json={"instruction": "court"})
 
     assert failed.state in ("created", "form_captured") and failed.draft_error
     assert rewrite.status_code == 200, rewrite.text
-    assert cf._get(engine, aid).draft_error == failed.draft_error
+    assert get_application(engine, aid).draft_error == failed.draft_error

@@ -9,32 +9,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chrome_reading import chrome_app, form_read
-from fastapi.testclient import TestClient
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from test_code_fill import (  # type: ignore[import-not-found]
-    EXTENSION,
+from chrome_reading import EXTENSION, Chrome, chrome_app, form_read, get_application
+from code_filling import (
     FORM,
     IDENTITY,
     NO_FORM,
     NOON,
     TAB,
-    Chrome,
-    _agents,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _overlapping,  # pyright: ignore[reportPrivateUsage]
+    agent_names,
+    fill_actions,
+    overlapping_calls,
+    read_field,
 )
-from test_code_fill import (
-    engine as engine,  # fixture
-)
-from test_code_fill_pages import (  # type: ignore[import-not-found]
-    APPLY,
-    JOB,
-    _start_workday,  # pyright: ignore[reportPrivateUsage]
-)
+from code_filling import engine as engine  # fixture
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+from workday_pages import APPLY, JOB, start_workday
 
 from applai.models import Application
 
@@ -80,17 +71,17 @@ def test_a_form_drawn_after_the_wait_is_read_by_code_and_the_form_reader_never_r
     backend, clock = Chrome(), Clock()
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         waited = _read_at(client, aid, [])
         clock.after(6)  # Workday draws its fields
         drawn = _read_at(client, aid, FORM)
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert waited.json() == WAIT
-    assert _fills(drawn) == IDENTITY
+    assert fill_actions(drawn) == IDENTITY
     assert application.code_fill_reports == {}  # code read the form
     assert application.state == "form_captured"
-    assert "form_reader" not in _agents(backend)
+    assert "form_reader" not in agent_names(backend)
 
 
 def test_a_read_with_no_field_off_workday_is_followed_then_answered_agent_with_no_wait(
@@ -100,14 +91,14 @@ def test_a_read_with_no_field_off_workday_is_followed_then_answered_agent_with_n
     step = f"{LEVER}/apply"
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         _set(engine, aid, form_url=step)
         followed = _read_at(client, aid, NO_FORM, url=LEVER)
         again = _read_at(client, aid, NO_FORM, url=step)
 
     assert followed.json() == {"answer": "follow", "actions": [], "url": step}
     assert again.json() == AGENT  # off Workday, its apply page is no one to wait for
-    assert _agents(backend) == ["form_reader"]
+    assert agent_names(backend) == ["form_reader"]
 
 
 @pytest.mark.parametrize(
@@ -117,14 +108,14 @@ def test_a_workday_sign_in_read_is_still_answered_google_or_sign_in(
     tmp_path: Path, engine: Engine, read: dict[str, Any], answer: str
 ):
     backend, clock = Chrome(), Clock()
-    fields = [_field("Mot de passe", "password")] if read.get("fields") else []
+    fields = [read_field("Mot de passe", "password")] if read.get("fields") else []
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         posted = _read_at(client, aid, fields, google_sign_in=bool(read.get("google_sign_in")))
 
     assert posted.json()["answer"] == answer
-    assert _agents(backend) == []
+    assert agent_names(backend) == []
 
 
 def test_the_wait_after_a_followed_step_counts_from_the_step_not_from_the_click(
@@ -134,7 +125,7 @@ def test_the_wait_after_a_followed_step_counts_from_the_step_not_from_the_click(
     clock.after(60)  # long after the click: only the step's 20 s count
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         _set(engine, aid, copilot_at=NOON.replace(tzinfo=None), form_url=APPLY)
         followed = _read_at(client, aid, [], url=JOB)  # the offer's page: the form is one step on
         within = _read_at(client, aid, [])
@@ -143,7 +134,7 @@ def test_the_wait_after_a_followed_step_counts_from_the_step_not_from_the_click(
 
     assert followed.json() == {"answer": "follow", "actions": [], "url": APPLY}
     assert (within.json(), past.json()) == (WAIT, AGENT)
-    assert _agents(backend) == ["form_reader"]
+    assert agent_names(backend) == ["form_reader"]
 
 
 def test_a_read_again_after_the_extension_restarts_is_waited_for_until_the_20_s_are_over(
@@ -152,15 +143,15 @@ def test_a_read_again_after_the_extension_restarts_is_waited_for_until_the_20_s_
     backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         answers: list[dict[str, Any]] = []
         for seconds in (0, 10, 19, 21):  # the minute alarm reads again, whatever it read before
             clock.after(seconds)
             answers.append(_read_at(client, aid, []).json())
 
     assert answers == [WAIT, WAIT, WAIT, AGENT]
-    assert _agents(backend) == ["form_reader"]
-    application = _get(engine, aid)
+    assert agent_names(backend) == ["form_reader"]
+    application = get_application(engine, aid)
     assert (application.state, application.form_fields) == ("created", None)
     assert application.copilot_step_at is None  # a wait keeps no state
 
@@ -171,14 +162,14 @@ def test_two_overlapping_reads_with_no_field_are_both_answered_wait_and_start_no
     backend, clock = Chrome(), Clock()
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
-        answers = _overlapping(
+        aid = start_workday(client)
+        answers = overlapping_calls(
             client, lambda: _read_at(client, aid, []), lambda: _read_at(client, aid, [])
         )
 
     assert [answer.json() for answer in answers] == [WAIT, WAIT]
-    assert _agents(backend) == []
-    assert _get(engine, aid).state == "created"
+    assert agent_names(backend) == []
+    assert get_application(engine, aid).state == "created"
 
 
 def test_a_form_reader_already_running_is_answered_agent_and_no_second_one_starts(
@@ -194,7 +185,7 @@ def test_a_form_reader_already_running_is_answered_agent_and_no_second_one_start
     clock = Clock()
 
     with _client(tmp_path, backend, clock) as client:
-        aid = _start_workday(client)
+        aid = start_workday(client)
         clock.after(21)
         _read_at(client, aid, [])  # past the wait: the form_reader starts
         assert running.wait(10)
@@ -203,4 +194,4 @@ def test_a_form_reader_already_running_is_answered_agent_and_no_second_one_start
         release.set()
 
     assert busy.json() == AGENT
-    assert _agents(backend) == ["form_reader"]
+    assert agent_names(backend) == ["form_reader"]
