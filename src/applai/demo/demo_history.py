@@ -28,7 +28,7 @@ from applai.offers.review import Decision, DecisionRequest, Reason
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import review_min_score
 from applai.texts import correct
-from applai.texts.correct import AnswerDecision, AnswerRequest
+from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 
 HISTORY = DEMO_DIR / "history.yaml"
 
