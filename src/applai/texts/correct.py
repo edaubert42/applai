@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from applai.models import Application, DraftAnswer, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
-from applai.text import word_diff as word_diff  # applai.apply.copilot's from here
+from applai.text import word_diff as word_diff  # applai.apply.copilot_send's from here
 from applai.texts.cv import offer_language
 from applai.texts.draft.answer import (
     COVER_LETTER,
