@@ -19,9 +19,8 @@
 // It also starts on the tab it opens for an application that asks for one (openAskedTabs), at the
 // minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
-import {
-  groupTab, lastLocks, loaded, lockedTabs, lockEntry, onLockHosts, READ, syncLocks, WAKE,
-} from "./background.js";
+import { groupTab, loaded, READ, WAKE } from "./background.js";
+import { lastLocks, lockedTabs, lockEntry, onLockHosts, syncLocks } from "./background/send_lock.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
 
