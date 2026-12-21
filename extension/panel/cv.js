@@ -83,6 +83,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     opened = false;
     redraw();
   };
+  const ofOffer = ({ cv_headline: line, title: offer }) => Boolean(line) && offer.toLowerCase().includes(line.toLowerCase()); // not a title the candidate typed
   const editable = () => (current().cv_title_line ?? current().cv_intro) != null;
   const row = () => !preview.has("cv") && editable() && button("CV", open, "answer");
   const nodes = () => {
@@ -92,7 +93,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     return [
       head("CV", leave, cv && h("span", { class: "note" }, cv.warning ? "non adapté à l'offre" : "adapté à l'offre")),
       ...preview.nodes("cv"),
-      ...section(title, title.typed || !(own ?? draft()).cv_headline ? "Titre" : "Titre · repris de l'offre", current().cv_title_line, editTitle),
+      ...section(title, title.typed || !ofOffer(own ?? draft()) ? "Titre" : "Titre · repris de l'offre", current().cv_title_line, editTitle),
       ...section(intro, changes.some((c) => c.op === "intro") ? "Intro · adaptée à l'offre" : "Intro", current().cv_intro, editIntro),
       changes.length > 0 && h("h2", {}, "Ce qui a changé pour cette offre"),
       changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, CHANGES[c.op], detail(c) && h("p", { class: "note" }, detail(c))))),

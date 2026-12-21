@@ -32,13 +32,13 @@ export async function openPanel(view, given = null) {
   const show = (...nodes) => {
     if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
-    // A node already in its place stays there: taken out and back, a box loses its focus and a PDF loads again.
-    next.forEach((node, n) => {
-      const there = view.childNodes[n];
-      if (!there) view.append(node);
-      else if (there !== node) there.replaceWith(node);
-    });
-    while (view.childNodes.length > next.length) view.lastChild.remove();
+    // A node drawn again stays in the page: taken out and back, a box loses its focus and a PDF loads again.
+    for (const node of [...view.childNodes]) if (!next.includes(node)) node.remove();
+    let at = view.firstChild;
+    for (const node of next) {
+      if (node === at) at = at.nextSibling;
+      else view.insertBefore(node, at);
+    }
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {

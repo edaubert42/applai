@@ -98,6 +98,49 @@ test("the title and the intro follow copilot's status till typed in; no title li
   expect([none.view.textContent?.includes("Titre"), titleBox(none)]).toEqual([false, null]);
 });
 
+test("the CV screen opened before its file is listed shows the PDF once it is; the intro typed in keeps its focus", async () => {
+  vi.useFakeTimers();
+  let status: unknown = { ...STATUS, filled: null, files: [] };
+  const tab = setup({ status: () => status });
+  await openPanel(tab.view);
+  tab.pick("CV");
+  introBox(tab)?.focus();
+  type(introBox(tab), "Mon intro.");
+  expect(frame(tab)).toBeNull();
+
+  status = { ...STATUS, filled: null }; // the plan lists the CV
+  await later(2000);
+  await later(0); // its PDF
+  expect(frame(tab)?.getAttribute("src")).toContain("/api/applications/42/files/cv#");
+  expect([document.activeElement, introBox(tab)?.value]).toEqual([introBox(tab), "Mon intro."]);
+});
+
+test("a title posted while the intro is typed leaves the intro its focus, till its answer and after", async () => {
+  let answer: (reply: { status: number; body: unknown }) => void = () => {};
+  const tab = setup({ titles: [new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; })] });
+  await onCv(tab);
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier");
+  introBox(tab)?.focus();
+  type(introBox(tab), "Mon intro.");
+  expect(document.activeElement).toBe(introBox(tab));
+  answer(REFUSED);
+  await settle();
+  expect(tab.view.textContent).toContain("The headline holds a contract word.");
+  expect([document.activeElement, introBox(tab)?.value]).toEqual([introBox(tab), "Mon intro."]);
+});
+
+test("the title says « repris de l'offre » only when the offer's title holds it, not one the candidate typed", async () => {
+  const headed = async (cv_headline: string | null) => {
+    const tab = setup({ draft: { ...DRAFT, title: "Chargée de logistique - Lyon", cv_headline } });
+    await onCv(tab);
+    return tab.view.querySelector(".box .note")?.textContent;
+  };
+  expect(await headed(TITLE)).toBe("Titre · repris de l'offre");
+  expect(await headed("Responsable des flux")).toBe("Titre");
+  expect(await headed(null)).toBe("Titre");
+});
+
 test("« Modifier » on the intro posts the text typed once, then the CV is attached in its slot and its preview loaded again", async () => {
   let answer: (reply: { status: number; body: unknown }) => void = () => {};
   const held = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
