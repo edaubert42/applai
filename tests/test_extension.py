@@ -19,6 +19,7 @@ def test_the_extensions_loop_passes_its_tests():
         "code_fill.test.js",
         "background/connection.test.js",
         "background/reads.test.js",
+        "background/scan_reads.test.js",
         "background/send_lock.test.js",
         "background/sends.test.js",
         "background/tabs.test.js",
