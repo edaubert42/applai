@@ -11,15 +11,10 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from letters import padded
+from pivoine_filling import IDENTITY, NOON, answered_application, form_field
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
-    IDENTITY,
-    NOON,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-)
 from test_letter import ENGLISH, _in_order  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FakeBackend, Usage
@@ -36,7 +31,7 @@ FORMAL = {"fr": "Je vous prie d'agréer, Madame, Monsieur, mes salutations disti
 USUAL = {"fr": "Cordialement,", "en": "Kind regards,"}
 DEMO_DIR = Path("demo/candidate")
 ADDRESS = "10 rue de l'Exemple, 75000 Paris"
-LETTER_FIELD = _field("Lettre de motivation", "file")  # a copy: Filling attaches it as a PDF
+LETTER_FIELD = form_field("Lettre de motivation", "file")  # a copy: Filling attaches it as a PDF
 JUDGED = AgentResult(output={"verdicts": [{"supported": True, "reason": None}] * 3},
                      usage=Usage(model="claude-haiku-5-5"))  # fmt: skip
 
@@ -58,7 +53,7 @@ def _drafted(formal: bool | None) -> AgentResult:
 def _form_captured(engine: Engine, lang: str, **offer: Any) -> int:
     values = {"description": ENGLISH if lang == "en" else None, **offer}
     fields = [*IDENTITY, LETTER_FIELD.copy()]
-    return _application(engine, fields, state="form_captured", offer_values=values)
+    return answered_application(engine, fields, state="form_captured", offer_values=values)
 
 
 def _draft(engine: Engine, application_id: int, results: list[AgentResult]) -> FakeBackend:
@@ -158,8 +153,8 @@ def test_switching_formal_back_restores_the_usual_closing(data_dir: Path, engine
 
 
 def test_a_question_has_no_formal_choice(data_dir: Path, engine: Engine):
-    fields = [*IDENTITY, _field("Pourquoi nous ?", "textarea")]
-    application_id = _application(engine, fields, state="drafted")
+    fields = [*IDENTITY, form_field("Pourquoi nous ?", "textarea")]
+    application_id = answered_application(engine, fields, state="drafted")
     with Session(engine) as session, session.begin():
         row = DraftAnswer(user_id=1, application_id=application_id, kind="question",
                           field_index=6, label="Pourquoi nous ?", sentences=[],

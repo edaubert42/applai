@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 from chrome_filling import filled_in_chrome
+from pivoine_filling import NOON
+from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 from test_copilot_gate import _agents  # type: ignore[import-not-found]
@@ -22,8 +24,6 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
     _get,  # pyright: ignore[reportPrivateUsage]
     _moves,  # pyright: ignore[reportPrivateUsage]
 )
-from test_filling import NOON
-from test_filling import data_dir as data_dir  # fixture
 
 from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.control import supervisor

@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from helpers import edit_cv_source
+from pivoine_filling import filling_client
 from pypdf import PdfReader
-from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.texts import cv
 
@@ -52,7 +52,7 @@ def _files(directory: Path) -> list[Path]:
 def test_an_internship_cv_has_the_suffixed_headline_the_photo_and_the_contract_intro(
     data_dir: Path,
 ):
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         before = _files(data_dir)
 
         response = _get(client)
@@ -69,7 +69,7 @@ def test_an_internship_cv_has_the_suffixed_headline_the_photo_and_the_contract_i
 
 
 def test_a_permanent_cv_has_the_bare_title_and_the_permanent_intro_without_photo(data_dir: Path):
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         response = _get(client, contract="permanent", photo="false")
 
     assert response.status_code == 200
@@ -85,7 +85,7 @@ def test_an_english_apprenticeship_cv_has_its_english_suffix(data_dir: Path):
         data_dir, lambda source: source["headlines"].update(apprenticeship="Data engineer"), "en"
     )
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         response = _get(client, contract="apprenticeship", lang="en", photo="false")
 
     assert response.status_code == 200
@@ -112,7 +112,7 @@ def test_a_refused_title_is_a_422_with_its_reason_and_nothing_is_rendered(
 
     monkeypatch.setattr(cv, "print_pdf", spy)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         response = _get(client, title=title)
 
     assert response.status_code == 422
@@ -124,14 +124,14 @@ def test_a_refused_title_is_a_422_with_its_reason_and_nothing_is_rendered(
 def test_a_contract_a_language_or_a_photo_choice_out_of_the_lists_is_a_422(
     data_dir: Path, query: dict[str, str]
 ):
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _get(client, **query).status_code == 422
 
 
 def test_a_source_without_the_contracts_headline_is_an_error_and_a_second_click_renders(
     data_dir: Path,
 ):
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         failed = _get(client, contract="apprenticeship")  # the demo source has no such headline
         assert failed.status_code == 500
         assert "headlines.apprenticeship" in failed.json()["detail"]
@@ -151,7 +151,7 @@ def test_a_missing_photo_is_an_error_and_a_second_click_renders(data_dir: Path):
     kept = photo.read_bytes()
     photo.unlink()
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         failed = _get(client)
         photo.write_bytes(kept)
         retried = _get(client)
@@ -164,7 +164,7 @@ def test_a_missing_photo_is_an_error_and_a_second_click_renders(data_dir: Path):
 def test_a_title_whose_line_wraps_is_a_422_not_a_file_and_a_shorter_one_renders(data_dir: Path):
     long = "MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMMMMMMM MMMM"  # 45 wide characters, plus the suffix
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         refused = _get(client, title=long)
         retried = _get(client, title="Ingénieur IA")
 
@@ -179,7 +179,7 @@ def test_a_cv_over_one_page_is_an_error_not_a_file(data_dir: Path):
         data_dir, lambda source: source["experience"][0]["bullets"].extend(["Un point."] * 60)
     )
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         response = _get(client)
 
     assert response.status_code == 500

@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 from chrome_reading import Chrome, chrome_app, form_read
+from demo_cv import demo_cv_sources
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
-from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, FailureKind
 from applai.app import create_app
@@ -462,7 +462,8 @@ def _status_with_cv(tmp_path: Path, engine: Engine, plan: list[dict[str, Any]] |
     with Session(engine) as session, session.begin():
         session.get_one(Application, application.id).fill_plan = plan
     if rendered:
-        _sources(tmp_path, "fr", "en")  # the profile renders its CVs: cv.pdf is the one rendered
+        # the profile renders its CVs: cv.pdf is the one rendered
+        demo_cv_sources(tmp_path, "fr", "en")
         folder = tmp_path / "applications" / str(application.id)
         folder.mkdir(parents=True)
         (folder / "cv.pdf").write_bytes(b"%PDF-1.7 rendered for the offer")

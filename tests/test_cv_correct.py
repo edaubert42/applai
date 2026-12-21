@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import demo_headline
 from fastapi.testclient import TestClient
+from pivoine_filling import filling_client
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_cv_tailoring import (  # type: ignore[import-not-found]
@@ -23,8 +25,6 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     _text,  # pyright: ignore[reportPrivateUsage]
 )
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_filling_cv import _headline  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import Application, Label
 
@@ -55,7 +55,7 @@ def test_the_draft_lists_the_cv_changes_the_headline_and_the_photo_choice(
 ):
     application_id = _drafted(engine, data_dir, _tailored(REORDER, REWORD, DROP, photo="with"))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         draft = client.get(_url(application_id, "/draft")).json()
 
     assert draft["cv_headline"] == "Analytics engineer"
@@ -76,7 +76,7 @@ def test_a_rejected_reword_is_not_in_the_served_pdf_and_an_edited_headline_is(
 ):
     application_id = _drafted(engine, data_dir, _tailored(REWORD))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [reword] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         rejected = _decide(client, application_id, reword["id"], decision="reject", reason="Faux.")
         edited = client.post(_url(application_id, "/cv/headline"), json={"text": "Analytics lead"})
@@ -87,14 +87,14 @@ def test_a_rejected_reword_is_not_in_the_served_pdf_and_an_edited_headline_is(
 
     assert "Prévision des délais" not in pdf and "Animation" in pdf
     assert "Analytics lead" in pdf and "Analytics engineer" not in pdf
-    assert _headline("fr", "permanent") not in pdf
+    assert demo_headline("fr", "permanent") not in pdf
 
 
 def test_an_edited_reword_is_served_with_the_candidates_text(engine: Engine, data_dir: Path):
     application_id = _drafted(engine, data_dir, _tailored(REWORD))
     text = "Prévision des livraisons de 120 entrepôts."
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [reword] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         edited = _decide(client, application_id, reword["id"], decision="edit", text=text)
         assert (edited.json()["status"], edited.json()["edited_text"]) == ("edited", text)
@@ -110,7 +110,7 @@ def test_the_move_to_answers_checked_is_refused_while_a_change_is_pending(
 ):
     application_id = _drafted(engine, data_dir, _tailored(REWORD, DROP))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         first, _ = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         _decide(client, application_id, first["id"], decision="accept")
         refused = client.post(_url(application_id, "/answers-checked"))
@@ -126,7 +126,7 @@ def test_the_move_to_answers_checked_is_refused_while_a_change_is_pending(
 def test_the_photo_switched_to_without_leaves_no_image_in_the_pdf(engine: Engine, data_dir: Path):
     application_id = _drafted(engine, data_dir, _tailored(photo="with"))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         switched = client.post(_url(application_id, "/cv/photo"), json={"photo": "without"})
         assert switched.status_code == 200 and switched.json()["cv_photo"] == "without"
         assert _checked(client, application_id) == 204
@@ -142,7 +142,7 @@ def test_a_cv_over_one_page_with_the_candidates_choices_fails_filling_and_says_s
 ):
     application_id = _drafted(engine, data_dir, _tailored(LONG))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [long] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         _decide(client, application_id, long["id"], decision="accept")
         assert _checked(client, application_id) == 204
@@ -157,7 +157,7 @@ def test_a_cv_over_one_page_with_the_candidates_choices_fails_filling_and_says_s
 def test_each_decision_is_a_label_and_a_reject_needs_its_reason(engine: Engine, data_dir: Path):
     application_id = _drafted(engine, data_dir, _tailored(REWORD, DROP))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         reword, drop = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         assert _decide(client, application_id, reword["id"], decision="reject").status_code == 422
         assert (
@@ -192,7 +192,7 @@ def test_the_draft_shows_the_intro_before_and_after_and_rejecting_it_serves_the_
 ):
     application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [intro] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         assert (intro["op"], intro["old_text"], intro["new_text"]) == (
             "intro", CONTRACT_INTRO, INTRO,
@@ -213,7 +213,7 @@ def test_an_edited_intro_over_one_page_falls_back_to_the_contracts_and_says_so(
     application_id = _drafted(engine, data_dir, _tailored(intro=INTRO, intro_facts=("F3",)))
     long = " ".join(["données"] * 900) + "."
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [intro] = client.get(_url(application_id, "/draft")).json()["cv_changes"]
         _decide(client, application_id, intro["id"], decision="edit", text=long)
         assert _checked(client, application_id) == 204
@@ -234,7 +234,7 @@ def test_a_headline_that_holds_two_forms_a_contract_or_the_company_is_refused(
 ):
     application_id = _drafted(engine, data_dir, _tailored())
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         refused = client.post(_url(application_id, "/cv/headline"), json={"text": headline})
 
     assert refused.status_code == 409
@@ -256,7 +256,7 @@ def test_an_edited_headline_over_45_characters_or_on_two_lines_is_refused_with_a
 ):
     application_id = _drafted(engine, data_dir, _tailored(photo="with"), contract="Stage")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         refused = client.post(_url(application_id, "/cv/headline"), json={"text": headline})
         kept = client.post(_url(application_id, "/cv/headline"), json={"text": TITLE_45})
 
@@ -273,7 +273,7 @@ def test_an_edited_headline_that_cannot_be_checked_is_refused_and_saving_again_i
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise OSError("renderer down")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         monkeypatch.setattr("applai.texts.cv_tailoring.render_cv", broken)
         refused = client.post(_url(application_id, "/cv/headline"), json={"text": "Data lead"})
         assert _labels(engine) == 0  # the refused edit recorded nothing

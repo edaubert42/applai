@@ -5,23 +5,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
-from helpers import edit_cv_source
-from sqlalchemy import Engine, update
-from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
+from helpers import EXTENSION_ID, edit_cv_source
+from pivoine_filling import (
     ANSWER,
     CV_BYTES,
     EXTENSION,
-    EXTENSION_ID,
     QUESTION,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _planned,  # pyright: ignore[reportPrivateUsage]
+    answered_application,
+    filling_client,
+    form_field,
+    stored_application,
+    stored_plan,
 )
-from test_filling_cv import _sources  # type: ignore[import-not-found]
+from sqlalchemy import Engine, update
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.form.filling import FillingError, plan_fill
@@ -37,13 +36,14 @@ def _in(section: str, field: dict[str, Any]) -> dict[str, Any]:
     return {**field, "section": section}
 
 
-JOB = [_in(WORK, _field("Intitulé du poste", "text")), _in(WORK, _field("Entreprise", "text")),
-       _in(WORK, _field("Ville", "text")), _in(WORK, _field("De", "month")),
-       _in(WORK, _field("À", "month")), _in(WORK, _field("Poste actuel", "checkbox")),
-       _in(WORK, _field("Description", "textarea"))]  # fmt: skip
-STUDY = [_in(SCHOOL, _field("École", "text")), _in(SCHOOL, _field("Diplôme", "text")),
-         _in(SCHOOL, _field("Niveau", "select", ["Licence", "Master"]))]  # fmt: skip
-FIELDS = [_field("Prénom", "text"), *JOB, *STUDY, QUESTION]  # the question is field 11
+JOB = [_in(WORK, form_field("Intitulé du poste", "text")),
+       _in(WORK, form_field("Entreprise", "text")),
+       _in(WORK, form_field("Ville", "text")), _in(WORK, form_field("De", "month")),
+       _in(WORK, form_field("À", "month")), _in(WORK, form_field("Poste actuel", "checkbox")),
+       _in(WORK, form_field("Description", "textarea"))]  # fmt: skip
+STUDY = [_in(SCHOOL, form_field("École", "text")), _in(SCHOOL, form_field("Diplôme", "text")),
+         _in(SCHOOL, form_field("Niveau", "select", ["Licence", "Master"]))]  # fmt: skip
+FIELDS = [form_field("Prénom", "text"), *JOB, *STUDY, QUESTION]  # the question is field 11
 JOBS = [
     {"entry": "experience[0]", "values": {"0": "Ingénieure data", "1": "Transports Exemple",
      "2": "Lyon", "3": "09/2021", "4": None, "5": True, "6": True}},
@@ -88,7 +88,7 @@ def data_dir(tmp_path: Path) -> Path:
     (tmp_path / "cv").mkdir()
     (tmp_path / "cv" / "jeanne-dupont.pdf").write_bytes(CV_BYTES)
     (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
 
     def current_and_second_degree(source: dict[str, Any]) -> None:
         source["experience"][0]["dates"] = "2021 - aujourd'hui"
@@ -110,7 +110,7 @@ def _with(block: dict[str, Any], **values: Any) -> dict[str, Any]:
 
 
 def _plan(data_dir: Path, engine: Engine, *results: AgentResult | Exception) -> tuple[int, Any]:
-    application_id = _application(engine, FIELDS)
+    application_id = answered_application(engine, FIELDS)
     backend = FakeBackend(results)
     plan_fill(AgentRunner(backend), engine, data_dir, application_id, load_profile(data_dir))
     return application_id, backend
@@ -123,7 +123,7 @@ def test_section_fields_are_not_drafted_and_the_filling_agent_plans_them_from_th
     (data_dir / "profile.yaml").write_text(
         f"{profile_without_cv_sources()}\ncv: cv/jeanne-dupont.pdf\n"
     )
-    without_sources = _application(engine, FIELDS)
+    without_sources = answered_application(engine, FIELDS)
     no_run = FakeBackend([])
     plan_fill(AgentRunner(no_run), engine, data_dir, without_sources, load_profile(data_dir))
 
@@ -133,10 +133,10 @@ def test_section_fields_are_not_drafted_and_the_filling_agent_plans_them_from_th
              "experience[1].roles[1]", "education[1]", "Licence de mathématiques")  # fmt: skip
     assert all(text in spec.input for text in shown)
     assert ANSWER not in spec.input and BULLETS.splitlines()[0] not in spec.input
-    planned = _planned(engine, application_id)
+    planned = stored_plan(engine, application_id)
     assert planned == EXPECTED and 5 not in planned  # « À » of the current job: no value
     assert no_run.specs == []  # without cv_sources the section fields stay empty
-    assert _planned(engine, without_sources) == {0: ("fill", "Jeanne"), 11: ("fill", ANSWER)}
+    assert stored_plan(engine, without_sources) == {0: ("fill", "Jeanne"), 11: ("fill", ANSWER)}
 
 
 def test_a_workday_yaml_without_schools_leaves_the_schools_to_the_cv_plan(
@@ -145,14 +145,14 @@ def test_a_workday_yaml_without_schools_leaves_the_schools_to_the_cv_plan(
     (data_dir / "workday.yaml").write_text("skills: [Python]\n")
     workday = ("https://exemple-pharma.wd3.myworkdayjobs.com/en-US/Careers/job/Paris/"
                "Data-Engineer_R-0042/apply/applyManually")  # fmt: skip
-    application_id = _application(engine, FIELDS)
+    application_id = answered_application(engine, FIELDS)
     with Session(engine) as session, session.begin():
         session.execute(update(Application).values(form_url=workday))
     backend = FakeBackend([_sections(JOBS, STUDIES)])
 
     plan_fill(AgentRunner(backend), engine, data_dir, application_id, load_profile(data_dir))
 
-    planned = _planned(engine, application_id)
+    planned = stored_plan(engine, application_id)
     assert planned[22] == ("fill", "École Exemple d'ingénieurs")
     assert planned[25] == ("fill", "Université Exemple")
 
@@ -165,7 +165,7 @@ def test_a_text_missing_from_the_cited_entry_and_a_month_whose_year_it_lacks_are
 
     application_id, _ = _plan(data_dir, engine, _sections(jobs, STUDIES))
 
-    planned = _planned(engine, application_id)
+    planned = stored_plan(engine, application_id)
     assert not {8, 9, 11} & planned.keys()  # invented, another entry's, a year not in its dates
     assert (planned[10], planned[12]) == (("fill", "Villeurbanne"), ("fill", "12/2021"))
 
@@ -177,7 +177,7 @@ def test_a_description_is_its_entry_s_bullets_one_per_line_written_by_code(
 
     application_id, backend = _plan(data_dir, engine, _sections(jobs, STUDIES))
 
-    planned = _planned(engine, application_id)
+    planned = stored_plan(engine, application_id)
     assert (planned[7], planned[14]) == (("fill", BULLETS), ("fill", ANALYST))
     assert 21 not in planned
     values = backend.specs[0].json_schema["properties"]["sections"]["properties"]["0"]
@@ -189,7 +189,7 @@ def test_a_current_job_box_is_ticked_only_for_an_entry_ending_today(data_dir: Pa
 
     application_id, backend = _plan(data_dir, engine, _sections(jobs, STUDIES))
 
-    planned = _planned(engine, application_id)
+    planned = stored_plan(engine, application_id)
     assert planned[6] == ("choose", ["Poste actuel"]) and 13 not in planned
     values = backend.specs[0].json_schema["properties"]["sections"]["properties"]["0"]
     assert values["items"]["properties"]["values"]["properties"]["5"] == {"enum": [True, None]}
@@ -207,13 +207,15 @@ def _citing(entry: str) -> AgentResult:
 def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whole_plan(
     data_dir: Path, engine: Engine, result: AgentResult | Exception, error: str
 ):
-    application_id = _application(engine, FIELDS, fill_plan=[], fill_fields=FIELDS)  # an old plan
+    application_id = answered_application(
+        engine, FIELDS, fill_plan=[], fill_fields=FIELDS
+    )  # an old plan
     profile = load_profile(data_dir)
 
     with pytest.raises((AgentError, FillingError)):
         plan_fill(AgentRunner(FakeBackend([result])), engine, data_dir, application_id, profile)
-    failed = _get(engine, application_id)
-    with _client(data_dir) as client:
+    failed = stored_application(engine, application_id)
+    with filling_client(data_dir) as client:
         served = client.get("/api/browser/locks", headers=EXTENSION).json()
     plan_fill(AgentRunner(FakeBackend([_sections(JOBS, STUDIES)])), engine, data_dir,
               application_id, profile)  # fmt: skip
@@ -221,8 +223,8 @@ def test_a_failed_run_or_a_value_citing_no_entry_or_a_missing_one_fails_the_whol
     assert (failed.fill_plan, failed.fill_fields, failed.state) == (None, None, "answers_checked")
     assert error in (failed.fill_error or "")  # the owner sees it on the application
     assert served == []  # nothing is served, so nothing is filled
-    assert _planned(engine, application_id) == EXPECTED  # the retry plans each block once
-    assert _get(engine, application_id).fill_error is None
+    assert stored_plan(engine, application_id) == EXPECTED  # the retry plans each block once
+    assert stored_application(engine, application_id).fill_error is None
 
 
 def test_a_first_block_without_its_end_month_still_gets_the_blocks_planned_after_it(
@@ -230,7 +232,7 @@ def test_a_first_block_without_its_end_month_still_gets_the_blocks_planned_after
 ):
     current = [field for field in JOB if field["label"] != "À"]  # Workday hides it
     fields = [FIELDS[0], *current, *JOB, QUESTION]  # block 1 at 1-6, block 2 at 7-13
-    application_id = _application(engine, fields)
+    application_id = answered_application(engine, fields)
     result = _sections(JOBS, [])
     del result.output["sections"]["1"]
     backend = FakeBackend([result])
@@ -239,7 +241,7 @@ def test_a_first_block_without_its_end_month_still_gets_the_blocks_planned_after
 
     [spec] = backend.specs
     assert '"label": "À"' in spec.input  # the agent plans the largest block: its end month too
-    application = _get(engine, application_id)
+    application = stored_application(engine, application_id)
     labels = [field["label"] for field in application.fill_fields or []]
     assert labels == [f["label"] for f in [FIELDS[0], *current, *JOB, *JOB, QUESTION]]
     plan = {a["field"]: (a["label"], a["kind"], a["value"]) for a in application.fill_plan or []}

@@ -10,20 +10,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import FRENCH, demo_cv_sources, demo_headline, pdf_text
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import EXTENSION_ID
 from letters import padded
+from pivoine_filling import FORM, IDENTITY, filling_client
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_copilot import NO_COMPANY, POSTING, _copilot  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_cv_tailoring import _tailored  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_filling import EXTENSION_ID, FORM, IDENTITY, _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_filling_cv import (  # type: ignore[import-not-found]
-    FRENCH,
-    _headline,  # pyright: ignore[reportPrivateUsage]
-    _sources,  # pyright: ignore[reportPrivateUsage]
-    _text,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.models import AgentRun, Application, DraftAnswer, Label, Offer
@@ -73,7 +69,7 @@ def data_dir(tmp_path: Path) -> Path:
     rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
     (tmp_path / "profile.yaml").write_text(f"{profile_without_cv_sources()}\n{rule}")
     (tmp_path / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    _sources(tmp_path, "fr", "en")
+    demo_cv_sources(tmp_path, "fr", "en")
     return tmp_path
 
 
@@ -146,7 +142,7 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
     _tailor(engine, data_dir, application_id, _tailored())
     _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
     answers = _answers(engine)
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         _check_answers(engine, client, application_id)
         cv = client.get(f"/api/applications/{application_id}/files/cv")
         letter = client.get(f"/api/applications/{application_id}/files/cover_letter")
@@ -156,10 +152,10 @@ def test_english_chosen_gives_the_english_cv_letter_and_answers_on_a_french_offe
     assert (cv.status_code, letter.status_code) == (200, 200)
     assert "CV_Jeanne_Dupont.pdf" in cv.headers["content-disposition"]
     assert "Cover_letter_Jeanne_Dupont.pdf" in letter.headers["content-disposition"]
-    text = " ".join(_text(cv.content).split())
+    text = " ".join(pdf_text(cv.content).split())
     assert "Analytics engineer" in text and "Data engineer for six years" in text  # tailored, en
-    assert "Subject:" in _text(letter.content)
-    assert re.search(r"Lyon, \d+ [A-Z][a-z]+ \d{4}", _text(letter.content))  # an English date
+    assert "Subject:" in pdf_text(letter.content)
+    assert re.search(r"Lyon, \d+ [A-Z][a-z]+ \d{4}", pdf_text(letter.content))  # an English date
 
 
 def test_drafting_receives_the_chosen_language_and_its_prompt_lets_it_win(
@@ -208,7 +204,7 @@ def test_a_photo_chosen_in_the_extension_wins_over_the_profiles_rule_and_auto_ke
 def test_the_preview_answers_the_pages_language_and_the_cv_languages_and_creates_nothing(
     engine: Engine, data_dir: Path, html: str, language: str
 ):
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": html})
 
     assert preview.status_code == 200
@@ -228,7 +224,7 @@ def test_the_preview_of_a_known_offer_gives_its_own_title_company_and_tags(
         offer = session.scalars(select(Offer)).one()
         offer.location, offer.work_mode = "Lyon", "hybrid"
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": PAGE})
 
     card = ("title", "company", "location", "work_mode", "contract")
@@ -254,7 +250,7 @@ def test_the_status_gives_the_choices_made_and_the_step_that_failed(
         for name, value in values.items():
             setattr(session.get_one(Application, application_id), name, value)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         status = _status(client).json()
 
     assert (status["language"], status["photo"], status["failed"]) == ("en", "without", failed)
@@ -265,7 +261,7 @@ def test_the_status_of_an_application_copilot_never_took_has_no_choices(
 ):
     _application(engine, IDENTITY, None, state="created")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         status = _status(client).json()
 
     assert (status["language"], status["photo"], status["failed"]) == (None, None, None)
@@ -290,7 +286,7 @@ def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
         _application(engine, IDENTITY, None, url=url, state=earlier, title=job)
     before = [_count(engine, model) for model in (Offer, Application, Label)]
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": html})
         click = _copilot(client, url=URL, html=html)
 
@@ -305,9 +301,9 @@ def test_a_language_with_no_cv_source_is_refused_by_the_click_in_french(
     engine: Engine, data_dir: Path
 ):
     (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
-    _sources(data_dir, "fr")
+    demo_cv_sources(data_dir, "fr")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": PAGE})
         refused = _copilot(client, url=URL, language="en")
 
@@ -321,12 +317,12 @@ def test_a_click_keeps_the_letters_language_on_a_taken_over_application_with_one
     engine: Engine, data_dir: Path
 ):
     (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
-    _sources(data_dir, "fr")
+    demo_cv_sources(data_dir, "fr")
     application_id = _application(engine, FIELDS, None, state="drafted")
     with Session(engine) as session, session.begin():  # its letter was drafted in English
         session.get_one(Offer, _get(engine, application_id).offer_id).description = ENGLISH
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         french = _copilot(client, url=URL, html=PAGE, language="fr")
         english = _copilot(client, url=URL, html=PAGE, language="en")
 
@@ -340,12 +336,12 @@ def test_the_status_lists_no_file_before_tailoring_then_each_attached_file_and_i
 ):
     application_id = _application(engine, FIELDS, "en")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         unknown = _status(client, "https://jobs.lever.co/brightlake/99-analyst")
         before = _status(client).json()
     _tailor(engine, data_dir, application_id, _tailored())
     _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN)
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         _check_answers(engine, client, application_id)
         after = _status(client).json()
         served = [client.get(file["url"]) for file in after["files"]]
@@ -369,7 +365,7 @@ def test_a_failed_tailoring_is_traced_and_the_status_says_the_untailored_cv_is_a
 
     _tailor(engine, data_dir, application_id, failed)
     _draft(engine, data_dir, application_id)
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         _check_answers(engine, client, application_id)
         first = _status(client).json()
         again = _status(client).json()
@@ -382,4 +378,4 @@ def test_a_failed_tailoring_is_traced_and_the_status_says_the_untailored_cv_is_a
     assert (application.state, application.cv_photo) == ("answers_checked", None)
     assert [(f["slot"], f["warning"]) for f in first["files"]] == [("cv", "cv_untailored")]
     assert again == first  # asking again changes nothing, and nothing is sent
-    assert _headline("en", "permanent") in _text(cv.content)  # still the English one
+    assert demo_headline("en", "permanent") in pdf_text(cv.content)  # still the English one

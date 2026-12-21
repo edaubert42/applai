@@ -12,15 +12,16 @@ from uuid import uuid4
 import httpx2
 import pytest
 from chrome_filling import filled_in_chrome
+from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import EXTENSION_ID
 from letters import padded
+from pivoine_filling import ANSWER, EXTENSION, FORM, IDENTITY, NOON, QUESTION, REMOTE
+from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
-from test_filling import ANSWER, EXTENSION, EXTENSION_ID, FORM, IDENTITY, NOON, QUESTION, REMOTE
-from test_filling import data_dir as data_dir  # fixture
-from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]
 from test_notion import NOTION_YAML, TOKEN, FakeNotion
 from test_notion import notion as notion  # fixture
 
@@ -64,7 +65,7 @@ def cv_dir(tmp_path: Path) -> Iterator[tuple[Path, Engine]]:
     rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
     (directory / "profile.yaml").write_text(f"{profile_without_cv_sources()}\n{rule}")
     (directory / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    _sources(directory, "fr")
+    demo_cv_sources(directory, "fr")
     engine = open_database(directory)
     yield directory, engine
     engine.dispose()

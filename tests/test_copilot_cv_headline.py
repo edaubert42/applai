@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from demo_cv import demo_headline
 from fastapi.testclient import TestClient
+from pivoine_filling import filling_client
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 from test_cv_tailoring import (  # type: ignore[import-not-found]
@@ -22,8 +24,6 @@ from test_cv_tailoring import (  # type: ignore[import-not-found]
     _text,  # pyright: ignore[reportPrivateUsage]
 )
 from test_cv_tailoring import data_dir as data_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import _client  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_filling_cv import _headline  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
@@ -93,9 +93,11 @@ def test_the_status_shows_the_headline_and_the_sources_line_when_not_tailored(
     tailored = _copilot(engine, data_dir, "filled")
     untailored = _copilot(engine, data_dir, "filled", tailored=False)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _status(client, engine, tailored)["cv_title_line"] == HEADLINE
-        assert _status(client, engine, untailored)["cv_title_line"] == _headline("fr", "permanent")
+        assert _status(client, engine, untailored)["cv_title_line"] == demo_headline(
+            "fr", "permanent"
+        )
 
 
 @pytest.mark.parametrize("state", ["answers_checked", "filled"])
@@ -104,7 +106,7 @@ def test_an_edit_past_drafted_on_copilot_is_kept_labeled_and_rendered(
 ):
     aid = _copilot(engine, data_dir, state)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         edited = _edit(client, aid, "Ingénieur IA")
         assert edited.status_code == 200, edited.text
         assert edited.json()["cv_headline"] == "Ingénieur IA"
@@ -119,7 +121,7 @@ def test_an_edit_past_drafted_on_copilot_is_kept_labeled_and_rendered(
 def test_a_headline_a_rule_refuses_is_a_409_and_nothing_changes(engine: Engine, data_dir: Path):
     aid = _copilot(engine, data_dir, "filled")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         refused = _edit(client, aid, "Stage - Développeur IA")
 
     assert refused.status_code == 409 and "contract word" in refused.json()["detail"]
@@ -132,7 +134,7 @@ def test_a_failed_render_keeps_the_headline_and_pdf_and_a_retry_renders_once(
 ):
     aid = _copilot(engine, data_dir, "filled", LONG)  # its accepted reword: over one page
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         failed = _edit(client, aid, "Ingénieur IA")
         assert failed.status_code == 409 and "cv_over_one_page" in failed.json()["detail"]
         assert _kept(engine, aid) == (HEADLINE, []) and _pdf(data_dir, aid) == OLD_PDF
@@ -151,7 +153,7 @@ def test_two_overlapping_edits_leave_the_pdf_of_the_last_stored_headline(
     aid = _copilot(engine, data_dir, "filled")
     start = threading.Barrier(2)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
 
         def edit(text: str) -> int:
             start.wait(5)
@@ -174,7 +176,7 @@ def test_an_edit_while_another_run_holds_the_application_is_refused(
 ):
     aid = _copilot(engine, data_dir, "filled")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         with client.app.state.watch.runner.lock(agent, application_id=aid):  # type: ignore[attr-defined]
             refused = _edit(client, aid, "Ingénieur IA")
         assert refused.status_code == 409
@@ -189,7 +191,7 @@ def test_garder_records_one_accepted_label_and_a_second_click_adds_none(
 ):
     aid = _copilot(engine, data_dir, "filled")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         first = client.post(f"/api/applications/{aid}/cv/headline/keep")
         second = client.post(f"/api/applications/{aid}/cv/headline/keep")
 
@@ -201,7 +203,7 @@ def test_garder_records_one_accepted_label_and_a_second_click_adds_none(
 def test_outside_copilot_the_route_refuses_an_edit_past_drafted(engine: Engine, data_dir: Path):
     aid = _copilot(engine, data_dir, "filled", copilot=False)
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         refused = _edit(client, aid, "Ingénieur IA")
 
     assert refused.status_code == 409 and "not drafted" in refused.json()["detail"]
@@ -216,7 +218,7 @@ def test_a_missing_cv_source_leaves_the_status_working_without_a_title_line(
     with Session(engine) as session:
         url = session.get_one(Offer, session.get_one(Application, aid).offer_id).url
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         response = client.get("/api/browser/copilot", params={"url": url})
 
     assert response.status_code == 200, response.text
@@ -239,7 +241,7 @@ def test_garder_records_even_when_a_cv_change_was_accepted(engine: Engine, data_
             )
         )
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert client.post(f"/api/applications/{aid}/cv/headline/keep").status_code == 204
 
     assert _kept(engine, aid)[1] == [("accepted", False), ("accepted", False)]

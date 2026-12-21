@@ -10,22 +10,13 @@ from uuid import uuid4
 
 import pytest
 import yaml
-from demo_profile import profile_without_cv_sources
+from demo_cv import FRENCH, demo_cv_sources, demo_headline
+from demo_profile import DEMO_DIR, profile_without_cv_sources
+from helpers import EXTENSION_ID
+from pivoine_filling import FORM, IDENTITY, filling_client
 from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
-    DEMO_DIR,
-    EXTENSION_ID,
-    FORM,
-    IDENTITY,
-    _client,  # pyright: ignore[reportPrivateUsage]
-)
-from test_filling_cv import (  # type: ignore[import-not-found]
-    FRENCH,
-    _headline,  # pyright: ignore[reportPrivateUsage]
-    _sources,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.database import open_database
@@ -65,7 +56,7 @@ def data_dir(tmp_path: Path) -> Path:
     rule = "cv_photo_rule: Une photo pour les entreprises françaises, sinon aucune.\n"
     (tmp_path / "profile.yaml").write_text(f"{profile}\n{rule}")
     (tmp_path / "settings.yaml").write_text(f"{SETTINGS}cv_reword_bullets: true\n")
-    _sources(tmp_path, "fr")
+    demo_cv_sources(tmp_path, "fr")
     return tmp_path
 
 
@@ -108,7 +99,7 @@ def _drafted(engine: Engine, data_dir: Path, *results: AgentResult,
 def _filled(data_dir: Path, application_id: int, *results: AgentResult) -> tuple[bytes, Any]:
     """Accept every CV change, check the answers (which plans the fill): the served CV, and
     the application's review."""
-    with _client(data_dir, *results) as client:
+    with filling_client(data_dir, *results) as client:
         draft = client.get(f"/api/applications/{application_id}/draft").json()
         for change in draft["cv_changes"]:
             url = f"/api/applications/{application_id}/cv/changes/{change['id']}"
@@ -154,7 +145,7 @@ def test_a_headline_a_reorder_and_a_reword_citing_a_validated_fact_reach_the_ser
     pdf, _ = _filled(data_dir, application_id)  # the candidate accepts both
 
     text = _text(pdf)
-    assert "Analytics engineer" in text and _headline("fr", "permanent") not in text
+    assert "Analytics engineer" in text and demo_headline("fr", "permanent") not in text
     assert text.index("Prévision des délais") < text.index("refonte de 30") < text.index("Mise en")
     assert "Animation" not in text
     run = _run(engine)
@@ -237,7 +228,7 @@ def test_a_headline_over_45_characters_or_holding_both_forms_is_refused(
 
     assert _application(engine, application_id).cv_headline is None
     assert "headline" in _run(engine).outcome
-    assert _headline("fr", "permanent") in _text(pdf) and headline not in _text(pdf)
+    assert demo_headline("fr", "permanent") in _text(pdf) and headline not in _text(pdf)
 
 
 INTERNSHIP = "Stage - Portfolio Analytics & AI Intern H/F"  # a fictional offer's title
@@ -274,7 +265,7 @@ def test_the_offers_english_title_cut_short_is_kept_on_a_french_cv(engine: Engin
 
     assert _application(engine, application_id).cv_headline == headline
     assert _run(engine).outcome == "ok"
-    assert headline in _text(pdf) and _headline("fr", "permanent") not in _text(pdf)
+    assert headline in _text(pdf) and demo_headline("fr", "permanent") not in _text(pdf)
 
 
 def test_the_offers_title_whole_on_one_line_with_the_internship_suffix_is_kept(
@@ -311,7 +302,7 @@ def test_a_headline_whose_title_line_takes_two_lines_is_refused_and_tailoring_ag
     assert _application(engine, application_id).cv_headline is None
     assert [c.op for c in _changes(engine)] == ["intro"]
     pdf, review = _filled(data_dir, application_id)
-    assert _headline("fr", "internship") in _text(pdf) and WIDE not in _text(pdf)
+    assert demo_headline("fr", "internship") in _text(pdf) and WIDE not in _text(pdf)
     assert review["cv_warning"] is None
 
 
@@ -336,7 +327,7 @@ def test_a_headline_copying_ia_engineer_falls_back_to_the_source_headline(
 
     assert _application(engine, application_id).cv_headline is None
     assert "headline: holds IA next to an English word" in _run(engine).outcome
-    assert _headline("fr", "permanent") in _text(pdf) and "IA Engineer" not in _text(pdf)
+    assert demo_headline("fr", "permanent") in _text(pdf) and "IA Engineer" not in _text(pdf)
 
 
 SYSTEM_PROMPT = system_prompt(reword_bullets=False)

@@ -12,13 +12,7 @@ from chrome_filling import NO_PROBLEM, ask_for_fills, fill_client, opens_its_tab
 from chrome_reading import Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_filling_workday import (  # type: ignore[import-not-found]
-    FIELDS,
-    LABELS,
-    MY_INFORMATION,
-    _sent,  # pyright: ignore[reportPrivateUsage]
-    _shown,  # pyright: ignore[reportPrivateUsage]
-)
+from workday_filling import FIELDS, LABELS, MY_INFORMATION, form_filler_input, shown_report
 
 from applai.form.workday import workday_rows
 
@@ -45,7 +39,7 @@ def _planned_on(tmp_path: Path, engine: Engine, rows: str, fields: list[dict[str
         read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
         form_fields=fields,
     )
-    backend = Chrome(_shown(len(fields)), NO_PROBLEM, during=opens_its_tab(engine))
+    backend = Chrome(shown_report(len(fields)), NO_PROBLEM, during=opens_its_tab(engine))
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
@@ -71,7 +65,9 @@ def test_a_degree_takes_its_first_label_the_options_hold_and_a_search_list_gets_
             "alternatives": [["Computer Science"]],
         },  # no options read: the extension searches
     }
-    assert all("alternatives" not in a for a in _sent(backend)["actions"])  # the agent's as before
+    assert all(
+        "alternatives" not in a for a in form_filler_input(backend)["actions"]
+    )  # the agent's as before
 
 
 LANGUAGE: dict[str, Any] = {

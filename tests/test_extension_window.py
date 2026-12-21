@@ -13,8 +13,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import EXTENSION_ID
+from pivoine_filling import filling_client
 from playwright.sync_api import Page, Route
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -28,14 +31,11 @@ from test_copilot_choices import (  # type: ignore[import-not-found]
     PAGE,
     URL,
     _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
     _draft,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    _sources,  # pyright: ignore[reportPrivateUsage]
     _tailored,  # pyright: ignore[reportPrivateUsage]
 )
 from test_copilot_choices import data_dir as data_dir  # fixture
-from test_filling import EXTENSION_ID  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
 from applai.form.fill_queue import FORM_FILLER
@@ -163,7 +163,7 @@ def test_french_detected_english_chosen_the_click_sends_the_choices_the_tab_and_
         worker = page.evaluate("JSON.parse(sessionStorage.getItem('worker'))")
         return {"before": before, "previewed": calls_before, "seen": seen, "worker": worker}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     seen: Seen = done["seen"]
@@ -212,7 +212,7 @@ def test_a_refusal_shows_at_once_in_one_french_block_with_no_button(
         return {"blocks": page.locator(".refusal").all_inner_texts(), "seen": seen,
                 "button": page.get_by_role("button", name=START).count()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act, html=html)
 
     [block] = done["blocks"]
@@ -232,7 +232,7 @@ def test_no_offer_detected_shows_the_scan_button_and_a_scan_found_shows_the_offe
 
     scanned = {"title": "Data engineer", "company": "Brightlake"}
     found = AgentResult(output={"offer": True, **scanned}, usage=Usage(model="claude-haiku-5-5"))
-    with _client(data_dir, found) as client:
+    with filling_client(data_dir, found) as client:
         done = _window(client, act, html=NO_COMPANY)
 
     page = {"url": URL, "html": NO_COMPANY}
@@ -255,7 +255,7 @@ def test_a_click_refused_after_the_preview_shows_the_refusal_and_creates_nothing
         return {"before": before, "block": page.locator(".refusal").inner_text(), "seen": seen,
                 "button": page.get_by_role("button", name=START).count()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert "Déjà envoyée" in done["block"] and done["button"] == 0
@@ -278,7 +278,7 @@ def test_a_start_that_cannot_reach_applai_says_so_and_the_button_starts_it_again
         _start(page)
         return {"before": before, "failed": failed, "steps": _steps(page), "seen": seen}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert done["failed"] == {"enabled": True, "counts": done["before"]}
@@ -296,7 +296,7 @@ def test_a_language_with_no_cv_source_is_greyed_with_the_reason_and_cannot_be_ch
     data_dir: Path, kept: str, page: str, greyed: str, note: str, chosen: str
 ):
     (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
-    _sources(data_dir, kept)
+    demo_cv_sources(data_dir, kept)
 
     def act(window: Page, seen: Seen) -> dict[str, Any]:
         window.get_by_role("button", name=START).wait_for()
@@ -304,7 +304,7 @@ def test_a_language_with_no_cv_source_is_greyed_with_the_reason_and_cannot_be_ch
                 "note": window.get_by_text(note).is_visible(),
                 "checked": window.get_by_label(chosen).is_checked()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act, html=page)
 
     assert done == {"disabled": True, "note": True, "checked": True}
@@ -338,7 +338,7 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
                 "sub": page.locator(".offer").inner_text(),
                 "review": page.locator(".review").count()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert [text for text, _ in done["steps"]] == [
@@ -366,7 +366,7 @@ def test_a_fill_that_typed_nothing_is_said_and_the_remplissage_step_is_an_error(
         shown = _steps(page)
         return {"steps": [s for _, s in shown], "body": page.locator("body").inner_text()}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert done["steps"] == steps
@@ -386,7 +386,7 @@ def test_a_tab_on_a_sign_in_page_says_to_sign_in_in_this_tab(
         _steps(page)
         return page.locator("body").inner_text()
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         shown = _window(client, act)
 
     assert ("Connecte-toi dans cet onglet" in shown) is signing_in
@@ -418,7 +418,7 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
         page.locator(".missing").wait_for()
         return page.locator(".missing strong, .missing li").all_inner_texts()
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         shown = _window(client, act)
 
     assert shown == [
@@ -442,7 +442,7 @@ def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_i
         return {"steps": _steps(page), "seen": seen}
 
     with (
-        _client(data_dir) as client,
+        filling_client(data_dir) as client,
         client.app.state.watch.runner.lock(  # type: ignore[attr-defined]
             FORM_FILLER, application_id=application_id
         ),
@@ -471,7 +471,7 @@ def test_reessayer_starts_the_same_application_again_with_the_choices_it_was_sta
         page.wait_for_timeout(500)
         return seen.posts("/api/browser/copilot")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         [retry] = _window(client, act)
 
     assert retry == {"url": URL, "html": PAGE, "tab_id": TAB, "language": "en", "photo": "without"}
@@ -490,7 +490,7 @@ def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishe
         page.get_by_text("Tu finis à la main").wait_for()
         return page.locator("button").all_inner_texts()
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         buttons = _window(client, act)
 
     assert buttons == [ADJUST, "Réessayer"]
@@ -508,7 +508,7 @@ def test_ajuster_les_reponses_opens_the_side_panel_on_the_copilot_tab(
         page.wait_for_function("sessionStorage.getItem('panel') !== null")
         return page.evaluate("JSON.parse(sessionStorage.getItem('panel'))")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _window(client, act) == {"tabId": TAB}
 
 
@@ -526,7 +526,7 @@ def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
         page.get_by_text("Envoyée", exact=True).wait_for()
         return {"shown": shown, "buttons": page.locator("button").all_inner_texts()}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert (
@@ -574,7 +574,7 @@ def test_the_window_shows_review_running_clean_each_problem_blocking_first_or_fa
         return shown | {"seen": seen}
 
     clean = AgentResult(output={"problems": []}, usage=Usage(model="claude-sonnet-5-5"))
-    with _client(data_dir, clean) as client:  # the retry's Review
+    with filling_client(data_dir, clean) as client:  # the retry's Review
         done = _window(client, act)
 
     assert done["said"] == said
@@ -602,7 +602,7 @@ def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_ta
             page.wait_for_timeout(100)
         return {"names": names, "tabs": len(page.context.pages), "seen": seen}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert done["names"] == ["CV_Jeanne_Dupont.pdf", "Cover_letter_Jeanne_Dupont.pdf"]
@@ -629,7 +629,7 @@ def test_a_cv_the_plan_does_not_attach_shows_under_cv_d_applai_with_voir_and_say
                 "kind": page.locator(".file .kind").all_inner_texts(),
                 "voir": page.get_by_role("link", name="Voir").get_attribute("href")}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert done["headings"] == ["CV d'applAI"]
@@ -660,7 +660,7 @@ def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
                 "page": page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
                 }  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act, edit=longer)
 
     row, voir = done["row"], done["voir"]
@@ -683,7 +683,7 @@ def test_the_window_reopened_on_the_form_page_still_shows_the_application(
         return {"steps": _steps(page), "calls": seen.calls[before:],
                 "button": page.get_by_role("button", name=START).count()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     assert [s for _, s in done["steps"]] == ["running", "waiting", "waiting", "waiting"]
@@ -698,7 +698,7 @@ def test_applai_not_running_says_so_in_one_line_in_place_of_connecte(data_dir: P
                 "button": page.get_by_role("button", name=START).count(),
                 "connected": page.get_by_text("Connecté").count()}  # fmt: skip
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act, offline=True)
 
     assert done == {"line": "applAI ne tourne pas", "button": 0, "connected": 0}
@@ -709,7 +709,7 @@ def test_a_tab_that_is_not_a_web_page_says_to_open_an_offer_and_asks_nothing(dat
         page.get_by_text("Ouvre une offre").wait_for()
         return [p for _, p, _, _ in seen.calls]
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _window(client, act, url="chrome://extensions") == []
 
 
@@ -729,7 +729,7 @@ def test_the_window_uses_the_design_tokens_and_the_bundled_font_and_reaches_only
         }""")
         return {"style": style, "hosts": seen.hosts}
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         done = _window(client, act)
 
     style = done["style"]
@@ -747,7 +747,7 @@ def test_an_english_page_is_detected_as_english(data_dir: Path):
         page.get_by_role("button", name=START).wait_for()
         return page.get_by_label("English").is_checked(), page.get_by_label("Français").is_checked()
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _window(client, act, html=ENGLISH_PAGE) == (True, False)
 
 
@@ -757,7 +757,7 @@ def test_the_popup_header_shows_the_applai_icon(engine: Engine, data_dir: Path):
         mark.wait_for()
         return mark.evaluate("img => img.decode().then(() => img.naturalWidth)")
 
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         assert _window(client, act) > 0
 
 

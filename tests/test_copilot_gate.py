@@ -10,7 +10,10 @@ from uuid import uuid4
 
 from chrome_filling import filled_in_chrome, opens_its_tab
 from chrome_reading import Chrome, chrome_app
+from demo_cv import FRENCH
 from fastapi.testclient import TestClient
+from pivoine_filling import ANSWER, EXTENSION, FORM, IDENTITY, NOON, QUESTION, form_field
+from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
@@ -23,17 +26,6 @@ from test_fast_apply_gates import (  # type: ignore[import-not-found]
     _result,  # pyright: ignore[reportPrivateUsage]
 )
 from test_fast_apply_gates import cv_dir as cv_dir  # type: ignore[import-not-found]  # fixture
-from test_filling import (
-    ANSWER,
-    EXTENSION,
-    FORM,
-    IDENTITY,
-    NOON,
-    QUESTION,
-    _field,  # pyright: ignore[reportPrivateUsage]
-)
-from test_filling import data_dir as data_dir  # fixture
-from test_filling_cv import FRENCH  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.apply import copilot
@@ -42,7 +34,7 @@ from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
 
 ADDRESS = "http://127.0.0.1:9"
-EXPECT = _field("Qu'attendez-vous de ce poste ?", "textarea")  # field 7: no fact answers it
+EXPECT = form_field("Qu'attendez-vous de ce poste ?", "textarea")  # field 7: no fact answers it
 FIELDS = [*IDENTITY, QUESTION, EXPECT]
 UNSAID = {"missing": "Les faits ne disent pas ce qu'elle attend."}
 DRAFTED = _result({"answers": {"6": [{"text": ANSWER, "facts": ["F3"]}], "7": UNSAID}})

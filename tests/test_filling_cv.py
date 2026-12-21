@@ -1,42 +1,27 @@
 """Filling attaches a CV built for the offer: its language, its contract, CV_First_Last.pdf."""
 
-import io
-import shutil
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
-import yaml
+from demo_cv import ENGLISH, FRENCH, demo_cv_sources, demo_headline, pdf_text
 from helpers import edit_cv_source
-from pypdf import PdfReader
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from test_filling import (  # type: ignore[import-not-found]
+from pivoine_filling import (
     CV_BYTES,
-    DEMO_DIR,
     FORM,
     IDENTITY,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
+    filling_client,
+    stored_application,
 )
-from test_filling import data_dir as data_dir  # fixture
+from pivoine_filling import data_dir as data_dir  # fixture
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.form.fill_files import LETTER_PDF, file_path
 from applai.models import Application, Offer
 from applai.profile import Identity, ProfileError, load_profile
 from applai.texts.cv import Lang, cv_name, offer_contract, offer_language
-
-ENGLISH = "We are looking for a data engineer to build the pipelines of our team, with you."
-FRENCH = "Nous cherchons une ingénieure data pour construire les pipelines de notre équipe."
-
-
-def _sources(data_dir: Path, *langs: str) -> None:
-    """The demo CV sources in the data directory, and the profile naming those of `langs`."""
-    shutil.copytree(DEMO_DIR / "cv", data_dir / "cv", dirs_exist_ok=True)
-    named = "".join(f"  {lang}: cv/cv_{lang}.yaml\n" for lang in langs)
-    profile = data_dir / "profile.yaml"
-    profile.write_text(f"{profile.read_text()}cv_sources:\n{named}")
 
 
 def _offer_application(
@@ -60,81 +45,72 @@ def _served(
 ) -> tuple[int, Any]:
     """Check the answers of a new application, which plans its fill, then fetch its CV."""
     application_id = _offer_application(engine, title, description, contract)
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         checked = client.post(f"/api/applications/{application_id}/answers-checked")
         assert checked.status_code == 204
         return application_id, client.get(f"/api/applications/{application_id}/files/cv")
 
 
-def _text(pdf: bytes) -> str:
-    return "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
-
-
-def _headline(lang: str, contract: str) -> str:
-    path = DEMO_DIR / "cv" / f"cv_{lang}.yaml"
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["headlines"][contract]
-
-
 def test_an_english_full_time_offer_gets_the_english_permanent_cv_named_after_the_candidate(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
 
     _, response = _served(data_dir, engine, "Data engineer", ENGLISH, "FULL_TIME")
 
     assert response.status_code == 200
-    assert _headline("en", "permanent") in _text(response.content)
+    assert demo_headline("en", "permanent") in pdf_text(response.content)
     assert 'filename="CV_Jeanne_Dupont.pdf"' in response.headers["content-disposition"]
 
 
 def test_a_french_offer_titled_stage_gets_the_french_internship_headline(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
 
     _, response = _served(data_dir, engine, "Stage data engineer", FRENCH, None)
 
     assert response.status_code == 200
-    assert _headline("fr", "internship") in _text(response.content)
+    assert demo_headline("fr", "internship") in pdf_text(response.content)
 
 
 def test_an_offer_without_contract_gets_the_first_target_contract_the_source_has(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
     edit_cv_source(data_dir, lambda source: source["headlines"].pop("permanent"))
 
     _, response = _served(data_dir, engine, "Data engineer", FRENCH, None)
 
     assert response.status_code == 200
-    assert _headline("fr", "freelance") in _text(response.content)
+    assert demo_headline("fr", "freelance") in pdf_text(response.content)
 
 
 def test_an_unknown_contract_gets_the_first_target_contract(data_dir: Path, engine: Engine):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
 
     _, response = _served(data_dir, engine, "Data engineer", FRENCH, "Whatever")
 
-    assert _headline("fr", "permanent") in _text(response.content)
+    assert demo_headline("fr", "permanent") in pdf_text(response.content)
 
 
 def test_a_profile_with_only_a_french_source_gets_the_french_cv_for_an_english_offer(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr")
+    demo_cv_sources(data_dir, "fr")
 
     _, response = _served(data_dir, engine, "Data engineer", ENGLISH, "FULL_TIME")
 
-    assert _headline("fr", "permanent") in _text(response.content)
+    assert demo_headline("fr", "permanent") in pdf_text(response.content)
 
 
 def test_a_source_on_two_pages_fails_the_filling_and_serves_nothing(data_dir: Path, engine: Engine):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
     edit_cv_source(data_dir, lambda source: source.update(projects=source["projects"] * 10))
 
     application_id, response = _served(data_dir, engine, "Data engineer", FRENCH, "CDI")
 
-    application = _get(engine, application_id)
+    application = stored_application(engine, application_id)
     assert (application.state, application.fill_plan) == ("answers_checked", None)
     assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
     assert response.status_code == 404  # no fill plan: nothing to attach
@@ -147,7 +123,7 @@ def _served_without_file_field(data_dir: Path, engine: Engine, title: str) -> tu
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
         application.form_fields = [f for f in IDENTITY if f["type"] != "file"]
-    with _client(data_dir) as client:
+    with filling_client(data_dir) as client:
         checked = client.post(f"/api/applications/{application_id}/answers-checked")
         assert checked.status_code == 204
         return application_id, client.get(f"/api/applications/{application_id}/files/cv")
@@ -156,26 +132,26 @@ def _served_without_file_field(data_dir: Path, engine: Engine, title: str) -> tu
 def test_a_form_without_file_field_still_has_the_applications_cv_to_open_and_no_attach_action(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
 
     application_id, response = _served_without_file_field(data_dir, engine, "Data engineer")
 
     assert response.status_code == 200
-    assert _headline("fr", "permanent") in _text(response.content)
+    assert demo_headline("fr", "permanent") in pdf_text(response.content)
     assert 'filename="CV_Jeanne_Dupont.pdf"' in response.headers["content-disposition"]
-    plan = _get(engine, application_id).fill_plan
+    plan = stored_application(engine, application_id).fill_plan
     assert plan and not [a for a in plan if a["kind"] == "attach"]
 
 
 def test_a_cv_that_fails_on_a_form_without_file_field_is_recorded_and_serves_nothing(
     data_dir: Path, engine: Engine
 ):
-    _sources(data_dir, "fr", "en")
+    demo_cv_sources(data_dir, "fr", "en")
     edit_cv_source(data_dir, lambda source: source.update(projects=source["projects"] * 10))
 
     application_id, response = _served_without_file_field(data_dir, engine, "Data engineer")
 
-    application = _get(engine, application_id)
+    application = stored_application(engine, application_id)
     assert (application.state, application.fill_plan) == ("answers_checked", None)
     assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
     assert response.status_code == 404
