@@ -107,6 +107,12 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         "I agree to the processing of my personal data",
         "J'accepte le RGPD *",
         "GDPR consent",
+        # the CV kept for a stated time (#1298)
+        "I agree to have my CV retained for two years. "
+        "(J'accepte que mon CV soit conservé pendant deux ans)",
+        "J'accepte que ma candidature soit conservée 24 mois",
+        "Acme Sport may keep my résumé on file for one year",
+        "Acme Sport can store my application for 12 months",
     ],
 )
 def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
@@ -128,6 +134,7 @@ def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
     [
         {**CONSENT, "required": False},  # optional: a talent pool's, a newsletter's
         {**ADULT, "required": False},
+        {**CONSENT, "label": "Keep my CV for two years", "required": False},
         {**CONSENT, "label": "Join our talent pool"},
     ],
 )
@@ -143,7 +150,9 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
     assert _planned(engine, application_id) == []
 
 
-@pytest.mark.parametrize("label", [ADULT["label"], "J'ai plus de 18 ans"])
+@pytest.mark.parametrize(
+    "label", [ADULT["label"], "J'ai plus de 18 ans", "Keep me informed when my application moves"]
+)
 def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
     tmp_path: Path, engine: Engine, label: str
 ):

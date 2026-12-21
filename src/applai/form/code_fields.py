@@ -92,9 +92,12 @@ _LINKS = (
 )
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
+_KEPT = r"(cv|resume|application|candidature|profile?|data)"  # what a form keeps for a stated time
 _CONSENT = re.compile(
     r"\b(privacy|confidentialite|donnees personnelles|personal data|rgpd|gdpr"
     r"|mes donnees|traitees|processed)\b"
+    rf"|\b{_KEPT} (soi(en)?t )?conserve|\b{_KEPT} (be )?(retained|kept|stored)\b"
+    rf"|\b(keep|retain|store|conserver|garder) (my|mon|ma) {_KEPT}\b"
 )
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
@@ -133,7 +136,8 @@ def consent_boxes(fields: list[dict[str, Any]]) -> dict[int, str]:
     A checkbox with no options, required, whose label consents to the privacy policy or to the
     use of personal data (privacy, confidentialité, données personnelles, personal data, RGPD,
     GDPR), or to the candidate's data being processed (mes données, traitées, processed; #1071,
-    a box without « personnelles »): the plan ticks it with its own label
+    a box without « personnelles »), or to the CV or application being kept (#1298): the plan
+    ticks it with its own label
     (applai.form.code_fields.by_code), and final validation shows it among the filled fields. An
     optional box (a talent pool, a newsletter) is never ticked, nor any other required lone box:
     Review blocks that one while the page shows it empty."""
