@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from choice_fields import BLANK
+from chrome_reading import engine as engine  # fixture
 from employer_answers import (
     EMPLOYERS,
     FR,
@@ -21,7 +22,6 @@ from employer_answers import (
 )
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.form.choice_answers import CANDIDATE
 from applai.form.form_filler import NON_FACT_SOURCES

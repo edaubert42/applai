@@ -14,12 +14,26 @@ import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot as tc  # type: ignore[import-not-found]
-import test_form_reader as fr  # type: ignore[import-not-found]
+from chrome_reading import (
+    CV,
+    EXTENSION,
+    FORM_HOSTS,
+    NAME,
+    Chrome,
+    add_application,
+    chrome_app,
+    chrome_call,
+    chrome_hook,
+    form_read,
+    get_application,
+    served_app,
+    wait_until,
+)
+from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
 from applai.chrome.settings import STATE, hook_settings
@@ -69,7 +83,7 @@ def _in_tab(backend: Any) -> list[Any]:
 
 
 def _post(url: str, path: str, body: dict[str, Any] | None = None, ext: bool = False) -> Any:
-    return httpx2.post(f"{url}{path}", json=body, headers=fr.EXTENSION if ext else None)
+    return httpx2.post(f"{url}{path}", json=body, headers=EXTENSION if ext else None)
 
 
 def _lock(
@@ -83,16 +97,16 @@ def _lock(
 
 def _hook_flow(settings: Path, url: str, tab: int, blank: int, shot: bool = False) -> None:
     aid = int(json.loads((settings.parent / STATE).read_text())["application_id"])
-    fr._hook(settings, "PreToolUse", "tabs_context_mcp")
-    fr._hook(settings, "PostToolUse", "tabs_context_mcp",
+    chrome_hook(settings, "PreToolUse", "tabs_context_mcp")
+    chrome_hook(settings, "PostToolUse", "tabs_context_mcp",
              {"availableTabs": [{"tabId": blank, "url": "about:blank"}]})  # fmt: skip
     if httpx2.get(f"{url}/api/browser/locks/{aid}").json()["status"] != "set":
         assert _post(url, f"/api/browser/locks/{aid}/set", {"tab_id": tab}).status_code == 204
-    fr._hook(settings, "PreToolUse", "tabs_context_mcp")
+    chrome_hook(settings, "PreToolUse", "tabs_context_mcp")
     tabs = [{"tabId": blank, "url": "about:blank"}, {"tabId": tab, "url": ch.FORM}]
-    fr._hook(settings, "PostToolUse", "tabs_context_mcp", {"availableTabs": tabs})
-    assert fr._call(settings, "PreToolUse", "tabs_create_mcp") == 2
-    assert fr._call(settings, "PreToolUse", "find", tabId=tab, query="Nom") == 0
+    chrome_hook(settings, "PostToolUse", "tabs_context_mcp", {"availableTabs": tabs})
+    assert chrome_call(settings, "PreToolUse", "tabs_create_mcp") == 2
+    assert chrome_call(settings, "PreToolUse", "find", tabId=tab, query="Nom") == 0
     if shot:
         cf.take_screenshots(settings, tab=tab)
 
@@ -143,11 +157,11 @@ def test_copilot_group_post_retry_validation_and_stop_or_lift_before_listed(
     agent.edit_state(applai=applai.url)
     assert ch.allowed(agent.call("tabs_context_mcp", {}, [(blank, "")]))
     assert applai.locks() == [_lock(app_id, group=blank)]
-    plain_id = fr._application(applai.engine, state="answers_checked")
+    plain_id = add_application(applai.engine, state="answers_checked")
     locks_url = f"{applai.url}/api/browser/locks"
     assert httpx2.post(f"{locks_url}/{plain_id}", json={"tab_id": ch.AGENT_TAB}).status_code == 204
     plain_lock = next(x for x in applai.locks() if x["application_id"] == plain_id)
-    assert plain_lock == _lock(plain_id, ch.AGENT_TAB, copilot=False) | fr.FORM_HOSTS
+    assert plain_lock == _lock(plain_id, ch.AGENT_TAB, copilot=False) | FORM_HOSTS
     for suffix, body, headers, code in (
         (f"{plain_id}/group", {"tab_id": blank}, None, 409),
         ("9999/group", {"tab_id": blank}, None, 404),
@@ -161,7 +175,7 @@ def test_copilot_group_post_retry_validation_and_stop_or_lift_before_listed(
                           ("computer", CLICK), ("tabs_context_mcp", {})):  # fmt: skip
         stopped = agent.call(name, payload)
         assert stopped.returncode == 0 and json.loads(stopped.stdout)["continue"] is False
-    lifted = _agent(tmp_path / "lifted", applai, fr._application(applai.engine, state="validated"))
+    lifted = _agent(tmp_path / "lifted", applai, add_application(applai.engine, state="validated"))
     lifted.edit_state(posted=True)
     refused = lifted.call("navigate", {"url": ch.FORM, "tabId": TAB})
     assert not ch.allowed(refused) and "final validation" in refused.stderr
@@ -174,17 +188,17 @@ def test_copilot_reader_filler_and_retry_use_candidates_tab_and_keep_lock_set(
         first = len(backend.hooks) == 1
         _hook_flow(settings, url, TAB, ch.BLANK_TAB if first else 111, not first)
 
-    backend = fr.Chrome(fr._read(fr.NAME, fr.CV), cf.filled_result(), during=during)
-    app = fr._app(tmp_path, backend, clock=lambda: NOON, pages={EMPLOYER_OFFER: OFFER_HTML})
-    with fr._served(app) as url:
+    backend = Chrome(form_read(NAME, CV), cf.filled_result(), during=during)
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON, pages={EMPLOYER_OFFER: OFFER_HTML})
+    with served_app(app) as url:
         body = _body(EMPLOYER_OFFER, OFFER_HTML)
         aid = _post(url, "/api/browser/copilot", body, True).json()["application_id"]
-        got = lambda: fr._get(engine, aid)  # noqa: E731
-        fr._until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
+        got = lambda: get_application(engine, aid)  # noqa: E731
+        wait_until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
         lock_after_read = got().lock_set_at
-        httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)
-        fr._until(lambda: got().state == "filled")
-        locks = httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION).json()
+        httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)
+        wait_until(lambda: got().state == "filled")
+        locks = httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION).json()
     assert [json.loads(s.input)["tab_id"] for s in _in_tab(backend)] == [TAB, TAB]
     for prompt in (form_reader.SYSTEM_PROMPT, form_filler.SYSTEM_PROMPT):
         flat = " ".join(prompt.split())
@@ -194,10 +208,10 @@ def test_copilot_reader_filler_and_retry_use_candidates_tab_and_keep_lock_set(
         ["brindille-logistique.example", "jobs.lever.co"]] * 2  # fmt: skip
     assert got().lock_set_at == lock_after_read is not None
     assert locks[0]["tab_id"] == TAB and locks[0]["set"] is True
-    retry_b = fr.Chrome(AgentError("form_reader", FailureKind.TIMEOUT), fr._read(fr.NAME))
-    with TestClient(fr._app(tmp_path, retry_b, clock=lambda: NOON),
+    retry_b = Chrome(AgentError("form_reader", FailureKind.TIMEOUT), form_read(NAME))
+    with TestClient(chrome_app(tmp_path, retry_b, clock=lambda: NOON),
                     base_url="http://127.0.0.1") as c:  # fmt: skip
-        rid = c.post("/api/browser/copilot", json=_body(), headers=fr.EXTENSION).json()
+        rid = c.post("/api/browser/copilot", json=_body(), headers=EXTENSION).json()
         assert c.post(f"/api/applications/{rid['application_id']}/retry-capture").status_code == 202
     assert [json.loads(s.input)["tab_id"] for s in retry_b.specs] == [TAB, TAB]
     assert [h["state"]["tab"] for h in retry_b.hooks] == [TAB, TAB]
@@ -213,7 +227,7 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
         if run in (1, 3):
             tab = TAB if run == 1 else TAB2
             aid = int(json.loads((settings.parent / STATE).read_text())["application_id"])
-            fr._hook(settings, "PreToolUse", "tabs_context_mcp")
+            chrome_hook(settings, "PreToolUse", "tabs_context_mcp")
             fail = _post(url, f"/api/browser/locks/{aid}/failure", {"tab_id": tab})
             assert fail.status_code == 204
             if run == 1:
@@ -227,13 +241,13 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
         else:
             _hook_flow(settings, url, TAB2 if run == 2 else TAB3, ch.BLANK_TAB, shot=run == 4)
 
-    backend = fr.Chrome(fr._read(fr.NAME, fr.CV), fr._read(fr.NAME, fr.CV),
+    backend = Chrome(form_read(NAME, CV), form_read(NAME, CV),
                         cf.filled_result(), cf.filled_result(), during=during)  # fmt: skip
-    app = fr._app(tmp_path, backend, clock=lambda: NOON)
-    with fr._served(app) as url:
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON)
+    with served_app(app) as url:
         aid = _post(url, "/api/browser/copilot", _body(), True).json()["application_id"]
-        got = lambda: fr._get(engine, aid)  # noqa: E731
-        fr._until(lambda: got().copilot_tab_id is None and _idle(app, form_reader.AGENT, aid))
+        got = lambda: get_application(engine, aid)  # noqa: E731
+        wait_until(lambda: got().copilot_tab_id is None and _idle(app, form_reader.AGENT, aid))
         cap_c = got()
         row = next(r for r in httpx2.get(f"{url}/api/applications").json()["in_progress"]
                    if r["id"] == aid)  # fmt: skip
@@ -243,19 +257,19 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
         with app.state.watch.runner.lock(form_reader.AGENT, application_id=aid):
             busy_cap = _post(url, "/api/browser/copilot", b2, True)
         reopen_cap = _post(url, "/api/browser/copilot", b2, True)
-        fr._until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
+        wait_until(lambda: got().state == "answers_checked" and got().fill_plan is not None)
         second_cap = _post(url, "/api/browser/copilot", b2, True)
-        httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)
-        fr._until(lambda: got().copilot_tab_id is None and _idle(app, FORM_FILLER, aid))
+        httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)
+        wait_until(lambda: got().copilot_tab_id is None and _idle(app, FORM_FILLER, aid))
         fill_c = got()
-        httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)
+        httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)
         runs_after, r_fill = len(backend.hooks), _post(url, f"/api/applications/{aid}/fill")
         with app.state.watch.runner.lock(FORM_FILLER, application_id=aid):
             busy_fill = _post(url, "/api/browser/copilot", b3, True)
         reopen_fill = _post(url, "/api/browser/copilot", b3, True)
-        fr._until(lambda: got().fill_error is None and got().fill_plan is not None)
-        httpx2.get(f"{url}/api/browser/locks", headers=fr.EXTENSION)
-        fr._until(lambda: got().state == "filled")
+        wait_until(lambda: got().fill_error is None and got().fill_plan is not None)
+        httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)
+        wait_until(lambda: got().state == "filled")
         assert _post(url, f"/api/browser/locks/{aid}/failure", {"tab_id": TAB3}).status_code == 204
         refill = _post(url, f"/api/applications/{aid}/fill-again")
 

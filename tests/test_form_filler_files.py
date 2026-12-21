@@ -9,16 +9,10 @@ from typing import Any
 
 import pytest
 from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import EXTENSION, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    EXTENSION,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import DraftAnswer, Label
@@ -38,7 +32,7 @@ pytestmark = pytest.mark.usefixtures("profile_with_cv")
 def _checked(engine: Engine) -> int:
     """An application read in Chrome, its letter for the lone field accepted at the gate."""
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME, FILES],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, FILES],
                                   read_in_chrome_at=read_at)  # fmt: skip
     with Session(engine) as session, session.begin():
         session.add(DraftAnswer(user_id=1, application_id=application_id, agent_run_id=None,
@@ -94,7 +88,7 @@ def test_a_letter_upload_that_failed_blocks_moves_nothing_and_a_fill_again_adds_
         ask_for_fills(client)
         review = client.get(f"{path}/review").json()
         checked = client.post(f"{path}/form-checked", json={}).status_code
-        stayed = _get(engine, application_id)
+        stayed = get_application(engine, application_id)
         again = client.post(f"{path}/fill-again").status_code
         ask_for_fills(client)  # « Reprendre la candidature »: the next ask fills it once more
         reviewed = client.get(f"{path}/review").json()
@@ -134,4 +128,4 @@ def test_a_lone_field_holding_only_the_cv_is_missing_the_letter_emptied_at_the_g
     assert review["fields"][1]["slots"] == ["cv"]
     assert review["problems"] == [
         {"severity": "blocking", "field": FILES["label"], "message": "letter_missing"}]  # fmt: skip
-    assert (checked.status_code, _get(engine, application_id).state) == (409, "reviewed")
+    assert (checked.status_code, get_application(engine, application_id).state) == (409, "reviewed")

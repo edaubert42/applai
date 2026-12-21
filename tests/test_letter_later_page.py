@@ -10,20 +10,14 @@ from typing import Any
 
 import pytest
 from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import NAME, WHY, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from combined_file import COMBINED_NAME
 from combined_file import profile as profile  # fixture
 from fastapi.testclient import TestClient
 from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    NAME,
-    WHY,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.models import Application, DraftAnswer, StateChange
@@ -45,7 +39,7 @@ LETTER_MISSING = [{"severity": "blocking", "field": BOTH["label"], "message": "l
 def _checked(engine: Engine) -> int:
     """Jeanne Dupont's application, step 1 read in Chrome alone, its answer checked."""
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME, WHY],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, WHY],
                                   read_in_chrome_at=read_at)  # fmt: skip
     with Session(engine) as session, session.begin():
         session.add(DraftAnswer(user_id=1, application_id=application_id, agent_run_id=None,
@@ -109,7 +103,7 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
         plan_fill(client, application_id)
         ask_for_fills(client)
         first = client.get(review).json()
-        drafted = _get(engine, application_id)
+        drafted = get_application(engine, application_id)
         checked = _check_answers(client, application_id)
         ask_for_fills(client)
         second = client.get(review).json()
@@ -120,8 +114,8 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
     sent = json.loads(drafting.input)
     assert (sent["questions"], sent["cover_letter"]["field"]) == ([], 2)  # that page alone
     assert checked == [(2, "cover_letter")]  # its own gate: step 1's answer was checked before
-    attached = [(a["field"], a["value"]) for a in _get(engine, application_id).fill_plan or []
-                if a["kind"] == "attach"]  # fmt: skip
+    plan = get_application(engine, application_id).fill_plan or []
+    attached = [(a["field"], a["value"]) for a in plan if a["kind"] == "attach"]
     assert attached == [(2, "cv"), (2, "cover_letter")]
     assert first["problems"] == [{**LETTER_MISSING[0], "field": field["label"]}]
     assert (second["state"], second["problems"]) == ("reviewed", [])
@@ -140,7 +134,7 @@ def test_an_entry_the_site_left_in_error_on_page_1_stays_unread_and_the_letter_p
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    drafted = _get(engine, application_id)
+    drafted = get_application(engine, application_id)
     assert drafted.form_fields == [{**NAME, "page": 1}, {**WHY, "page": 1}, BOTH]
     assert (drafted.state, drafted.unread_fields) == ("drafted", [entry])
 
@@ -163,7 +157,7 @@ def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_
         query = select(StateChange).where(StateChange.application_id == application_id)
         moves = [(c.to_state, c.actor) for c in session.scalars(query.order_by(StateChange.id))]
     assert moves[-2:] == [("drafted", "drafting"), ("answers_checked", "fast_apply")]
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.fast_apply_stopped, application.fill_plan is not None) == (None, True)
 
 
@@ -181,7 +175,7 @@ def test_review_blocks_the_slot_until_it_holds_the_letter_and_drafts_no_second_l
         ask_for_fills(client)  # the upload is refused: the slot stays empty
         refused = client.post(f"/api/applications/{application_id}/form-checked", json={})
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     cv_missing = {**LETTER_MISSING[0], "message": "cv_missing"}  # the one PDF holds both
     assert (application.state, application.review_problems) == (
         "reviewed", [cv_missing, *LETTER_MISSING])  # fmt: skip
@@ -200,7 +194,7 @@ def test_an_unread_page_with_no_letter_slot_drafts_nothing_and_blocks_nothing_ne
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.form_fields) == ("reviewed", [NAME, WHY])
     assert application.unread_fields == [diplomas]
     assert application.review_problems == [
@@ -215,7 +209,7 @@ def test_a_form_read_at_once_with_its_letter_slot_empty_is_reviewed_and_not_draf
     slot = {**BOTH, "label": "Lettre de motivation", "type": "textarea"}
     slot.pop("page")
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME, WHY, slot],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, WHY, slot],
                                   read_in_chrome_at=read_at)  # fmt: skip
     backend = Chrome(_filled([], []), NO_PROBLEM, during=opens_its_tab(engine))
 
@@ -223,7 +217,7 @@ def test_a_form_read_at_once_with_its_letter_slot_empty_is_reviewed_and_not_draf
         plan_fill(client, application_id)
         ask_for_fills(client)
 
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert application.state == "reviewed"
     assert ([spec.name for spec in backend.specs], _letters(engine)) == (
         ["form_filler", "review"], 0)  # fmt: skip
@@ -240,7 +234,7 @@ def test_a_failed_drafting_of_the_page_is_kept_fills_nothing_and_a_retry_drafts_
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         ask_for_fills(client)  # the old plan is gone: nothing to fill until the page's gate
         retried = client.post(f"{path}/draft").status_code
 
@@ -248,7 +242,7 @@ def test_a_failed_drafting_of_the_page_is_kept_fills_nothing_and_a_retry_drafts_
         "form_captured", None, LETTER_MISSING)  # fmt: skip
     assert failed.draft_error is not None
     assert (retried, len(backend.hooks)) == (202, 1)
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.draft_error, _letters(engine)) == ("drafted", None, 1)
 
 
@@ -284,6 +278,6 @@ def test_two_overlapping_reviews_of_the_fill_move_it_once_and_draft_one_letter(
         moved = select(StateChange).where(StateChange.from_state == "reviewed",
                                           StateChange.to_state == "form_captured")  # fmt: skip
         moves = session.scalars(moved).all()
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, len(moves), _letters(engine)) == ("drafted", 1, 1)
     assert [spec.name for spec in backend.specs].count("drafting") == 1

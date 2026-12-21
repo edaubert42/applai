@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 from chrome_filling import NO_PROBLEM, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
 from test_filling_workday import (  # type: ignore[import-not-found]
     FIELDS,
@@ -17,8 +19,6 @@ from test_filling_workday import (  # type: ignore[import-not-found]
     _sent,  # pyright: ignore[reportPrivateUsage]
     _shown,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.form.workday import workday_rows
 
@@ -38,7 +38,7 @@ def _planned_on(tmp_path: Path, engine: Engine, rows: str, fields: list[dict[str
     """A Workday step read in Chrome, planned with rows as workday.yaml, then filled by the
     form_filler: each action of the stored plan by field, and the models."""
     (tmp_path / "workday.yaml").write_text(rows, encoding="utf-8")
-    application_id = _application(
+    application_id = add_application(
         engine,
         state="answers_checked",
         form_url=WORKDAY,
@@ -49,7 +49,7 @@ def _planned_on(tmp_path: Path, engine: Engine, rows: str, fields: list[dict[str
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-    plan: list[dict[str, Any]] = _get(engine, application_id).fill_plan or []
+    plan: list[dict[str, Any]] = get_application(engine, application_id).fill_plan or []
     return {
         a["field"]: {k: v for k, v in a.items() if k not in ("field", "label")} for a in plan
     }, backend

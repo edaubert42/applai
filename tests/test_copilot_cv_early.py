@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import chrome_app
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -29,7 +30,6 @@ from test_copilot_gate import DRAFTED, _copilot  # type: ignore[import-not-found
 from test_cv_tailoring import BULLETS, _change, _tailored, _text  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_fast_apply_gates import SUPPORTED  # type: ignore[import-not-found]
 from test_filling_cv import FRENCH, _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_reader import _app  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import (
     AgentError,
@@ -92,7 +92,9 @@ def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
 
 
 def _client(tmp_path: Path, backend: _Models) -> TestClient:
-    return TestClient(_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1")
+    return TestClient(
+        chrome_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1"
+    )
 
 
 def _cv(client: TestClient, aid: int) -> str:

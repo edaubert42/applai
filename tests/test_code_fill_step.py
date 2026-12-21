@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import EXTENSION, Chrome, chrome_app, form_read
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -31,7 +32,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _report,  # pyright: ignore[reportPrivateUsage]
 )
 from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.models import Application
 
@@ -43,7 +43,7 @@ OFF_HOSTS = "https://careers.example.org/northwind/apply"
 
 
 def _client(tmp_path: Path, backend: Chrome) -> TestClient:
-    app = _app(tmp_path, backend, clock=lambda: NOON, pages={BOARD: BOARD_PAGE})
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON, pages={BOARD: BOARD_PAGE})
     return TestClient(app, base_url="http://127.0.0.1")
 
 
@@ -97,7 +97,7 @@ def test_a_board_s_form_is_waited_for_followed_once_and_filled_whole_by_code_wit
 def test_a_read_s_postuler_on_its_allowed_hosts_is_followed_and_one_off_them_is_answered_agent(
     tmp_path: Path, engine: Engine, href: str, answer: dict[str, Any], agents: list[str]
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)  # its form's URL is the Lever page itself
@@ -117,7 +117,7 @@ def test_a_read_s_postuler_on_its_allowed_hosts_is_followed_and_one_off_them_is_
 def test_a_hash_step_is_followed_once_then_its_form_is_filled_or_the_form_reader_reads_the_tab(
     tmp_path: Path, engine: Engine, after: list[dict[str, Any]], answer: str, agents: list[str]
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
     step = f"{URL}#declareStep1"
 
     with _client(tmp_path, backend) as client:
@@ -141,7 +141,7 @@ def test_a_hash_step_is_followed_once_then_its_form_is_filled_or_the_form_reader
 def test_follow_is_answered_once_a_read_again_or_after_a_new_click_is_answered_agent(
     tmp_path: Path, engine: Engine, again: str
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)
@@ -158,7 +158,7 @@ def test_follow_is_answered_once_a_read_again_or_after_a_new_click_is_answered_a
 def test_two_overlapping_reads_follow_the_step_once_and_the_other_is_answered_agent(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)
@@ -173,7 +173,7 @@ def test_two_overlapping_reads_follow_the_step_once_and_the_other_is_answered_ag
 def test_a_url_step_a_restart_lost_is_looked_up_again_so_the_tab_never_waits_forever(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)

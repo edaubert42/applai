@@ -6,14 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from chrome_filling import FILLED, TAB, open_its_tab, take_screenshots
+from chrome_reading import CV, EXTENSION, NAME, add_application
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    EXTENSION,
-    NAME,
-    _application,  # pyright: ignore[reportPrivateUsage]
-)
 
 OLD_TAB = 77  # the tab the first run filled
 
@@ -30,7 +25,7 @@ def filled_in_chrome(engine: Engine, data_dir: Path, state: str, read: bool = Tr
     lifted, else its first tab locked. read: its form read in Chrome, else by the extension."""
     now = datetime.now(UTC).replace(tzinfo=None)
     validated = state == "validated"
-    application_id = _application(
+    application_id = add_application(
         engine, state=state, form_fields=[NAME, CV], read_in_chrome_at=now if read else None,
         fill_plan=PLAN,
         filled_fields=REFUSED, review_problems=CV_EMPTY, fast_apply_at=now,

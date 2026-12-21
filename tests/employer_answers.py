@@ -12,14 +12,9 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import CV, NAME, Chrome, add_application
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Offer
@@ -42,7 +37,7 @@ def write_employers(data_dir: Path, employers: list[str]) -> None:
 
 def asking_application(engine: Engine, company: str, field: dict[str, Any]) -> int:
     """A planned application of company's offer whose form asks field, choice field 2."""
-    application_id = _application(engine, state="answers_checked", form_fields=[NAME, CV, field],
+    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, CV, field],
                                   read_in_chrome_at=None)  # fmt: skip
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, application_id).offer_id

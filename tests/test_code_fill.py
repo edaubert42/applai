@@ -12,11 +12,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import EXTENSION, Chrome, chrome_app, form_read
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
-from test_form_reader import EXTENSION, Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentResult, Backend, FakeBackend, Usage
 from applai.control import supervisor
@@ -69,7 +69,9 @@ def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
 
 
 def _client(tmp_path: Path, backend: Backend) -> TestClient:
-    return TestClient(_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1")
+    return TestClient(
+        chrome_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1"
+    )
 
 
 def _start(client: TestClient, code_fill: bool | None = True) -> int:
@@ -140,7 +142,7 @@ def test_a_read_with_a_cv_field_is_captured_drafted_once_locked_and_answered_its
 def test_a_read_with_no_form_is_answered_agent_and_the_form_reader_reads_that_tab(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client)
@@ -157,7 +159,7 @@ def test_a_form_the_form_reader_read_is_answered_agent_and_never_captured_again(
     tmp_path: Path, engine: Engine
 ):
     read = [{k: v for k, v in field.items() if k != "section"} for field in FORM]
-    backend = Chrome(_read(*read))  # the start's form_reader reads the form; Drafting fails
+    backend = Chrome(form_read(*read))  # the start's form_reader reads the form; Drafting fails
 
     with _client(tmp_path, backend) as client:
         aid = _start(client, code_fill=None)
@@ -364,7 +366,7 @@ def test_two_overlapping_reports_on_different_fields_are_both_kept(tmp_path: Pat
 def test_a_start_with_code_fill_starts_no_form_reader_and_one_without_it_does(
     tmp_path: Path, engine: Engine, code_fill: bool, agents: list[str]
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _start(client, code_fill)
@@ -391,7 +393,7 @@ def test_a_form_stored_with_no_chrome_read_that_code_never_read_is_answered_agen
     tmp_path: Path, engine: Engine
 ):
     read = [{k: v for k, v in field.items() if k != "section"} for field in FORM]
-    with _client(tmp_path, Chrome(_read(*read))) as client:
+    with _client(tmp_path, Chrome(form_read(*read))) as client:
         aid = _start(client, code_fill=None)  # the form_reader stored the form
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = None
@@ -642,7 +644,7 @@ def test_a_form_planned_again_after_a_fill_error_is_no_code_first_fill_the_form_
 def test_a_code_fill_retry_after_a_failed_form_reader_clears_its_error(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, Chrome(_read(error="chrome_not_connected"))) as client:
+    with _client(tmp_path, Chrome(form_read(error="chrome_not_connected"))) as client:
         aid = _start(client, code_fill=None)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).form_agent_error = "form_agent_failed"

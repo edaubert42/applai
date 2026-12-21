@@ -17,16 +17,11 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import CV, NAME, Chrome, add_application
+from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 from test_validation_choices import (  # type: ignore[import-not-found]
     REVIEWED,
     _authorize,  # pyright: ignore[reportPrivateUsage]
@@ -51,7 +46,7 @@ def _page(street: str | None = None) -> AgentResult:
 
 def _asking(engine: Engine, street: dict[str, Any] = STREET) -> int:
     """An application planned for the fictional Exemple Pharma's form."""
-    return _application(engine, state="answers_checked", form_fields=[NAME, CV, street],
+    return add_application(engine, state="answers_checked", form_fields=[NAME, CV, street],
                         read_in_chrome_at=NOW)  # fmt: skip
 
 

@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import Chrome, chrome_app, form_read
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_reader import Chrome, _app, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import AgentError, FailureKind
 from applai.app import create_app
@@ -55,7 +55,9 @@ def _copilot(client: TestClient, url: str = URL, html: str = PAGE, **choices: An
 
 
 def _client(tmp_path: Path, backend: Chrome) -> TestClient:
-    return TestClient(_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1")
+    return TestClient(
+        chrome_app(tmp_path, backend, clock=lambda: NOON), base_url="http://127.0.0.1"
+    )
 
 
 def _offer(engine: Engine, url: str, state: str, application: str | None = None,
@@ -91,7 +93,7 @@ def _agents(backend: Chrome) -> list[str]:
 def test_an_unknown_url_becomes_a_manual_offer_read_from_the_page_and_accepted_by_the_candidate(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(WHY))
+    backend = Chrome(form_read(WHY))
 
     with _client(tmp_path, backend) as client:
         started = _copilot(client, language="en", photo="without")
@@ -353,8 +355,8 @@ def test_a_click_keeps_the_language_an_application_taken_over_was_drafted_in(
 def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under_its_lock(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(FAILED, _read(WHY))
-    app = _app(tmp_path, backend, clock=lambda: NOON)
+    backend = Chrome(FAILED, form_read(WHY))
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         first = _copilot(client)
@@ -377,8 +379,8 @@ def test_a_failed_form_reading_is_recorded_and_a_new_call_reads_again_once_under
 def test_a_failed_drafting_is_recorded_and_a_new_call_drafts_again_under_its_lock(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(WHY), AgentError(DRAFTING, FailureKind.TIMEOUT))
-    app = _app(tmp_path, backend, clock=lambda: NOON)
+    backend = Chrome(form_read(WHY), AgentError(DRAFTING, FailureKind.TIMEOUT))
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _copilot(client)  # read, then Drafting fails: there is no profile yet

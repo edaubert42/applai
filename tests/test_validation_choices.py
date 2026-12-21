@@ -23,13 +23,9 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 
@@ -99,7 +95,7 @@ def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_s
         ask_for_fills(client)
         blank = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
-        refused_at = _get(engine, application_id)
+        refused_at = get_application(engine, application_id)
         _add_fact(tmp_path)
         resumed = client.post(f"/api/applications/{application_id}/fill-again").status_code
         ask_for_fills(client)
@@ -114,13 +110,13 @@ def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_s
     assert (refused_at.state, refused_at.send_authorized_at) == ("reviewed", None)
     assert (resumed, settled_review["problems"], authorized) == (204, [], 204)
     assert settled_review["choices"][2]["text"] == REMOTE_FACT["text"]
-    assert _get(engine, application_id).state == "validated"
+    assert get_application(engine, application_id).state == "validated"
 
 
 def test_an_application_filled_before_fill_choices_shows_no_list_and_no_new_problem(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _application(
+    application_id = add_application(
         engine, state="filled", form_fields=CHOOSING, fill_plan=[], filled_fields=SHOWN
     )  # its choices made by the plan, unkept
     backend = Chrome(REVIEWED)

@@ -14,6 +14,8 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
+from chrome_reading import Chrome, get_application
+from chrome_reading import engine as engine  # fixture
 from employer_answers import (
     EMPLOYERS,
     FR,
@@ -24,11 +26,6 @@ from employer_answers import (
     write_employers,
 )
 from sqlalchemy import Engine
-from test_form_reader import (  # type: ignore[import-not-found]
-    Chrome,
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.trace import trace
 
@@ -102,7 +99,7 @@ def test_without_employers_the_choice_stays_blank_and_review_blocks(
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         retried = plan_fill(client, application_id)  # « Réessayer », then the extension's ask
         ask_for_fills(client)
         ask_for_fills(client)  # filled: nothing runs again

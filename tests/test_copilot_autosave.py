@@ -8,6 +8,9 @@ from typing import Any
 
 import pytest
 from chrome_filling import CV_NAME, fill_client, opens_its_tab
+from chrome_reading import CV, EXTENSION, NAME, Chrome, add_application, get_application
+from chrome_reading import WHY as WHY_FIELD
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_copilot_send import (  # type: ignore[import-not-found]
@@ -21,16 +24,6 @@ from test_copilot_send import (  # type: ignore[import-not-found]
     _review,  # pyright: ignore[reportPrivateUsage]
 )
 from test_copilot_send import env as env  # type: ignore[import-not-found]  # fixture
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    EXTENSION,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import WHY as WHY_FIELD  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import Application, Label, SendCorrection
@@ -140,7 +133,7 @@ SAVED = [{"fields": [{"label": "Nom complet", "value": "Jeanne Dupont-Martin"}]}
 def _retry(tmp_path: Path, engine: Engine, saved: Any, backend: Chrome) -> tuple[int, Chrome]:
     """A copilot form filled from PLAN, with the values saved, and « Réessayer » asked."""
     now = datetime.now(UTC).replace(tzinfo=None)
-    app_id = _application(
+    app_id = add_application(
         engine, state="filled", form_fields=[NAME, WHY_FIELD, CV_FIELD], fill_plan=PLAN,
         filled_fields=FILLED, read_in_chrome_at=now, copilot_at=now, copilot_tab_id=812,
         copilot_language="fr", copilot_photo="auto", copilot_saved=saved)  # fmt: skip
@@ -170,7 +163,7 @@ def test_a_retry_fills_the_saved_values_and_the_drafted_answer_of_a_field_never_
     assert actions[0]["value"] == "Jeanne Dupont-Martin"  # saved wins
     assert actions[1]["value"] == WHY  # never saved: the drafted answer
     assert actions[2]["kind"] == "attach"
-    kept = _get(engine, app_id)
+    kept = get_application(engine, app_id)
     assert (kept.state, kept.fill_plan, kept.copilot_saved) == ("filled", PLAN, SAVED)
 
 

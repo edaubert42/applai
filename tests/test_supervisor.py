@@ -13,13 +13,11 @@ from uuid import uuid4
 import httpx2
 import pytest
 from chrome_filling import ADDRESS, filled_result
+from chrome_reading import Chrome
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    Chrome,
-)
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app

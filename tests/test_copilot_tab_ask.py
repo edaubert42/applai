@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from alembic import command
+from chrome_reading import EXTENSION, LINKEDIN, Chrome, form_read
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from helpers import alembic_config
@@ -27,7 +28,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _post,  # pyright: ignore[reportPrivateUsage]
 )
 from test_filling_cv import _sources  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_form_reader import EXTENSION, LINKEDIN, Chrome, _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 
 from applai.agents import FakeBackend
 from applai.app import create_app
@@ -126,7 +126,7 @@ def test_an_offer_whose_language_has_no_cv_source_is_not_listed_and_its_form_rea
     tmp_path: Path, engine: Engine
 ):
     _sources(tmp_path, "fr")
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _accept(client, engine, description=ENGLISH)
@@ -152,7 +152,7 @@ def test_an_application_accepted_before_this_change_is_never_listed(tmp_path: Pa
 def test_its_tab_makes_it_a_copilot_application_no_longer_listed_read_first_by_the_extension(
     tmp_path: Path, engine: Engine
 ):
-    backend = Chrome(_read(error="chrome_not_connected"))
+    backend = Chrome(form_read(error="chrome_not_connected"))
 
     with _client(tmp_path, backend) as client:
         aid = _accept(client, engine)

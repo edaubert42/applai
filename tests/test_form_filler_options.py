@@ -17,10 +17,10 @@ from chrome_filling import (
     plan_fill,
     validate_and_authorize,
 )
+from chrome_reading import Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult
 from applai.form.review_form import UNFILLED
@@ -46,7 +46,7 @@ def _shown(**values: Any) -> AgentResult:
 
 def _form(engine: Engine, fields: list[dict[str, Any]]) -> int:
     """A planned application of the offer, whose form is fields."""
-    application_id = _application(engine, state="answers_checked", read_in_chrome_at=NOW,
+    application_id = add_application(engine, state="answers_checked", read_in_chrome_at=NOW,
                                   form_fields=fields)  # fmt: skip
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, application_id).offer_id
@@ -63,7 +63,7 @@ def _fill(tmp_path: Path, engine: Engine, report: AgentResult, fields: list[dict
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-    return _get(engine, application_id), review
+    return get_application(engine, application_id), review
 
 
 def _filled(application: Any) -> dict[int, dict[str, Any]]:
@@ -161,13 +161,13 @@ def test_an_optional_field_left_unfilled_is_a_blocking_problem_the_form_gate_ref
         review = client.get(f"/api/applications/{application_id}/review").json()
         gate = validate_and_authorize(client, application_id)
 
-    assert _get(engine, application_id).state == "reviewed"
+    assert get_application(engine, application_id).state == "reviewed"
     assert review["problems"] == [
         {"severity": "blocking", "field": optional["label"], "message": UNFILLED}
     ]
     assert gate.status_code == 409
     assert gate.json()["detail"] == "validation_required_empty"
-    assert _get(engine, application_id).send_authorized_at is None
+    assert get_application(engine, application_id).send_authorized_at is None
 
 
 def test_a_field_left_unfilled_is_flagged_once_even_when_required(tmp_path: Path, engine: Engine):

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from chrome_filling import filled_result, opens_its_tab
+from chrome_reading import form_read
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
     ALL_HELD,
@@ -29,7 +30,6 @@ from test_code_fill import (  # type: ignore[import-not-found]
     _start,  # pyright: ignore[reportPrivateUsage]
 )
 from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_reader import _read  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_validation_choices import REVIEWED  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, Usage
@@ -190,7 +190,7 @@ def test_a_form_the_form_reader_read_is_planned_as_today_with_no_choice_picker(
     drafted = {"answers": {"5": [{"text": WHY_TEXT, "facts": ["F3"]}]}}  # the one question
     judged = {"verdicts": [{"supported": True, "reason": None}]}
     results = [AgentResult(output=out, usage=Usage(model="claude")) for out in (drafted, judged)]
-    backend = Chrome(_read(*read), *results)
+    backend = Chrome(form_read(*read), *results)
 
     with _client(tmp_path, backend) as client:
         aid = _start(client, code_fill=None)

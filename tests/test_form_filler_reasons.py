@@ -10,17 +10,11 @@ from typing import Any
 
 import pytest
 from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from chrome_reading import EXTENSION, NAME, Chrome, add_application, get_application
+from chrome_reading import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    EXTENSION,
-    NAME,
-    Chrome,
-    _application,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-)
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.models import DraftAnswer
@@ -46,7 +40,7 @@ def _checked(engine: Engine) -> int:
     """Jeanne Dupont's application read in Chrome, a Greenhouse form embedded in Brightlake's
     site with a CV and a letter field, its letter accepted at the gate."""
     read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = _application(
+    application_id = add_application(
         engine,
         state="answers_checked",
         form_fields=[NAME, RESUME, LETTER],
@@ -120,7 +114,7 @@ def test_a_file_field_refused_or_not_found_keeps_its_reason_and_the_trace_shows_
     told = " ".join(filler.system_prompt.split())
     assert "reason, the words the tool or the hook gave you" in told
     assert _attached(filler.input) == [(1, CV_NAME), (2, LETTER_NAME)]
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert application.state == "reviewed"
     assert [f.get("reason") for f in application.filled_fields or []] == [
         None,
@@ -152,7 +146,7 @@ def test_an_application_missing_its_cv_and_letter_stays_out_of_final_validation(
         {"severity": "blocking", "field": "Cover Letter", "message": "letter_missing"},
     ]
     assert (checked, validated) == (409, 409)
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, application.send_authorized_at, sends) == ("reviewed", None, [])
 
 
@@ -193,7 +187,7 @@ def test_a_reason_too_long_fails_the_run_moves_nothing_and_a_retry_fills_once(
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        failed = _get(engine, application_id)
+        failed = get_application(engine, application_id)
         review = client.get(f"/api/applications/{application_id}/review").json()
         retried = plan_fill(client, application_id)  # « Réessayer »
         ask_for_fills(client)
@@ -204,7 +198,7 @@ def test_a_reason_too_long_fails_the_run_moves_nothing_and_a_retry_fills_once(
     assert (failed.fill_error, review["fill_error"]) == ("fill_agent_unreadable",) * 2
     assert retried == 202
     assert len(backend.hooks) == 2  # the failed run and the retry, nothing more
-    application = _get(engine, application_id)
+    application = get_application(engine, application_id)
     assert (application.state, shown) == ("reviewed", WHY)
     runs = trace(engine, application.offer_id).runs
     assert [(run.agent, run.outcome) for run in runs[:2]] == [

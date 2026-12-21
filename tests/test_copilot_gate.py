@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from chrome_filling import filled_in_chrome, opens_its_tab
+from chrome_reading import Chrome, chrome_app
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -33,7 +34,6 @@ from test_filling import (
 )
 from test_filling import data_dir as data_dir  # fixture
 from test_filling_cv import FRENCH  # type: ignore[import-not-found]
-from test_form_reader import Chrome, _app  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.apply import copilot
@@ -158,7 +158,9 @@ def test_a_failed_fill_of_a_copilot_application_is_kept_below_filled_and_a_retry
 
     backend = Chrome(_fill_result("chrome_not_connected"), _fill_result(), during=during)
     clock: Callable[[], datetime] = lambda: NOON  # noqa: E731
-    with TestClient(_app(data_dir, backend, ADDRESS, clock), base_url="http://127.0.0.1") as client:
+    with TestClient(
+        chrome_app(data_dir, backend, ADDRESS, clock), base_url="http://127.0.0.1"
+    ) as client:
         client.get("/api/browser/locks", headers=EXTENSION)
         failed = _get(engine, application_id)
         client.get("/api/browser/locks", headers=EXTENSION)  # a failure is never run again alone

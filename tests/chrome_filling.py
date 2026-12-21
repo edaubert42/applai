@@ -11,19 +11,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from chrome_reading import CV, EXTENSION, FORM, NAME, OFFER, Chrome, add_application, chrome_app
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
-from test_form_reader import (  # type: ignore[import-not-found]
-    CV,
-    EXTENSION,
-    FORM,
-    NAME,
-    OFFER,
-    Chrome,
-    _app,  # pyright: ignore[reportPrivateUsage]
-    _application,  # pyright: ignore[reportPrivateUsage]
-)
 
 from applai.agents import AgentResult, AgentRunner, Usage
 from applai.chrome.settings import STATE
@@ -46,7 +37,7 @@ def checked_application(
 ) -> int:
     """An application whose answers are checked, its form read in Chrome unless read is False."""
     at = datetime.now(UTC).replace(tzinfo=None) if read else None
-    return _application(engine, offer_url, state="answers_checked", form_fields=[NAME, CV],
+    return add_application(engine, offer_url, state="answers_checked", form_fields=[NAME, CV],
                         read_in_chrome_at=at, **values)  # fmt: skip
 
 
@@ -141,7 +132,7 @@ def filled_in_chrome(
 
 
 def fill_client(tmp_path: Path, backend: Chrome, address: str | None = ADDRESS) -> TestClient:
-    return TestClient(_app(tmp_path, backend, address), base_url="http://127.0.0.1")
+    return TestClient(chrome_app(tmp_path, backend, address), base_url="http://127.0.0.1")
 
 
 def ask_for_fills(client: TestClient) -> list[dict[str, Any]]:

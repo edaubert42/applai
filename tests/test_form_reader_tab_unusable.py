@@ -11,10 +11,21 @@ import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
-import test_form_reader as fr  # type: ignore[import-not-found]
+from chrome_reading import (
+    CV,
+    NAME,
+    Chrome,
+    chrome_app,
+    chrome_call,
+    chrome_hook,
+    form_read,
+    get_application,
+    served_app,
+    wait_until,
+)
+from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
-from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.texts import form_reader
 from applai.trace import trace
@@ -29,10 +40,10 @@ NOT_LISTED = "Mon onglet n'apparaît pas dans le groupe d'onglets Chrome"
 
 def _never_listed(settings: Path) -> None:
     """Chrome answers, but lists its group without the candidate's tab: a call on it is refused."""
-    fr._hook(settings, "PreToolUse", "tabs_context_mcp")
+    chrome_hook(settings, "PreToolUse", "tabs_context_mcp")
     blank = {"availableTabs": [{"tabId": ch.BLANK_TAB, "url": "about:blank"}]}
-    fr._hook(settings, "PostToolUse", "tabs_context_mcp", blank)
-    assert fr._call(settings, "PreToolUse", "find", tabId=ct.TAB, query="Nom") == 2
+    chrome_hook(settings, "PostToolUse", "tabs_context_mcp", blank)
+    assert chrome_call(settings, "PreToolUse", "find", tabId=ct.TAB, query="Nom") == 2
 
 
 def test_a_copilot_read_whose_tab_is_never_listed_says_so_and_a_retry_reads_once_in_that_tab(
@@ -44,20 +55,20 @@ def test_a_copilot_read_whose_tab_is_never_listed_says_so_and_a_retry_reads_once
         else:
             ct._hook_flow(settings, url, ct.TAB, ch.BLANK_TAB)
 
-    failed_read = fr._read(error="chrome_not_connected", reason=NOT_LISTED)
-    backend = fr.Chrome(failed_read, fr._read(fr.NAME, fr.CV), during=during)
-    app = fr._app(tmp_path, backend, clock=lambda: ct.NOON)
-    with fr._served(app) as url:
+    failed_read = form_read(error="chrome_not_connected", reason=NOT_LISTED)
+    backend = Chrome(failed_read, form_read(NAME, CV), during=during)
+    app = chrome_app(tmp_path, backend, clock=lambda: ct.NOON)
+    with served_app(app) as url:
         aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
-        got = lambda: fr._get(engine, aid)  # noqa: E731
-        fr._until(lambda: got().form_agent_error is not None and ct._idle(app, READER, aid))
+        got = lambda: get_application(engine, aid)  # noqa: E731
+        wait_until(lambda: got().form_agent_error is not None and ct._idle(app, READER, aid))
         failed = got()
         rows = httpx2.get(f"{url}/api/applications").json()["in_progress"]
         row = next(r for r in rows if r["id"] == aid)
         services = {r["id"]: r for r in httpx2.get(f"{url}/api/services").json()["agents"]}
         resumed = ct._post(url, f"/api/applications/{aid}/resume-capture")
         retried = ct._post(url, f"/api/applications/{aid}/retry-capture")
-        fr._until(lambda: got().form_fields is not None and ct._idle(app, READER, aid))
+        wait_until(lambda: got().form_fields is not None and ct._idle(app, READER, aid))
         read = got()
 
     # its own outcome and error, on the row with « Réessayer », the state not moved
