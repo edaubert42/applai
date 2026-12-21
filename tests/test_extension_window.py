@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from cv_tailoring import tailored_cv
 from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
@@ -33,7 +34,6 @@ from test_copilot_choices import (  # type: ignore[import-not-found]
     _application,  # pyright: ignore[reportPrivateUsage]
     _draft,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    _tailored,  # pyright: ignore[reportPrivateUsage]
 )
 from test_copilot_choices import data_dir as data_dir  # fixture
 
@@ -589,7 +589,7 @@ def test_once_tailored_the_files_sent_are_listed_and_voir_opens_each_in_a_new_ta
     engine: Engine, data_dir: Path
 ):
     application_id = _application(engine, FIELDS, "en")
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         page.get_by_text("Fichiers transmis").wait_for()
@@ -641,7 +641,7 @@ def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
     engine: Engine, data_dir: Path
 ):
     application_id = _application(engine, FIELDS, "en")
-    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, _tailored())
+    _draft(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
 
     def longer(path: str, body: bytes) -> bytes:
         if path != "/api/browser/copilot":

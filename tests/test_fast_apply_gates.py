@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 from chrome_filling import filled_in_chrome
+from cv_tailoring import BULLETS, cv_change, tailored_cv
 from demo_cv import FRENCH, demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
@@ -21,7 +22,6 @@ from pivoine_filling import ANSWER, EXTENSION, FORM, IDENTITY, NOON, QUESTION, R
 from pivoine_filling import data_dir as data_dir  # fixture
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
-from test_cv_tailoring import BULLETS, _change, _tailored  # type: ignore[import-not-found]
 from test_notion import NOTION_YAML, TOKEN, FakeNotion
 from test_notion import notion as notion  # fixture
 
@@ -227,7 +227,7 @@ def test_a_cv_photo_not_decided_stops_fast_apply_at_the_answers_gate(
 ):
     directory, engine = cv_dir
 
-    application_id = _drafted(engine, directory, DRAFTED, SUPPORTED, _tailored(photo="unknown"))
+    application_id = _drafted(engine, directory, DRAFTED, SUPPORTED, tailored_cv(photo="unknown"))
 
     assert _stopped_at(directory, engine, application_id, "drafted") == "cv_photo"
 
@@ -290,7 +290,7 @@ def test_gates_passed_by_fast_apply_are_its_state_changes_and_record_no_label(
     cv_dir: tuple[Path, Engine],
 ):
     directory, engine = cv_dir
-    tailored = _tailored(_change("reorder", BULLETS, order=[2, 0, 1]), photo="without")
+    tailored = tailored_cv(cv_change("reorder", BULLETS, order=[2, 0, 1]), photo="without")
 
     drafted = _drafted(engine, directory, DRAFTED, SUPPORTED, tailored)
     reviewed = _reviewed(engine, directory, cv_photo="without")

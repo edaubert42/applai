@@ -12,12 +12,12 @@ from typing import Any
 
 import httpx2
 import pytest
+from demo_candidate import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
+from generated_letters import ASK_LETTER, LETTER, NOON, judge_result, letter_result
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_cv import data_dir as data_dir  # fixture
-from test_generate import ASK_LETTER, LETTER, NOON, _judge, _letter  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
@@ -43,7 +43,7 @@ def review_ok(*problems: dict[str, str]) -> AgentResult:
 
 def drafted(*review: AgentResult | Exception) -> list[AgentResult | Exception]:
     """The runs of a letter generated, then of the reviews given."""
-    return [_letter(*LETTER), _judge(True, True, True), *review]
+    return [letter_result(*LETTER), judge_result(True, True, True), *review]
 
 
 @pytest.fixture
