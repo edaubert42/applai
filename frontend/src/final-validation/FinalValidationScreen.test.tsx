@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { FormReview } from "../api";
@@ -680,6 +680,43 @@ describe("FinalValidationScreen", () => {
     expect(calls.filter((c) => c.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/1/validate-and-authorize", body: { state: "validated" } },
     ]);
+  });
+
+  describe("a send authorized while the screen stays open", () => {
+    const authorized = aFormReview({ state: "validated", send_authorized: true });
+    /** The screen on an authorized send, then what each later read answers; the last one stays. */
+    const opened = async (...reads: (FormReview | Response)[]) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let read = -1;
+      const { calls } = await openValidation({
+        "GET /api/applications/1/review": () => (++read === 0 ? authorized : reads[Math.min(read, reads.length) - 1]),
+      }, "fr", authorized);
+      const reviews = () => calls.filter((c) => c.method === "GET" && c.path === "/api/applications/1/review").length;
+      return { calls, reviews };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it("shows why it failed and offers it again, a read that fails in between changing nothing", async () => {
+      const { calls } = await opened(new Response(null, { status: 500 }), aFormReview({ state: "validated", send_error: "send_no_tab" }));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("button", { name: fr["validation.send_authorized"] })).toBeTruthy();
+
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("alert").textContent).toContain(fr["message.send_no_tab"]);
+      expect((screen.getByRole("button", { name: fr["validation.all_good"] }) as HTMLButtonElement).disabled).toBe(false);
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    });
+
+    it("shows it sent, and reads no more", async () => {
+      const { reviews } = await opened(aFormReview({ state: "sent", send_authorized: true }));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+      expect(screen.queryByRole("button", { name: fr["validation.send_authorized"] })).toBeNull();
+
+      const read = reviews();
+      await act(() => vi.advanceTimersByTimeAsync(9000));
+      expect(reviews()).toBe(read);
+    });
   });
 
   describe("reopening the answers", () => {
