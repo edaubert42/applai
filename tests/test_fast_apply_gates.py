@@ -290,7 +290,7 @@ def test_a_failed_send_of_a_fast_apply_application_is_kept_and_never_sent_again(
 def test_a_sent_fast_apply_application_shows_in_sent_and_is_written_back_to_notion(
     data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("applai.watch.notion.NOTION_API", notion.url)
+    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
     (data_dir / "notion.yaml").write_text(NOTION_YAML)
     notion.rows = []

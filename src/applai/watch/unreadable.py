@@ -8,9 +8,10 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from applai.models import Offer, OfferOrigin
+from applai.notion.client import NotionError
 from applai.watch.aside import UNREADABLE, set_aside
 from applai.watch.details import MAX_PAGE_FAILURES
-from applai.watch.notion import NotionError, applied_statuses, load_config
+from applai.watch.notion import applied_statuses, load_config
 
 NOT_HTTP = "its URL is not an http(s) URL"
 
