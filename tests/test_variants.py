@@ -9,7 +9,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import test_code_fill as cf  # type: ignore[import-not-found]
+from chrome_reading import Chrome, get_application
+from code_filling import (
+    PLANNED,
+    WHY_TEXT,
+    agent_names,
+    code_fill_client,
+    drafted_answers,
+    fill_actions,
+    planned_application,
+    post_form,
+)
+from code_filling import engine as engine  # fixture
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -21,7 +32,6 @@ from test_adjust import (  # type: ignore[import-not-found]
     _Held,
     _labels,
 )
-from test_code_fill import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.models import AgentRun, Application
@@ -54,16 +64,16 @@ def _pick(client: TestClient, aid: int, n: int) -> Any:
 
 def _stored(engine: Engine, aid: int) -> list[str] | None:
     """The texts of field 5's variants stored on the application; none when there are none."""
-    variants = cf._get(engine, aid).answer_variants or {}
+    variants = get_application(engine, aid).answer_variants or {}
     stored = variants.get(str(_answer(engine, aid, 5).id))
     return None if stored is None else [version["text"] for version in stored["versions"]]
 
 
 def test_an_ask_stores_three_versions_each_citing_its_facts(tmp_path: Path, engine: Engine):
-    backend = cf.Chrome(*cf._drafted(), *_varied(*VERSIONS))
+    backend = Chrome(*drafted_answers(), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client:
-        aid = cf._planned(client, engine)
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine)
         asked = _ask(client, aid, instruction="plus direct")
 
     assert asked.status_code == 200, asked.text
@@ -74,21 +84,21 @@ def test_an_ask_stores_three_versions_each_citing_its_facts(tmp_path: Path, engi
     assert all(f["text"] for v in asked.json() for s in v["sentences"] for f in s["facts"])
     assert _stored(engine, aid) == [V1, V2, V3]
     sent = json.loads(backend.specs[-2].input)
-    assert sent["variants"] == {"field": 5, "text": cf.WHY_TEXT, "instruction": "plus direct"}
+    assert sent["variants"] == {"field": 5, "text": WHY_TEXT, "instruction": "plus direct"}
     assert backend.specs[-2].json_schema["properties"]["variants"]["minItems"] == 3
-    assert _answer(engine, aid, 5).text == cf.WHY_TEXT  # picking none keeps it
+    assert _answer(engine, aid, 5).text == WHY_TEXT  # picking none keeps it
 
 
 def test_picking_the_second_makes_it_the_text_labels_it_once_clears_them_and_the_page_gets_it(
     tmp_path: Path, engine: Engine
 ):
-    backend = cf.Chrome(*cf._drafted(), LookupError("review"), *_varied(*VERSIONS))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         asked = _ask(client, aid)
         picked = _pick(client, aid, 1)
-        fill = cf._post(client, aid, cf.PLANNED)
+        fill = post_form(client, aid, PLANNED)
 
     assert (asked.status_code, picked.status_code) == (200, 200), picked.text
     answer = _answer(engine, aid, 5)
@@ -96,7 +106,7 @@ def test_picking_the_second_makes_it_the_text_labels_it_once_clears_them_and_the
     assert [s["facts"] for s in answer.sentences] == [["F1"]]
     assert _labels(engine, aid) == [("rejected", True, None, None)]
     assert _stored(engine, aid) is None
-    assert cf._fills(fill) == [(*WHY, V2)]
+    assert fill_actions(fill) == [(*WHY, V2)]
 
 
 ONE_LEFT = _varied((V1, "F3"), (V2, "F4"), (V3, "F99"))[0]  # F4 to confirm, F99 none
@@ -107,26 +117,26 @@ def test_a_version_citing_no_valid_fact_is_dropped_with_one_left_the_ask_fails_s
     tmp_path: Path, engine: Engine, failure: AgentResult | Exception
 ):
     dropped = _varied((V1, "F3"), (V2, "F5"), (V3, "F2"))
-    backend = cf.Chrome(*cf._drafted(), LookupError("review"), failure, *dropped)
+    backend = Chrome(*drafted_answers(), LookupError("review"), failure, *dropped)
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         failed = _ask(client, aid)
         kept = (
             _answer(engine, aid, 5).text,
             _stored(engine, aid),
-            cf._get(engine, aid).draft_error,
+            get_application(engine, aid).draft_error,
         )
-        nothing = cf._post(client, aid, cf.PLANNED)
+        nothing = post_form(client, aid, PLANNED)
         again = _ask(client, aid)
 
     assert failed.status_code == 502
-    assert kept[:2] == (cf.WHY_TEXT, None) and kept[2]
+    assert kept[:2] == (WHY_TEXT, None) and kept[2]
     assert nothing.json() == {"answer": "done", "actions": []}
     assert again.status_code == 200, again.text
     assert [v["text"] for v in again.json()] == _stored(engine, aid) == [V1, V3]
-    assert _answer(engine, aid, 5).text == cf.WHY_TEXT
-    assert (_labels(engine, aid), cf._get(engine, aid).draft_error) == ([], None)
+    assert _answer(engine, aid, 5).text == WHY_TEXT
+    assert (_labels(engine, aid), get_application(engine, aid).draft_error) == ([], None)
     with Session(engine) as session:
         outcomes = session.scalars(select(AgentRun.outcome).where(AgentRun.agent == "drafting"))
         last = list(outcomes)[-1]
@@ -136,10 +146,10 @@ def test_a_version_citing_no_valid_fact_is_dropped_with_one_left_the_ask_fails_s
 def test_a_pick_after_the_variants_were_cleared_is_refused_409_and_changes_nothing(
     tmp_path: Path, engine: Engine
 ):
-    backend = cf.Chrome(*cf._drafted(), *_varied(*VERSIONS))
+    backend = Chrome(*drafted_answers(), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client:
-        aid = cf._planned(client, engine)
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine)
         never = _pick(client, aid, 0)
         _ask(client, aid)
         first = _pick(client, aid, 0)
@@ -154,9 +164,9 @@ def test_a_pick_after_the_variants_were_cleared_is_refused_409_and_changes_nothi
 def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_and_no_label(
     tmp_path: Path, engine: Engine
 ):
-    backend = cf.Chrome(*cf._drafted(), LookupError("review"), *_varied(*VERSIONS))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         _ask(client, aid)
         with Session(engine) as session, session.begin():
@@ -166,17 +176,17 @@ def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_a
 
     assert (refused.status_code, again.status_code) == (409, 409)
     assert "by hand" in refused.json()["detail"]
-    assert _answer(engine, aid, 5).text == cf.WHY_TEXT
+    assert _answer(engine, aid, 5).text == WHY_TEXT
     assert (_stored(engine, aid), _labels(engine, aid)) == ([V1, V2, V3], [])
 
 
 def test_two_asks_at_once_on_one_answer_one_runs_and_the_other_is_refused(
     tmp_path: Path, engine: Engine
 ):
-    backend = _Held(*cf._drafted(), *_varied(*VERSIONS))
+    backend = _Held(*drafted_answers(), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
-        aid = cf._planned(client, engine)
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = planned_application(client, engine)
         backend.free.clear()
         first = pool.submit(_ask, client, aid)
         try:
@@ -188,13 +198,13 @@ def test_two_asks_at_once_on_one_answer_one_runs_and_the_other_is_refused(
 
     assert (done.status_code, second.status_code) == (200, 409)
     assert _stored(engine, aid) == [V1, V2, V3]
-    assert cf._agents(backend).count("drafting") == 2  # the first Drafting, and one ask
+    assert agent_names(backend).count("drafting") == 2  # the first Drafting, and one ask
 
 
 def test_a_pick_renders_the_text_again_not_the_one_shown_when_asked(tmp_path: Path, engine: Engine):
-    backend = cf.Chrome(*cf._drafted(), LookupError("review"), *_varied(*VERSIONS))
+    backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
 
-    with cf._client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine)
         _ask(client, aid)
         with Session(engine) as session, session.begin():  # as if its closing changed since

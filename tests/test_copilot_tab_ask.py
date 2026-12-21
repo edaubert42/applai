@@ -7,27 +7,26 @@ from typing import Any
 
 import pytest
 from alembic import command
-from chrome_reading import EXTENSION, LINKEDIN, Chrome, form_read
-from demo_cv import demo_cv_sources
-from demo_profile import write_profile_without_cv_sources
-from fastapi.testclient import TestClient
-from helpers import alembic_config
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from test_code_fill import (  # type: ignore[import-not-found]
+from chrome_reading import EXTENSION, LINKEDIN, Chrome, form_read, get_application
+from code_filling import (
     FORM,
     NO_FORM,
     NOON,
     OTHER_TAB,
     TAB,
     URL,
-    _agents,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _overlapping,  # pyright: ignore[reportPrivateUsage]
-    _post,  # pyright: ignore[reportPrivateUsage]
+    agent_names,
+    code_fill_client,
+    fill_actions,
+    overlapping_calls,
+    post_form,
 )
+from demo_cv import demo_cv_sources
+from demo_profile import write_profile_without_cv_sources
+from fastapi.testclient import TestClient
+from helpers import alembic_config
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.agents import FakeBackend
 from applai.app import create_app
@@ -85,7 +84,7 @@ def _tab(client: TestClient, aid: int, tab: int = TAB) -> Any:
 
 
 def _copilot(engine: Engine, aid: int) -> tuple[Any, ...]:
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     return (
         application.copilot_at,
         application.copilot_tab_id,
@@ -99,7 +98,7 @@ def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_appl
 ):
     backend = Chrome()  # no form_reader runs: the tab's first read decides
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         interested = _accept(client, engine)
         fast = _accept(client, engine, "fast_apply", url=f"{URL}-2")
         linkedin = _accept(client, engine, url=LINKEDIN)  # Easy Apply: no link in its page
@@ -118,7 +117,7 @@ def test_an_offer_accepted_with_interested_is_listed_with_its_form_and_fast_appl
     assert fast not in [aid for aid, _ in listed]
     [reader] = backend.specs  # fast apply's form is read as before; the others wait for a tab
     assert json.loads(reader.input)["form_url"] == f"{URL}-2"
-    assert _get(engine, interested).state == "created"
+    assert get_application(engine, interested).state == "created"
     assert in_demo == []
 
 
@@ -128,13 +127,13 @@ def test_an_offer_whose_language_has_no_cv_source_is_not_listed_and_its_form_rea
     demo_cv_sources(tmp_path, "fr")
     backend = Chrome(form_read(error="chrome_not_connected"))
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _accept(client, engine, description=ENGLISH)
         listed = _asked(client)
 
     assert listed == []
-    assert _agents(backend) == ["form_reader"]  # as before this change
-    assert _get(engine, aid).tab_asked_at is None
+    assert agent_names(backend) == ["form_reader"]  # as before this change
+    assert get_application(engine, aid).tab_asked_at is None
 
 
 def test_an_application_accepted_before_this_change_is_never_listed(tmp_path: Path, engine: Engine):
@@ -143,7 +142,7 @@ def test_an_application_accepted_before_this_change_is_never_listed(tmp_path: Pa
     with engine.begin() as connection:
         command.downgrade(alembic_config(connection), "0065")  # the revision before this change
 
-    with _client(tmp_path, Chrome()) as client:  # opening the app upgrades the database
+    with code_fill_client(tmp_path, Chrome()) as client:  # opening the app upgrades the database
         listed = _asked(client)
 
     assert listed == []
@@ -154,42 +153,44 @@ def test_its_tab_makes_it_a_copilot_application_no_longer_listed_read_first_by_t
 ):
     backend = Chrome(form_read(error="chrome_not_connected"))
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _accept(client, engine)
         posted = _tab(client, aid)
-        listed, agents = _asked(client), _agents(backend)
-        read = _post(client, aid, NO_FORM)  # the extension's first read: no form there
+        listed, agents = _asked(client), agent_names(backend)
+        read = post_form(client, aid, NO_FORM)  # the extension's first read: no form there
 
     assert (posted.status_code, posted.json()["application_id"]) == (202, aid)
     assert _copilot(engine, aid) == (NOON.replace(tzinfo=None), TAB, "fr", "auto")
     assert (listed, agents) == ([], [])
     assert read.json()["answer"] == "agent"
-    assert _agents(backend) == ["form_reader"]  # once the extension read the tab, in that tab
+    assert agent_names(backend) == ["form_reader"]  # once the extension read the tab, in that tab
 
 
 def test_a_second_tab_is_refused_409_and_the_first_stays_and_of_two_at_once_one_wins(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, FakeBackend([])) as client:
+    with code_fill_client(tmp_path, FakeBackend([])) as client:
         aid = _accept(client, engine)
         first, second = _tab(client, aid), _tab(client, aid, OTHER_TAB)
         other = _accept(client, engine, url=f"{URL}-2")
-        both = _overlapping(client, lambda: _tab(client, other), lambda: _tab(client, other, 77))
-        captured = _post(client, aid)  # the first tab's read is still the copilot tab's
+        both = overlapping_calls(
+            client, lambda: _tab(client, other), lambda: _tab(client, other, 77)
+        )
+        captured = post_form(client, aid)  # the first tab's read is still the copilot tab's
 
     assert (first.status_code, second.status_code) == (202, 409)
-    assert _get(engine, aid).copilot_tab_id == TAB
-    assert _fills(captured)[0][1] == FORM[0]["label"]
+    assert get_application(engine, aid).copilot_tab_id == TAB
+    assert fill_actions(captured)[0][1] == FORM[0]["label"]
     assert sorted(answer.status_code for answer in both) == [202, 409]
     [won] = [tab for tab, answer in zip((TAB, 77), both, strict=True) if answer.status_code == 202]
-    assert _get(engine, other).copilot_tab_id == won
+    assert get_application(engine, other).copilot_tab_id == won
 
 
 @pytest.mark.parametrize(("state", "status"), [("sent", 409), ("dropped", 409), (None, 404)])
 def test_a_tab_for_an_application_sent_dropped_or_unknown_is_refused_and_nothing_changes(
     tmp_path: Path, engine: Engine, state: str | None, status: int
 ):
-    with _client(tmp_path, FakeBackend([])) as client:
+    with code_fill_client(tmp_path, FakeBackend([])) as client:
         aid = _accept(client, engine)
         if state is not None:
             with Session(engine) as session, session.begin():  # sent outside applAI, or dropped
@@ -198,7 +199,7 @@ def test_a_tab_for_an_application_sent_dropped_or_unknown_is_refused_and_nothing
 
     assert posted.status_code == status
     assert _copilot(engine, aid) == (None, None, None, None)
-    assert _get(engine, aid).state == (state or "created")
+    assert get_application(engine, aid).state == (state or "created")
 
 
 def test_an_offer_whose_form_url_is_not_found_is_listed_once_a_url_is_pasted(
@@ -206,16 +207,16 @@ def test_an_offer_whose_form_url_is_not_found_is_listed_once_a_url_is_pasted(
 ):
     backend = Chrome()
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _accept(client, engine, url=BOARD)  # its Google Jobs search first, then its page
         searched = client.post(
             f"/api/browser/apply-links/{aid}/failure", json={}, headers=EXTENSION
         )
-        error, before = _get(engine, aid).form_url_error, _asked(client)
+        error, before = get_application(engine, aid).form_url_error, _asked(client)
         pasted = client.put(f"/api/applications/{aid}/form-url", json={"url": PASTED})
         after = _asked(client)
 
     assert (searched.status_code, error, before) == (204, "page_http:404", [])
     assert pasted.status_code == 200
     assert after == [(aid, PASTED)]
-    assert _agents(backend) == []  # the tab's read decides, not a form_reader of its own
+    assert agent_names(backend) == []  # the tab's read decides, not a form_reader of its own

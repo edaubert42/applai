@@ -14,38 +14,33 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import EXTENSION, Chrome, get_application
+from code_filling import (
+    TAB,
+    WHY_TEXT,
+    code_fill_client,
+    fill_actions,
+    filler_inputs,
+    overlapping_calls,
+    read_field,
+    read_locks,
+)
+from code_filling import engine as code_fill_engine  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from demo_cv import demo_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from test_adjust import _redrafted, _rewrite  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
-from test_code_fill import (  # type: ignore[import-not-found]
-    EXTENSION,
-    TAB,
-    WHY_TEXT,
-    Chrome,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _field,  # pyright: ignore[reportPrivateUsage]
-    _filler_inputs,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _get,  # pyright: ignore[reportPrivateUsage]
-    _locks,  # pyright: ignore[reportPrivateUsage]
-    _overlapping,  # pyright: ignore[reportPrivateUsage]
-)
-from test_code_fill import engine as code_fill_engine  # type: ignore[import-not-found]  # noqa: F401  # pyright: ignore[reportUnusedImport]
-from test_code_fill_pages import (  # type: ignore[import-not-found]
-    _post,  # pyright: ignore[reportPrivateUsage]
-    _start_workday,  # pyright: ignore[reportPrivateUsage]
-)
+from workday_pages import post_workday_page, start_workday
 
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.form.fill_queue import left_to_agent
 from applai.form.sections import FILLING_MODEL
 
 WORK = "Expérience professionnelle"
-TITLE = _field("Intitulé du poste", "text") | {"section": WORK}
-COMPANY = _field("Entreprise", "text") | {"section": WORK}
+TITLE = read_field("Intitulé du poste", "text") | {"section": WORK}
+COMPANY = read_field("Entreprise", "text") | {"section": WORK}
 WHY = "Pourquoi Northwind ?"
-READ = [TITLE, COMPANY, _field("Prénom", "text"), _field(WHY, "textarea")]  # one block
+READ = [TITLE, COMPANY, read_field("Prénom", "text"), read_field(WHY, "textarea")]  # one block
 JOBS = [
     ("experience[0]", "Ingénieure data", "Transports Exemple"),
     ("experience[1].roles[0]", "Data analyst", "Énergie Exemple"),
@@ -108,9 +103,11 @@ def engine(code_fill_engine: Engine, tmp_path: Path) -> Engine:  # noqa: F811
 
 def _planned(client: TestClient, engine: Engine) -> int:
     """« My Experience » read by code with one job, drafted, planned with 3 jobs."""
-    aid = _start_workday(client)
-    assert _fills(_post(client, aid, READ)) == [(2, "Prénom", "Jeanne")]  # in the page's read
-    application = _get(engine, aid)
+    aid = start_workday(client)
+    assert fill_actions(post_workday_page(client, aid, READ)) == [
+        (2, "Prénom", "Jeanne")
+    ]  # in the page's read
+    application = get_application(engine, aid)
     assert (application.state, application.fill_error) == ("answers_checked", None)
     assert len(application.fill_fields or []) == 8
     return aid
@@ -132,12 +129,12 @@ def _carry(client: TestClient, aid: int, fill: Any, outcomes: dict[int, str] | N
 def test_a_page_read_with_one_job_planned_with_three_is_answered_every_block_at_its_index(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, _models()) as client:
+    with code_fill_client(tmp_path, _models()) as client:
         aid = _planned(client, engine)
-        fill = _post(client, aid, READ)
+        fill = post_workday_page(client, aid, READ)
 
     assert fill.json()["answer"] == "fill"
-    assert _fills(fill) == PLANNED
+    assert fill_actions(fill) == PLANNED
 
 
 def test_every_block_held_leaves_nothing_to_the_agent_and_the_page_turns_with_no_form_filler(
@@ -145,14 +142,14 @@ def test_every_block_held_leaves_nothing_to_the_agent_and_the_page_turns_with_no
 ):
     backend = _models()
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _planned(client, engine)
-        held = _carry(client, aid, _post(client, aid, READ))
-        _locks(client)
-        turn = _post(client, aid, READ)
-        _locks(client)
+        held = _carry(client, aid, post_workday_page(client, aid, READ))
+        read_locks(client)
+        turn = post_workday_page(client, aid, READ)
+        read_locks(client)
 
-    application = _get(engine, aid)
+    application = get_application(engine, aid)
     assert held.status_code == 204
     assert left_to_agent(application) == []
     assert turn.json() == {"answer": "turn", "actions": []}
@@ -163,14 +160,14 @@ def test_every_block_held_leaves_nothing_to_the_agent_and_the_page_turns_with_no
 def test_a_block_not_held_is_all_the_form_filler_is_given(tmp_path: Path, engine: Engine):
     backend = _models()  # the form_filler finds no result: it fails, after its start
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _planned(client, engine)
-        report = _carry(client, aid, _post(client, aid, READ), {4: "not_held"})
-        _locks(client)
-        after = _post(client, aid, READ)
+        report = _carry(client, aid, post_workday_page(client, aid, READ), {4: "not_held"})
+        read_locks(client)
+        after = post_workday_page(client, aid, READ)
 
     assert report.status_code == 204
-    [sent] = _filler_inputs(backend)
+    [sent] = filler_inputs(backend)
     third = {"field": 4, "label": TITLE["label"], "kind": "fill", "value": "Stagiaire data"}
     assert sent["actions"] == [third]
     assert after.json()["answer"] != "turn"
@@ -179,19 +176,19 @@ def test_a_block_not_held_is_all_the_form_filler_is_given(tmp_path: Path, engine
 def test_two_overlapping_reports_on_blocks_two_and_three_are_both_kept(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, _models()) as client:
+    with code_fill_client(tmp_path, _models()) as client:
         aid = _planned(client, engine)
-        actions = _post(client, aid, READ).json()["actions"]
-        answers = _overlapping(
+        actions = post_workday_page(client, aid, READ).json()["actions"]
+        answers = overlapping_calls(
             client,
             lambda: _carry(client, aid, actions[2:4]),  # the second job
             lambda: _carry(client, aid, actions[4:6]),  # the third
         )
-        left = _post(client, aid, READ)
+        left = post_workday_page(client, aid, READ)
 
     assert [answer.status_code for answer in answers] == [204, 204]
-    assert _get(engine, aid).code_fill_reports == {f"1:{i}": "held" for i in range(2, 6)}
-    assert _fills(left) == [*PLANNED[:2], *PLANNED[6:]]
+    assert get_application(engine, aid).code_fill_reports == {f"1:{i}": "held" for i in range(2, 6)}
+    assert fill_actions(left) == [*PLANNED[:2], *PLANNED[6:]]
 
 
 def test_an_answer_adjusted_after_the_blocks_were_added_is_sent_again_at_its_index(
@@ -199,30 +196,32 @@ def test_an_answer_adjusted_after_the_blocks_were_added_is_sent_again_at_its_ind
 ):
     backend = _models(drafting=_redrafted(3, NEW_WHY)[:1])
 
-    with _client(tmp_path, backend) as client:
+    with code_fill_client(tmp_path, backend) as client:
         aid = _planned(client, engine)
-        _carry(client, aid, _post(client, aid, READ))
+        _carry(client, aid, post_workday_page(client, aid, READ))
         rewrite = _rewrite(client, aid, 3, "120 entrepôts", "nomme Northwind")
-        fill = _post(client, aid, READ)
+        fill = post_workday_page(client, aid, READ)
 
     assert rewrite.status_code == 200, rewrite.text
-    assert _fills(fill) == [(7, WHY, NEW_WHY)]
-    reports = _get(engine, aid).code_fill_reports
+    assert fill_actions(fill) == [(7, WHY, NEW_WHY)]
+    reports = get_application(engine, aid).code_fill_reports
     assert reports == {f"1:{i}": "held" for i in range(7)}
 
 
 def test_a_fill_answered_before_the_plan_and_reported_after_it_keeps_no_report_on_a_block(
     tmp_path: Path, engine: Engine
 ):
-    with _client(tmp_path, _models()) as client:
-        aid = _start_workday(client)
-        early = _post(client, aid, READ)  # Prénom at 2 in the read; the plan is stored after it
+    with code_fill_client(tmp_path, _models()) as client:
+        aid = start_workday(client)
+        early = post_workday_page(
+            client, aid, READ
+        )  # Prénom at 2 in the read; the plan is stored after it
         late = _carry(client, aid, early)  # 2 is now the second job's title
-        kept = _get(engine, aid).code_fill_reports
-        fill = _post(client, aid, READ)
+        kept = get_application(engine, aid).code_fill_reports
+        fill = post_workday_page(client, aid, READ)
 
     assert (late.status_code, kept) == (204, {})
-    assert _fills(fill) == PLANNED  # Prénom sent again, at its index in the fields to fill
+    assert fill_actions(fill) == PLANNED  # Prénom sent again, at its index in the fields to fill
 
 
 def test_a_report_posted_while_the_page_is_drafted_is_kept_at_its_field_once_planned(
@@ -231,18 +230,22 @@ def test_a_report_posted_while_the_page_is_drafted_is_kept_at_its_field_once_pla
     hold = threading.Event()
     backend = _models(hold)
 
-    with _client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
-        aid = _start_workday(client)
-        first = pool.submit(_post, client, aid, READ)  # answered once Drafting and the plan end
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = start_workday(client)
+        first = pool.submit(
+            post_workday_page, client, aid, READ
+        )  # answered once Drafting and the plan end
         try:
             assert backend.drafting.wait(10)
-            report = _carry(client, aid, _post(client, aid, READ))  # Prénom, at 2 in the read
-            before = _get(engine, aid).code_fill_reports
+            report = _carry(
+                client, aid, post_workday_page(client, aid, READ)
+            )  # Prénom, at 2 in the read
+            before = get_application(engine, aid).code_fill_reports
         finally:
             hold.set()
         first.result(30)
-        fill = _post(client, aid, READ)
+        fill = post_workday_page(client, aid, READ)
 
     assert (report.status_code, before) == (204, {"1:2": "held"})
-    assert _get(engine, aid).code_fill_reports == {"1:6": "held"}
-    assert _fills(fill) == [*BLOCKS, (7, WHY, WHY_TEXT)]
+    assert get_application(engine, aid).code_fill_reports == {"1:6": "held"}
+    assert fill_actions(fill) == [*BLOCKS, (7, WHY, WHY_TEXT)]
