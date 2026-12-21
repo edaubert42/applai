@@ -21,8 +21,9 @@ def tailor_again(
     CV tailoring's on it, is released at the end, however it ends. A failure is kept as its
     draft_error, and it stays drafted; a success clears its cv_error (applai.pipeline.cv_tailoring).
     What the run keeps is stored only while the application
-    is still drafted; a title line the candidate set meanwhile
-    (applai.texts.correct.edit_cv_headline) is kept with the agent's changes."""
+    is still drafted; a title line or an intro the candidate set meanwhile
+    (applai.texts.correct.edit_cv_headline, applai.form.cv_intro) is kept with the agent's
+    changes."""
     with lock:
         tailored, failure = None, ""
         try:
@@ -41,7 +42,7 @@ def tailor_again(
             if tailored is None:
                 application.draft_error = failure
                 return
-            headline = application.cv_headline if application.cv_photo else tailored.headline
+            headline = application.cv_headline or tailored.headline
             store(session, application, tailored)
             application.cv_headline, application.cv_warning = headline, None
             application.cv_error = None

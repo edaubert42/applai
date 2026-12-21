@@ -22,7 +22,7 @@ from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
-from applai.form import cv_headline, validation
+from applai.form import cv_headline, cv_intro, validation
 from applai.form.fill_files import CV
 from applai.form.fill_queue import FORM_FILLER, Missing, missing_rows
 from applai.form.sent import SentError
@@ -363,6 +363,27 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
         raise HTTPException(404, "no such application") from None
     except correct.GateRefused as error:
         raise HTTPException(409, str(error)) from None
+
+
+@router.post("/applications/{application_id}/cv/intro")
+def edit_cv_intro(
+    application_id: int,
+    body: cv_intro.IntroRequest,
+    session: _Session,
+    profile: _Profile,
+    request: Request,
+) -> correct.Draft:
+    """The candidate's own intro on copilot (applai.form.cv_intro): the draft. 409 when it is
+    refused, empty or taking the CV over one page among them, or a render fails."""
+    s, edit = request.app.state, cv_intro.Edit(LOCAL_USER_ID, application_id, body.text)
+    try:
+        cv_intro.edit(s.watch.runner if s.watch else None, s.engine, s.data_dir, profile, edit)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except correct.GateRefused as error:
+        raise HTTPException(409, str(error)) from None
+    with session.begin():
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 
 
 @router.post("/applications/{application_id}/generate")

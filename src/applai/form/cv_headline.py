@@ -70,7 +70,7 @@ def title_line(data_dir: Path, application: Application, offer: Offer) -> str | 
 
 
 @contextmanager
-def _held(runner: AgentRunner | None, application_id: int) -> Generator[None]:
+def held(runner: AgentRunner | None, application_id: int) -> Generator[None]:
     """Drafting's lock on the application."""
     try:
         lock = runner.lock(DRAFTING, application_id=application_id) if runner else nullcontext()
@@ -86,7 +86,7 @@ def edit(
     """Replace the headline and, past drafted, render cv.pdf again. Raises NotFound, and
     GateRefused when a rule refuses it, a run holds the application, or the render fails."""
     aid = asked.application_id
-    with _held(runner, aid):
+    with held(runner, aid):
         with Session(database) as session, session.begin():
             app = correct.cv_draft(session, asked.user_id, aid, copilot=True)
             before = app.cv_headline, app.cv_photo, app.cv_warning
@@ -117,7 +117,7 @@ def edit(
 
 def keep(runner: AgentRunner | None, database: Engine, user_id: int, application_id: int) -> None:
     """Record « Garder » as one accepted CV label, once."""
-    with _held(runner, application_id), Session(database) as session, session.begin():
+    with held(runner, application_id), Session(database) as session, session.begin():
         application = correct.cv_draft(session, user_id, application_id, copilot=True)
         kept = select(Label.id).where(
             Label.application_id == application_id,
