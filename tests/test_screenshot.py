@@ -260,11 +260,17 @@ def test_each_side_panel_screen_is_listed_and_writes_its_own_356px_png(tmp_path:
                 "Lettre",
             ],
         ),
-        ("panel-cv", ["CV adapté à l'offre", "Titre du CV", "Intro du CV", "Point reformulé"]),
         (
-            "panel-infos",
-            ["Contact", "jeanne.dupont@example.org", "Réponses de base", "Prétentions"],
+            "panel-cv",
+            [
+                "CV adapté à l'offre",
+                "Titre du CV",
+                "Intro du CV",
+                "Python, Airflow, SQL",
+                "Pipeline de nuit ramené de 6 heures à 40 minutes.",
+            ],
         ),
+        ("panel-infos", ["Contact", "jeanne.dupont@example.org", "Candidature", "Prétentions"]),
         ("panel-answer", ["Paragraphes", "Identique à la page", "Retenir pour la suite"]),
     ],
 )

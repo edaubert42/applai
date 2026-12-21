@@ -44,6 +44,12 @@ _ANSWERS = [
     _answer(3, "cover_letter", "Lettre de motivation", _LETTER),
 ]
 _FILES = [_file("cv", _CV), _file("cover_letter", _LETTER_PDF)]
+_REWORD = "Pipeline de nuit ramené de 6 heures à 40 minutes."
+_CV_CHANGES = [
+    {"op": "intro", "status": "accepted"},
+    {"op": "reorder", "status": "accepted", "new_items": ["Python", "Airflow", "SQL"]},
+    {"op": "reword", "status": "accepted", "new_text": _REWORD, "edited_text": None},
+]
 _INFOS = [
     ("identity", "first_name", "Jeanne"),
     ("identity", "last_name", "Dupont"),
@@ -72,7 +78,7 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each, no failure
         "company": "Brightlake",
         "answers": _ANSWERS,
         "cv_warning": None,
-        "cv_changes": [{"op": op, "status": "accepted"} for op in ("intro", "reorder", "reword")],
+        "cv_changes": _CV_CHANGES,
     },
     "/api/browser/copilot/42/infos": [
         {"group": group, "key": key, "value": value} for group, key, value in _INFOS
