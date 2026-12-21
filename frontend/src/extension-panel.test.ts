@@ -1,6 +1,5 @@
-// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab:
-// fake tabs run its page function on a page of their own, a fake applAI answers its routes.
-// Its CV screen is tested in extension-cv.test.ts.
+// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab
+// (tests/extension-panel-fakes.ts); its CV screen is tested in extension-cv.test.ts.
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";

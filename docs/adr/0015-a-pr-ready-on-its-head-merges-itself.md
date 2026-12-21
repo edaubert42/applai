@@ -17,3 +17,4 @@ The merge is a job without a model (`agent-merge.yml`, `tools/auto_merge.py`). I
 - A merge as the owner starts agent-unblock and agent-learner like a merge by hand.
 - A `Fix CI:` commit or a merge of `main` gets a new verdict on the new head, like any push (issue #714), so it can merge itself too. A `changes needed` on a `Fix CI:` commit counts toward the 3 failed reviews.
 - Amended by [ADR 0017](0017-a-ci-repair-is-not-a-second-failed-review.md): while the latest verdict is `changes needed`, a head with only `Fix CI:` repairs and merges of `main` since gets no verdict, so one failed review counts once.
+- Amended by [ADR 0021](0021-a-pr-that-only-lowers-the-structure-baseline-merges-itself.md): a pull request whose only change to the gates or the rules lowers `tools/structure_baseline.txt` merges itself too.

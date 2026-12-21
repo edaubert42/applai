@@ -232,6 +232,18 @@ test("the CV's screen says it is tailored to the offer and links its PDF, the ne
   expect(link()?.getAttribute("href")).toContain("?rendered=1");
 });
 
+test("the CV's screen ends on what a change does; a CV with nothing to change does not say it", async () => {
+  const says = "Après un changement, le CV est refait en PDF et rejoint dans la page.";
+  const tab = setup();
+  await onCv(tab);
+  expect(tab.view.lastElementChild?.textContent).toBe(says);
+  vi.unstubAllGlobals();
+  const fixed = setup({ status: { ...STATUS, cv_title_line: null, cv_intro: null } });
+  await onCv(fixed);
+  expect(fixed.view.textContent).toContain("CV adapté à l'offre");
+  expect(fixed.view.textContent).not.toContain(says);
+});
+
 test("the draft's CV changes show in words, one line each, the rejected ones left out; none, no section", async () => {
   const two = setup({ draft: { ...DRAFT, cv_changes: [change("reorder"), change("reword"), change("drop", "rejected")] } });
   await onCv(two);

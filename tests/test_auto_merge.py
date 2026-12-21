@@ -39,6 +39,7 @@ ON_HEAD = _run(HEAD, "2026-11-02T10:00:00Z", "2026-11-02T10:06:00Z")
 BRANCH = "feature/offer-url"
 LISTED = {"number": 12, "isCrossRepository": False}
 PROTECTED = (".github/a.yml", "tools/a.py", "docs/adr/a.md", "CLAUDE.md", "src/CLAUDE.md")
+BASELINE = "tools/structure_baseline.txt"
 
 
 class FakeGh:
@@ -163,6 +164,84 @@ def test_each_rule_refuses_before_the_checks_with_its_reason_in_the_summary_only
     assert gh.written("pr", "checks") == gh.written("pr", "merge") == []
     assert gh.written("pr", "comment") == []
     assert reason in summary.read_text()
+
+
+def _baseline(*lines: str, **changes: Any) -> dict[str, Any]:
+    """tools/structure_baseline.txt as `pulls/12/files` lists it, `lines` being its patch."""
+    patch = "\n".join(["@@ -1,4 +1,3 @@", " src/applai/big.py 700", *lines])
+    return {"filename": BASELINE, "status": "modified", "patch": patch} | changes
+
+
+LOWERED = _baseline("-src/applai/a.py 608", "+src/applai/a.py 540")
+
+
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        LOWERED,
+        _baseline("-src/applai/a.py 608"),  # its line removed
+        _baseline(  # one lowered, one removed; the last line had no newline
+            "-src/applai/a.py 608",
+            "-tests/test_b.py 1080",
+            "\\ No newline at end of file",
+            "+src/applai/a.py 607",
+        ),
+    ],
+)
+def test_a_pr_whose_only_protected_change_lowers_the_structure_baseline_merges_itself(
+    summary: Path, baseline: dict[str, Any]
+):
+    """ADR 0021: a split lowers or removes its file's line, which only tightens the check."""
+    gh = FakeGh(files=[{"filename": "src/applai/a.py"}, baseline])
+    assert _merge(gh, summary) == 0
+    assert gh.pr["state"] == "MERGED"
+
+
+NOT_LOWERED: dict[str, dict[str, Any]] = {
+    "a new path": _baseline("+src/applai/new.py 900"),
+    "a new path beside a lowered one": _baseline(
+        "-src/applai/a.py 608", "+src/applai/a.py 540", "+src/applai/new.py 501"
+    ),
+    "a renamed path": _baseline("-src/applai/a.py 608", "+src/applai/new.py 540"),
+    "a raised number": _baseline("-src/applai/a.py 608", "+src/applai/a.py 609"),
+    "a raised number with more digits": _baseline("-src/applai/a.py 608", "+src/applai/a.py 1000"),
+    "the same number": _baseline("-src/applai/a.py 608", "+src/applai/a.py 608"),
+    "a path listed twice": _baseline(
+        "-src/applai/a.py 608", "+src/applai/a.py 540", "+src/applai/a.py 550"
+    ),
+    "an added line that is not `path number`": _baseline("-src/applai/a.py 608", "+# a.py"),
+    "a removed line that is not `path number`": _baseline("-src/applai/a.py"),
+    # structure.py reads the file with splitlines(): a form feed there starts a new line.
+    "a new path behind a form feed": _baseline(
+        "-src/applai/a.py 608", "+src/applai/a.py 540\fsrc/applai/new.py 900"
+    ),
+    "no patch": {"filename": BASELINE, "status": "modified"},
+    "an empty patch": LOWERED | {"patch": ""},
+    "an added file": LOWERED | {"status": "added"},
+    "a deleted file": _baseline("-src/applai/a.py 608", status="removed"),
+    "a file renamed to it": LOWERED | {"status": "renamed", "previous_filename": "src/b.txt"},
+    "it renamed": LOWERED
+    | {"filename": "b.txt", "status": "renamed", "previous_filename": BASELINE},
+}
+
+
+@pytest.mark.parametrize("case", NOT_LOWERED)
+def test_any_other_change_of_the_structure_baseline_waits_for_the_owner(summary: Path, case: str):
+    gh = FakeGh(files=[{"filename": "src/applai/a.py"}, NOT_LOWERED[case]])
+    assert _merge(gh, summary) == 0
+    assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    assert f"Not merged #12: changes {BASELINE}" in summary.read_text()
+
+
+@pytest.mark.parametrize("path", [*PROTECTED, "tools/glossary_allowlist.txt"])
+def test_a_lowered_baseline_beside_another_protected_file_waits_for_the_owner(
+    summary: Path, path: str
+):
+    other = {"filename": path, "status": "modified", "patch": LOWERED["patch"]}
+    for files in ([LOWERED, other], [other, LOWERED]):
+        assert _merge(gh := FakeGh(files=files), summary) == 0
+        assert gh.written("pr", "merge") == []
+        assert summary.read_text().splitlines()[-1] == f"Not merged #12: changes {path}."
 
 
 @pytest.mark.parametrize("by", TRIGGERS)

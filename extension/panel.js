@@ -6,8 +6,8 @@
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
 // screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (« Aperçu »: a
 // file's PDF in place of the screen), infos.js (« Mes infos »: the profile's values to copy),
-// question.js (« Nouvelle réponse », which the menu's click on a box opens it on:
-// background/menu.js); page.js holds what runs in the page. This module
+// question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js);
+// page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { QUESTION } from "./background/menu.js";
 import { call, h, statusPath } from "./popup.js";
