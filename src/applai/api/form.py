@@ -31,7 +31,7 @@ from applai.texts.cv import cv_name
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring_again import tailor_again
 from applai.texts.draft.answer import COVER_LETTER
-from applai.texts.drafting import DraftingError
+from applai.texts.draft.checks import DraftingError
 from applai.texts.gate.decision import NotFound
 from applai.watch.scan import Watch
 

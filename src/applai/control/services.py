@@ -24,7 +24,7 @@ from applai.pipeline.scanner import Scanner
 from applai.profile import ProfileError, load_profile
 from applai.settings import SettingsError, extension_id
 from applai.texts.cv_tailoring import REFUSED
-from applai.texts.drafting import INVALID_CITATION
+from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.trace import INTERRUPTED, OK, RUNNING
