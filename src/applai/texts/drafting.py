@@ -817,7 +817,7 @@ def _words_limit(kind: str, field: dict[str, Any]) -> int | None:
     rules hold."""
     if kind == COVER_LETTER or field["type"] in SHORT or is_message(field):
         return None
-    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", field["label"]))
+    clauses = _CLAUSE_END.split(_THOUSANDS.sub("", question_of(field)))
     stated = [n for clause in map(fold, clauses) for n in _maximums(clause)]
     return min([ANSWER_WORDS, *(n for n in stated if n > 0)])
 

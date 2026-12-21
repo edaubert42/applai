@@ -333,3 +333,37 @@ def test_a_question_asked_after_drafting_failed_is_not_drafted_again_by_its_retr
     assert {"field": 7, "label": "question_7", "kind": "fill", "value": ANSWER} in (
         application.fill_plan or []
     )
+
+
+def test_a_workday_page_joining_while_a_question_runs_fails_it_recorded_and_stores_nothing(
+    tmp_path: Path, engine: Engine
+):
+    page, city = [ASKED], [read_field("Ville", "text")]
+    blind = AgentResult(output={"answers": {"4": [{"text": BLIND, "facts": ["F3"]}]}}, usage=OPUS)
+    backend = Held(blind, NOT_JUDGED, *redrafted(4, ANSWER))
+
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = start_workday(client)
+        assert fill_actions(post_workday_page(client, aid, FORM[:4])) == IDENTITY
+        assert report_fills(client, aid, IDENTITY_HELD).status_code == 204
+        read_locks(client)
+        assert workday_answer(post_workday_page(client, aid, FORM[:4])) == "turn"
+        assert workday_answer(post_workday_page(client, aid, page)) == "wait"
+        assert fill_actions(post_workday_page(client, aid, page)) == [(0, "question_7", BLIND)]
+        assert report_fills(client, aid, {0: "held"}).status_code == 204
+        backend.free.clear()
+        asking = pool.submit(_ask, client, aid, 0)
+        try:
+            assert backend.drafting.wait(10)
+            read_locks(client)
+            assert workday_answer(post_workday_page(client, aid, page)) == "turn"
+            assert post_workday_page(client, aid, city).status_code == 200  # joins
+        finally:
+            backend.free.set()
+        asked = asking.result(30)
+
+    application = get_application(engine, aid)
+    assert asked.status_code == 502, asked.text
+    assert application.draft_error
+    assert "question" not in (application.form_fields or [])[4]
+    assert stored_answer(engine, aid, 4).text == BLIND

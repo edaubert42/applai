@@ -87,7 +87,7 @@ def ask(
             if row.missing is not None:
                 raise DraftingError(f"Drafting found no fact to answer field {question.field}.")
             judge_answers(runner, database, *ids, [row], profile, fields, o.company)
-            _store(database, application_id, read, question.label, row)
+            _store(database, application_id, (read, len(fields)), question.label, row)
         except Exception as error:  # these messages hold no candidate data
             known = isinstance(error, AgentError | DraftingError)
             _record(database, application_id, str(error) if known else type(error).__name__)
@@ -114,9 +114,14 @@ def _box(application: Application, n: int) -> int:
     return read
 
 
-def _store(database: Engine, application_id: int, read: int, words: str, row: DraftAnswer) -> None:
+def _store(
+    database: Engine, application_id: int, box: tuple[int, int], words: str, row: DraftAnswer
+) -> None:
     """Replace the box's answer with row and give its field the question, from the application
-    read again under the database's write lock (refill takes it past drafted)."""
+    read again under the database's write lock (refill takes it past drafted). box: the box's
+    index and the number of fields read when the run began: a page joined since (its Drafting
+    met this run's lock and was dropped) moves the application, so the run fails and is retried."""
+    read, seen = box
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         early = application.state in EARLY
@@ -133,6 +138,7 @@ def _store(database: Engine, application_id: int, read: int, words: str, row: Dr
         session.add(answer)
         refill(session, application, answer)  # past drafted: accepted, the page gets it
         moved = (application.state in EARLY) != early or not application.code_read
+        moved = moved or len(application.form_fields or []) != seen
         if moved or not drafting.drafts_open(application, copilot=True):
             raise DraftingError(f"Application {application_id} moved while it was drafted.")
         at = {r: i for i, r in application.read_at.items()}.get(read)
