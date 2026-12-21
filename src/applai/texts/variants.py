@@ -46,7 +46,7 @@ from applai.texts.draft.answer import (
     paragraphed,
     sentence_text,
 )
-from applai.texts.drafting_judge import judge_answers
+from applai.texts.draft.judge import judge_answers
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
 

@@ -7,7 +7,7 @@ it (applai.apply.code_fill), on a copilot application whose form code read, neit
 dropped, and not while its fill is planned (refill would refuse the text): else Refused; a box
 that is no text or textarea of that page, BadField. The question is stored on the field as
 `question`, beside its label, which stays the page's: the fill's actions and reports match on it;
-Drafting reads it wherever it reads the field's question (applai.texts.drafting_base.question_of).
+Drafting reads it wherever it reads the field's question (applai.texts.draft.base.question_of).
 
 Its answer is drafted as applai.apply.by_hand.generate drafts one item, under Drafting's lock
 (AlreadyRunning while Drafting runs), then judged, and replaces the answer the field had, pending;
@@ -36,8 +36,8 @@ from applai.texts import drafting
 from applai.texts.adjust import kept_error
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.agent import prompt_edits, prompt_writing_rules
+from applai.texts.draft.judge import judge_answers
 from applai.texts.drafting import DraftingError
-from applai.texts.drafting_judge import judge_answers
 from applai.texts.gate.decision import NotFound
 
 # Where refill hands the page nothing and takes no lock.

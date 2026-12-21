@@ -17,11 +17,10 @@ from applai.agents import AgentSpec, Effort
 from applai.models import DraftAnswer, Label, SendCorrection, WritingRule
 from applai.offers.triage import prompt_facts
 from applai.profile import Profile
-from applai.texts import drafting_base
 from applai.texts.cv import offer_language
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.base import INSTRUCTION_PROMPT, SHORT, question_of
 from applai.texts.draft.fields import is_message
-from applai.texts.drafting_base import SHORT, question_of
 
 AGENT = "drafting"
 DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
@@ -250,7 +249,7 @@ def drafting_spec(
     if any("max_chars" in question for question in sent["questions"]):
         prompt += CHARS_PROMPT
     if any("instruction" in question for question in sent["questions"]):
-        prompt += drafting_base.INSTRUCTION_PROMPT
+        prompt += INSTRUCTION_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=prompt, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip

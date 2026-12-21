@@ -17,8 +17,8 @@ from applai.models import Application, Offer
 from applai.profile import load_profile
 from applai.texts.draft.agent import DRAFTING_MODEL, SYSTEM_PROMPT
 from applai.texts.draft.answer import words_limit
+from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import draft_application
-from applai.texts.drafting_judge import JUDGE_MODEL
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 METIER = "Votre métier"

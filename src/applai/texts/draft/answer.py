@@ -19,8 +19,8 @@ from typing import Any
 from applai.profile import Profile
 from applai.text import fold
 from applai.texts.cv import offer_language
+from applai.texts.draft.base import SHORT, question_of
 from applai.texts.draft.fields import is_message
-from applai.texts.drafting_base import SHORT, question_of
 
 QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 ANSWER_WORDS = 200  # the most words of an open answer neither short nor a message; 150 asked

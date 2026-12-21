@@ -15,7 +15,7 @@ from applai.profile import FactStatus, load_profile
 from applai.text import has_words
 from applai.texts.draft.agent import DRAFTING_MODEL
 from applai.texts.draft.answer import paragraphed
-from applai.texts.drafting_judge import JUDGE_MODEL
+from applai.texts.draft.judge import JUDGE_MODEL
 
 ROOT = Path(__file__).parents[1]
 CASES = [yaml.safe_load(path.read_text()) for path in sorted(ROOT.glob("bench/drafting/*.yaml"))]

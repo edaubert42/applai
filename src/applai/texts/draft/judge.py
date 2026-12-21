@@ -19,8 +19,8 @@ from applai.models import DraftAnswer
 from applai.profile import Profile
 from applai.text import names_company
 from applai.texts.draft.answer import COVER_LETTER, QUESTION, rendered
+from applai.texts.draft.base import SHORT
 from applai.texts.draft.fields import is_message
-from applai.texts.drafting_base import SHORT
 
 JUDGE = "drafting_judge"
 JUDGE_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version

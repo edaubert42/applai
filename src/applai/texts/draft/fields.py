@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 from applai.text import fold
-from applai.texts.drafting_base import drafted_short
+from applai.texts.draft.base import drafted_short
 from applai.texts.flat_blocks import flat_indices
 
 # Matched on folded labels (applai.text.fold): what Filling enters from the profile.

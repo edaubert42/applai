@@ -36,7 +36,7 @@ from applai.texts.draft.answer import (
     rendered,
     sentence_text,
 )
-from applai.texts.drafting_judge import judge_answers
+from applai.texts.draft.judge import judge_answers
 
 PASSAGE_PROMPT = """
 passage, with rejected: the candidate asks for that passage of rejected's text alone to be

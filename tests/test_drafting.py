@@ -23,12 +23,12 @@ from applai.profile import Diffusion, Fact, FactStatus, Profile, load_profile
 from applai.texts.correct import judge_warnings
 from applai.texts.draft.agent import DRAFTING_MODEL
 from applai.texts.draft.fields import drafted_fields
+from applai.texts.draft.judge import JUDGE_MODEL
 from applai.texts.drafting import (
     DraftingError,
     draft_application,
     redraft_answer,
 )
-from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
