@@ -3,9 +3,9 @@
 // candidate, its drafted answers and its letter by their question and the files the form gets,
 // read from the route the Correct screen reads and from copilot's status.
 // Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
-// answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
-// screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (« Aperçu »: a
-// file's PDF in place of the screen), infos.js (« Mes infos »: the profile's values to copy),
+// answers.js (one answer alone, or the letter: « Ajuster », « 3 variantes », « Remplacer »), cv.js
+// (the CV's screen: its PDF, title line, intro, what changed), files.js (« Joindre ici »), preview.js
+// (a file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
 // question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js);
 // page.js holds what runs in the page. This module
 // opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
@@ -30,10 +30,15 @@ let latest = 0; // the last opening: a reply to an earlier one draws nothing
 export async function openPanel(view, given = null) {
   const mine = ++latest;
   const show = (...nodes) => {
+    if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
-    // Nodes already shown stay put: taking the search box out and back would take its focus.
-    const shown = next.length === view.childNodes.length && next.every((node, n) => node === view.childNodes[n]);
-    if (mine === latest && !shown) view.replaceChildren(...next);
+    // A node already in its place stays there: taken out and back, a box loses its focus and a PDF loads again.
+    next.forEach((node, n) => {
+      const there = view.childNodes[n];
+      if (!there) view.append(node);
+      else if (there !== node) there.replaceWith(node);
+    });
+    while (view.childNodes.length > next.length) view.lastChild.remove();
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
@@ -84,17 +89,15 @@ function sections(show, tabId, first, draft, ask) {
   let status = first;
   const redraw = () => {
     const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
-    if (preview.showing()) { // a file's PDF, in place of the screen
-      if (!preview.drawn()) show(preview.nodes());
-    } else if (alone.length) show(alone);
+    if (alone.length) show(alone);
     else show(overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
-  const preview = previewSection({ ...shared, attach: (f) => files.attach(f), note: (slot) => files.note(slot) });
-  const list = answersSection({ ...shared, tabId, call, preview, first: draft, back: () => overview.read() });
+  const preview = previewSection(shared);
+  const list = answersSection({ ...shared, tabId, call, preview, join: (slot) => files.join(slot), first: draft, back: () => overview.read() });
   const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });
   const infos = infosSection({ ...shared, call });
-  const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, openCv: () => cv.open() });
+  const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, viewOf: (slot) => (slot === "cv" ? cv.open : list.reader()) });
   const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });

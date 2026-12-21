@@ -9,9 +9,10 @@
 // versions (applai.texts.variants) and « Choisir » posts the one picked. Either wakes the code-fill
 // loop (code_fill.js), which puts the new text in the page. applAI hands the new text to the loop's
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
-// nothing is posted before « Remplacer ».
+// nothing is posted before « Remplacer ». A letter the form gets as a file has two sides, its PDF
+// (« Aperçu », preview.js) and its paragraphs.
 import { readForm } from "../forms.js";
-import { button, h, head } from "../popup.js";
+import { button, h, head, segmented } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -38,14 +39,16 @@ export const copyButton = (copied, onclick) => {
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
-// « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
-// answer picked alone, none when no answer is; draft() is the draft and pick(a) picks an answer;
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's PDF,
+// join: its « Joindre ici » (files.js), first: the draft read first, back: reads the overview's page
+// again): nodes() are the answer picked alone, none when no answer is; draft() is the draft, pick(a)
+// picks an answer and reader() is what opens the letter on its PDF, none with no letter to pick;
 // refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
-export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
+export function answersSection({ applicationId: id, tabId, call, redraw, preview, join, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
+  let reading = false; // the letter's PDF shown, not its paragraphs
   let onPage = null, copied = false, timer = 0; // onPage: the text of the picked answer's field in the page; copied: the check shows
   const ticked = new Set(), notes = new Map(); // the paragraphs ticked, and each one's remark box (kept while unticked)
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
@@ -96,7 +99,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   };
   if (focusing) window.removeEventListener("focus", focusing);
   window.addEventListener("focus", (focusing = () => { const answer = draft.answers.find((a) => a.id === picked); if (answer) readPage(answer, false); }));
-  const copy = async (answer) => {
+  const copyText = async (answer) => {
     clearTimeout(timer);
     message = "";
     try {
@@ -124,7 +127,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     cards && h("h3", {}, "Paragraphes"),
     h("div", { class: "shown" },
       (current = h("div", { class: "current" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
-      copyButton(copied, () => copy(answer))),
+      copyButton(copied, () => copyText(answer))),
     h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphes`),
       onPage !== null && h("span", {}, same(onPage, shownOf(answer)) ? "Identique à la page" : "Modifiée dans la page")),
     scope,
@@ -145,8 +148,22 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   };
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
-    const letter = answer?.kind === "cover_letter" && preview.has("cover_letter");
-    return answer ? [head(answer.label, leave, letter && button("Aperçu", () => preview.open("cover_letter"))), asking(answer)] : [];
+    if (!answer) return [];
+    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copy = () => copyButton(copied, () => copyText(answer));
+    const sides = filed && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
+    if (!filed || !reading) return [head(answer.label, leave), sides, asking(answer)];
+    const { again: attach, note } = join("cover_letter");
+    return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"),
+      h("div", { class: "actions" }, preview.link("cover_letter"), copy(), button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
+  };
+  const read = (pdf) => {
+    reading = pdf;
+    redraw();
+    if (pdf) preview.open("cover_letter");
+  };
+  const reader = () => {
+    const letter = draft.answers.find((a) => a.kind === "cover_letter");
+    return letter && (() => { pick(letter); read(true); });
   };
   const leave = async () => { // the overview shows again, its page read again first
     await back();
@@ -154,7 +171,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     redraw();
   };
   const pick = (answer) => {
-    [picked, message, hand, versions, onPage, copied] = [answer.id, "", null, null, null, false];
+    [picked, message, hand, versions, onPage, copied, reading] = [answer.id, "", null, null, null, false, false];
     forget();
     redraw();
     readPage(answer, true);
@@ -234,5 +251,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     }
     return true;
   };
-  return { nodes, refresh, pick, draft: () => draft };
+  return { nodes, refresh, pick, reader, draft: () => draft };
 }
