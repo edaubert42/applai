@@ -172,7 +172,7 @@ test("« Mes infos » ends the overview, with what it holds", async () => {
   const tab = setup();
   await openPanel(tab.view);
   await settle();
-  expect(tab.view.lastElementChild?.textContent).toBe("Mes infosE-mail, téléphone, liens, salaire… à copier");
+  expect([...tab.view.children].slice(-2).map((node) => node.textContent)).toEqual(["Mes infosE-mail, téléphone, liens, salaire… à copier", "Clic droit sur une case de la page : « rédiger la réponse »"]);
 });
 
 test("the subtitle and the cards' labels are left-aligned, as in the target", async () => {

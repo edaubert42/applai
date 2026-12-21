@@ -127,9 +127,9 @@ async function pageOf(tabId) {
   }
 }
 
-const tags = ({ location, work_mode, contract }) => [location, WORK_MODES[work_mode], contract].filter(Boolean).join(" · ");
+export const tags = ({ location, work_mode, contract }) => [location, WORK_MODES[work_mode], contract].filter(Boolean).join(" · ");
 
-function offerCard({ title, company, tags: line }) {
+export function offerCard({ title, company, tags: line }) {
   const words = (company ?? "?").split(/\s+/);
   const hue = [...(company ?? "")].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
   const logo = h("div", { class: "logo", style: `background: hsl(${hue} 60% 90%); color: hsl(${hue} 50% 24%)` }, (words[0][0] + (words[1]?.[0] ?? words[0][1] ?? "")).toUpperCase());
@@ -266,7 +266,7 @@ function progress(tab, card, first) {
 const kind = ({ slot, warning, attached }) =>
   slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
 
-export const file = (f, ...more) => // more: what the side panel adds after « Voir »
-  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"), ...more);
+const file = (f) =>
+  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
 
 if (location.pathname.endsWith("/popup.html")) main(); // not when the panel imports its helpers

@@ -145,6 +145,55 @@ test("an intro refused shows applAI's message, kept with the text on coming back
   expect([tab.titled.length, attaches(tab)]).toEqual([3, 1]);
 });
 
+test("a CV rendered again that the page did not take is not said joined, till « Joindre ici » puts it there", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  const old = new File(["old"], "CV_Camille_Martin.pdf");
+  Object.defineProperty(attachables(tab)[0], "files", { value: [old], configurable: true });
+  await onCv(tab);
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(async () => "refused");
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  tab.pick("‹ Tout");
+  await settle();
+  const row = () => [".kind", ":scope > button"].map((part) => tab.view.querySelector(".file")?.querySelector(part)?.textContent);
+  expect(row()).toEqual(["CV · ancienne version dans la page", "Joindre ici"]);
+  await openPanel(tab.view); // another tab, then back: the page still holds the old one
+  await settle();
+  expect(row()).toEqual(["CV · ancienne version dans la page", "Joindre ici"]);
+  tab.pick("Joindre ici");
+  await settle();
+  await settle();
+  expect(row()).toEqual(["CV · joint", "Aperçu"]);
+  expect(attachables(tab)[0]?.files?.[0]).not.toBe(old);
+  await openPanel(tab.view);
+  await settle();
+  expect(row()).toEqual(["CV · joint", "Aperçu"]);
+});
+
+test("an attach begun before the CV is rendered again, answered after: the new one refused, the CV is not said joined", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  Object.defineProperty(attachables(tab)[0], "files", { value: [new File(["old"], "CV_Camille_Martin.pdf")], configurable: true });
+  await onCv(tab);
+  let first: (reply: string) => void = () => {};
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(() => new Promise((resolve) => { first = resolve; })).mockImplementationOnce(async () => "refused");
+  tab.pick("Aperçu");
+  await settle();
+  tab.pick("Joindre ici");
+  await settle();
+  tab.pick("Fermer l'aperçu");
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await settle();
+  first("attached"); // the older file, or the new one: the panel cannot tell
+  await settle();
+  await settle();
+  tab.pick("‹ Tout");
+  await settle();
+  expect([tab.woken().length, tab.view.querySelector(".file .kind")?.textContent]).toEqual([2, "CV · ancienne version dans la page"]);
+});
+
 test("the panel opened again while an intro is posted: the late reply draws nothing over it, and the CV is attached once in its own tab", async () => {
   let answer: (reply: { status: number; body: unknown }) => void = () => {};
   const held = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
