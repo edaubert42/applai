@@ -35,8 +35,10 @@ from applai.form.workday import (
     CHOICES,
     DEVICE,
     HINT,
+    Labels,
     WorkdayRows,
     site_device_type,
+    site_rows,
     workday_label,
 )
 from applai.models import Offer
@@ -178,6 +180,9 @@ class FillAction(BaseModel):
     # A phone entered without its code: the index of the country-code select the page read with
     # no options. Not held, the extension types the phone with its code (value[0] of the select).
     dial: int | None = None
+    # A Workday search list's rows: for row i of value, the labels the extension searches after
+    # it, in order, stopping at the first row found (applai.form.workday.site_rows).
+    alternatives: list[list[str]] | None = None
 
 
 def _asks_full_name(raw_label: str) -> bool:
@@ -329,19 +334,23 @@ def _in_section(field: dict[str, Any]) -> bool:
     return bool(field.get("section")) and field["type"] != "file"
 
 
-def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, list[str]]:
-    """The rows of workday.yaml each choice field outside a section gets, by its Workday label:
-    the skills, and the first step's choices."""
+def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, FillAction]:
+    """The action of workday.yaml's rows on each choice field outside a section, by its Workday
+    label: the skills, and the first step's choices (site_rows)."""
     mine = rows.my_information
-    values: list[tuple[re.Pattern[str], list[str | None]]] = [
+    values: list[tuple[re.Pattern[str], list[Labels | None]]] = [
               (_SKILLS, list(rows.skills)), (DEVICE, [mine.phone_device_type]),
               (SOURCE_QUESTION, [mine.how_did_you_hear]),
               (_DIAL_SELECT, [mine.phone_country_code])]  # fmt: skip
-    listed: dict[int, list[str]] = {}
+    listed: dict[int, FillAction] = {}
     for index, field in enumerate(fields):
         if field["type"] in CHOICES and not _in_section(field):
             label = workday_label(field)
             found = next((found for pattern, found in values if pattern.search(label)), None)
             if chosen := [row for row in found or [] if row]:
-                listed[index] = site_device_type(label, chosen, field["options"])
+                value, alternatives = site_rows(chosen, field["options"])
+                listed[index] = FillAction(
+                    field=index, label=field["label"], kind="choose", alternatives=alternatives,
+                    value=site_device_type(label, value, field["options"]),
+                )
     return listed

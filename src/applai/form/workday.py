@@ -1,18 +1,24 @@
 """The rows the candidate picks on every Workday form, kept once in workday.yaml in the data
 directory, exactly as Workday writes them: each school with its degree, field of study and
-years; each language, whether fluent, and its overall level; each certification with the months
-it was issued and expires; the skills; and the first step's choices (how they heard of the
-offer, the phone's device type and country code). Its first school also fills a one-page
-form's flat education block, on any site.
+years; each language, whether fluent, its overall level and its levels by rank (1-5); each
+certification with the months it was issued and expires; the skills; and the first step's
+choices (how they heard of the offer, the phone's device type and country code). Its first
+school also fills a one-page form's flat education block, on any site.
 
-On a Workday form, code plans them (applai.form.filling): the form_filler picks that row or
-reports it missing, never a near one. Without the file nothing changes; a file applAI cannot
-read stops the plan, its message naming the file, never a value (ADR 0001).
+Each tenant words its options its own way (#1128): a degree, a field of study, a
+certification's name, a skill and how they heard take one label or a list. Code picks the
+first label the field's options hold (site_rows); with none, it asks the first, the others its
+alternatives, which the extension searches in order on a search list. A level field gets the
+one option naming its rank (rank_option). A row no option holds is never replaced by a near
+one: it is reported option_missing.
+
+On a Workday form, code plans them (applai.form.filling). Without the file nothing changes; a
+file applAI cannot read stops the plan, its message naming the file, never a value (ADR 0001).
 """
 
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -25,7 +31,7 @@ from applai.texts.flat_blocks import flat_blocks
 WORKDAY_FILE = "workday.yaml"
 MONTH = r"^(0[1-9]|1[0-2])/[0-9]{4}$"  # the MM/YYYY the form_filler types
 DEVICE = re.compile(r"\b(device type|type d appareil)\b")  # a folded label
-_MOBILE = re.compile(r"\b(mobile|portable|cell)\b")  # a folded option naming a mobile phone
+_MOBILE = re.compile(r"\b(mobile|portable|cell|cellular)\b")  # a folded option naming a mobile phone
 CHOICES = ("select", "radio", "checkbox")  # the field types that pick among options
 HINT = re.compile(r"\([^)]*\)|\[[^]]*\]")  # a hint in brackets after a label
 
@@ -34,30 +40,44 @@ class _Rows(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")  # a typo is refused, not ignored
 
 
+type Labels = str | Annotated[tuple[str, ...], Field(min_length=1)]  # one label, or in order
+type Rank = Annotated[int, Field(ge=1, le=5)]  # a language level, 1 (basic) to 5 (native)
+type Alternatives = list[list[str]] | None  # each row's other labels, aligned with its value
+
+
 class School(_Rows):
     school: str
-    degree: str | None = None
-    field_of_study: str | None = None
+    degree: Labels | None = None
+    field_of_study: Labels | None = None
     start: int | None = Field(default=None, alias="from")  # years
     end: int | None = Field(default=None, alias="to")
     level: int | None = None  # RNCP level of the degree (7: Bac+5), for a form's level select
     comment: str | None = None  # a form's free comment on the studies, never invented
 
 
+class Levels(_Rows):
+    reading: Rank | None = None
+    speaking: Rank | None = None
+    writing: Rank | None = None
+    comprehension: Rank | None = None
+    overall: Rank | None = None
+
+
 class Language(_Rows):
     language: str
     fluent: bool = False
-    overall: str | None = None
+    overall: str | Rank | None = None  # a row as written, or a rank: levels.overall's short form
+    levels: Levels = Levels()
 
 
 class Certification(_Rows):
-    name: str
+    name: Labels
     issued: str | None = Field(default=None, pattern=MONTH)  # MM/YYYY, as the form takes it
     expires: str | None = Field(default=None, pattern=MONTH)
 
 
 class MyInformation(_Rows):
-    how_did_you_hear: str | None = None
+    how_did_you_hear: Labels | None = None
     phone_device_type: str | None = None
     phone_country_code: str | None = None
 
@@ -66,7 +86,7 @@ class WorkdayRows(_Rows):
     education: tuple[School, ...] = ()
     languages: tuple[Language, ...] = ()
     certifications: tuple[Certification, ...] = ()
-    skills: tuple[str, ...] = ()
+    skills: tuple[Labels, ...] = ()
     my_information: MyInformation = MyInformation()
 
 
@@ -91,11 +111,54 @@ _OVERALL = re.compile(r"\b(overall|global|globale)\b")
 _CERTIFICATION = re.compile(r"^(certification|certificate|certificat)$")
 _ISSUED = re.compile(r"\b(issued|delivr\w*|obtention)\b")
 _EXPIRES = re.compile(r"\bexpir\w*\b")
+_LEVELS = (  # a language's level fields, by Levels' names; « Compréhension écrite » is one
+    ("comprehension", re.compile(r"\b(comprehension|listening)\b")),
+    ("reading", re.compile(r"\b(reading|lecture)\b")),
+    ("writing", re.compile(r"\b(writing|ecriture|redaction|expression ecrite)\b")),
+    ("speaking", re.compile(r"\b(speaking|expression orale)\b")),
+)
+_RANKS = (  # the words of a folded option naming each rank, 1 to 5
+    re.compile(r"\b(basic|basique|beginner|debutant)\b"),
+    re.compile(r"\b(intermediate|intermediaire)\b"),
+    re.compile(r"\b(advanced|avance)\b"),
+    re.compile(r"\b(fluent|courant)\b"),
+    re.compile(r"\b(native|natif|maternelle)\b"),
+)
+_DIGIT = re.compile(r"^\s*([1-5])(?![0-9])")  # « 3-Intermédiaire »
 
-type Values = list[tuple[re.Pattern[str], str | bool | None]]  # a label's pattern, its value
+# A label's pattern, its value: labels, a rank on a level field, True to tick a box.
+type Values = list[tuple[re.Pattern[str], Labels | int | bool | None]]
 
 
-type Planned = tuple[Literal["fill", "choose"], str | list[str]]
+type Planned = tuple[Literal["fill", "choose"], str | list[str], Alternatives]
+
+
+def site_rows(rows: list[Labels], options: list[str]) -> tuple[list[str], Alternatives]:
+    """The rows to pick, one per row of workday.yaml: its first label the options hold; with
+    none (a search list, whose options are not read, or a site lacking it), its first, its
+    others its alternatives in order, which the extension searches (none: no alternatives)."""
+    value, alternatives = list[str](), list[list[str]]()
+    for row in rows:
+        tried = [row] if isinstance(row, str) else list(row)
+        held = next((label for label in tried if label in options), None)
+        value.append(held or tried[0])
+        alternatives.append([] if held else tried[1:])
+    return value, alternatives if any(alternatives) else None
+
+
+def _rank(option: str) -> int | None:
+    """The rank an option names: its leading digit, else the one rank its words name."""
+    if digit := _DIGIT.match(option):
+        return int(digit.group(1))
+    named = [n for n, words in enumerate(_RANKS, 1) if words.search(fold(option))]
+    return named[0] if len(named) == 1 else None
+
+
+def rank_option(rank: int, options: list[str]) -> str:
+    """The one option naming rank; with several or none, "<rank>/5", which no option holds:
+    the extension reports it option_missing, never one of several."""
+    named = [option for option in options if _rank(option) == rank]
+    return named[0] if len(named) == 1 else f"{rank}/5"
 
 
 def workday_label(field: dict[str, Any]) -> str:
@@ -104,17 +167,20 @@ def workday_label(field: dict[str, Any]) -> str:
 
 def block_plan(block: list[dict[str, Any]], values: Values) -> dict[int, Planned]:
     """What each field of a block gets: the value of the first pattern its label matches, a row
-    to pick on a choice field, a text to type on a text or month field; True ticks a box."""
+    to pick on a choice field (site_rows), the option naming a rank (rank_option), a text to
+    type on a text or month field (its first label); True ticks a box."""
     planned: dict[int, Planned] = {}
     for k, field in enumerate(block):
-        label = workday_label(field)
+        label, kind = workday_label(field), field["type"]
         value = next((value for pattern, value in values if pattern.search(label)), None)
-        if value is True and field["type"] == "checkbox" and not field["options"]:
-            planned[k] = ("choose", [field["label"]])
-        elif isinstance(value, str) and field["type"] in CHOICES:
-            planned[k] = ("choose", [value])
-        elif isinstance(value, str) and field["type"] in ("text", "month", "textarea"):
-            planned[k] = ("fill", value)
+        if value is True and kind == "checkbox" and not field["options"]:
+            planned[k] = ("choose", [field["label"]], None)
+        elif type(value) is int and kind in CHOICES:
+            planned[k] = ("choose", [rank_option(value, field["options"])], None)
+        elif isinstance(value, str | tuple) and kind in CHOICES:
+            planned[k] = ("choose", *site_rows([value], field["options"]))
+        elif isinstance(value, str | tuple) and kind in ("text", "month", "textarea"):
+            planned[k] = ("fill", value if isinstance(value, str) else value[0], None)
     return planned
 
 
@@ -136,7 +202,12 @@ def section_values(labels: list[str], rows: WorkdayRows) -> list[Values]:
         ]
     if any(_LANGUAGE.search(label) for label in labels):
         return [
-            [(_FLUENT, lang.fluent or None), (_LANGUAGE, lang.language), (_OVERALL, lang.overall)]
+            [
+                (_FLUENT, lang.fluent or None),
+                (_LANGUAGE, lang.language),
+                *[(pattern, getattr(lang.levels, name)) for name, pattern in _LEVELS],
+                (_OVERALL, lang.levels.overall or lang.overall),
+            ]
             for lang in rows.languages
         ]
     if any(_CERTIFICATION.search(label) for label in labels):
@@ -258,7 +329,7 @@ def flat_plan(
             values = experience_values(job) if job else []
         else:
             values = education_values(school) if school else []
-        for k, (kind, value) in block_plan(
+        for k, (kind, value, alternatives) in block_plan(
             fields[block.start : block.start + block.size], values
         ).items():
             field = fields[block.start + k]
@@ -266,5 +337,5 @@ def flat_plan(
                 continue  # a month the CV does not give: left to the candidate
             if value == [LEVEL_7]:
                 value = [level_option(field["options"])]
-            planned[block.start + k] = (kind, value)
+            planned[block.start + k] = (kind, value, alternatives)
     return planned

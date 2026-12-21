@@ -45,8 +45,9 @@ one). POST .../google keeps the click, under the database's write lock, before t
 makes it: a second one, 409, and the extension clicks nothing.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
-held with no choice field left, the form_filler waits, and a post of a page showing no send
-control is answered turn. A read that is no page stored, with no password field, then joins the
+held, or found no option holding its row (option_missing: copilot's status lists it, and the
+form stored filled leaves it empty, #1128), with no choice field left, the form_filler waits,
+and a post of a page showing no send control is answered turn. A read that is no page stored, with no password field, then joins the
 form as its next page (each field's page) and goes back to form_captured: Drafting drafts it
 behind its own answers gate (applai.texts.drafting.gate_page), and the whole form is planned
 again. The actions and reports are those of the form's last page, at their index among its
@@ -86,6 +87,7 @@ from applai.form.fill_queue import (
     code_fills_first,
     form_filled,
     left_to_agent,
+    option_missing,
     page_keys,
     waiting,
 )
@@ -411,10 +413,7 @@ def known_actions(
     text = (offer.title, offer.description, offer.contract)
     flat = flat_actions(fields, data_dir, profile, text, app.copilot_language)
     actions = [a for a in by_code(fields, {}, profile, False) if a.field not in chosen]
-    actions += [
-        FillAction(field=i, label=fields[i]["label"], kind="choose", value=value)
-        for i, value in chosen.items()
-    ] + flat
+    actions += [*chosen.values(), *flat]
     return sorted(actions, key=lambda action: action.field)
 
 
@@ -487,10 +486,13 @@ def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str
     the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
     fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
     lang = letter_language(session.get_one(Offer, app.offer_id), app)
+    missing = {action["field"] for action in option_missing(app)}
     for action in app.fill_plan or []:
         i, value = action["field"], action["value"]
         entry = filled.setdefault(i, {"field": i, "value": None, "file": None, "unfilled": None})
-        if action["kind"] == "attach":
+        if i in missing:  # no option holds its row: empty, as the form_filler stores it
+            entry["unfilled"] = "option_missing"
+        elif action["kind"] == "attach":
             found = file_path(data_dir, app.id, value, lang)  # served, as the report says
             entry["file"] = [*(entry["file"] or []), found[1] if found else value]
         elif action["kind"] == "choose" and fields[i]["type"] in ("select", "radio"):

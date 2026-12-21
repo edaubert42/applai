@@ -119,6 +119,19 @@ test("a row the page picks itself on Enter is held and never clicked again", asy
   expect([site.keyups, site.removed]).toEqual([1, 0]);
 });
 
+test("a row's alternatives are searched in order, the first row found held; none found: option_missing", async () => {
+  northwind();
+  const study: FillAction = { field: 1, label: STUDY, kind: "choose", value: ["Informatique et sciences de l'information"],
+    alternatives: [["Data Science", "Mathematics", "Computer Science"]] };
+  const skills: FillAction = { field: 0, label: SKILLS, kind: "choose", value: ["Python", "Rust"],
+    alternatives: [[], ["Rust (Programming Language)", "Haskell"]] };
+
+  expect(await fill(null, [study, skills], {})).toEqual([{ field: 1, result: "held" }, { field: 0, result: "option_missing" }]);
+  expect([picked("study"), picked("skills")]).toEqual([["Mathematics"], ["Python"]]); // never Computer Science after it
+  expect(await fill(null, [study], {})).toEqual([{ field: 1, result: "held" }]); // an alternative shown holds
+  expect(picked("study")).toEqual(["Mathematics"]);
+});
+
 test("readForm reads a search list as a select with no option, and clicks nothing in it", async () => {
   const site = northwind();
 

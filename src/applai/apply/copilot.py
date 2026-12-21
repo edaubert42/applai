@@ -23,7 +23,8 @@ blocking problem, says so in its send's label (ADR 0016).
 
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
-refusal it would answer. After it, status() says where the application stands, its Review and,
+refusal it would answer. After it, status() says where the application stands, its Review, the
+rows code filled that the site's options lack with the labels tried (option_missing) and,
 once its fill is planned, the files it attaches, each with the URL that serves it.
 """
 
@@ -44,6 +45,7 @@ from applai.apply.by_hand import BY_HAND
 from applai.form import validation
 from applai.form.cv_headline import title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
+from applai.form.fill_queue import option_missing
 from applai.form.review_form import ReviewProblem
 from applai.models import (
     Application,
@@ -149,6 +151,24 @@ class File(BaseModel):
     attached: bool
 
 
+class Missing(BaseModel):
+    """A field code filled whose rows the site's options lack: its label, the labels tried."""
+
+    label: str
+    tried: list[str]
+
+
+def _missing(application: Application) -> list[Missing]:
+    """Each action reported option_missing, with each of its rows then their alternatives."""
+    missing: list[Missing] = []
+    for action in option_missing(application):
+        rows = [action["value"]] if isinstance(action["value"], str) else action["value"]
+        more = action.get("alternatives") or [[] for _ in rows]  # aligned with its rows
+        tried = [label for row, others in zip(rows, more, strict=True) for label in [row, *others]]
+        missing.append(Missing(label=action["label"], tried=tried))
+    return missing
+
+
 class Status(BaseModel):
     offer_id: int
     application_id: int
@@ -167,6 +187,7 @@ class Status(BaseModel):
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
     review: ReviewState | None = None  # of the filled form, none before it is filled (_review)
     problems: list[ReviewProblem] = []  # Review's, blocking ones first
+    missing: list[Missing] = []  # the rows no option of the site holds (#1128)
 
 
 class Duplicate(Exception):
@@ -313,6 +334,7 @@ def status(
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   failed=_failed(application), review=_review(application),
+                  missing=_missing(application),
                   problems=sorted((ReviewProblem.model_validate(p)
                                    for p in application.review_problems or []),
                                   key=lambda p: p.severity != "blocking"))  # fmt: skip

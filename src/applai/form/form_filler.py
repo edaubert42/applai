@@ -252,7 +252,9 @@ def _fill(
         try:
             choosing_sent, texts = choosing(data_dir, offer, choices, kept)
             uploads = to_upload(data_dir, application_id, plan, letter_lang)
-            to_send = _one_file(fields, left)
+            # A search list's alternatives are the extension's: the agent picks the row given.
+            given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
+            to_send = _one_file(fields, given)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
             settings = hook_settings(

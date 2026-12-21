@@ -144,7 +144,7 @@ def plan(  # noqa: PLR0913 - each argument a planning input, as plan_fill holds 
         actions += _block_actions(fields, at, section, blocks, entries)
     for s, blocks in found.listed.items():
         for number, block in enumerate(blocks):
-            for k, (kind, value) in block.items():
+            for k, (kind, value, alternatives) in block.items():
                 if (index := s.index(fields, at, number, k)) is not None:
                     actions.append(
                         FillAction(
@@ -152,6 +152,7 @@ def plan(  # noqa: PLR0913 - each argument a planning input, as plan_fill holds 
                             label=fields[s.template + k]["label"],
                             kind=kind,
                             value=value,
+                            alternatives=alternatives,
                         )
                     )
     return to_fill, at, actions

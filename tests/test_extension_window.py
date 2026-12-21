@@ -392,6 +392,27 @@ def test_a_tab_on_a_sign_in_page_says_to_sign_in_in_this_tab(
     assert ("Connecte-toi dans cet onglet" in shown) is signing_in
 
 
+def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_plain_text(
+    engine: Engine, data_dir: Path
+):
+    application_id = _application(engine, FIELDS, "fr", state="answers_checked")
+    plan = [{"field": 0, "label": "Degree", "kind": "choose", "value": ["Master of Science"],
+             "alternatives": [["Masters"]]},
+            {"field": 1, "label": "Field of Study", "kind": "choose", "value": ["Finance"]}]  # fmt: skip
+    _set(engine, application_id, fill_plan=plan,
+         code_fill_reports={"1:0": "option_missing", "1:1": "held"})  # fmt: skip
+
+    def act(page: Page, seen: Seen) -> list[str]:
+        _steps(page)
+        page.locator(".missing").wait_for()
+        return page.locator(".missing strong, .missing li").all_inner_texts()
+
+    with _client(data_dir) as client:
+        shown = _window(client, act)
+
+    assert shown == ["Absent de ce site", "Degree : aucun de « Master of Science », « Masters » sur ce site"]
+
+
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
     engine: Engine, data_dir: Path, action: str

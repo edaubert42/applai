@@ -2,7 +2,7 @@
 form_filler agent's (applai.form.form_filler, ADR 0013). waiting says the agent is to fill it;
 code_fills_first, code_fills, choices_left and left_to_agent split a form code read between code
 and the agent, its last page's reports keyed by page_keys (planned_reports as a plan is stored);
-form_filled moves a form filled. room says whether the agent may start on one more application,
+option_missing lists the rows the site lacks; form_filled moves a form filled. room says whether the agent may start on one more application,
 waits which cap each waiting application stands behind: at most filling_agents_max runs and
 final_validation_max applications waiting for final validation (the runs included). This module
 imports neither of the two fillers."""
@@ -56,13 +56,28 @@ def code_fills_first(application: Application) -> bool:
     return checked and application.fill_plan is not None and application.code_read
 
 
+def report_keys(fields: list[dict[str, Any]]) -> dict[int, str]:
+    """Each field's key in code_fill_reports, "<page>:<its index among the page's fields>", by
+    its index in fields; a form read at once is page 1."""
+    seen: dict[Any, int] = {}
+    keys: dict[int, str] = {}
+    for i, field in enumerate(fields):
+        n = seen[field.get("page")] = seen.get(field.get("page"), -1) + 1
+        keys[i] = f"{field.get('page') or 1}:{n}"
+    return keys
+
+
 def page_keys(fields: list[dict[str, Any]]) -> dict[int, str]:
-    """The fields of the last page, the one code fills (pages join in order), in order: each
-    one's key in code_fill_reports, "<page>:<its index among the page's fields>", by its index
-    in fields; a form read at once is page 1."""
+    """The report_keys of the last page's fields, the one code fills (pages join in order)."""
     page = fields[-1].get("page") if fields else None
-    on = [i for i, field in enumerate(fields) if field.get("page") == page]
-    return {i: f"{page or 1}:{n}" for n, i in enumerate(on)}
+    return {i: k for i, k in report_keys(fields).items() if fields[i].get("page") == page}
+
+
+def option_missing(application: Application) -> list[dict[str, Any]]:
+    """The plan's actions on a form code read whose rows the site's options lack, on any page."""
+    keys, reported = report_keys(application.fields_to_fill), application.code_fill_reports or {}
+    plan = application.fill_plan or []
+    return [a for a in plan if reported.get(keys[a["field"]]) == "option_missing"]
 
 
 def planned_reports(application: Application) -> dict[str, str] | None:
@@ -100,12 +115,14 @@ def choices_left(application: Application) -> list[int]:
 
 def left_to_agent(application: Application) -> list[dict[str, Any]]:
     """The plan's actions the agent carries out: every one, but on code's first fill only those
-    of the last page code did not report held (a turned page held whole)."""
+    of the last page code did not report held (a turned page held whole), nor on Workday
+    option_missing: no option holds the row, and code turns the page (#1128)."""
     plan = application.fill_plan or []
     if not code_fills_first(application):
         return plan
     keys, reported = page_keys(application.fields_to_fill), application.code_fill_reports or {}
-    return [a for a in plan if a["field"] in keys and reported.get(keys[a["field"]]) != "held"]
+    done = ("held", "option_missing") if on_workday(application.form_url or "") else ("held",)
+    return [a for a in plan if a["field"] in keys and reported.get(keys[a["field"]]) not in done]
 
 
 def form_filled(session: Session, application: Application) -> None:
