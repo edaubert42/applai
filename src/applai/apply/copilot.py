@@ -1,10 +1,10 @@
 """Copilot's start (ADR 0014): the offer the candidate has open, sent by the extension with the
 language and photo they chose, becomes an application.
 
-start() finds the offer by its URL (applai.watch.notion.same_offer: a LinkedIn job id, else the same
-origin, path and query), else by its company and title (applai.watch.mail.same_offer), those of the
-page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it, origin
-manual, read from the tab's page (a page with no company is refused: duplicates and the quota
+start() finds the offer by its URL (applai.watch.match.offer.same_offer: a LinkedIn job id, else the
+same origin, path and query), else by its company and title (applai.watch.mail.same_offer), those
+of the page's JSON-LD or those the Offer reader read in it (offers.offer_reader), or creates it,
+origin manual, read from the tab's page (a page with no company is refused: duplicates and the quota
 need it at once); CLICKS keeps two clicks from creating one offer twice. It refuses the same
 offer already sent, by applAI or in the old workflow's Notion (applied_statuses), naming it, and
 a dropped application: it is over. Another offer of the same company is company_limits.yaml's job
@@ -66,7 +66,7 @@ from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.drafting import AnswerStatus
 from applai.watch import mail
 from applai.watch.details import Details, PageError, describe_offer, read_page
-from applai.watch.notion import same_offer
+from applai.watch.match.offer import same_offer
 
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
 UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."

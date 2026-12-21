@@ -26,7 +26,7 @@ from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
 from applai.texts.drafting import AnswerStatus
 from applai.watch.glassdoor import Rating
-from applai.watch.notion import same_form_url
+from applai.watch.match.offer import same_form_url
 
 _S = ApplicationState
 

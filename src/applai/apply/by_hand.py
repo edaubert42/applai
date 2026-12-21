@@ -58,6 +58,7 @@ from applai.watch.details import (
     read_by_extension,
     site_logos,
 )
+from applai.watch.match.offer import offer_at
 
 BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
@@ -113,8 +114,6 @@ def add(
     Writes in the caller's session and does not commit. Raises Unreadable, Taken, the
     orchestrator's TransitionError, or IntegrityError when the same URL was added meanwhile;
     then the caller rolls back and nothing is kept. Nothing is written before the page is read."""
-    from applai.watch.notion import offer_at  # here: notion -> applications -> by_hand is a cycle
-
     offer = offer_at(session, user_id, url)
     created = offer is None
     if offer is not None:

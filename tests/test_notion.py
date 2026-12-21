@@ -27,12 +27,10 @@ from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ApplicationState
 from applai.watch.notion import (
     _AMBIGUOUS_MATCH,  # pyright: ignore[reportPrivateUsage]
-    _FOUND_BY_APPLAI,  # pyright: ignore[reportPrivateUsage]
     NotionError,
     SyncReport,
     last_write_status,
     record_sent,
-    same_offer,
     sync_notion,
 )
 
@@ -107,8 +105,6 @@ def test_a_row_whose_url_is_known_updates_that_offer_instead_of_creating_a_secon
     )
 
 
-LINKEDIN_APPLAI = "https://www.linkedin.com/comm/jobs/view/4100000001/"
-LINKEDIN_NOTION = "https://www.linkedin.com/jobs/view/4100000001/"
 JOBTEASER_ID = "0b1c2d3e-0000-4000-8000-000000000001"
 JOBTEASER_APPLAI = f"https://www.jobteaser.com/fr/job-offers/{JOBTEASER_ID}-nordlys-stage-data"
 JOBTEASER_NOTION = f"https://ecole-exemple.jobteaser.com/fr/job-offers/{JOBTEASER_ID}-nordlys-stage"
@@ -119,20 +115,6 @@ def _seed(engine: Engine, *offers: Offer) -> None:
     with Session(engine) as session:
         session.add_all(offers)
         session.commit()
-
-
-def test_a_row_at_another_linkedin_url_of_the_same_job_id_finds_the_offer_applai_found(
-    engine: Engine, notion: FakeNotion
-):
-    _seed(engine, Offer(user_id=1, url=LINKEDIN_APPLAI, title="AI Engineer", company="Nordlys"))
-    notion.rows = [notion_row(LINKEDIN_NOTION, "AI Engineer", "Nordlys Robotics", "À préparer")]
-
-    report = _sync(engine, notion)
-
-    assert {url: values[2:4] for url, values in _offers(engine).items()} == {
-        LINKEDIN_APPLAI: ("applai", None)
-    }
-    assert report.created == 0 and report.errors == (f"row 1: {_FOUND_BY_APPLAI}",)
 
 
 def test_a_row_on_a_jobteaser_subdomain_finds_the_old_workflow_offer_and_its_status(
@@ -206,34 +188,6 @@ def test_a_row_of_another_company_or_title_still_creates_its_offer(
     report = _sync(engine, notion)
 
     assert report.created == 1 and len(_offers(engine)) == 2
-
-
-def test_same_offer_is_one_jobteaser_offer_whatever_the_subdomain_and_not_another_uuid():
-    other = JOBTEASER_NOTION.replace("0b1c2d3e", "0b1c2d3f")
-
-    assert same_offer(JOBTEASER_APPLAI, JOBTEASER_NOTION)
-    assert not same_offer(JOBTEASER_APPLAI, other)
-
-
-WORKDAY = "https://exemple.wd3.myworkdayjobs.com"
-
-
-def test_same_offer_is_one_workday_offer_whatever_the_locale_site_place_or_apply_suffix():
-    one = f"{WORKDAY}/de-DE/Exemple_Careers/job/STG---DATA-ENGINEER_REQ-100"
-    other = f"{WORKDAY}/en-US/exemple_careers/job/Paris/STG---DATA-ENGINEER_REQ-100/apply"
-    numbered = f"{WORKDAY}/fr-FR/Careers/job/Lyon/Data-Analyst_R0012345/applyManually"
-
-    assert same_offer(one, other) and same_offer(other, one)
-    assert same_offer(numbered, f"{WORKDAY}/en-US/Careers/job/Data-Analyst_R0012345")
-
-
-def test_same_offer_is_not_one_workday_offer_on_another_host_or_with_another_requisition():
-    one = f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-100"
-
-    assert not same_offer(one, f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-101")
-    assert not same_offer(one, f"{WORKDAY}/en-US/Exemple_Careers/job/Paris/Data-Engineer_REQ-1000")
-    assert not same_offer(one, one.replace("exemple.wd3", "autre.wd3"))
-    assert not same_offer(one, one.replace("wd3", "wd5"))
 
 
 def test_running_the_sync_twice_changes_nothing_the_second_time(engine: Engine, notion: FakeNotion):
@@ -800,27 +754,6 @@ def test_same_company_and_role_with_different_url_updates_existing_row(
     assert notion.requests[-1][2]["properties"]["Statut"] == {
         "status": {"name": "Candidature envoyée"}
     }
-
-
-def test_parenthetical_client_company_name_matches_existing_row(data_dir: Path, notion: FakeNotion):
-    notion.rows = [
-        notion_row(
-            "https://careers.nordwind.example.org/data-engineer",
-            "Data Engineer",
-            "Nordwind Conseil (client : Brightlake)",
-            "À préparer",
-        )
-    ]
-    record_sent(
-        data_dir,
-        "Data Engineer",
-        "Brightlake",
-        "https://board.example.org/jobs/brightlake-de",
-        base_url=notion.url,
-    )
-    assert len(notion.rows) == 1
-    assert notion.methods[-1] == "PATCH"
-    assert notion.requests[-1][0] == f"/v1/pages/{PAGE_ID}"
 
 
 def test_different_role_at_same_company_creates_new_row_and_leaves_existing_untouched(

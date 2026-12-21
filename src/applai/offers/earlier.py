@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.watch.mail import title_words
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 
 _PARENTHESISED = re.compile(r"\([^)]*\)")
 

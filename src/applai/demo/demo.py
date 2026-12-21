@@ -82,7 +82,7 @@ from applai.texts.cv import CvError
 from applai.texts.drafting import AnswerStatus, DraftingError
 from applai.trace import utc_now
 from applai.watch.glassdoor import REREAD_AFTER
-from applai.watch.notion import company_names
+from applai.watch.match.offer import company_names
 from applai.watch.scan import Watch, local_now
 
 OFFERS = DEMO_DIR / "offers"
