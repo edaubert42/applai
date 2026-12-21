@@ -264,6 +264,12 @@ CHARS_PROMPT = """
 max_chars, when a question has it: its answer's text, sentences joined by a space, is at most
 that many characters.
 """
+# Added only when the candidate gives an instruction with a question they point at on copilot
+# (applai.apply.copilot_question): without it the prompt is the bench's.
+INSTRUCTION_PROMPT = """
+instruction, when a question has it: what the candidate asks of that answer. Follow it, but it
+never allows a sentence without a valid fact from the fact list.
+"""
 
 
 class DraftingError(Exception):
@@ -422,16 +428,25 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
 
 
+def question_of(field: dict[str, Any]) -> str:
+    """The words a field asks: the question the candidate gave for its box, if any
+    (applai.apply.copilot_question), else its label."""
+    return field.get("question") or field["label"]
+
+
 def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
     """A question as Drafting receives it, marked when its field is short or a message, or has
-    max_chars. An other textarea's is unmarked: its input, the demo's recordings' key, stays."""
-    question: dict[str, Any] = {"field": index, "label": field["label"]}
+    max_chars, with the candidate's instruction for this run, if any. An other textarea's is
+    unmarked: its input, the demo's recordings' key, stays."""
+    question: dict[str, Any] = {"field": index, "label": question_of(field)}
     if field["type"] in SHORT:
         question["type"] = "text"
     elif is_message(field):
         question["message"] = True
     if field.get("max_chars"):
         question["max_chars"] = field["max_chars"]
+    if field.get("instruction"):
+        question["instruction"] = field["instruction"]
     return question
 
 
@@ -534,6 +549,8 @@ def drafting_spec(
         prompt += WRITTEN_PROMPT
     if any("max_chars" in question for question in sent["questions"]):
         prompt += CHARS_PROMPT
+    if any("instruction" in question for question in sent["questions"]):
+        prompt += INSTRUCTION_PROMPT
     return AgentSpec(name=AGENT, model=DRAFTING_MODEL, effort=DRAFTING_EFFORT,
                      system_prompt=prompt, json_schema=_object(output),
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
@@ -577,7 +594,8 @@ def draft_application(
 
     While Drafting runs on the application, another draft of it raises AlreadyRunning
     without calling the agent. lock is the caller's lock of Drafting on it, released at
-    the end; without it, this takes one.
+    the end; without it, this takes one. A field that has an answer already, a question the
+    candidate pointed at after a failed Drafting (applai.apply.copilot_question), keeps it.
     """
     if lock is None:
         lock = runner.lock(AGENT, application_id=application_id)
@@ -615,14 +633,17 @@ def _draft_application(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language, copilot = application.copilot_language, application.copilot_at is not None
+        query = select(DraftAnswer.field_index).where(DraftAnswer.application_id == application_id)
+        answered = set(session.scalars(query))  # a question pointed at meanwhile, on copilot
     # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
     # (applai.pipeline.cv_tailoring).
     cv_dir = data_dir if page is None and not copilot else None
+    questions, letter = _drafted_on(fields, page, letter_taken)
+    items = ([i for i in questions if i not in answered], None if letter in answered else letter)
     try:
         reword_bullets = cv_reword_bullets(cv_dir) if cv_dir else False
         rows = draft_items(runner, database, offer_id, application_id, sent, fields, profile,
-                           _drafted_on(fields, page, letter_taken), rules, edits,
-                           language)  # fmt: skip
+                           items, rules, edits, language)  # fmt: skip
     except Exception as error:
         _record(database, application_id, error)
         raise
@@ -681,12 +702,13 @@ def draft_items(
     with Session(database) as session:
         held = session.get_one(Offer, offer_id)
         trainee = offer_contract_type(held.title, held.contract, held.description) in TRAINEESHIPS
-    stipend = {i for i in questions if trainee and asks(SALARY, fields[i]["label"])}
+    words = {i: question_of(fields[i]) for i in questions}
+    stipend = {i for i in questions if trainee and asks(SALARY, words[i])}
     copied = {i: found for i in questions
-              if i not in stipend and (found := base_answer(fields[i]["label"], profile, language))
+              if i not in stipend and (found := base_answer(words[i], profile, language))
               and len(found[1]) <= (fields[i].get("max_chars") or len(found[1]))}  # fmt: skip
     rows = {i: DraftAnswer(application_id=application_id, agent_run_id=None, field_index=i,
-                           label=fields[i]["label"], kind=QUESTION, sentences=[], text=text,
+                           label=words[i], kind=QUESTION, sentences=[], text=text,
                            base_answer=name, missing=None, edited_text=None, judge_issues=[],
                            formal=False)
             for i, (name, text) in copied.items()}  # fmt: skip
@@ -695,7 +717,7 @@ def draft_items(
             application_id=application_id,
             agent_run_id=None,
             field_index=i,
-            label=fields[i]["label"],
+            label=words[i],
             formal=False,
         )
         rows[i] = _missing(row, STIPEND, fields)
@@ -742,7 +764,7 @@ def _draft_by_agent(
     rows: list[DraftAnswer] = []
     for i in [*questions, *([] if letter is None else [letter])]:  # in the order drafted
         row = DraftAnswer(application_id=application_id, agent_run_id=run_id,
-                          field_index=i, label=fields[i]["label"], formal=False)  # fmt: skip
+                          field_index=i, label=question_of(fields[i]), formal=False)  # fmt: skip
         if i in missing:
             rows.append(_missing(row, missing[i], fields))
             continue

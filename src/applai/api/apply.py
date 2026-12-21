@@ -19,7 +19,7 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_tab
+from applai.apply import by_hand, by_hand_check, copilot, copilot_question, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -383,6 +383,31 @@ def generate_text(
         raise HTTPException(409, by_hand.NOT_BY_HAND) from None
     except AlreadyRunning:
         raise HTTPException(409, f"Application {application_id} is being drafted.") from None
+    except (AgentError, DraftingError) as error:  # these messages hold no candidate data
+        raise HTTPException(502, str(error)) from None
+    with Session(engine) as session:
+        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+
+
+@router.post("/applications/{application_id}/questions")
+def ask_question(
+    application_id: int, body: copilot_question.Question, profile: _Profile, request: Request
+) -> correct.Draft:
+    """Draft the answer to a question the candidate points at on copilot, for its box
+    (applai.apply.copilot_question): the draft. 409 when it takes none now or Drafting runs on
+    it, 422 for a box that is no text field of the page, 502, kept as its draft_error."""
+    watch: Watch | None = request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    engine = request.app.state.engine
+    try:
+        copilot_question.ask(watch.runner, engine, application_id, body, profile)
+    except correct.NotFound:
+        raise HTTPException(404, "no such application") from None
+    except (copilot_question.Refused, AlreadyRunning) as error:
+        raise HTTPException(409, str(error)) from None
+    except copilot_question.BadField as error:
+        raise HTTPException(422, str(error)) from None
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
     with Session(engine) as session:
