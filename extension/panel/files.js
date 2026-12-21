@@ -1,9 +1,9 @@
-// The side panel's files: the ones the form gets, from copilot's status. Each has « Joindre ici »:
+// The side panel's files: the ones the form gets, from copilot's status, each saying whether the page
+// holds it. One it holds has « Aperçu », another « Joindre ici » (also on its preview, to replace it):
 // the worker (code_fill.js's attachFile) fetches it and attaches it, under its name, to the page's
 // file slot picked among those readForm lists (the only one by default), with no download. It posts
 // nothing to applAI and sends nothing (ADR 0003).
-import { readForm } from "../forms.js";
-import { button, file, h } from "../popup.js";
+import { button, h } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const ATTACH = "applai-attach"; // code_fill.js's attach of one file, answered when the page has it
@@ -15,35 +15,49 @@ const ATTACHED = {
 };
 
 // What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
-// preview: opens a file's « Aperçu », openCv: the CV's screen): nodes() are its section, readSlots()
-// reads the page's slots, attachNew(f) attaches the file f rendered again and note(slot) says how it went.
-export function filesSection({ applicationId: id, tabId, redraw, current, preview, openCv }) {
-  let slots = [], slot = null, notes = {}, joining = null; // the page's file slots, the one picked, what each file says, the attach under way
+// page(): the page's fields as last read and reread() reads them again (overview.js), preview: opens a
+// file's « Aperçu », openCv: the CV's screen): nodes() are its section, readSlots() reads the page's
+// slots, attach(f) attaches the file f, attachNew(f) the one rendered again, note(slot) how it went.
+export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, openCv }) {
+  let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
+  // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
+  const slots = () => (page() ?? []).map(({ label, type, file }, index) => ({ label, type, file, index })).filter((s) => s.type === "file");
+  const slotOf = (all) => all.find((s) => s.index === picked?.index && s.label === picked.label) ?? (all.length === 1 ? all[0] : null);
+  const holding = (f) => slots().find((s) => s.file?.includes(f.name));
+  // A page with no slot left: the site took what the fill attached.
+  const joined = (f) => page() !== null && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
+  const kind = (f) => {
+    const name = f.slot !== "cv" ? "Lettre" : f.warning ? "CV non adapté" : "CV";
+    if (!page()) return name;
+    if (joined(f)) return `${name} · joint`;
+    if (!f.attached) return `${name} · non joint, le site garde le sien`;
+    return `${name} · ${slots().length ? "pas dans la page" : "aucun emplacement dans la page"}`;
+  };
   const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
   const rowOf = (f) => {
-    const row = file(f, h("div", { class: "actions" }, button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot))), notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
-    if (f.slot === "cv") row.querySelector(".name").replaceChildren(button(f.name, openCv, "open")); // the CV's screen
-    return row;
+    const name = f.slot === "cv" ? button(f.name, openCv, "open") : f.name; // the CV's screen
+    return h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"),
+      h("div", {}, h("div", { class: "name", title: f.name }, name), h("div", { class: "kind" }, kind(f))),
+      joined(f) ? button("Aperçu", () => preview.open(f.slot)) : button("Joindre ici", () => attach(f)),
+      notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
   };
   const nodes = () => {
-    const status = current();
+    const status = current(), all = slots();
     return [
-      h("h2", {}, "Fichiers transmis"),
+      h("h2", {}, "Fichiers"),
       status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
       status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
-      slots.length > 0 && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
-        slots.map((s) => button(s.label, () => useSlot(s), s === slot ? "answer picked" : "answer"))),
+      all.length > 1 && !status.files.every(joined) && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
+        all.map((s) => button(s.label, () => useSlot(s), s === slotOf(all) ? "answer picked" : "answer"))),
     ];
   };
-  // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
   const readSlots = async () => {
-    const [read] = await chrome.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, false, false] }).catch(() => []);
-    slots = (Array.isArray(read?.result) ? read.result : []).map(({ label, type }, index) => ({ label, type, index })).filter((s) => s.type === "file");
-    slot = slots.find((s) => s.index === slot?.index && s.label === slot.label) ?? (slots.length === 1 ? slots[0] : null);
+    await reread();
+    const slot = slotOf(slots());
     if (slot) await mark(slot.index);
   };
   const useSlot = (s) => {
-    [slot, notes] = [s, {}];
+    [picked, notes] = [s, {}];
     redraw();
     mark(s.index);
   };
@@ -52,11 +66,13 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
     notes = {};
     redraw();
     await readSlots();
-    if (!slot) notes[f.slot] = slots.length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
+    const slot = slotOf(slots()) ?? holding(f); // none picked: the one that holds it
+    if (!slot) notes[f.slot] = slots().length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
       notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
+      await reread();
     }
     redraw();
   };
@@ -72,5 +88,5 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
     while (joining) await joining;
     await attach(f);
   };
-  return { nodes, readSlots, attachNew, note: (name) => notes[name] };
+  return { nodes, readSlots, attach, attachNew, note: (name) => notes[name] };
 }

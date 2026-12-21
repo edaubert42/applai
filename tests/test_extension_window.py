@@ -83,8 +83,9 @@ def _window[T](
     offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
     file: str = "popup.html",
 ) -> T:  # fmt: skip
-    """Open the window (or the side panel, file) on the tab at url showing html, as Chrome does: served at applAI's own
-    origin, its calls answered by the real app with the extension's Origin."""
+    """Open the window (or the side panel, file) on the tab at url showing html, as Chrome does:
+    served at applAI's own origin, its calls answered by the real app with the
+    extension's Origin."""
     seen = Seen()
 
     def serve(route: Route) -> None:
@@ -691,6 +692,13 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         page.get_by_role("button", name="Joindre ici").first.wait_for()
         rows = [page.locator(".answers li").count(), page.locator(".file").count()]
+        header = page.locator("header").inner_text().split()
+        card = page.locator(".offer").inner_text().splitlines()
+        # A click on the state under a question is a click on its row.
+        note = page.evaluate("""() => {
+          const box = document.querySelector(".answers li").getBoundingClientRect();
+          return document.elementFromPoint(box.left + 30, box.bottom - 5).tagName;
+        }""")
         overview = page.evaluate(CROWDED)
         page.get_by_role("button", name="Mes infos").click()
         page.locator(".infos-rows li").first.wait_for()
@@ -698,12 +706,23 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
             "() => [...document.querySelectorAll('.infos h2')].map((h) =>"
             " h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom)"
         )
-        return {"rows": rows, "overview": overview, "infos": page.evaluate(CROWDED), "gaps": titles}
+        return {
+            "rows": rows,
+            "header": header,
+            "card": card,
+            "note": note,
+            "overview": overview,
+            "infos": page.evaluate(CROWDED),
+            "gaps": titles,
+        }
 
     with filling_client(data_dir) as client:
         done = _window(client, act, file="panel.html")
 
     assert min(done["rows"]) >= 2  # an answer and the letter, the CV and the letter's PDF
+    assert done["header"] == ["applAI", "copilote"]
+    assert done["card"][1:] == ["Data engineer", "Brightlake", "CDI"]  # after its initials
+    assert done["note"] == "BUTTON"
     assert done["overview"] == done["infos"] == []
     assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
