@@ -50,28 +50,41 @@ _ITEM: dict[str, Any] = {
     "type": "object",
     "properties": {
         "severity": {"type": "string", "enum": ["blocking", "warning"]},
-        "field": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1},
+        "field": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
         SUGGESTED: {"type": ["string", "null"]},  # dropped by code once checked (suggested)
     },
-    "required": ["severity", "field", "message"], "additionalProperties": False,
-}  # fmt: skip
+    "required": ["severity", "field", "message"],
+    "additionalProperties": False,
+}
 PROBLEMS_SCHEMA: dict[str, Any] = {
-    "type": "object", "properties": {"problems": {"type": "array", "items": _ITEM}},
-    "required": ["problems"], "additionalProperties": False,
-}  # fmt: skip
+    "type": "object",
+    "properties": {"problems": {"type": "array", "items": _ITEM}},
+    "required": ["problems"],
+    "additionalProperties": False,
+}
 
 
 def run(  # noqa: PLR0913 - the run's inputs, as the two callers hold them
-    runner: AgentRunner, database: Engine, offer_id: int, application_id: int,
-    payload: dict[str, Any], found: list[ReviewProblem],
-) -> tuple[list[ReviewProblem], int | None]:  # fmt: skip
+    runner: AgentRunner,
+    database: Engine,
+    offer_id: int,
+    application_id: int,
+    payload: dict[str, Any],
+    found: list[ReviewProblem],
+) -> tuple[list[ReviewProblem], int | None]:
     """Run the agent on payload: found, then its problems, once each, and the run's id."""
     spec = AgentSpec(
-        name=AGENT, model=REVIEW_MODEL, effort=REVIEW_EFFORT, system_prompt=SYSTEM_PROMPT,
-        json_schema=PROBLEMS_SCHEMA, input=json.dumps(payload, ensure_ascii=False, indent=2),
-    )  # fmt: skip
-    result = runner.run_agent(spec, database=database, offer_id=offer_id,
-                              application_id=application_id)  # fmt: skip
+        name=AGENT,
+        model=REVIEW_MODEL,
+        effort=REVIEW_EFFORT,
+        system_prompt=SYSTEM_PROMPT,
+        json_schema=PROBLEMS_SCHEMA,
+        input=json.dumps(payload, ensure_ascii=False, indent=2),
+    )
+    result = runner.run_agent(
+        spec, database=database, offer_id=offer_id, application_id=application_id
+    )
     proposed = suggested(result.output["problems"], payload["offer"]["company"])
     problems: list[ReviewProblem] = []
     for problem in [*found, *map(ReviewProblem.model_validate, proposed)]:
