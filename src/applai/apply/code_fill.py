@@ -45,16 +45,15 @@ one). POST .../google keeps the click, under the database's write lock, before t
 makes it: a second one, 409, and the extension clicks nothing.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
-held, or found no option holding its row (option_missing: copilot's status lists it, and the
-form stored filled leaves it empty, #1128), with no choice field left, the form_filler waits,
-and a post of a page showing no send control is answered turn. A read that is no page stored, with no password field, then joins the
-form as its next page (each field's page) and goes back to form_captured: Drafting drafts it
-behind its own answers gate (applai.texts.drafting.gate_page), and the whole form is planned
-again. The actions and reports are those of the form's last page, at their index among its
-fields to fill (a page turned keeps its reports); a read of an earlier page is answered wait. A
-plan that failed is planned again at the next post, answered done. A page showing a send
-control with nothing left is answered done, and the form moves to filled, then is reviewed, at
-that post and not at a report.
+held or no option held its row (option_missing, #1128) with no choice field left, the
+form_filler waits, and a post of a page showing no send control is answered turn. A read that is
+no page stored, with no password field, then joins the form as its next page (each field's page)
+and goes back to form_captured: Drafting drafts it behind its own answers gate
+(applai.texts.drafting.gate_page), and the whole form is planned again. The actions and reports
+are those of the form's last page, at their index among its fields to fill (a page turned keeps
+its reports); a read of an earlier page is answered wait. A plan that failed is planned again at
+the next post, answered done. A page showing a send control with nothing left is answered done,
+and the form moves to filled, then is reviewed, at that post and not at a report.
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
 refill, in the transaction that replaces it: the next post sends it again.
@@ -483,20 +482,19 @@ def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
     """The fields code filled, as the form_filler stores them (applai.form.form_filler): a text,
-    the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
+    the option a select or radio shows (a checkbox's, or several rows, as a list), the files;
+    empty and unfilled, one whose rows no option holds (option_missing)."""
     fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
     lang = letter_language(session.get_one(Offer, app.offer_id), app)
-    missing = {action["field"] for action in option_missing(app)}
     for action in app.fill_plan or []:
         i, value = action["field"], action["value"]
         entry = filled.setdefault(i, {"field": i, "value": None, "file": None, "unfilled": None})
-        if i in missing:  # no option holds its row: empty, as the form_filler stores it
-            entry["unfilled"] = "option_missing"
-        elif action["kind"] == "attach":
+        if action["kind"] == "attach":
             found = file_path(data_dir, app.id, value, lang)  # served, as the report says
             entry["file"] = [*(entry["file"] or []), found[1] if found else value]
         elif action["kind"] == "choose" and fields[i]["type"] in ("select", "radio"):
             entry["value"] = value[0] if len(value) == 1 else value  # a list of rows: each one
         else:
             entry["value"] = value
-    return sorted(filled.values(), key=lambda entry: entry["field"])
+    gone = {a["field"]: {"value": None, "unfilled": "option_missing"} for a in option_missing(app)}
+    return sorted((e | gone.get(e["field"], {}) for e in filled.values()), key=lambda e: e["field"])

@@ -37,8 +37,13 @@ PAGE = [  # « My Experience », a certification's name a search list (no option
 ]
 ROWS = "certifications:\n  - {name: [Example Cert, Example Certificate], issued: '03/2026'}\n"
 TRIED = ["Example Cert", "Example Certificate"]
-CERTIFICATION = {"field": 0, "label": "Certification", "kind": "choose", "value": ["Example Cert"],
-                 "alternatives": [["Example Certificate"]]}  # fmt: skip
+CERTIFICATION = {
+    "field": 0,
+    "label": "Certification",
+    "kind": "choose",
+    "value": ["Example Cert"],
+    "alternatives": [["Example Certificate"]],
+}
 
 
 def _missing_reported(client: Any, tmp_path: Path) -> int:
@@ -92,4 +97,3 @@ def test_at_the_page_showing_submit_the_field_option_missing_is_stored_unfilled(
         {"field": 0, "value": None, "file": None, "unfilled": "option_missing"},
         {"field": 1, "value": "03/2026", "file": None, "unfilled": None},
     ]
-

@@ -396,11 +396,22 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
     engine: Engine, data_dir: Path
 ):
     application_id = _application(engine, FIELDS, "fr", state="answers_checked")
-    plan = [{"field": 0, "label": "Degree", "kind": "choose", "value": ["Master of Science"],
-             "alternatives": [["Masters"]]},
-            {"field": 1, "label": "Field of Study", "kind": "choose", "value": ["Finance"]}]  # fmt: skip
-    _set(engine, application_id, fill_plan=plan,
-         code_fill_reports={"1:0": "option_missing", "1:1": "held"})  # fmt: skip
+    plan = [
+        {
+            "field": 0,
+            "label": "Degree",
+            "kind": "choose",
+            "value": ["Master of Science"],
+            "alternatives": [["Masters"]],
+        },
+        {"field": 1, "label": "Field of Study", "kind": "choose", "value": ["Finance"]},
+    ]
+    _set(
+        engine,
+        application_id,
+        fill_plan=plan,
+        code_fill_reports={"1:0": "option_missing", "1:1": "held"},
+    )
 
     def act(page: Page, seen: Seen) -> list[str]:
         _steps(page)
@@ -410,7 +421,10 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
     with _client(data_dir) as client:
         shown = _window(client, act)
 
-    assert shown == ["Absent de ce site", "Degree : aucun de « Master of Science », « Masters » sur ce site"]
+    assert shown == [
+        "Absent de ce site",
+        "Degree : aucun de « Master of Science », « Masters » sur ce site",
+    ]
 
 
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])

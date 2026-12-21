@@ -39,15 +39,21 @@ def _planned_on(tmp_path: Path, engine: Engine, rows: str, fields: list[dict[str
     """A Workday step read in Chrome, planned with rows as workday.yaml, then filled by the
     form_filler: each action of the stored plan by field, and the models."""
     (tmp_path / "workday.yaml").write_text(rows, encoding="utf-8")
-    application_id = _application(engine, state="answers_checked", form_url=WORKDAY,
-                                  read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
-                                  form_fields=fields)  # fmt: skip
+    application_id = _application(
+        engine,
+        state="answers_checked",
+        form_url=WORKDAY,
+        read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None),
+        form_fields=fields,
+    )
     backend = Chrome(_shown(len(fields)), NO_PROBLEM, during=opens_its_tab(engine))
     with _client(tmp_path, backend) as client:
         _plan(client, application_id)
         _fills(client)
     plan: list[dict[str, Any]] = _get(engine, application_id).fill_plan or []
-    return {a["field"]: {k: v for k, v in a.items() if k not in ("field", "label")} for a in plan}, backend
+    return {
+        a["field"]: {k: v for k, v in a.items() if k not in ("field", "label")} for a in plan
+    }, backend
 
 
 def test_a_degree_takes_its_first_label_the_options_hold_and_a_search_list_gets_the_others(
@@ -60,18 +66,23 @@ def test_a_degree_takes_its_first_label_the_options_hold_and_a_search_list_gets_
     assert planned == {
         0: {"kind": "choose", "value": ["Institut Exemple de Gestion"]},
         1: {"kind": "choose", "value": ["Masters"]},  # decided by code: the label found alone
-        2: {"kind": "choose", "value": ["Informatique et sciences de l'information"],
-            "alternatives": [["Computer Science"]]},  # no options read: the extension searches
-    }  # fmt: skip
+        2: {
+            "kind": "choose",
+            "value": ["Informatique et sciences de l'information"],
+            "alternatives": [["Computer Science"]],
+        },  # no options read: the extension searches
+    }
     assert all("alternatives" not in a for a in _sent(backend)["actions"])  # the agent's as before
 
 
-LEVEL_FIELDS = [
-    {"label": "Language", "type": "select", "required": True, "options": ["English", "French"],
-     "section": "Languages"},
-    {"label": "Speaking", "type": "select", "required": False, "options": [],
-     "section": "Languages"},
-]  # fmt: skip
+LANGUAGE: dict[str, Any] = {
+    "label": "Language",
+    "type": "select",
+    "required": True,
+    "options": ["English", "French"],
+    "section": "Languages",
+}
+SPEAKING: dict[str, Any] = {**LANGUAGE, "label": "Speaking", "required": False}
 
 
 @pytest.mark.parametrize(
@@ -87,7 +98,7 @@ def test_a_language_level_gets_the_one_option_naming_its_rank(
     tmp_path: Path, engine: Engine, options: list[str], picked: str
 ):
     rows = "languages:\n  - {language: French, levels: {speaking: 5}}\n"
-    fields = [LEVEL_FIELDS[0], {**LEVEL_FIELDS[1], "options": options}]
+    fields = [LANGUAGE, {**SPEAKING, "options": options}]
 
     planned, _ = _planned_on(tmp_path, engine, rows, fields)
 

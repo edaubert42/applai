@@ -350,7 +350,10 @@ def listed_fields(fields: list[dict[str, Any]], rows: WorkdayRows) -> dict[int, 
             if chosen := [row for row in found or [] if row]:
                 value, alternatives = site_rows(chosen, field["options"])
                 listed[index] = FillAction(
-                    field=index, label=field["label"], kind="choose", alternatives=alternatives,
+                    field=index,
+                    label=field["label"],
+                    kind="choose",
+                    alternatives=alternatives,
                     value=site_device_type(label, value, field["options"]),
                 )
     return listed

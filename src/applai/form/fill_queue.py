@@ -2,10 +2,11 @@
 form_filler agent's (applai.form.form_filler, ADR 0013). waiting says the agent is to fill it;
 code_fills_first, code_fills, choices_left and left_to_agent split a form code read between code
 and the agent, its last page's reports keyed by page_keys (planned_reports as a plan is stored);
-option_missing lists the rows the site lacks; form_filled moves a form filled. room says whether the agent may start on one more application,
-waits which cap each waiting application stands behind: at most filling_agents_max runs and
-final_validation_max applications waiting for final validation (the runs included). This module
-imports neither of the two fillers."""
+option_missing and missing_rows list the rows the site lacks (copilot's status, #1128);
+form_filled moves a form filled. room says whether
+the agent may start on one more application, waits which cap each waiting application stands
+behind: at most filling_agents_max runs and final_validation_max applications waiting for final
+validation (the runs included). This module imports neither of the two fillers."""
 
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,7 +17,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
-from applai.form.code_fields import choice_fields
+from applai.form.code_fields import FillAction, choice_fields
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, move
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
@@ -77,7 +78,25 @@ def option_missing(application: Application) -> list[dict[str, Any]]:
     """The plan's actions on a form code read whose rows the site's options lack, on any page."""
     keys, reported = report_keys(application.fields_to_fill), application.code_fill_reports or {}
     plan = application.fill_plan or []
-    return [a for a in plan if reported.get(keys[a["field"]]) == "option_missing"]
+    return [a for a in plan if reported.get(keys.get(a["field"], "")) == "option_missing"]
+
+
+class Missing(BaseModel):
+    """A field code filled whose rows the site's options lack: its label, the labels tried."""
+
+    label: str
+    tried: list[str]
+
+
+def missing_rows(application: Application) -> list[Missing]:
+    """Each action reported option_missing, with each of its rows then their alternatives."""
+    missing: list[Missing] = []
+    for action in map(FillAction.model_validate, option_missing(application)):
+        rows = [action.value] if isinstance(action.value, str) else action.value
+        more = action.alternatives or [[] for _ in rows]  # aligned with its rows
+        tried = [label for row, others in zip(rows, more, strict=True) for label in [row, *others]]
+        missing.append(Missing(label=action.label, tried=tried))
+    return missing
 
 
 def planned_reports(application: Application) -> dict[str, str] | None:
