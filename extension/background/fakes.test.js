@@ -1,5 +1,8 @@
 // What several test files of the worker share: fictional pages, and Chrome's tab groups and overlay, faked.
+import manifest from "../manifest.json" with { type: "json" };
 import { hideOverlay, showOverlay } from "../overlay.js";
+import { APPLAI } from "./connection.js";
+import { syncLocks } from "./send_lock.js";
 
 export const OFFER = "https://ecole-des-tilleuls.jobteaser.com/fr/job-offers/4521-data-engineer";
 export const LINKEDIN = "https://www.linkedin.com/jobs/view/4100000000";
@@ -34,4 +37,64 @@ export function faked(log, { groups = [], inGroup = new Map() } = {}) {
       return true;
     },
   };
+}
+
+// The send lock of the filling agents' tabs (ADR 0011): applAI lists them, Chrome has these tabs.
+export function locksWith(listed, tabs, { scriptable = true, known = { tabs: null }, statuses = {} } = {}) {
+  const posted = [], ran = [], stored = {};
+  const fetch = async (url, options) => {
+    if (url === `${APPLAI}/api/browser/locks`) return Response.json(listed);
+    const status = url.match(/\/api\/browser\/locks\/(\d+)$/)?.[1];
+    if (status) {
+      const answer = statuses[status];
+      return typeof answer === "number" ? new Response(null, { status: answer })
+        : Response.json(typeof answer === "object" ? answer : { status: answer, tab_id: null });
+    }
+    posted.push([url.replace(APPLAI, ""), JSON.parse(options.body)]);
+    return new Response(null, { status: 204 });
+  };
+  const moved = [], closed = [], tab = (id) => tabs.find((t) => t.id === id);
+  const browser = {
+    runtime: { getManifest: () => manifest },
+    tabs: {
+      get: async (id) => tab(id) ?? Promise.reject(new Error(`No tab ${id}`)),
+      query: async ({ groupId }) => tabs.filter((t) => t.groupId === groupId),
+      remove: async (id) => { closed.push(id); }, // the tab stays listed: a second close would show
+      group: async ({ groupId, tabIds }) => {
+        moved.push(["group", groupId, tabIds]);
+        for (const id of tabIds) tab(id).groupId = groupId;
+        return groupId;
+      },
+      ungroup: async (id) => { moved.push(["ungroup", id]); tab(id).groupId = -1; },
+    },
+    storage: { local: { get: async (k) => ({ [k]: stored[k] }), set: async (v) => { Object.assign(stored, v); } } },
+    scripting: { executeScript: async ({ target, files, func, args }) => {
+      ran.push([target, files?.[0] ?? func.name, ...(args ? [args] : [])]);
+      if (!scriptable) throw new Error("Cannot access contents of the page.");
+      return [{}];
+    } },
+  };
+  return { sync: () => syncLocks(fetch, browser, known), posted, ran, moved, closed, stored, known, browser, fetch };
+}
+
+export const EVERY_FRAME = (tabId) => ({ tabId, allFrames: true });
+
+export const LOCKED = (applicationId, reads = false) => ({ applicationId, reads });
+
+// Once its application is sent or dropped (#762), an agent's tab closes, with its group's blank tab.
+export const ENDED = { status: "lifted", tab_id: null, ended: true, hosts: ["jobs.lever.co"] };
+export const LIFTED = (applicationId, group) => ({ ...LOCKED(applicationId), lifted: true, ...(group === undefined ? {} : { group }) });
+export const AGENT_TAB = () => ({ id: 7, url: LEVER, status: "complete", groupId: 300 }); // in its agent's group
+
+// Application 3's agent locks tab 7; final validation lifts it (two syncs); then applAI answers end.
+export async function validatedThen(end, tabs, meanwhile = () => {}) {
+  const known = { tabs: null };
+  await locksWith([{ application_id: 3, tab_id: 7, set: true }], tabs, { known }).sync();
+  const validated = locksWith([], tabs, { known, statuses: { 3: "lifted" } });
+  await validated.sync();
+  await validated.sync();
+  meanwhile();
+  const ended = locksWith([], tabs, { known, statuses: { 3: end } });
+  await ended.sync();
+  return { validated, ended, known };
 }

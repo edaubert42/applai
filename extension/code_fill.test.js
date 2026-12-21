@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { lastLocks, lockAnswer, READ } from "./background.js";
+import { READ } from "./background.js";
 import { APPLAI } from "./background/connection.js";
+import { lastLocks, lockAnswer } from "./background/send_lock.js";
 import { applyHref, attachFile, codeFill, googleSignIn, openAskedTabs, resumeCodeFills, showsSend, startCodeFill, turnPage } from "./code_fill.js";
 import { fillFields } from "./fill.js";
 import { readForm } from "./forms.js";
