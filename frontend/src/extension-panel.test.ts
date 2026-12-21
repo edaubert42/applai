@@ -153,6 +153,8 @@ test("a copilot tab with two answers and a letter: three questions listed; a cli
   await settle();
   expect(tab.field("team").style.outline).not.toBe("");
   expect([tab.field("why").style.outline, tab.field("letter").style.outline]).toEqual(["", ""]);
+  tab.pick("‹ Tout"); // an answer is shown alone: back to the overview, then another
+  await settle();
   tab.pick("Lettre de motivation");
   await settle();
   expect([tab.field("team").style.outline, tab.field("letter").style.outline === ""]).toEqual(["", false]);
@@ -298,6 +300,8 @@ test("« 3 variantes » asks with the box as instruction, shows three texts; « 
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
   expect(tab.view.querySelectorAll(".variants")).toHaveLength(0);
 
+  tab.pick("‹ Tout"); // an answer is shown alone: back to the overview, then another
+  await settle();
   tab.pick("Pourquoi Northwind ?"); // an empty box asks with no instruction
   tab.remark("");
   tab.buttons("3 variantes")[0]?.click();
@@ -660,4 +664,121 @@ test("« Garder » posts the keep once, a second click while applAI answers post
   expect(tab.titled).toEqual([["/api/applications/42/cv/headline/keep", null]]);
   expect(tab.view.textContent).toContain("Titre gardé.");
   expect(attaches(tab)).toBe(0);
+});
+
+// The overview: what the page shows, read in the page itself (readForm with values).
+const FIVE = `<form>
+  <label for="a">Prénom</label><input id="a" value="Camille">
+  <label for="b">Nom</label><input id="b" value="Martin">
+  <label for="c">Ville</label><input id="c" value="Lyon">
+  <label for="d">Téléphone *</label><input id="d" required>
+  <label for="e">Site web</label><input id="e">
+  <button type="submit">Envoyer</button></form>`;
+const rows = (tab: ReturnType<typeof setup>) => [...tab.view.querySelectorAll(".answers > li")].map((li) => li.textContent);
+const focusing = async () => { window.dispatchEvent(new Event("focus")); await settle(); };
+
+test("the overview counts what the page shows and lists the required field left empty; a click outlines it", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+
+  expect(tab.view.querySelector(".count")?.textContent).toBe("3 champs remplis · 1 pour toi");
+  const left = [...tab.view.querySelectorAll(".todo button")];
+  expect(left.map((b) => b.textContent)).toEqual(["Téléphone"]);
+  (left[0] as HTMLButtonElement).click();
+  await settle();
+  expect(tab.page.getElementById("d")?.style.outline).not.toBe("");
+  expect(tab.page.getElementById("e")?.style.outline).toBe("");
+});
+
+test("the panel taking the focus reads the page again: the field filled drops out; a failed read shows no count, the next one the count", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+  (tab.page.getElementById("d") as HTMLInputElement).value = "0600 00 00 00";
+  await focusing();
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+  expect(tab.view.querySelector(".todo")).toBeNull();
+
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  tab.chrome.scripting.executeScript.mockRejectedValue(new Error("Cannot access"));
+  await focusing();
+  expect(tab.view.querySelector(".count")).toBeNull(); // not the stale count
+  tab.chrome.scripting.executeScript.mockImplementation(run);
+  await focusing();
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+});
+
+test("two reads overlap: the older one, answered last, does not put its page back", async () => {
+  const tab = setup({ html: FIVE });
+  await openPanel(tab.view);
+  await settle();
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  tab.chrome.scripting.executeScript.mockImplementation(async (call) => {
+    const read = await run(call);
+    if (call.func.name === "readForm" && reads++ === 0) await held; // the first read waits with its old page
+    return read;
+  });
+  window.dispatchEvent(new Event("focus"));
+  await settle();
+  (tab.page.getElementById("d") as HTMLInputElement).value = "0600 00 00 00";
+  await focusing();
+  release();
+  await settle();
+
+  expect(tab.view.querySelector(".count")?.textContent).toBe("4 champs remplis");
+});
+
+test("each answer is a row, said in the page, modified in the page or not in the page; the letter has its own", async () => {
+  const tab = setup();
+  tab.field("team").value = "Autre texte.";
+  tab.field("letter").value = "";
+  await openPanel(tab.view);
+  await settle();
+
+  expect(rows(tab)).toEqual(["Pourquoi Northwind ?Dans la page", "Une réussite en équipe ?Modifiée dans la page", "Lettre de motivationPas dans la page"]);
+  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Titre du CV", "Fichiers transmis"]);
+});
+
+test("a click on a row shows that answer alone, « Ajuster » works there, « ‹ Tout » shows the overview read again", async () => {
+  const tab = setup();
+  await openPanel(tab.view);
+  await settle();
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+
+  expect(tab.view.querySelector(".answers")).toBeNull();
+  expect(tab.view.textContent).not.toContain("Une réussite en équipe ?");
+  tab.remark("Plus court");
+  tab.buttons("Ajuster")[0]?.click();
+  await settle();
+  expect(tab.posted).toHaveLength(1);
+
+  tab.field("why").value = "Un autre texte.";
+  tab.buttons("‹ Tout")[0]?.click();
+  await settle();
+  expect(rows(tab)[0]).toBe("Pourquoi Northwind ?Modifiée dans la page");
+});
+
+test("on a page Chrome does not script, the overview lists the answers and the files, and no count", async () => {
+  const tab = setup({ html: FIVE });
+  tab.chrome.scripting.executeScript.mockRejectedValue(new Error("Cannot access"));
+  await openPanel(tab.view);
+  await settle();
+
+  expect(tab.view.querySelector(".count")).toBeNull();
+  expect(rows(tab)).toEqual(["Pourquoi Northwind ?", "Une réussite en équipe ?", "Lettre de motivation"]);
+  expect(fileNames(tab)).toEqual(["CV Camille Martin.pdf", "Lettre Northwind.pdf"]);
+});
+
+test("markSlot with any outlines the field at that index, whatever its type", () => {
+  const page = document.implementation.createHTMLDocument("Northwind");
+  page.body.innerHTML = `<form><input type="text" name="t"><input type="file" name="cv"></form>`;
+  const [text] = [...page.querySelectorAll<HTMLInputElement>('input[type="text"]')];
+
+  expect(markSlot(page, 0, true, true)).toBe(true);
+  expect(text?.style.outline).not.toBe("");
 });

@@ -1,13 +1,15 @@
 // The side panel beside a copilot tab's page, opened from the extension's window (popup.js). It
-// shows the application's drafted answers and its letter by their question, the CV's title line and
-// the files the form gets, read from the route the Correct screen reads and from copilot's status.
-// Each section lives in its own module of panel/: answers.js (« Ajuster », « 3 variantes »,
-// « Remplacer »), title.js (« Garder », « Modifier »), files.js (« Joindre ici »); page.js holds what
-// runs in the page. This module opens the panel, reads the status again while something is missing,
-// and draws the sections one under the other. It sends nothing (ADR 0003).
+// opens on an overview of the application: what the page shows filled and what is left to the
+// candidate, its drafted answers and its letter by their question, the CV's title line and the
+// files the form gets, read from the route the Correct screen reads and from copilot's status.
+// Each section lives in its own module of panel/: overview.js (the counts, « Pour toi », the rows),
+// answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), title.js (« Garder »,
+// « Modifier »), files.js (« Joindre ici »); page.js holds what runs in the page. This module
+// opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { filesSection } from "./panel/files.js";
+import { overviewSection } from "./panel/overview.js";
 import { titleSection } from "./panel/title.js";
 
 const POLL_MS = 2000;
@@ -59,16 +61,23 @@ async function follow(current, path, status, update) {
   }
 }
 
-// The answers, the CV's title and the files, one under the other; what draws them again when the status is read.
+// The overview, the CV's title and the files, one under the other, or the answer picked alone; what
+// draws them again when the status is read.
 function sections(show, tabId, first, draft) {
   let status = first;
-  const redraw = () => show(list.nodes(), cvTitle.nodes(), files.nodes());
+  const redraw = () => {
+    const alone = list.nodes();
+    if (alone.length) show(alone);
+    else show(overview.nodes(), cvTitle.nodes(), files.nodes());
+  };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
-  const list = answersSection({ ...shared, tabId, call, first: draft });
+  const list = answersSection({ ...shared, tabId, call, first: draft, back: () => overview.read() });
+  const overview = overviewSection({ tabId, redraw, answers: list.answers, pick: list.pick });
   const files = filesSection({ ...shared, tabId });
   const cvTitle = titleSection({ ...shared, call, attach: files.attach });
   redraw();
   files.readSlots().then(redraw, () => {}); // the slots, once the page is read
+  overview.read().then(redraw); // what the page shows
   // The status read again, and the draft with it, unless the candidate changed an answer since it began.
   return async (read) => {
     if (!await list.refresh()) return false;
