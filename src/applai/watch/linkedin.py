@@ -36,7 +36,8 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
 from applai.orchestrator import Actor, TransitionError, move
-from applai.watch.details import Describing, json_at, to_read
+from applai.watch.details import Describing, to_read
+from applai.watch.page.content import json_at
 
 COMMAND_VARIABLE = "APPLAI_LINKEDIN_MCP"
 TOOL = "get_job_details"  # the only tool applAI calls on the server

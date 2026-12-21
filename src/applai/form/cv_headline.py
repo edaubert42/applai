@@ -1,7 +1,7 @@
 """The CV's title line in the extension's side panel, on copilot (#1095): shown, kept or edited.
 
 title_line is what the panel shows: the tailored headline, else the CV source's line for the offer
-(source_line, which Review reads too, applai.form.review_form.attachments). edit() replaces the
+(source_line, which Review reads too, applai.form.review.problems.attachments). edit() replaces the
 headline as the Correct screen does (applai.texts.gate.cv.edit_cv_headline), its rules and its
 label, then, past drafted, renders cv.pdf again with it (applai.form.filling.write_cv). Both edit()
 and keep() hold Drafting's lock on the application: two edits never overlap. Past drafted, an edit
