@@ -1,73 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ApiError, DROP_REASONS, GROUPS, api, type Applications, type Cause, type DropReason, type Group, type RetryStage, type Row } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, GROUPS, api, type Applications, type Cause, type Group, type RetryStage, type Row } from "../api";
 import ContractFilter, { matches, useContractChoice } from "../shared/ContractFilter";
 import ConfirmPanel from "./ConfirmPanel";
 import CorrectScreen from "../correct/CorrectScreen";
-import DeclinePanel from "../shared/DeclinePanel";
+import DropPanel from "./DropPanel";
 import { useDemo } from "../shared/lib/demo";
 import FastApplyMark from "../shared/FastApplyMark";
+import FormUrlPaste from "./FormUrlPaste";
 import FinalValidationScreen from "../final-validation/FinalValidationScreen";
 import Mark from "../shared/Mark";
+import MoreMenu from "./MoreMenu";
 import { reloadExtension } from "../shared/ReloadExtension";
 import { Logo, RowCompany } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
 import SentPanel from "../sent/SentPanel";
 import { useSettings } from "../shared/lib/settings";
+import Steps from "./Steps";
 import { button } from "../shared/lib/styles";
 import TraceScreen from "../trace/TraceScreen";
 
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
 const POLL_MS = 4000;
 const WORKING_STATES = new Set(["created", "form_captured", "drafted", "answers_checked", "filled", "validated"]);
-const MENU_MIN_SPACE = 260;
 
 function isWorking(row: Row): boolean {
   return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
-}
-
-/** The five steps of a card's line, each with the states it covers. */
-const STEPS = [
-  { name: "form", states: ["created", "form_captured"] },
-  { name: "texts", states: ["drafted"] },
-  { name: "fill", states: ["answers_checked", "filled"] },
-  { name: "check", states: ["reviewed", "form_checked"] },
-  { name: "send", states: ["validated"] },
-] as const;
-
-/** A progress line across the card: dots joined by a line, each step named under its dot. */
-function Steps({ state }: { state: string }) {
-  const { t } = useSettings();
-  const current = STEPS.findIndex((step) => (step.states as readonly string[]).includes(state));
-  if (current < 0) return null; // dropped, or a state with no step
-  const dot = { done: "size-3.5 bg-plus", current: "size-4 border-[3px] border-link bg-surface", next: "size-3.5 border-2 border-outline bg-surface" };
-  return (
-    <div className="flex basis-full py-1 text-sm">
-      {STEPS.map((step, index) => {
-        const status = index < current ? "done" : index === current ? "current" : "next";
-        return (
-          <span
-            key={step.name}
-            data-step={status}
-            aria-current={status === "current" ? "step" : undefined}
-            className={`relative flex flex-1 flex-col items-center gap-1.5 text-center ${status === "current" ? "font-semibold text-link" : "text-muted"}`}
-          >
-            {index > 0 && (
-              <span
-                aria-hidden="true"
-                data-line={index <= current ? "done" : "next"}
-                className={`absolute top-[7px] right-1/2 h-0.5 w-full ${index <= current ? "bg-plus" : "bg-outline"}`}
-              />
-            )}
-            <span aria-hidden="true" className="relative z-10 flex h-4 items-center">
-              <span className={`block rounded-full ${dot[status]}`} />
-            </span>
-            {t(`applications.step.${step.name}`)}
-          </span>
-        );
-      })}
-    </div>
-  );
 }
 
 /** The Applications dashboard, or the Correct screen of the application being corrected. */
@@ -270,9 +228,6 @@ function ApplicationRow({
   // The error is the row's until the row shows the pasted URL: its own read may then fail, and say so.
   const pastedUrl = savedFormUrl !== null && savedFormUrl !== row.form_url;
   const formError = pastedUrl ? null : row.form_url_error;
-  const [pasted, setPasted] = useState("");
-  // What the last paste failed on: the end of its message's key.
-  const [failed, setFailed] = useState<"failed" | "past" | "unreachable" | "error" | null>(null);
   const id = row.id;
   // A form on a site outside the extension's list: keep its URL and offer manual steps.
   const notAllowed = row.state === "created" && formError === "form_not_allowed";
@@ -330,25 +285,6 @@ function ApplicationRow({
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
   const canDrop = id !== null && !sent && row.state !== "dropped";
-  // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
-  const dropBusy = useRef(false);
-  // The « ⋯ » menu: a click outside closes it, as a native <details> does not.
-  const menu = useRef<HTMLDetailsElement>(null);
-  const [upward, setUpward] = useState(false);
-  function placeMenu() {
-    const rect = menu.current?.getBoundingClientRect();
-    if (!rect) return;
-    setUpward(window.innerHeight - rect.bottom < MENU_MIN_SPACE);
-  }
-  // A layout effect: the listener is there as soon as the row is, not after a deferred paint.
-  useLayoutEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open");
-    };
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
-  }, []);
-  const [dropFailed, setDropFailed] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
   // The detail of a 409 on « Reprendre »: why the API refused, shown instead of the generic failure.
@@ -398,45 +334,6 @@ function ApplicationRow({
           if (stage === "resume" && typeof error.detail === "string") setRefusal(error.detail);
           onStale();
         } else setRetryFailed(true);
-      },
-    );
-  }
-
-  function drop(id: number, reasons: DropReason[], note: string) {
-    if (dropBusy.current) return; // Enter pressed again while the drop is on its way
-    dropBusy.current = true;
-    setDropFailed(false);
-    api.dropApplication(id, reasons, note || undefined).then(
-      () => {
-        dropBusy.current = false;
-        onDropEnd(true);
-      },
-      (error: unknown) => {
-        dropBusy.current = false;
-        // 409: the application moved on meanwhile; the board shows where it stands.
-        if (error instanceof ApiError && error.status === 409) onDropEnd(true);
-        else setDropFailed(true);
-      },
-    );
-  }
-
-  function paste(event: FormEvent, id: number) {
-    event.preventDefault();
-    setFailed(null);
-    api.pasteFormUrl(id, pasted.trim()).then(
-      (saved) => setSavedFormUrl(saved.form_url),
-      (error: unknown) => {
-        const status = error instanceof ApiError ? error.status : null;
-        if (status === 409) onStale(); // the row moved on: show where it stands
-        setFailed(
-          status === null
-            ? "unreachable" // fetch rejected: no answer
-            : status === 409
-              ? "past"
-              : status === 422
-                ? "failed" // the scheme
-                : "error",
-        );
       },
     );
   }
@@ -574,71 +471,36 @@ function ApplicationRow({
             {t("services.reload")}
           </button>
         )}
-        <details ref={menu} onToggle={() => menu.current?.open && placeMenu()} className="relative ml-auto">
-          <summary
-            aria-label={t("applications.more")}
-            onClick={() => !menu.current?.open && placeMenu()}
-            className={`${button} list-none`}
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
-              <circle cx="5" cy="12" r="2" />
-              <circle cx="12" cy="12" r="2" />
-              <circle cx="19" cy="12" r="2" />
-            </svg>
-          </summary>
-          {/* An action chosen closes the menu. z-20: above the stepper dots (z-10) of the card below. */}
-          <div
-            onClick={() => menu.current?.removeAttribute("open")}
-            className={`absolute right-0 z-20 ${upward ? "bottom-full mb-2" : "mt-2"} flex w-max flex-col gap-2 rounded-block border border-outline bg-surface p-2 shadow-lg`}
-          >
-            <a href={row.url} target="_blank" rel="noreferrer" className={button}>
-              {t("applications.offer")}
+        <MoreMenu label={t("applications.more")}>
+          <a href={row.url} target="_blank" rel="noreferrer" className={button}>
+            {t("applications.offer")}
+          </a>
+          {formUrl && !byHand && (
+            <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
+              {t("applications.form")}
             </a>
-            {formUrl && !byHand && (
-              <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
-                {t("applications.form")}
-              </a>
-            )}
-            {row.id !== null && (
-              <button type="button" onClick={() => onTrace(row)} className={button}>
-                {t("trace.open")}
-              </button>
-            )}
-            {canDrop && !confirmSent && !byHand && (
-              <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-                {t("applications.sent_outside.open")}
-              </button>
-            )}
-            {canDrop && !dropping && cause !== "closed" && (
-              <button type="button" onClick={onDrop} className={button}>
-                {t("validation.drop")}
-              </button>
-            )}
-          </div>
-        </details>
+          )}
+          {row.id !== null && (
+            <button type="button" onClick={() => onTrace(row)} className={button}>
+              {t("trace.open")}
+            </button>
+          )}
+          {canDrop && !confirmSent && !byHand && (
+            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+              {t("applications.sent_outside.open")}
+            </button>
+          )}
+          {canDrop && !dropping && cause !== "closed" && (
+            <button type="button" onClick={onDrop} className={button}>
+              {t("validation.drop")}
+            </button>
+          )}
+        </MoreMenu>
       </div>
-      {canDrop && dropping && (
-        <div className="basis-full">
-          <DeclinePanel
-            kind="drop"
-            reasons={DROP_REASONS}
-            initial={row.offer_closed ? ["offer_closed"] : undefined}
-            onCancel={() => {
-              setDropFailed(false);
-              onDropEnd(false);
-            }}
-            onSave={(reasons, note) => drop(id, reasons, note)}
-          />
-        </div>
-      )}
+      {canDrop && dropping && <DropPanel id={id} offerClosed={row.offer_closed} onEnd={onDropEnd} />}
       {cancelFailed && (
         <p role="alert" className="basis-full text-sm text-minus">
           {t("decision.error")}
-        </p>
-      )}
-      {dropFailed && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {t("applications.drop_failed")}
         </p>
       )}
       {canDrop && confirmSent && (
@@ -652,27 +514,7 @@ function ApplicationRow({
           {refusal ?? t("applications.retry_failed")}
         </p>
       )}
-      {canPaste && (
-        <form onSubmit={(event) => paste(event, id)} className="flex basis-full flex-wrap items-center gap-3">
-          <input
-            type="url"
-            required
-            aria-label={t("applications.form_url.label")}
-            placeholder="https://"
-            value={pasted}
-            onChange={(event) => setPasted(event.target.value)}
-            className="min-h-11 min-w-0 flex-1 basis-60 rounded-pill border border-outline bg-raised px-4"
-          />
-          <button type="submit" className={button}>
-            {t("applications.form_url.save")}
-          </button>
-        </form>
-      )}
-      {failed && (
-        <p role="alert" className="basis-full text-sm text-minus">
-          {t(`applications.form_url.${failed}`)}
-        </p>
-      )}
+      {id !== null && <FormUrlPaste id={id} open={canPaste} onSaved={setSavedFormUrl} onStale={onStale} />}
     </li>
   );
 }

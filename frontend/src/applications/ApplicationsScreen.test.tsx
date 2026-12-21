@@ -106,24 +106,6 @@ describe("the Applications dashboard", () => {
     }
   });
 
-  it("closes the « ⋯ » menu on a click outside it and once an action in it is chosen", async () => {
-    await openScreen();
-    const row = within(groupNamed(fill(fr["applications.group.in_progress"], { n: 3 })).getAllByRole("listitem")[0] as HTMLElement);
-    const summary = row.getByLabelText(fr["applications.more"]);
-    const menu = summary.closest("details") as HTMLDetailsElement;
-
-    fireEvent.click(summary);
-    expect(menu.open).toBe(true);
-    fireEvent.click(menu); // a click inside keeps it open
-    expect(menu.open).toBe(true);
-    fireEvent.click(document.body);
-    expect(menu.open).toBe(false);
-
-    fireEvent.click(summary);
-    fireEvent.click(row.getByRole("button", { name: fr["validation.drop"] }));
-    expect(menu.open).toBe(false);
-  });
-
   it("keeps the API's order inside a group", async () => {
     await openScreen();
 
@@ -254,28 +236,6 @@ describe("the Applications dashboard", () => {
     expect(row("Magasinier").queryByRole("img")).toBeNull();
   });
 
-  it("joins the dots by a line filled up to the current step", async () => {
-    await openScreen();
-    const lines = (title: string) =>
-      Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>('[data-line="done"], [data-line="next"]'))
-        .map((line) => line.dataset.line);
-
-    expect(lines("Chef de quai")).toEqual(["done", "next", "next", "next"]); // drafted: step 2
-    expect(lines("Analyste logistique")).toEqual(["done", "done", "done", "next"]); // form_checked: step 4
-  });
-
-  it("shows no line on a sent application, a dropped one or an old-workflow one", async () => {
-    const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "sent", origin: "old_workflow" });
-    const dropped = aRow({ id: 5, offer_id: 5, title: "Offre abandonnée", state: "dropped", reasons: ["salary"] });
-    await openScreen(applicationsRoutes({ in_progress: [old], sent: groups.sent, dropped: [dropped] }));
-
-    const marks = (title: string) =>
-      within(screen.getByText(title).closest("li") as HTMLElement).queryAllByText(/./, { selector: "[data-step]" });
-    expect(marks("Agent de transit")).toHaveLength(0);
-    expect(marks("Offre abandonnée")).toHaveLength(0);
-    expect(marks("Gestionnaire de flotte")).toHaveLength(0);
-  });
-
   it.each([
     ["fr", fr],
     ["en", en],
@@ -357,66 +317,6 @@ describe("the Applications dashboard", () => {
     const row = within(await screen.findByRole("listitem"));
     expect(row.getByLabelText(fr["applications.form_url.label"])).toBeTruthy();
     expect(row.queryByRole("alert")).toBeNull();
-  });
-
-  describe("a pasted form URL that fails", () => {
-    const lever = "https://jobs.lever.co/brindille-logistique/chef-de-quai";
-
-    async function paste(answer: unknown, language: "fr" | "en" = "fr", afterwards = aRow({ id: 7, offer_id: 7, state: "created" })) {
-      // `answer` is the PUT's reply: a Response, or a function that rejects.
-      const created = aRow({ id: 7, offer_id: 7, state: "created" });
-      let loaded = 0; // the board's first load shows the row created, the next ones as it is now
-      const calls = fakeApi({
-        ...reviewRoutes(),
-        ...applicationsRoutes(),
-        "GET /api/applications": () =>
-          applicationsRoutes({ in_progress: [loaded++ === 0 ? created : afterwards] })["GET /api/applications"],
-        "PUT /api/applications/7/form-url": answer,
-      });
-      if (language === "en") localStorage.setItem("applai.language", "en");
-      render(<App />);
-      const words = language === "en" ? en : fr;
-      fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
-      const row = within(await screen.findByRole("listitem"));
-      fireEvent.change(row.getByLabelText(words["applications.form_url.label"]), { target: { value: lever } });
-      fireEvent.click(row.getByRole("button", { name: words["applications.form_url.save"] }));
-      return { calls, words, row };
-    }
-
-    it.each([
-      ["fr", fr],
-      ["en", en],
-    ] as const)("says the application is past form capture on a 409 and loads the row again, in %s", async (language, words) => {
-      const { calls, row } = await paste(new Response("{}", { status: 409 }), language, aRow({ id: 7, offer_id: 7, state: "drafted" }));
-
-      expect((await row.findByRole("alert")).textContent).toBe(words["applications.form_url.past"]);
-      expect(await row.findByText(words["applications.state.drafted"])).toBeTruthy();
-      expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(2);
-    });
-
-    it.each([
-      ["fr", fr],
-      ["en", en],
-    ] as const)("keeps the scheme message on a 422, in %s", async (language, words) => {
-      const { row } = await paste(new Response("{}", { status: 422 }), language);
-
-      expect((await row.findByRole("alert")).textContent).toBe(words["applications.form_url.failed"]);
-    });
-
-    it.each([
-      ["fr", fr],
-      ["en", en],
-    ] as const)("says applAI is not reachable when the request is rejected, in %s", async (language, words) => {
-      const { row } = await paste(() => Promise.reject(new TypeError("Failed to fetch")), language);
-
-      expect((await row.findByRole("alert")).textContent).toBe(words["applications.form_url.unreachable"]);
-    });
-
-    it("says the server failed on another status", async () => {
-      const { row } = await paste(new Response("boom", { status: 500 }));
-
-      expect((await row.findByRole("alert")).textContent).toBe(fr["applications.form_url.error"]);
-    });
   });
 
   it("stays one column on a phone: stacked groups, wrapping rows, no grid", async () => {
@@ -817,180 +717,6 @@ describe("who acts next on an application", () => {
       expect(screen.queryByText(fr[`message.${code}`])).toBeNull();
     }
     expect(screen.queryByText(/profile\.yaml|form_not_loaded/)).toBeNull();
-  });
-});
-
-describe("dropping an application", () => {
-  const states = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed", "form_checked", "validated"];
-  const open = states.map((state, i) => aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${state}`, state }));
-  const sent = aRow({ id: 20, offer_id: 20, title: "Envoyée", state: "sent" });
-  const dropped = aRow({ id: 21, offer_id: 21, title: "Abandonnée", state: "dropped", reasons: ["salary", "offer_closed"] });
-  const old = aRow({ id: null, offer_id: 22, title: "Ancienne", state: "Candidature envoyée", origin: "old_workflow" });
-  const rowOf = (title: string) => within(screen.getByRole("heading", { name: title }).closest("li") as HTMLElement);
-  const boardOf = (groups: Parameters<typeof applicationsRoutes>[0]) => applicationsRoutes(groups)["GET /api/applications"];
-
-  async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
-    const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
-    if (language === "en") localStorage.setItem("applai.language", "en");
-    render(<App />);
-    const words = language === "en" ? en : fr;
-    fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
-    await screen.findAllByRole("region");
-    return calls;
-  }
-
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("offers Drop on every application not sent or dropped, whatever its state, in %s", async (language, words) => {
-    await openBoard(applicationsRoutes({ in_progress: [...open, old], sent: [sent], dropped: [dropped] }), language);
-
-    for (const state of states) {
-      expect(rowOf(`Poste ${state}`).getByRole("button", { name: words["validation.drop"] })).toBeTruthy();
-    }
-    for (const title of ["Envoyée", "Abandonnée", "Ancienne"]) {
-      expect(rowOf(title).queryByRole("button", { name: words["validation.drop"] })).toBeNull();
-    }
-    expect(rowOf("Abandonnée").getByText(words["reason.salary"])).toBeTruthy();
-    expect(rowOf("Abandonnée").getByText(words["reason.offer_closed"])).toBeTruthy();
-  });
-
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("says the site closed the offer and preselects Offer closed in the drop panel, in %s", async (language, words) => {
-    const closed = aRow({ id: 5, offer_id: 5, title: "Offre fermée", state: "drafted", offer_closed: true, cause: { code: "closed", count: null } });
-    const open = aRow({ id: 6, offer_id: 6, title: "Offre ouverte", state: "drafted" });
-    await openBoard(applicationsRoutes({ waiting: [closed, open] }), language);
-
-    expect(rowOf("Offre fermée").getByRole("alert").textContent).toBe(words["applications.offer_closed"]);
-    expect(rowOf("Offre ouverte").queryByText(words["applications.offer_closed"])).toBeNull();
-    fireEvent.click(rowOf("Offre fermée").getByRole("button", { name: words["validation.drop"] })); // the line's only button
-    expect((screen.getByRole("button", { name: words["decline.save"] }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it.each([
-    ["fr", fr],
-    ["en", en],
-  ] as const)("asks why in the decline panel, with Offer closed, then lists the row under Dropped, in %s", async (language, words) => {
-    const capturing = aRow({ id: 5, offer_id: 5, title: "Agent de quai", state: "form_captured" });
-    let board = boardOf({ in_progress: [capturing] });
-    const calls = await openBoard(
-      {
-        "GET /api/applications": () => board,
-        "POST /api/applications/5/drop": () => {
-          board = boardOf({ dropped: [{ ...capturing, state: "dropped", reasons: ["offer_closed"] }] });
-          return new Response(null, { status: 204 });
-        },
-      },
-      language,
-    );
-    fireEvent.click(screen.getByRole("button", { name: words["validation.drop"] }));
-
-    expect(screen.getByText(words["drop.title"])).toBeTruthy();
-    expect(screen.getByText(words["drop.keys"])).toBeTruthy();
-    const pills = ["company", "mission", "experience", "skills", "salary", "location", "other", "offer_closed"] as const;
-    for (const [i, reason] of pills.entries()) {
-      expect(screen.getByRole("button", { name: new RegExp(`^${i + 1}\\s*${words[`reason.${reason}`]}$`) })).toBeTruthy();
-    }
-    expect(screen.getAllByRole("button", { name: /^\d/ })).toHaveLength(pills.length); // no « Déjà postulé »
-    expect(screen.queryByRole("button", { name: new RegExp(words["reason.already_applied"]) })).toBeNull();
-    const save = screen.getByRole("button", { name: words["decline.save"] }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    fireEvent.keyDown(document, { key: "8" });
-    fireEvent.change(screen.getByLabelText(words["decline.note"]), { target: { value: "Retirée du site" } });
-    fireEvent.click(save);
-
-    const droppedGroup = within(await screen.findByRole("region", { name: fill(words["applications.group.dropped"], { n: 1 }) }));
-    expect(droppedGroup.getByText(words["reason.offer_closed"])).toBeTruthy();
-    expect(screen.queryByText(words["drop.title"])).toBeNull();
-    expect(calls.filter((call) => call.method === "POST")).toEqual([
-      { method: "POST", path: "/api/applications/5/drop", body: { reasons: ["offer_closed"], note: "Retirée du site" } },
-    ]);
-  });
-
-  it("is cancelled without a call; a failed drop keeps the panel and says so, and a retry drops once", async () => {
-    let fails = true;
-    let board = boardOf({ waiting: [aRow()] });
-    const calls = await openBoard({
-      "GET /api/applications": () => board,
-      "POST /api/applications/1/drop": () => {
-        if (fails) return new Response("boom", { status: 500 });
-        board = boardOf({ dropped: [aRow({ state: "dropped", reasons: ["company"] })] });
-        return new Response(null, { status: 204 });
-      },
-    });
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByText(fr["drop.title"])).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
-    fireEvent.keyDown(document, { key: "1" });
-    fireEvent.keyDown(document, { key: "Enter" });
-    expect((await screen.findByRole("alert")).textContent).toBe(fr["applications.drop_failed"]);
-    expect(screen.getByText(fr["drop.title"])).toBeTruthy();
-    expect(screen.getByText(fr["applications.state.drafted"])).toBeTruthy();
-
-    fails = false;
-    fireEvent.keyDown(document, { key: "Enter" });
-    await waitFor(() => expect(screen.queryByText(fr["drop.title"])).toBeNull());
-    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
-    expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
-      { reasons: ["company"] },
-      { reasons: ["company"] },
-    ]);
-  });
-
-  it("drops once when Enter is pressed again while the drop is on its way", async () => {
-    let answer: (response: Response) => void = () => {};
-    let board = boardOf({ waiting: [aRow()] });
-    const calls = await openBoard({
-      "GET /api/applications": () => board,
-      "POST /api/applications/1/drop": () =>
-        new Promise<Response>((resolve) => {
-          answer = resolve;
-        }),
-    });
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
-    fireEvent.keyDown(document, { key: "1" });
-    fireEvent.keyDown(document, { key: "Enter" });
-    fireEvent.keyDown(document, { key: "Enter" });
-
-    board = boardOf({ dropped: [aRow({ state: "dropped", reasons: ["company"] })] });
-    answer(new Response(null, { status: 204 }));
-    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
-    expect(screen.queryByText(fr["drop.title"])).toBeNull();
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
-  });
-
-  it("loads the board again when the application moved on meanwhile", async () => {
-    let board = boardOf({ waiting: [aRow({ state: "validated" })] });
-    await openBoard({
-      "GET /api/applications": () => board,
-      "POST /api/applications/1/drop": () => {
-        board = boardOf({ sent: [aRow({ state: "sent" })] });
-        return new Response("{}", { status: 409 });
-      },
-    });
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
-    fireEvent.keyDown(document, { key: "2" });
-    fireEvent.keyDown(document, { key: "Enter" });
-
-    expect(await screen.findByText(fr["applications.state.sent"])).toBeTruthy();
-    expect(screen.queryByText(fr["drop.title"])).toBeNull();
-    expect(screen.queryByRole("button", { name: fr["validation.drop"] })).toBeNull();
-  });
-
-  it("leaves digits and Enter typed in a URL field to that field while the panel is open", async () => {
-    const calls = await openBoard(applicationsRoutes({ in_progress: [aRow({ id: 7, offer_id: 7, state: "created" })] }));
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.drop"] }));
-    fireEvent.keyDown(document, { key: "8" }); // a reason chosen: Enter would save
-    const url = screen.getByLabelText(fr["applications.form_url.label"]);
-    fireEvent.keyDown(url, { key: "1" });
-    fireEvent.keyDown(url, { key: "Enter" });
-
-    expect(screen.getByRole("button", { name: new RegExp(fr["reason.company"]) }).getAttribute("aria-pressed")).toBe("false");
-    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
   });
 });
 
@@ -1418,36 +1144,6 @@ describe("board auto-refresh and menu placement", () => {
     unmount();
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(calls.filter((call) => call.path === "/api/applications")).toHaveLength(fetchesBeforeUnmount);
-  });
-
-  it("opens the « ⋯ » menu upward near the bottom of the viewport and downward otherwise", async () => {
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
-    await openScreen(
-      applicationsRoutes({
-        waiting: [
-          aRow({ id: 1, offer_id: 1, title: "Premier poste" }),
-          aRow({ id: 2, offer_id: 2, title: "Dernier poste" }),
-        ],
-      }),
-    );
-
-    const rows = groupNamed(fill(fr["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
-    const topMenu = within(rows[0] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
-    const bottomMenu = within(rows[1] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
-
-    topMenu.getBoundingClientRect = () => ({ top: 100, bottom: 144, left: 0, right: 0, width: 44, height: 44, x: 0, y: 100, toJSON: () => ({}) });
-    bottomMenu.getBoundingClientRect = () => ({ top: 720, bottom: 764, left: 0, right: 0, width: 44, height: 44, x: 0, y: 720, toJSON: () => ({}) });
-
-    fireEvent.click(within(topMenu).getByText((_, el) => el?.tagName === "SUMMARY"));
-    const topPanel = within(topMenu).getByRole("link", { name: fr["applications.offer"] }).parentElement as HTMLElement;
-    expect(topPanel.className).toContain("mt-2");
-    expect(topPanel.className).not.toContain("bottom-full");
-
-    fireEvent.click(within(bottomMenu).getByText((_, el) => el?.tagName === "SUMMARY"));
-    const bottomPanel = within(bottomMenu).getByRole("link", { name: fr["applications.offer"] }).parentElement as HTMLElement;
-    expect(bottomPanel.className).toContain("bottom-full");
-    expect(bottomPanel.className).toContain("mb-2");
-    expect(bottomPanel.className).not.toContain("mt-2");
   });
 });
 
