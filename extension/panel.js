@@ -69,8 +69,9 @@ function sections(show, tabId, first, draft) {
   let status = first;
   const redraw = () => {
     const alone = list.nodes();
-    if (preview.showing()) show(preview.nodes()); // a file's PDF, in place of the screen
-    else if (alone.length) show(alone);
+    if (preview.showing()) { // a file's PDF, in place of the screen
+      if (!preview.drawn()) show(preview.nodes());
+    } else if (alone.length) show(alone);
     else show(overview.nodes(), cvTitle.nodes(), files.nodes());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };

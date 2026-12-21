@@ -123,7 +123,7 @@ function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites 
   };
   const woken = () => chrome.runtime.sendMessage.mock.calls.map(([message]) => message);
   const select = (text: string) => { // the candidate drags the mouse over a passage of the text shown
-    const node = (view.querySelector(".current") as HTMLElement).firstChild as Text;
+    const node = [...view.querySelectorAll(".current p")].find((p) => p.textContent?.includes(text))?.firstChild as Text;
     const range = document.createRange();
     range.setStart(node, node.data.indexOf(text));
     range.setEnd(node, node.data.indexOf(text) + text.length);
@@ -286,6 +286,121 @@ test("a passage selected, then « Seulement ce passage » unticked: the whole te
   tab.buttons("Ajuster")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] }]);
+});
+
+const THREE = `${"A".repeat(100)}\n\n${"B".repeat(100)}\n\n${"C".repeat(208)}`; // 412 characters, three paragraphs
+const longer = (edited: string | null = null) => ({ ...DRAFT, answers: [{ ...DRAFT.answers[0], text: THREE, edited_text: edited }, ...DRAFT.answers.slice(1)] });
+
+test("an answer of three paragraphs shows three paragraphs, its count, and whether the page shows it as it is", async () => {
+  const tab = setup({ draft: longer() });
+  await openPanel(tab.view);
+  tab.field("why").value = THREE;
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+
+  expect([...tab.view.querySelectorAll(".current p")].map((p) => p.textContent)).toEqual(THREE.split("\n\n"));
+  expect(tab.view.textContent).toContain("412 caractères · 3 paragraphes");
+  expect(tab.view.textContent).toContain("Identique à la page");
+  tab.field("why").value = "Autre chose.";
+  tab.pick("‹ Tout");
+  await settle();
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  expect(tab.view.textContent).toContain("Modifiée dans la page");
+  expect(tab.view.textContent).not.toContain("Identique à la page");
+});
+
+const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal("navigator", { clipboard: { writeText } });
+const icon = (tab: ReturnType<typeof setup>) => tab.view.querySelector<HTMLButtonElement>("button.copy")?.querySelector("svg")?.getAttribute("data-icon");
+
+test("the copy button puts the text shown (the edited one first) in the clipboard, shows a check for 1.5 s, then the icon again", async () => {
+  const written: string[] = [];
+  clipboard(async (text) => { written.push(text); });
+  const tab = setup({ draft: longer("Mon texte édité.") });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  vi.useFakeTimers();
+  const copy = tab.view.querySelector<HTMLButtonElement>("button.copy");
+  expect([copy?.title, copy?.getAttribute("aria-label"), icon(tab)]).toEqual(["Copier", "Copier", "copy"]);
+  copy?.click();
+  await later(100);
+
+  expect(written).toEqual(["Mon texte édité."]);
+  expect(icon(tab)).toBe("check");
+  await later(1500);
+  expect(icon(tab)).toBe("copy");
+});
+
+test("a copy Chrome refuses says so and shows no check; a retry writes once more", async () => {
+  const written: string[] = [];
+  clipboard(async (text) => { written.push(text); if (written.length === 1) throw new DOMException("denied", "NotAllowedError"); });
+  const tab = setup();
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  tab.view.querySelector<HTMLButtonElement>("button.copy")?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Chrome a refusé la copie");
+  expect(icon(tab)).toBe("copy");
+
+  tab.view.querySelector<HTMLButtonElement>("button.copy")?.click();
+  await settle();
+  expect(written).toEqual([WHY, WHY]);
+  expect(icon(tab)).toBe("check");
+  expect(tab.view.textContent).not.toContain("Chrome a refusé la copie");
+});
+
+test("« Plus court » posts one remark by that name on the whole text, on the passage selected, and posts nothing while Drafting runs", async () => {
+  let answered: (reply: { status: number; body: unknown }) => void = () => {};
+  const tab = setup({ rewrites: [new Promise((resolve) => { answered = resolve; })] });
+  await openPanel(tab.view);
+  tab.pick("Lettre de motivation");
+  tab.remark("Un mot à moi.");
+  const court = tab.buttons("Plus court")[0];
+  court?.click();
+  court?.click(); // a second click while Drafting runs posts nothing
+  await settle();
+  tab.buttons("Plus concret")[0]?.click();
+  expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court", keep: false, only_passage: false }] }]);
+  expect((tab.view.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Un mot à moi.");
+  answered({ status: 200, body: DRAFT });
+  await settle();
+  expect(tab.woken()).toHaveLength(1);
+
+  tab.select(SECOND);
+  tab.buttons("Plus personnel")[0]?.click();
+  await settle();
+  expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus personnel", keep: false, only_passage: true }] });
+});
+
+test("« Plus court » on a field typed in by hand shows both texts and posts nothing until « Remplacer »", async () => {
+  const tab = setup();
+  await openPanel(tab.view);
+  tab.field("why").value = "Ma propre réponse, tapée dans la page.";
+  tab.pick("Pourquoi Northwind ?");
+  tab.buttons("Plus court")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Ma propre réponse, tapée dans la page.");
+  expect([tab.posted, tab.woken()]).toEqual([[], []]);
+  tab.buttons("Remplacer")[0]?.click();
+  await settle();
+  expect(tab.posted).toEqual([{ remarks: [{ answer_id: 0, passage: WHY, text: "Plus court", keep: false, only_passage: false }] }]);
+});
+
+test("a quick remark refused shows applAI's message and posts again on a retry; the box keeps its text", async () => {
+  const tab = setup({ rewrites: [{ status: 409, body: { detail: "Application 42 is sent, not drafted." } }] });
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  tab.remark("Un mot à moi.");
+  tab.buttons("Plus concret")[0]?.click();
+  await settle();
+  expect(tab.view.textContent).toContain("Application 42 is sent, not drafted.");
+  expect([tab.woken(), (tab.view.querySelector("textarea") as HTMLTextAreaElement).value]).toEqual([[], "Un mot à moi."]);
+  tab.buttons("Plus concret")[0]?.click();
+  await settle();
+  expect(tab.posted).toHaveLength(2);
+  expect(tab.woken()).toHaveLength(1);
 });
 
 test("« 3 variantes » asks with the box as instruction, shows three texts; « Choisir » on the second posts pick 1 and wakes the loop", async () => {
@@ -805,6 +920,10 @@ test("« Aperçu » on the letter's screen shows its PDF in place of the paragra
   const open = tab.view.querySelector<HTMLAnchorElement>("a[target=_blank]");
   expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
   expect(tab.view.textContent).not.toContain(SECOND);
+  const shown = tab.view.firstChild;
+  window.dispatchEvent(new Event("focus")); // the page is read again: the preview is not drawn again, which would reload it
+  await settle();
+  expect(tab.view.firstChild).toBe(shown);
   tab.pick("Fermer l'aperçu");
   await settle();
 

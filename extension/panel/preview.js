@@ -18,6 +18,8 @@ export function previewSection({ redraw, current }) {
   const has = (name) => current().files.some((f) => f.slot === name);
   const showing = () => fileOf() !== undefined;
   const urlOf = (f) => APPLAI + f.url + (renders[f.slot] ? `?rendered=${renders[f.slot]}` : "");
+  // Whether the frame is on screen as it should be: taking it out and back in would reload the PDF.
+  const drawn = () => reply === "ok" && frame?.isConnected === true && frame.getAttribute("src") === urlOf(fileOf()) + FIT;
   const open = async (name) => {
     const mine = ++opens;
     [slot, reply] = [name, null];
@@ -48,5 +50,5 @@ export function previewSection({ redraw, current }) {
       reply === "ok" && frame, reply === "ok" && h("a", { class: "voir", href: url, target: "_blank", rel: "noopener" }, "Ouvrir le PDF"),
       reply !== "ok" && h("p", { class: "note" }, SAYS[reply] ?? "Chargement de l'aperçu…")];
   };
-  return { nodes, showing, has, open, rendered };
+  return { nodes, showing, drawn, has, open, rendered };
 }

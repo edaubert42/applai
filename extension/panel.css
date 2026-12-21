@@ -38,5 +38,12 @@ button.answer.picked { border-color: var(--primary); }
 }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .preview { width: 100%; height: calc(100vh - 170px); min-height: 320px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); } /* the room left under the header */
-.text { white-space: pre-wrap; }
+.text, .current p { white-space: pre-wrap; }
+.shown { display: flex; align-items: flex-start; gap: 8px; }
+.current { flex: 1; }
+.current p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; }
+button.copy { padding: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.meta { display: flex; justify-content: space-between; margin: 0; }
+.send { display: flex; align-items: flex-end; gap: 8px; }
+.send textarea { flex: 1; }
 .variants { display: flex; flex-direction: column; gap: 8px; }
