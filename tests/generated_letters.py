@@ -2,11 +2,11 @@
 
 from datetime import datetime
 
+from applai.texts.draft.judge import JUDGE_MODEL
 from letters import padded
 
 from applai.agents import AgentResult, Usage
 from applai.texts.draft.agent import DRAFTING_MODEL
-from applai.texts.drafting_judge import JUDGE_MODEL
 
 NOON = datetime(2026, 11, 20, 12, 0)
 F1 = "Je suis data engineer depuis six ans."

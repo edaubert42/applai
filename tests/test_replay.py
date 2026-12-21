@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from applai.texts.draft.judge import judge_spec
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -14,7 +15,6 @@ from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile, load_profile
 from applai.texts.draft.agent import drafting_spec
 from applai.texts.drafting import draft_application
-from applai.texts.drafting_judge import judge_spec
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 TITLE, COMPANY = "Data engineer", "Coquelicot Logistique"

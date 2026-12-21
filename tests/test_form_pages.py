@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
+from applai.texts.draft.judge import JUDGE
 from demo_profile import DEMO_DIR, profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
@@ -26,7 +27,6 @@ from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, Scan
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import load_profile
 from applai.texts.drafting import draft_application
-from applai.texts.drafting_judge import JUDGE
 from applai.watch.scan import Watch
 
 NOON = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))

@@ -36,8 +36,8 @@ from applai.texts.draft.answer import (
     rendered,
 )
 from applai.texts.draft.fields import drafted_fields, is_message
+from applai.texts.draft.judge import JUDGE_MODEL, judge_spec
 from applai.texts.drafting import citation_problem
-from applai.texts.drafting_judge import JUDGE_MODEL, judge_spec
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6

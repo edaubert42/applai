@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from applai.texts.draft.judge import JUDGE_MODEL
 from fastapi.testclient import TestClient
 from helpers import client_with
 from letters import padded
@@ -40,7 +41,6 @@ from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, Stat
 from applai.profile import load_profile
 from applai.texts.draft.agent import DRAFTING_MODEL, SYSTEM_PROMPT
 from applai.texts.drafting import draft_application
-from applai.texts.drafting_judge import JUDGE_MODEL
 from applai.watch.scan import Watch
 
 F1 = "Six years as a data engineer, at Brindille Logistique then at Ventolune Énergie."

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
+from applai.texts.draft.judge import ANSWER_ISSUES
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -29,7 +30,6 @@ from applai.offers.triage import TRIAGE_MODEL
 from applai.texts.correct import NOT_JUDGED
 from applai.texts.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, REFUSED, UNTAILORED
 from applai.texts.drafting import INVALID_CITATION
-from applai.texts.drafting_judge import ANSWER_ISSUES
 from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
 from applai.watch.details import PageError, describe_offer, page_answered
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
