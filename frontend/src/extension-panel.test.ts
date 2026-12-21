@@ -1,146 +1,12 @@
-// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab:
-// fake tabs run its page function on a page of their own, a fake applAI answers its routes.
+// The applAI extension's side panel (extension/panel.js) beside a fictional Northwind copilot tab
+// (tests/panel-setup.ts); its CV screen is tested in extension-cv.test.ts.
 import { afterEach, expect, test, vi } from "vitest";
 
-// @ts-expect-error code_fill.js has no .d.ts: the extension's modules are capped (tests/test_structure.py)
-import { attachFile } from "../../extension/code_fill.js";
 import { openPanel } from "../../extension/panel.js";
 import { markField, markSlot } from "../../extension/panel/page.js";
+import { APPLAI, attachables, DRAFT, FILE_PAGE, FILES, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY } from "./tests/panel-setup";
 
-const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
-
-const PAGE = `
-  <form>
-    <label for="why">Pourquoi Northwind ?</label><textarea id="why"></textarea>
-    <label for="team">Une réussite en équipe ?</label><textarea id="team"></textarea>
-    <label for="letter">Lettre de motivation</label><textarea id="letter"></textarea>
-    <button type="submit">Envoyer</button>
-  </form>`;
-const WHY = "La logistique de Northwind m'intéresse.";
-const TEAM = "J'ai livré un entrepôt avec cinq collègues.";
-const SECOND = "Je souhaite rejoindre Northwind.";
-const LETTER = `Madame, Monsieur,\n\n${SECOND}\n\nCordialement.`;
-const variant = (text: string, warnings: string[] = []) => ({ text, sentences: [], warnings });
-const VARIANTS = [variant("Une version courte."), variant("Une version chaleureuse.", ["Un chiffre n'a pas de source."]), variant("Une version précise.")];
-const answer = (id: number, kind: string, label: string, text: string) =>
-  ({ id, kind, field_index: id, label, text, edited_text: null, sentences: [], status: "accepted" });
-const DRAFT = {
-  application_id: 42, title: "Chargée de logistique", company: "Northwind", state: "filled",
-  answers: [answer(0, "question", "Pourquoi Northwind ?", WHY), answer(1, "question", "Une réussite en équipe ?", TEAM),
-    answer(2, "cover_letter", "Lettre de motivation", LETTER)],
-};
-const FILES = [
-  { slot: "cv", name: "CV Camille Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
-  { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
-];
-const TITLE = "Chargée de logistique"; // the CV's tailored title line
-const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE };
-
-const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
-  <button type="submit">Envoyer</button></form>`;
-const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHosts: ["jobs.example.org"] }; // as the worker keeps it
-
-type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
-
-// A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], html = PAGE, lock = LOCK as unknown } = {}) {
-  const page = document.implementation.createHTMLDocument("Northwind");
-  page.body.innerHTML = html;
-  const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
-  if (field("why")) [field("why").value, field("team").value, field("letter").value] = [WHY, TEAM, LETTER];
-  const known = { tabs: { 7: lock } }; // the worker's locks
-  const clicked: string[] = [], submitted: string[] = []; // what the page's own handlers saw
-  page.addEventListener("click", (event) => clicked.push((event.target as HTMLElement).textContent ?? ""), true);
-  page.addEventListener("submit", () => submitted.push("submit"), true);
-  const posted: unknown[] = [];
-  const asked: unknown[] = [], chosen: string[] = []; // the variants asked (path, body), the picks posted (path)
-  const statusReads: string[] = [], titled: unknown[] = []; // the title's posts: (path, body)
-  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const path = url.replace(APPLAI, "");
-    if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
-      const next = letters.shift();
-      if (next === "unreachable") throw new TypeError("Failed to fetch");
-      return new Response(next === "ok" ? new Uint8Array([37, 80, 68, 70]) : null, { status: next === "ok" ? 200 : 404 });
-    }
-    if (path.split("?")[0] === "/api/applications/42/files/cv") { // applAI serves the CV, and not the letter
-      return new Response(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="CV_Camille_Martin.pdf"' } });
-    }
-    let reply: Reply = { status: 404, body: { detail: "no such route" } };
-    if (path.startsWith("/api/browser/copilot?")) {
-      statusReads.push(path);
-      const now = typeof status === "function" ? status() : status; // a function: applAI's status as it is now
-      reply = now === "unreachable" ? "unreachable" : { status: now ? 200 : 404, body: now ?? { detail: "Aucune candidature." } };
-    }
-    if (path === "/api/applications/42/draft") reply = Promise.resolve(typeof draft === "function" ? draft() : draft).then((body) => ({ status: 200, body }));
-    if (path === "/api/applications/42/rewrite") {
-      posted.push(JSON.parse(String(init?.body)));
-      reply = rewrites.shift() ?? { status: 200, body: DRAFT };
-    }
-    if (/^\/api\/applications\/42\/answers\/\d+\/variants$/.test(path)) {
-      asked.push([path, JSON.parse(String(init?.body))]);
-      reply = asks.shift() ?? { status: 200, body: VARIANTS };
-    }
-    if (/^\/api\/applications\/42\/answers\/\d+\/variants\/\d+$/.test(path)) {
-      chosen.push(`${init?.method} ${path}`);
-      reply = picks.shift() ?? { status: 200, body: DRAFT };
-    }
-    if (path.startsWith("/api/applications/42/cv/headline")) {
-      titled.push([path, init?.body === undefined ? null : JSON.parse(String(init.body))]);
-      reply = titles.shift() ?? (path.endsWith("/keep") ? { status: 204, body: null } : { status: 200, body: DRAFT });
-    }
-    if (reply === "unreachable") throw new TypeError("Failed to fetch");
-    const { status: code, body } = await reply;
-    return new Response(code === 204 ? null : JSON.stringify(body), { status: code });
-  });
-  const chrome = {
-    runtime: {
-      getManifest: () => ({ version: "0.4.27" }),
-      // the worker's answer to « Joindre ici » (code_fill.js)
-      sendMessage: vi.fn(async (message: { type: string; applicationId: number; tabId: number; slot: string; index: number; label: string }) =>
-        message.type === "applai-attach"
-          ? attachFile(message.applicationId, message.tabId, message.slot, message.index, message.label, fetch, chrome, known)
-          : undefined),
-    },
-    tabs: {
-      query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }],
-      get: async (id: number) => (id === 7 ? { id, url: "https://jobs.example.org/northwind/apply" } : Promise.reject(new Error("No tab"))),
-    },
-    storage: { session: { get: async () => ({}) } },
-    scripting: {
-      executeScript: vi.fn(async ({ func, args }: { func: (...a: unknown[]) => unknown; args: unknown[] }) =>
-        [{ result: await func(page, ...args.slice(1)) }]),
-    },
-  };
-  vi.stubGlobal("fetch", fetch);
-  vi.stubGlobal("chrome", chrome);
-  document.body.innerHTML = '<div id="view"></div>';
-  const view = document.getElementById("view") as HTMLElement;
-  const buttons = (text: string) => [...view.querySelectorAll("button")].filter((b) => b.textContent === text);
-  const pick = (label: string) => buttons(label)[0]?.click();
-  const remark = (text: string) => {
-    const box = view.querySelector("textarea") as HTMLTextAreaElement;
-    box.value = text;
-  };
-  const woken = () => chrome.runtime.sendMessage.mock.calls.map(([message]) => message);
-  const select = (text: string) => { // the candidate drags the mouse over a passage of the text shown
-    const node = [...view.querySelectorAll(".current p")].find((p) => p.textContent?.includes(text))?.firstChild as Text;
-    const range = document.createRange();
-    range.setStart(node, node.data.indexOf(text));
-    range.setEnd(node, node.data.indexOf(text) + text.length);
-    getSelection()?.removeAllRanges();
-    getSelection()?.addRange(range);
-    document.dispatchEvent(new Event("selectionchange"));
-  };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, fetch, chrome, buttons, pick, remark, woken, select };
-}
-
-const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];
-const names = (input: HTMLInputElement | undefined) => [...(input?.files ?? [])].map((f) => f.name);
 const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.querySelectorAll<HTMLButtonElement>(".file button")].filter((b) => b.textContent === "Joindre ici")[n]?.click();
-
-const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -694,98 +560,6 @@ test("an answer rewritten while the panel reads the draft is not put back by tha
   expect(tab.view.querySelector(".current")?.textContent).toBe("Texte ajusté.");
 });
 
-const titleBox = (tab: ReturnType<typeof setup>) => tab.view.querySelector<HTMLInputElement>("input.title");
-const typeTitle = (tab: ReturnType<typeof setup>, text: string) => {
-  const box = titleBox(tab) as HTMLInputElement;
-  box.value = text;
-  box.dispatchEvent(new Event("input"));
-};
-const attaches = (tab: ReturnType<typeof setup>) => tab.woken().filter((m) => (m as { type: string }).type === "applai-attach").length;
-const REFUSED = { status: 409, body: { detail: "The headline holds a contract word." } };
-const UNRENDERED = { status: 409, body: { detail: "The CV could not be rendered: cv_over_one_page" } };
-
-test("the CV's title line from copilot's status shows in its box, followed till typed in; none in the status, no title", async () => {
-  vi.useFakeTimers();
-  let status: unknown = { ...STATUS, filled: null, cv_title_line: "Responsable logistique" }; // the source's line
-  const tab = setup({ status: () => status });
-  await openPanel(tab.view);
-  expect(tab.view.textContent).toContain("Titre du CV");
-  expect(titleBox(tab)?.value).toBe("Responsable logistique");
-
-  status = { ...STATUS, filled: null }; // CV tailoring ended
-  await later(2000);
-  expect(titleBox(tab)?.value).toBe(TITLE);
-  typeTitle(tab, "Chargée des flux");
-  status = { ...STATUS, filled: null, cv_title_line: "Autre" };
-  await later(2000);
-  expect(titleBox(tab)?.value).toBe("Chargée des flux");
-
-  const none = setup({ status: { ...STATUS, cv_title_line: null } });
-  await openPanel(none.view);
-  expect([none.view.textContent?.includes("Titre du CV"), titleBox(none)]).toEqual([false, null]);
-});
-
-test("« Modifier » posts the text typed; applAI renders the CV again and the panel attaches it to the CV slot, once", async () => {
-  const tab = setup({ html: FILE_PAGE("CV") });
-  await openPanel(tab.view);
-  await settle();
-  typeTitle(tab, "  Chargée des flux ");
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-
-  expect(tab.titled).toEqual([["/api/applications/42/cv/headline", { text: "Chargée des flux" }]]);
-  expect(tab.view.textContent).toContain("Titre modifié");
-  expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
-  expect([attaches(tab), tab.clicked, tab.submitted]).toEqual([1, [], []]);
-});
-
-test("a title refused by a rule shows applAI's reason; nothing is attached and the box keeps the text", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
-  await openPanel(tab.view);
-  typeTitle(tab, "Stage - Chargée de logistique");
-  tab.pick("Modifier");
-  await settle();
-
-  expect(tab.view.textContent).toContain("The headline holds a contract word.");
-  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([[], 0]);
-  expect(titleBox(tab)?.value).toBe("Stage - Chargée de logistique");
-});
-
-test("a render that fails shows the failure, attaches nothing; the same edit again posts once more and attaches once", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [UNRENDERED, "unreachable"] });
-  await openPanel(tab.view);
-  typeTitle(tab, "Chargée des flux");
-  tab.pick("Modifier");
-  await settle();
-  expect(tab.view.textContent).toContain("cv_over_one_page");
-  tab.pick("Modifier");
-  await settle();
-  expect(tab.view.textContent).toContain("applAI ne répond pas : le titre n'a pas changé.");
-  expect(attaches(tab)).toBe(0);
-
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-  expect(tab.titled).toHaveLength(3);
-  expect([names(attachables(tab)[0]), attaches(tab)]).toEqual([["CV_Camille_Martin.pdf"], 1]);
-});
-
-test("« Garder » posts the keep once, a second click while applAI answers posts nothing; nothing is attached", async () => {
-  let answer: (reply: { status: number; body: unknown }) => void = () => {};
-  const kept = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [kept] });
-  await openPanel(tab.view);
-  tab.pick("Garder");
-  tab.pick("Garder"); // still answering: no button, nothing posted
-  answer({ status: 204, body: null });
-  await settle();
-
-  expect(tab.titled).toEqual([["/api/applications/42/cv/headline/keep", null]]);
-  expect(tab.view.textContent).toContain("Titre gardé.");
-  expect(attaches(tab)).toBe(0);
-});
-
 // The overview: what the page shows, read in the page itself (readForm with values).
 const FIVE = `<form>
   <label for="a">Prénom</label><input id="a" value="Camille">
@@ -860,7 +634,7 @@ test("each answer is a row, said in the page, modified in the page or not in the
   await settle();
 
   expect(rows(tab)).toEqual(["Pourquoi Northwind ?Dans la page", "Une réussite en équipe ?Modifiée dans la page", "Lettre de motivationPas dans la page"]);
-  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Titre du CV", "Fichiers transmis"]);
+  expect([...tab.view.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Réponses", "Lettre", "Fichiers transmis"]); // the title is on the CV's screen
 });
 
 test("a click on a row shows that answer alone, « Ajuster » works there, « ‹ Tout » shows the overview read again", async () => {
@@ -972,29 +746,4 @@ test("a file applAI no longer serves says « Fichier indisponible », a down app
   tab.pick("Aperçu");
   await settle();
   expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
-});
-
-test("« Modifier » on the CV's title line loads its preview again; a title refused leaves it as it was", async () => {
-  const tab = setup({ html: FILE_PAGE("CV"), titles: [REFUSED] });
-  const src = async () => {
-    tab.buttons("Aperçu")[0]?.click();
-    await settle();
-    const read = frame(tab)?.getAttribute("src");
-    tab.pick("Fermer l'aperçu");
-    await settle();
-    return read;
-  };
-  await openPanel(tab.view);
-  await settle();
-  const before = await src();
-  typeTitle(tab, "Chargée des flux");
-  tab.pick("Modifier"); // refused
-  await settle();
-  expect(await src()).toBe(before);
-
-  tab.pick("Modifier");
-  await settle();
-  await settle();
-  const after = await src();
-  expect([typeof after, after === before]).toEqual(["string", false]);
 });

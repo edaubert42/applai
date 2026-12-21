@@ -172,5 +172,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     if (before === edits && !running) draft = fresh.data;
     return true;
   };
-  return { nodes, refresh, pick, answers: () => draft.answers };
+  return { nodes, refresh, pick, answers: () => draft.answers, draft: () => draft };
 }
