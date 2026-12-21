@@ -1,5 +1,5 @@
 # pyright: reportPrivateUsage=false
-"""A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or one passage.
+"""A text adjusted on the candidate's request (applai.texts.correct.rewrite), whole or by passages.
 
 A rewrite opens where drafts_open(application, copilot=True) holds; past drafted, on copilot, its
 caller hands the page the new text. An answer's remarks with only_passage (all of its remarks
