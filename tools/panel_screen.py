@@ -54,7 +54,7 @@ _INFOS = [
     ("application", "salary", "52000"),
     ("application", "cv_title_line", _TITLE),
 ]
-REPLIES: dict[str, Any] = {  # what the panel reads of each
+REPLIES: dict[str, Any] = {  # what the panel reads of each, no failure
     "/api/browser/copilot": {
         "application_id": 42,
         "state": "filled",
@@ -64,8 +64,6 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each
         "contract": "CDI",
         "files": _FILES,
         "filled": 6,
-        "failed": None,
-        "cv_error": None,
         "cv_title_line": _TITLE,
         "cv_intro": _INTRO,
     },
