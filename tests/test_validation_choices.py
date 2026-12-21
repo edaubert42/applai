@@ -6,26 +6,30 @@ from typing import Any
 
 import pytest
 import yaml
-from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
+from choice_fields import (
     CDI_ON_JOBTEASER,
     CHOOSING,
     CONTRACT,
-    FILLED,
     HOW,
     PICKS,
     REMOTE,
+    choosing_application,
+)
+from chrome_filling import (
+    FILLED,
+    ask_for_fills,
+    fill_client,
+    filled_result,
+    opens_its_tab,
+    plan_fill,
+)
+from sqlalchemy import Engine
+from test_form_reader import (  # type: ignore[import-not-found]
     Chrome,
     _application,  # pyright: ignore[reportPrivateUsage]
-    _choosing,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _filled,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 
@@ -42,7 +46,7 @@ REMOTE_FACT = {"id": "F90", "text": "Wants to work from home two days a week.",
 
 def _page(picks: dict[str, Any]) -> AgentResult:
     """The form_filler's run: the fields the page shows, and its picks."""
-    return _filled().model_copy(update={"output": {"fields": SHOWN, "error": None,
+    return filled_result().model_copy(update={"output": {"fields": SHOWN, "error": None,
                                                    "unread_fields": [],
                                                    "choices": picks}})  # fmt: skip
 
@@ -64,12 +68,12 @@ def _authorize(client: Any, application_id: int) -> Any:
 def test_final_validation_lists_the_choices_made_and_the_choice_fields_left_blank(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _choosing(engine, **CDI_ON_JOBTEASER)
+    application_id = choosing_application(engine, **CDI_ON_JOBTEASER)
     backend = Chrome(_page(PICKS), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     assert review["choices"] == [
@@ -85,20 +89,20 @@ def test_final_validation_lists_the_choices_made_and_the_choice_fields_left_blan
 def test_a_required_choice_left_blank_is_refused_at_the_form_gate_until_a_fact_settles_it(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _choosing(engine, **CDI_ON_JOBTEASER)
+    application_id = choosing_application(engine, **CDI_ON_JOBTEASER)
     settled = {**PICKS, "4": {"options": ["Oui"], "rests_on": REMOTE_FACT["id"]}}
     backend = Chrome(_page(PICKS), REVIEWED, _page(settled), REVIEWED,
                      during=opens_its_tab(engine))  # fmt: skip
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         blank = client.get(f"/api/applications/{application_id}/review").json()
         refused = _authorize(client, application_id)
         refused_at = _get(engine, application_id)
         _add_fact(tmp_path)
         resumed = client.post(f"/api/applications/{application_id}/fill-again").status_code
-        _fills(client)
+        ask_for_fills(client)
         settled_review = client.get(f"/api/applications/{application_id}/review").json()
         authorized = _authorize(client, application_id).status_code
 
@@ -121,7 +125,7 @@ def test_an_application_filled_before_fill_choices_shows_no_list_and_no_new_prob
     )  # its choices made by the plan, unkept
     backend = Chrome(REVIEWED)
 
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         reviewed = client.post(f"/api/applications/{application_id}/review").status_code
         review = client.get(f"/api/applications/{application_id}/review").json()
 

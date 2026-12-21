@@ -12,11 +12,14 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from chrome_filling import ADDRESS, filled_result
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import ADDRESS, Chrome, _filled  # type: ignore[import-not-found]
+from test_form_reader import (  # type: ignore[import-not-found]
+    Chrome,
+)
 
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.app import create_app
@@ -174,7 +177,7 @@ def test_a_fill_failed_without_a_screenshot_is_planned_again_once_then_marked_bl
         _tick(engine, data_dir, watch)
         replanned = _row(client, application_id)
         assert (replanned["agent_state"], replanned["blocked"]) == ("waiting", None)
-        chrome = AgentRunner(Chrome(_filled()))  # the form_filler's run takes no screenshot
+        chrome = AgentRunner(Chrome(filled_result()))  # the form_filler's run takes no screenshot
         form_filler.fill_in_chrome(engine, data_dir, chrome, application_id, ADDRESS,
                                    chrome.lock(form_filler.AGENT, application_id=application_id),
                                    lambda: datetime.now(UTC), review_in_background)  # fmt: skip

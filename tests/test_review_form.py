@@ -9,11 +9,11 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from chrome_filling import LAST, filled_in_chrome
 from fastapi.testclient import TestClient
 from helpers import ScriptedBackend
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import LAST, filled_in_chrome  # type: ignore[import-not-found]
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app

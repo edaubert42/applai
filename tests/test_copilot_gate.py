@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from chrome_filling import filled_in_chrome, opens_its_tab
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -32,7 +33,6 @@ from test_filling import (
 )
 from test_filling import data_dir as data_dir  # fixture
 from test_filling_cv import FRENCH  # type: ignore[import-not-found]
-from test_form_filler import filled_in_chrome, opens_its_tab  # type: ignore[import-not-found]
 from test_form_reader import Chrome, _app  # type: ignore[import-not-found]
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage

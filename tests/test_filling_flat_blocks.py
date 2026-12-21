@@ -6,6 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import (
+    NO_PROBLEM,
+    ask_for_fills,
+    fill_client,
+    opens_its_tab,
+    plan_fill,
+    validate_and_authorize,
+)
 from demo_profile import write_profile_without_cv_sources
 from sqlalchemy import Engine
 from test_code_fill import (  # type: ignore[import-not-found]
@@ -25,13 +33,6 @@ from test_filling_workday import (  # type: ignore[import-not-found]
     _sent,  # pyright: ignore[reportPrivateUsage]
     _shown,  # pyright: ignore[reportPrivateUsage]
 )
-from test_form_filler import (  # type: ignore[import-not-found]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
-from test_form_filler_options import NO_PROBLEM, _validate  # type: ignore[import-not-found]  # pyright: ignore[reportPrivateUsage]
 from test_form_reader import Chrome, _application, _get  # type: ignore[import-not-found]
 from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
@@ -132,11 +133,11 @@ def _reviewed(tmp_path: Path, engine: Engine, fields: list[dict[str, Any]], repo
         form_fields=fields,
     )
     backend = Chrome(report, NO_PROBLEM, during=opens_its_tab(engine))
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        gate = _validate(client, application_id)
+        gate = validate_and_authorize(client, application_id)
     return _get(engine, application_id), review, backend, gate
 
 
@@ -238,15 +239,15 @@ def test_a_failing_cv_source_or_workday_yaml_fails_the_plan_visibly_and_a_retry_
     source, rows = tmp_path / "cv" / "cv_fr.yaml", tmp_path / "workday.yaml"
     kept, good = source.read_bytes(), rows.read_text()
     source.write_text("name: Jeanne\n")  # a CV source that is no CV
-    with _client(tmp_path, Chrome()) as client:
-        _plan(client, application_id)
+    with fill_client(tmp_path, Chrome()) as client:
+        plan_fill(client, application_id)
         no_source = _get(candidate, application_id)
         source.write_bytes(kept)
         rows.write_text("education: [school")  # never closed: applAI cannot read it
-        _plan(client, application_id)
+        plan_fill(client, application_id)
         no_rows = _get(candidate, application_id)
         rows.write_text(good)
-        _plan(client, application_id)  # the retry
+        plan_fill(client, application_id)  # the retry
 
     for failed, name in ((no_source, "cv_fr.yaml"), (no_rows, "workday.yaml")):
         assert (failed.state, failed.fill_plan, failed.fill_fields) == (

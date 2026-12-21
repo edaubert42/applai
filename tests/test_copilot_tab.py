@@ -9,17 +9,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import chrome_filling as cf
 import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot as tc  # type: ignore[import-not-found]
-import test_form_filler as ff  # type: ignore[import-not-found]
 import test_form_reader as fr  # type: ignore[import-not-found]
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from test_chrome_hook import applai as applai  # type: ignore[import-not-found]
-from test_form_filler import engine as engine  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentError, AlreadyRunning, FailureKind
 from applai.chrome.settings import STATE, hook_settings
@@ -94,7 +94,7 @@ def _hook_flow(settings: Path, url: str, tab: int, blank: int, shot: bool = Fals
     assert fr._call(settings, "PreToolUse", "tabs_create_mcp") == 2
     assert fr._call(settings, "PreToolUse", "find", tabId=tab, query="Nom") == 0
     if shot:
-        ff.take_screenshots(settings, tab=tab)
+        cf.take_screenshots(settings, tab=tab)
 
 
 def test_copilot_hook_posts_group_waits_until_listed_and_holds_to_tab_and_hosts(
@@ -174,7 +174,7 @@ def test_copilot_reader_filler_and_retry_use_candidates_tab_and_keep_lock_set(
         first = len(backend.hooks) == 1
         _hook_flow(settings, url, TAB, ch.BLANK_TAB if first else 111, not first)
 
-    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), ff._filled(), during=during)
+    backend = fr.Chrome(fr._read(fr.NAME, fr.CV), cf.filled_result(), during=during)
     app = fr._app(tmp_path, backend, clock=lambda: NOON, pages={EMPLOYER_OFFER: OFFER_HTML})
     with fr._served(app) as url:
         body = _body(EMPLOYER_OFFER, OFFER_HTML)
@@ -194,7 +194,7 @@ def test_copilot_reader_filler_and_retry_use_candidates_tab_and_keep_lock_set(
         ["brindille-logistique.example", "jobs.lever.co"]] * 2  # fmt: skip
     assert got().lock_set_at == lock_after_read is not None
     assert locks[0]["tab_id"] == TAB and locks[0]["set"] is True
-    retry_b = fr.Chrome(AgentError("form_reader", FailureKind.TIMEOUT), fr._read(ff.NAME))
+    retry_b = fr.Chrome(AgentError("form_reader", FailureKind.TIMEOUT), fr._read(fr.NAME))
     with TestClient(fr._app(tmp_path, retry_b, clock=lambda: NOON),
                     base_url="http://127.0.0.1") as c:  # fmt: skip
         rid = c.post("/api/browser/copilot", json=_body(), headers=fr.EXTENSION).json()
@@ -227,8 +227,8 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
         else:
             _hook_flow(settings, url, TAB2 if run == 2 else TAB3, ch.BLANK_TAB, shot=run == 4)
 
-    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), fr._read(ff.NAME, ff.CV),
-                        ff._filled(), ff._filled(), during=during)  # fmt: skip
+    backend = fr.Chrome(fr._read(fr.NAME, fr.CV), fr._read(fr.NAME, fr.CV),
+                        cf.filled_result(), cf.filled_result(), during=during)  # fmt: skip
     app = fr._app(tmp_path, backend, clock=lambda: NOON)
     with fr._served(app) as url:
         aid = _post(url, "/api/browser/copilot", _body(), True).json()["application_id"]

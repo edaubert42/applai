@@ -7,15 +7,15 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import chrome_filling as cf
 import httpx2
 import pytest
 import test_chrome_hook as ch  # type: ignore[import-not-found]
 import test_copilot_tab as ct  # type: ignore[import-not-found]
-import test_form_filler as ff  # type: ignore[import-not-found]
 import test_form_reader as fr  # type: ignore[import-not-found]
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from test_form_filler import engine as engine  # type: ignore[import-not-found]
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.chrome.settings import STATE
 from applai.form.fill_queue import FORM_FILLER
@@ -71,7 +71,9 @@ def test_copilot_tab_leaving_the_site_during_the_fill_stops_it_and_retry_fills_t
         if run == 2:
             _leaves_in_run(seen, url, settings)
 
-    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), ff._filled(), ff._filled(), during=during)
+    backend = fr.Chrome(
+        fr._read(fr.NAME, fr.CV), cf.filled_result(), cf.filled_result(), during=during
+    )
     app = fr._app(tmp_path, backend, clock=lambda: NOON)
     with fr._served(app) as url:
         aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]
@@ -111,7 +113,7 @@ def test_copilot_tab_leaving_the_site_during_capture_stops_it_and_retry_reads_th
         if run == 1:
             _leaves_in_run(seen, url, settings)
 
-    backend = fr.Chrome(fr._read(ff.NAME, ff.CV), fr._read(ff.NAME, ff.CV), during=during)
+    backend = fr.Chrome(fr._read(fr.NAME, fr.CV), fr._read(fr.NAME, fr.CV), during=during)
     app = fr._app(tmp_path, backend, clock=lambda: NOON)
     with fr._served(app) as url:
         aid = ct._post(url, "/api/browser/copilot", ct._body(), True).json()["application_id"]

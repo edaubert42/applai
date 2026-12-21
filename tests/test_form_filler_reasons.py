@@ -9,16 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
 from test_form_reader import (  # type: ignore[import-not-found]
     EXTENSION,
     NAME,
@@ -117,9 +111,9 @@ def test_a_file_field_refused_or_not_found_keeps_its_reason_and_the_trace_shows_
     application_id = _checked(engine)
     backend = Chrome(_filled(), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         shown = _unfilled(client, application_id)
 
     [filler, _] = backend.specs
@@ -143,9 +137,9 @@ def test_an_application_missing_its_cv_and_letter_stays_out_of_final_validation(
     backend = Chrome(_filled(), NO_PROBLEM, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"{path}/review").json()
         checked = client.post(f"{path}/form-checked", json={}).status_code
         validated = client.post(
@@ -169,12 +163,12 @@ def test_a_fill_again_after_files_refused_attaches_each_file_once_and_clears_the
     backend = Chrome(_filled(), NO_PROBLEM, _all_filled(), NO_PROBLEM, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         again = client.post(f"{path}/fill-again").status_code
-        _fills(client)
-        _fills(client)  # the next minute's ask: filled again, nothing runs
+        ask_for_fills(client)
+        ask_for_fills(client)  # the next minute's ask: filled again, nothing runs
         shown = _unfilled(client, application_id)
         review = client.get(f"{path}/review").json()
 
@@ -196,14 +190,14 @@ def test_a_reason_too_long_fails_the_run_moves_nothing_and_a_retry_fills_once(
         _filled(cv="x" * (MAX_LABEL + 1)), _filled(), NO_PROBLEM, during=opens_its_tab(engine)
     )
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
         review = client.get(f"/api/applications/{application_id}/review").json()
-        retried = _plan(client, application_id)  # « Réessayer »
-        _fills(client)
-        _fills(client)
+        retried = plan_fill(client, application_id)  # « Réessayer »
+        ask_for_fills(client)
+        ask_for_fills(client)
         shown = _unfilled(client, application_id)
 
     assert (failed.state, failed.filled_fields) == ("answers_checked", None)

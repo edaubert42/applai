@@ -2,24 +2,17 @@
 PDF holding the CV pages then the letter pages, and Review lists the field as holding both. The
 real app, SQLite, hook, letter rendering and PDFs; the models are mocked."""
 
-import io
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import pytest
-from demo_profile import write_profile_without_cv_sources
-from pypdf import PdfReader, PdfWriter
+from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from combined_file import COMBINED_NAME, CV_PAGES, CV_SIZE, cv_pdf
+from combined_file import profile as profile  # fixture
+from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
 from test_form_reader import (  # type: ignore[import-not-found]
     NAME,
     Chrome,
@@ -34,29 +27,9 @@ from applai.models import DraftAnswer
 BOTH: dict[str, Any] = {"label": "CV et lettre de motivation", "type": "file", "required": True,
                         "options": []}  # fmt: skip
 CV_ONLY: dict[str, Any] = {**BOTH, "label": "Votre CV"}
-COMBINED_NAME = "CV_Lettre_de_motivation_Jeanne_Dupont.pdf"
 LETTER = "Madame, Monsieur,\n\nLe suivi des données de Brightlake m'intéresse.\n\nCordialement,"
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
-CV_PAGES, CV_SIZE = 2, 100  # the fictional CV: two square pages, the letter's page is A4
-
-
-def _cv_pdf() -> bytes:
-    writer = PdfWriter()
-    for _ in range(CV_PAGES):
-        writer.add_blank_page(width=CV_SIZE, height=CV_SIZE)
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue()
-
-
-@pytest.fixture(autouse=True)
-def profile(tmp_path: Path) -> None:
-    """The fictional candidate's profile, with a CV to attach."""
-    write_profile_without_cv_sources(tmp_path)
-    with (tmp_path / "profile.yaml").open("a") as written:
-        written.write("cv: cv.pdf\n")
-    (tmp_path / "cv.pdf").write_bytes(_cv_pdf())
 
 
 def _checked(engine: Engine, field: dict[str, Any], letter: bool = True) -> int:
@@ -103,9 +76,9 @@ def test_a_field_asking_for_the_cv_and_the_letter_gets_one_pdf_the_cv_pages_then
     seen: list[list[tuple[float, float]]] = []
     backend = Chrome(_filled(COMBINED_NAME), NO_PROBLEM, during=_pages_uploaded(seen, engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     [filler, _] = backend.specs
     assert _attached(filler.input) == [(1, COMBINED_NAME)]
@@ -121,9 +94,9 @@ def test_review_lists_the_field_as_holding_the_cv_and_the_letter_and_flags_neith
     application_id = _checked(engine, BOTH)
     backend = Chrome(_filled(COMBINED_NAME), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     field = review["fields"][1]
@@ -135,9 +108,9 @@ def test_a_field_asking_for_the_cv_alone_gets_the_cv_alone(tmp_path: Path, engin
     application_id = _checked(engine, CV_ONLY, letter=False)
     backend = Chrome(_filled(CV_NAME), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     [filler, _] = backend.specs
@@ -152,14 +125,14 @@ def test_a_combined_pdf_that_cannot_be_built_is_recorded_attaches_nothing_and_a_
     (tmp_path / "cv.pdf").write_bytes(b"%PDF-1.4 not a document")  # the CV cannot be read
     backend = Chrome(_filled(COMBINED_NAME), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
         runs_after_failure = len(backend.specs)
-        (tmp_path / "cv.pdf").write_bytes(_cv_pdf())  # mended
-        _plan(client, application_id)
-        _fills(client)
+        (tmp_path / "cv.pdf").write_bytes(cv_pdf())  # mended
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     assert (failed.state, failed.fill_error, failed.filled_fields) == (
         "answers_checked", "fill_agent_failed", None)  # fmt: skip

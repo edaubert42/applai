@@ -9,19 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import CV_NAME, ask_for_fills, fill_client, opens_its_tab, plan_fill
+from combined_file import COMBINED_NAME
+from combined_file import profile as profile  # fixture
 from fastapi.testclient import TestClient
 from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
-    CV_NAME,
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
-)
-from test_form_filler_combined import COMBINED_NAME  # type: ignore[import-not-found]
-from test_form_filler_combined import profile as profile  # type: ignore[import-not-found]
 from test_form_reader import (  # type: ignore[import-not-found]
     NAME,
     WHY,
@@ -111,13 +105,13 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
                      during=opens_its_tab(engine))  # fmt: skip
     review = f"/api/applications/{application_id}/review"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         first = client.get(review).json()
         drafted = _get(engine, application_id)
         checked = _check_answers(client, application_id)
-        _fills(client)
+        ask_for_fills(client)
         second = client.get(review).json()
 
     assert drafted.form_fields == [{**NAME, "page": 1}, {**WHY, "page": 1}, field]
@@ -142,9 +136,9 @@ def test_an_entry_the_site_left_in_error_on_page_1_stays_unread_and_the_letter_p
     run = [_filled([entry, BOTH]), NO_PROBLEM, *_drafted()]
     backend = Chrome(*run, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     drafted = _get(engine, application_id)
     assert drafted.form_fields == [{**NAME, "page": 1}, {**WHY, "page": 1}, BOTH]
@@ -161,9 +155,9 @@ def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_
             answer.judge_issues = []  # step 1's answer, judged clean
     backend = Chrome(_filled([BOTH]), NO_PROBLEM, *_drafted(), during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     with Session(engine) as session:
         query = select(StateChange).where(StateChange.application_id == application_id)
@@ -180,11 +174,11 @@ def test_review_blocks_the_slot_until_it_holds_the_letter_and_drafts_no_second_l
     backend = Chrome(_filled([BOTH]), NO_PROBLEM, *_drafted(), _filled([], []), NO_PROBLEM,
                      during=opens_its_tab(engine))  # fmt: skip
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         _check_answers(client, application_id)
-        _fills(client)  # the upload is refused: the slot stays empty
+        ask_for_fills(client)  # the upload is refused: the slot stays empty
         refused = client.post(f"/api/applications/{application_id}/form-checked", json={})
 
     application = _get(engine, application_id)
@@ -202,9 +196,9 @@ def test_an_unread_page_with_no_letter_slot_drafts_nothing_and_blocks_nothing_ne
     diplomas = {**BOTH, "label": "Diplômes"}
     backend = Chrome(_filled([diplomas]), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     application = _get(engine, application_id)
     assert (application.state, application.form_fields) == ("reviewed", [NAME, WHY])
@@ -225,9 +219,9 @@ def test_a_form_read_at_once_with_its_letter_slot_empty_is_reviewed_and_not_draf
                                   read_in_chrome_at=read_at)  # fmt: skip
     backend = Chrome(_filled([], []), NO_PROBLEM, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     application = _get(engine, application_id)
     assert application.state == "reviewed"
@@ -243,11 +237,11 @@ def test_a_failed_drafting_of_the_page_is_kept_fills_nothing_and_a_retry_drafts_
     backend = Chrome(_filled([BOTH]), NO_PROBLEM, down, *_drafted(), during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
-        _fills(client)  # the old plan is gone: nothing to fill until the page's gate
+        ask_for_fills(client)  # the old plan is gone: nothing to fill until the page's gate
         retried = client.post(f"{path}/draft").status_code
 
     assert (failed.state, failed.fill_plan, failed.review_problems) == (
@@ -282,9 +276,9 @@ def test_two_overlapping_reviews_of_the_fill_move_it_once_and_draft_one_letter(
     application_id = _checked(engine)
     backend = _Overlapping(engine, tmp_path, application_id)
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     with Session(engine) as session:
         moved = select(StateChange).where(StateChange.from_state == "reviewed",

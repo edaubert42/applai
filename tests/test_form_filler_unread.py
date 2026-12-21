@@ -8,33 +8,29 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine
-from test_form_filler import (  # type: ignore[import-not-found]
+from chrome_filling import (
     CV_NAME,
-    EXTENSION,
     FILLED,
-    FORM,
     LOCALES,
+    ask_for_fills,
+    checked_application,
+    fill_client,
+    open_its_tab,
+    opens_its_tab,
+    path_refused,
+    plan_fill,
+)
+from chrome_refilling import OLD_PNG, REFUSED, Relocking, fill_again, filled_in_chrome
+from sqlalchemy import Engine
+from test_form_reader import (  # type: ignore[import-not-found]
+    EXTENSION,
+    FORM,
     NAME,
     Chrome,
     _application,  # pyright: ignore[reportPrivateUsage]
-    _checked,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    _path_refused,  # pyright: ignore[reportPrivateUsage]
-    _plan,  # pyright: ignore[reportPrivateUsage]
-    open_its_tab,
-    opens_its_tab,
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
-from test_form_filler_again import (  # type: ignore[import-not-found]
-    OLD_PNG,
-    REFUSED,
-    Relocking,
-    _again,  # pyright: ignore[reportPrivateUsage]
-    _filled_in_chrome,  # pyright: ignore[reportPrivateUsage]
-)
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, Usage
 from applai.chrome.settings import STATE
@@ -71,19 +67,19 @@ def _with_unread(*unread: dict[str, Any]) -> AgentResult:
 
 def _fast_applying(engine: Engine) -> int:
     """Jeanne Dupont's application, its answers checked, fast apply on."""
-    return _checked(engine, fast_apply_at=datetime.now(UTC).replace(tzinfo=None))
+    return checked_application(engine, fast_apply_at=datetime.now(UTC).replace(tzinfo=None))
 
 
 def test_unread_fields_are_stored_and_the_review_blocks_each_required_one_and_warns_of_others(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = checked_application(engine)
     unread = [REFERRAL, YEARS, VISA]
     backend = Chrome(_with_unread(*unread), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     application = _get(engine, application_id)
@@ -110,12 +106,12 @@ def test_the_filler_lists_later_pages_fills_none_but_the_cv_and_never_sends(
     def during(settings: Path) -> None:  # the CV upload of a later page
         open_its_tab(settings)
         copy = json.loads((settings.parent / STATE).read_text())["uploads"][0]
-        allowed.append(not _path_refused(settings, copy))
+        allowed.append(not path_refused(settings, copy))
 
     backend = Chrome(_with_unread(), during=during)
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
 
     [spec] = backend.specs
     [hook] = backend.hooks
@@ -142,9 +138,9 @@ def test_fast_apply_never_sends_an_application_with_a_required_unread_field(
     application_id = _fast_applying(engine)
     backend = Chrome(_with_unread(YEARS), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
     application = _get(engine, application_id)
@@ -157,9 +153,9 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
     application_id = _fast_applying(engine)
     backend = Chrome(_with_unread(), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
@@ -173,13 +169,13 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
 def test_an_entry_the_site_left_in_error_blocks_the_review_and_the_form_gate_even_with_a_note(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = checked_application(engine)
     unread = [ENTRY, REFERRAL]  # on the page read, then on a page past it
     backend = Chrome(_with_unread(*unread), REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
         note = {"note": "Supprimée dans l'onglet."}
         checked = client.post(f"/api/applications/{application_id}/form-checked", json=note)
@@ -204,9 +200,9 @@ def test_fast_apply_never_sends_an_application_with_an_entry_the_site_left_in_er
     optional = _with_unread({**ENTRY, "required": False})
     backend = Chrome(optional, REVIEWED, during=opens_its_tab(engine))
 
-    with _client(tmp_path, backend) as client:
-        _plan(client, application_id)
-        _fills(client)
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
     application = _get(engine, application_id)
@@ -229,20 +225,20 @@ UNREADABLE = {
 def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_again_reruns(
     tmp_path: Path, engine: Engine, result: str
 ):
-    application_id = _filled_in_chrome(engine, tmp_path, "reviewed")
+    application_id = filled_in_chrome(engine, tmp_path, "reviewed")
     relocking = Relocking(application_id)
     backend = Chrome(UNREADABLE[result], _with_unread(YEARS), REVIEWED, during=relocking)
 
-    with _client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend) as client:
         relocking.client = client
-        _again(client, application_id)
-        _fills(client)
+        fill_again(client, application_id)
+        ask_for_fills(client)
         failed = _get(engine, application_id)
         shown = client.get(f"/api/applications/{application_id}/screenshot").content
         review = client.get(f"/api/applications/{application_id}/review").json()
         ran = len(backend.hooks)
-        retried = _again(client, application_id)
-        _fills(client)
+        retried = fill_again(client, application_id)
+        ask_for_fills(client)
 
     assert (failed.state, failed.filled_fields, failed.unread_fields, shown) == (
         "reviewed", REFUSED, None, OLD_PNG)  # fmt: skip

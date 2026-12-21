@@ -9,22 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_filling import ask_for_fills, fill_client, filled_result, opens_its_tab
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
-from test_form_filler import (  # type: ignore[import-not-found]
+from test_form_reader import (  # type: ignore[import-not-found]
     CV,
     NAME,
     Chrome,
     _app,  # pyright: ignore[reportPrivateUsage]
     _application,  # pyright: ignore[reportPrivateUsage]
-    _client,  # pyright: ignore[reportPrivateUsage]
-    _filled,  # pyright: ignore[reportPrivateUsage]
-    _fills,  # pyright: ignore[reportPrivateUsage]
     _get,  # pyright: ignore[reportPrivateUsage]
-    opens_its_tab,
 )
-from test_form_filler import engine as engine  # type: ignore[import-not-found]  # fixture
+from test_form_reader import engine as engine  # type: ignore[import-not-found]  # fixture
 
 from applai.agents import AgentResult, FakeBackend, Usage
 from applai.models import CvChange, DraftAnswer, StateChange
@@ -103,7 +100,7 @@ def test_reopening_moves_the_application_to_drafted_forgets_its_fill_and_keeps_i
     application_id = _checked(engine, state)
     texts = _texts(engine, application_id)
 
-    with _client(tmp_path, Chrome(), None) as client:
+    with fill_client(tmp_path, Chrome(), None) as client:
         reopened = _reopen(client, application_id)
         missing = client.post("/api/applications/999/reopen-answers").status_code
 
@@ -122,7 +119,7 @@ def test_a_reopened_answer_is_edited_checked_again_and_the_new_plan_fills_the_ed
     [why, *_] = [row.id for row in _rows(engine, application_id)]
     url = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, Chrome(), None) as client:  # the watch's runner plans the fill
+    with fill_client(tmp_path, Chrome(), None) as client:  # the watch's runner plans the fill
         reopened = _reopen(client, application_id)
         edited = client.post(f"{url}/draft/{why}", json={"decision": "edit", "text": FIXED})
         checked = client.post(f"{url}/answers-checked").status_code
@@ -146,7 +143,7 @@ def test_reopening_is_refused_before_the_answers_gate_and_from_validated_on(
     application_id = _checked(engine, state)
     before = _get(engine, application_id)
 
-    with _client(tmp_path, Chrome(), None) as client:
+    with fill_client(tmp_path, Chrome(), None) as client:
         refused = _reopen(client, application_id)
 
     after = _get(engine, application_id)
@@ -160,7 +157,7 @@ def test_two_overlapping_reopens_move_the_application_once(tmp_path: Path, engin
     application_id = _checked(engine, "form_checked")
     both_read = threading.Barrier(2, timeout=10)
 
-    with _client(tmp_path, Chrome(), None) as client, ThreadPoolExecutor(2) as pool:
+    with fill_client(tmp_path, Chrome(), None) as client, ThreadPoolExecutor(2) as pool:
 
         def moving(_: Any, __: Any, statement: str, *___: Any) -> None:
             if statement.startswith("UPDATE applications SET state"):
@@ -190,9 +187,9 @@ def test_a_fill_reported_after_the_reopen_is_not_recorded_and_nothing_reviews_it
         tab(settings)
         reopened.append(_reopen(client, application_id))
 
-    backend = Chrome(_filled(), during=during)
-    with _client(tmp_path, backend) as client:
-        _fills(client)
+    backend = Chrome(filled_result(), during=during)
+    with fill_client(tmp_path, backend) as client:
+        ask_for_fills(client)
 
     application = _get(engine, application_id)
     assert reopened == [204]
@@ -237,7 +234,7 @@ def test_a_form_read_page_by_page_reopens_the_answers_of_every_page(tmp_path: Pa
     [why, _] = [row.id for row in _rows(engine, application_id)]
     url = f"/api/applications/{application_id}"
 
-    with _client(tmp_path, Chrome(), None) as client:
+    with fill_client(tmp_path, Chrome(), None) as client:
         _reopen(client, application_id)
         draft = client.get(f"{url}/draft").json()
         edited = client.post(f"{url}/draft/{why}", json={"decision": "edit", "text": FIXED})
