@@ -36,10 +36,11 @@ from applai.pipeline.drafting import draft_in_background
 from applai.profile import ProfileError
 from applai.texts import correct, form_reader
 from applai.texts.capture import find_form
-from applai.texts.cv import CvError, cv_name
+from applai.texts.cv import cv_name
 from applai.texts.cv_generate import TitleRefused
 from applai.texts.drafting import DraftingError
 from applai.texts.gate.decision import GateRefused, NotFound
+from applai.texts.pdf.cv_source import CvError
 from applai.watch import notion
 from applai.watch.scan import Watch
 
@@ -396,8 +397,7 @@ def edit_cv_intro(
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
         raise HTTPException(409, str(error)) from None
-    with session.begin():
-        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
+    return correct.draft(session, LOCAL_USER_ID, application_id, profile)  # a read, as read_draft
 
 
 @router.post("/applications/{application_id}/generate")

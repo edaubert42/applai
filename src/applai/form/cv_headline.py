@@ -35,7 +35,7 @@ from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile, ProfileError, load_profile
 from applai.text import word_diff
-from applai.texts.cv import HEADLINE_SUFFIXES, CvError, contract_intro, source_dump
+from applai.texts.cv import HEADLINE_SUFFIXES
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring import INTRO_OVER_ONE_PAGE, INTRO_PATH, chosen_source
 from applai.texts.drafting import AGENT as DRAFTING
@@ -48,6 +48,7 @@ from applai.texts.gate.cv import (
     edit_cv_headline,
 )
 from applai.texts.gate.decision import GateRefused
+from applai.texts.pdf.cv_source import CvError, contract_intro, source_dump
 
 KEPT = "headline kept"  # the note of « Garder »'s label: a CV change's accepted label has none
 
