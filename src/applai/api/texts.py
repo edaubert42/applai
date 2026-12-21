@@ -154,10 +154,9 @@ def _start_reader(
 
 @router.post("/applications/{application_id}/draft", status_code=202)
 def draft(application_id: int, session: _Session, request: Request, later: BackgroundTasks) -> None:
-    """Draft a form_captured application again, after a failure, in the background.
-
-    Refused while Drafting runs on it: its lock is taken here and released by the
-    background task, however it ends."""
+    """Draft a form_captured application again, after a failure, in the background. Refused
+    while Drafting runs on it: its lock is taken here and released by the background task,
+    however it ends."""
     application = _for_agents(session, application_id)
     if application.state != ApplicationState.FORM_CAPTURED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Drafting.")
