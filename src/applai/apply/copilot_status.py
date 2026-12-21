@@ -1,0 +1,127 @@
+"""What the extension's window reads of a copilot application after the click (ADR 0014).
+
+status() says where the application stands, its Review and, once its fill is planned, the files it
+attaches, each with the URL that serves it. review_state says where Review of its filled form
+stands, for the window and for the send's note (applai.apply.copilot_send)."""
+
+from pathlib import Path
+from typing import Literal, cast
+
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from applai.apply.copilot import Refused, known
+from applai.form.cv_headline import shown_intro, title_line
+from applai.form.fill_files import CV, Slot, file_path, letter_language
+from applai.form.review.problems import ReviewProblem
+from applai.models import Application, Offer
+from applai.orchestrator import ApplicationState
+from applai.profile import load_profile
+from applai.texts.cv_tailoring import UNTAILORED
+from applai.watch import mail
+
+NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
+type ReviewState = Literal["running", "done", "failed"]
+
+
+class File(BaseModel):
+    """A file of the application; attached is whether the fill plan attaches it (the CV may
+    not be: the site keeps its own); warning is CV tailoring's code (cv_untailored...)."""
+
+    slot: Slot
+    name: str
+    url: str
+    warning: str | None
+    attached: bool
+
+
+class Status(BaseModel):
+    offer_id: int
+    application_id: int
+    state: str
+    files: list[File]  # none before the fill is planned
+    filled: int | None  # the actions of the fill plan; none before it is planned
+    send_unconfirmed: bool = False
+    fill_error: str | None = None
+    by_hand: bool = False
+    sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
+    send_read_error: str | None = None
+    cv_error: str | None = None  # why the CV tailoring started at the click failed
+    cv_title_line: str | None = None  # applai.form.cv_headline.title_line
+    cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
+    language: str | None  # the choices of the click; none: copilot never took it
+    photo: str | None
+    failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
+    review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
+    problems: list[ReviewProblem] = []  # Review's, blocking ones first
+
+
+def status(
+    session: Session, user_id: int, url: str, data_dir: Path,
+    company: str | None = None, title: str | None = None,
+) -> Status:  # fmt: skip
+    """Where the application of the offer at url, else of this company and title, stands, and
+    the files its fill plan attaches, its CV's title line and intro. Raises Refused (404) when
+    the offer has no application, and ProfileError."""
+    identity = mail.same_offer(company, title) if company and title else None
+    _, applications, offer = known(session, user_id, url, identity)
+    application = applications.get(offer.id) if offer else None
+    if application is None:
+        raise Refused(404, NO_APPLICATION)
+    files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
+    return Status(offer_id=application.offer_id, application_id=application.id,
+                  cv_title_line=title_line(data_dir, application, offer), state=application.state,
+                  cv_intro=shown_intro(session, data_dir, application, offer),
+                  send_read_error=application.send_read_error,
+                  filled=None if application.fill_plan is None else len(application.fill_plan),
+                  send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
+                  fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
+                  by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
+                  language=application.copilot_language, photo=application.copilot_photo,
+                  failed=_failed(application), review=review_state(application),
+                  problems=sorted((ReviewProblem.model_validate(p)
+                                   for p in application.review_problems or []),
+                                  key=lambda p: p.severity != "blocking"))  # fmt: skip
+
+
+def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:
+    """The step of the application's start whose last run failed, the first one."""
+    if application.form_agent_error:
+        return "read"
+    if application.draft_error and application.state == ApplicationState.FORM_CAPTURED:
+        return "draft"
+    return "fill" if application.fill_error else None
+
+
+def review_state(application: Application) -> ReviewState | None:
+    """Where Review of a filled form stands: failed (review_error, for a retry), done (its
+    problems), else running; none before the form is filled, once it is sent, and for a fill
+    stored before Review ran on copilot (no fill counted, migration 0057): it never will."""
+    if application.state != ApplicationState.FILLED or application.fill_count == 0:
+        return None
+    if application.review_error is not None:
+        return "failed"
+    return "running" if application.review_problems is None else "done"
+
+
+def _files(data_dir: Path, application: Application, offer: Offer) -> list[File]:
+    """The files the application's fill plan attaches, and its CV when the plan does not (the
+    site keeps its own), served by applai.api.form; a CV the candidate's choices did not tailor says
+    so (applai.texts.cv_tailoring.tailored_pdf)."""
+    plan = application.fill_plan or []
+    attached = {a["value"] for a in plan if a.get("kind") == "attach"}
+    files: list[File] = []
+    for slot in cast(list[Slot], [CV, "cover_letter"]):
+        if slot != CV and slot not in attached:
+            continue
+        found = file_path(data_dir, application.id, slot, letter_language(offer, application))
+        if found is None:
+            continue
+        warning = None
+        if slot == CV:
+            untailored = application.cv_photo is None and load_profile(data_dir).cv_sources
+            warning = application.cv_warning or (UNTAILORED if untailored else None)
+        url = f"/api/applications/{application.id}/files/{slot}"
+        files.append(File(slot=slot, name=found[1], url=url, warning=warning,
+                          attached=slot in attached))  # fmt: skip
+    return files

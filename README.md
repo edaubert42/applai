@@ -228,7 +228,7 @@ applAI runs locally, for one candidate.
 │   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings, and the send lock that keeps an agent's tab from sending before final validation (ADR 0011); the applAI extension's copy, version and connection (ADR 0005)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...; pdf/ (cv_source: the CV source, read, refused, tailored; printing: an HTML page printed to a checked A4 PDF); gate/ (the answers gate's decisions: decision, cv, rewrite, writing_rules); draft/ (agent, fields, answer, base, checks, judge)
 │   ├── form/                 # filling in Chrome, review, final validation: filling, code_fields, sections, form_filler, validation, sent..., and `review/` (`agent`, `problems`, `screen`)
-│   ├── apply/                # the other ways to apply: fast_apply, copilot, copilot_send, by_hand, apply_page
+│   ├── apply/                # the other ways to apply: fast_apply, copilot, copilot_send, copilot_status, by_hand, apply_page
 │   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the next fill (filling.py), the scan's order (scan.py), what the extension reads while it runs (scan_reads.py) and its schedule (scanner.py)
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo

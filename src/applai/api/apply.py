@@ -20,6 +20,7 @@ from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_send, copilot_tab
+from applai.apply import copilot_status as status_read
 from applai.chrome.extension import record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
@@ -148,8 +149,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     that agent runs on it. CV tailoring starts here, first, on one not drafted yet or whose last
     tailoring failed; skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo,
     and to any page but the extension's. With code_fill, no form_reader starts here: the
-    extension's first read decides.
-    """
+    extension's first read decides."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
@@ -264,7 +264,7 @@ def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead
     return OfferRead(title=found[0], company=found[1])
 
 
-class CopilotStatus(copilot.Status):
+class CopilotStatus(status_read.Status):
     """copilot's status, with the rows code filled that no option of the site holds (#1128)."""
 
     missing: list[Missing]
@@ -280,7 +280,7 @@ def copilot_status(
     (missing_rows); 404 when the offer has no application."""
     data_dir = request.app.state.data_dir
     try:
-        status = copilot.status(session, LOCAL_USER_ID, url, data_dir, company, title)
+        status = status_read.status(session, LOCAL_USER_ID, url, data_dir, company, title)
         missing = missing_rows(session.get_one(Application, status.application_id))
         return CopilotStatus(**dict(status), missing=missing)
     except copilot.Refused as refused:
