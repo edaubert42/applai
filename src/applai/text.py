@@ -37,8 +37,11 @@ def has_words(text: str, words: str) -> bool:
     return f" {fold(words)} " in f" {fold(text)} "
 
 
-# An offer's gender marker, in any case and spacing: H/F, F/H, M/F, (e), /e (form.review_form).
-GENDER_MARKER = re.compile(r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE)
+# An offer's gender marker, in any case and spacing: H/F, F/H, M/F, each with an optional /X, (e),
+# /e (form.review_form).
+GENDER_MARKER = re.compile(
+    r"\b(?:[HF]\s*/\s*[HF]|M\s*/\s*F)(?:\s*/\s*X)?\b|\(\s*e\s*\)|/\s*e\b", re.IGNORECASE
+)
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
 _DANGLING = re.compile(r"[\s\-:|,\N{EN DASH}\N{EM DASH}]+$")
 

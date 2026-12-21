@@ -1,7 +1,8 @@
 import pytest
 
-from applai.text import names_company, slugify
+from applai.text import names_company, slugify, without_gender_marker
 
+DASH = "\N{EN DASH}"
 CONFIRMATION = "Confirmation de votre candidature Brightlake"
 
 
@@ -41,3 +42,23 @@ def test_runs_of_spaces_and_punctuation_become_one_hyphen_none_at_the_ends() -> 
 def test_empty_or_punctuation_only_title_gives_an_empty_slug() -> None:
     assert slugify("") == ""
     assert slugify("!!!") == ""
+
+
+@pytest.mark.parametrize("marker", ["H/F/X", "F/H/X", "M/F/X", "h / f / x"])
+def test_a_three_part_gender_marker_is_removed_whole_from_a_title(marker: str) -> None:
+    title = f"Stage {DASH} Assistant(e) IA {DASH} Northwind {DASH} Mars 2027 {DASH} {marker}"
+    bare = f"Stage {DASH} Assistant IA {DASH} Northwind {DASH} Mars 2027"
+    assert without_gender_marker(title) == bare
+
+
+@pytest.mark.parametrize(
+    ("title", "bare"),
+    [
+        ("Ingénieur(e) data H/F", "Ingénieur data"),
+        ("Data engineer (F/H)", "Data engineer"),
+        ("Lead M/F - Paris", "Lead - Paris"),
+        ("Dev R/X", "Dev R/X"),
+    ],
+)
+def test_a_two_part_gender_marker_and_other_slashes_are_unchanged(title: str, bare: str) -> None:
+    assert without_gender_marker(title) == bare
