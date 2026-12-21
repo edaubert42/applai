@@ -14,8 +14,7 @@ from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, RunLock
-from applai.api.deps import _for_agents, _Profile, _Session
-from applai.api.texts import _watch
+from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, street_answers, validation
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language

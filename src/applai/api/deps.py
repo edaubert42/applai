@@ -17,6 +17,7 @@ from applai.pipeline.scanner import Scanner
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
 from applai.watch.page.logos import LOGOS_DIR, cached_logo
+from applai.watch.scan import Watch
 
 
 def _session(request: Request) -> Iterator[Session]:
@@ -62,6 +63,13 @@ def _profile(request: Request) -> Profile:
 
 
 _Profile = Annotated[Profile, Depends(_profile)]
+
+
+def _watch(request: Request) -> Watch:
+    watch: Watch | None = request.app.state.watch
+    if watch is None:
+        raise HTTPException(503, "The watch is off: applAI was started without it.")
+    return watch
 
 
 def _scanner(request: Request) -> Scanner:

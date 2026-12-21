@@ -11,7 +11,7 @@ Drafting reads it wherever it reads the field's question (applai.texts.draft.bas
 
 Its answer is drafted as applai.apply.by_hand.generate drafts one item, under Drafting's lock
 (AlreadyRunning while Drafting runs), then judged, and replaces the answer the field had, pending;
-past drafted it is accepted and handed to the page by refill (applai.apply.code_fill.refill). An
+past drafted it is accepted and handed to the page by refill (applai.apply.code_refill.refill). An
 instruction, if any, is sent with the question to that run alone. A failure (a failed run, no fact
 that answers it, a text the page cannot take) is kept as draft_error, and the field keeps its
 question and its answer. The field and the answer are written under the database's write lock,
@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
 from applai.apply.by_hand import take_draft
-from applai.apply.code_fill import refill
+from applai.apply.code_refill import EARLY, refill
 from applai.database import hold_write_lock
 from applai.form.fill_queue import page_keys
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
@@ -39,9 +39,6 @@ from applai.texts.draft.agent import prompt_edits, prompt_writing_rules
 from applai.texts.draft.judge import judge_answers
 from applai.texts.drafting import DraftingError
 from applai.texts.gate.decision import NotFound
-
-# Where refill hands the page nothing and takes no lock.
-EARLY = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
 
 
 class Question(BaseModel):
