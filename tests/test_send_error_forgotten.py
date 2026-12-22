@@ -76,8 +76,8 @@ def test_fill_again_forgets_the_send_error_and_its_alarm_and_keeps_the_trace(
     assert marked == {"stage": "send", "error": "send_captcha", "step": "send_by_hand"}
     assert late == 409
     assert (review["send_error"], row["send_error"], row["blocked"]) == (None, None, None)
-    assert [(s["action"], s["error"]) for s in trace["supervisions"]] == [
-        ("blocked", "send_captcha")]  # fmt: skip
+    acts = [(act["action"], act["error"]) for act in trace["supervisions"]]
+    assert acts == [("blocked", "send_captcha")]
 
 
 def test_reopening_the_answers_forgets_the_send_error(tmp_path: Path, engine: Engine):
@@ -96,8 +96,9 @@ def test_resuming_from_the_extension_after_a_sign_in_forgets_the_send_error(
     tmp_path: Path, engine: Engine
 ):
     application_id = filled_in_chrome(engine, tmp_path, "validated")
-    _stale_error(engine, application_id, fill_error="fill_again_sign_in_needed",
-                 fill_again_at=datetime.now(UTC).replace(tzinfo=None))  # fmt: skip
+    asked_at = datetime.now(UTC).replace(tzinfo=None)
+    paused = "fill_again_sign_in_needed"
+    _stale_error(engine, application_id, fill_error=paused, fill_again_at=asked_at)
 
     with fill_client(tmp_path, Chrome(), None) as client:
         url = f"/api/browser/signed-in/{application_id}"
@@ -119,7 +120,8 @@ def test_a_fill_kept_forgets_the_send_error(tmp_path: Path, engine: Engine):
         ask_for_fills(client)
         review = _review(client, application_id)
 
-    assert (review["state"], review["fill_again"], review["send_error"]) == ("reviewed", False, None)
+    assert (review["state"], review["fill_again"]) == ("reviewed", False)
+    assert review["send_error"] is None
 
 
 def test_a_send_failing_after_the_new_fill_shows_its_own_error(tmp_path: Path, engine: Engine):
