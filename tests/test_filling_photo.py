@@ -117,6 +117,20 @@ def test_a_file_field_that_only_mentions_a_photo_never_gets_the_candidates_photo
     assert _attached_by_code(tmp_path, form) == [(2, "cv")]
 
 
+@pytest.mark.parametrize("label", ["CV avec photo de profil", "Resume (no profile picture)"])
+def test_a_cv_field_that_mentions_a_profile_photo_gets_the_cv(tmp_path: Path, label: str):
+    form = [NAME, {**CV, "label": label}, {**PHOTO, "label": "Profile image"}]
+
+    assert drafted_fields(form)[1] is None
+    assert _attached_by_code(tmp_path, form) == [(1, "cv"), (2, "photo")]
+
+
+def test_a_letter_field_that_mentions_a_profile_photo_gets_the_letter():
+    letter = {**PHOTO, "label": "Lettre de motivation (sans photo de profil)"}
+
+    assert drafted_fields([NAME, CV, letter])[1] == 2
+
+
 def test_a_photo_field_without_the_photo_file_is_left_unfilled_with_a_reason_and_the_fill_goes_on(
     tmp_path: Path, engine: Engine
 ):
