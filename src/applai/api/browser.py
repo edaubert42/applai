@@ -413,7 +413,7 @@ def send_failed(application_id: int, body: SendFailed, request: Request) -> None
         _run_gate(
             session,
             lambda: validation.record_send_failure(
-                session, LOCAL_USER_ID, application_id, body.reason
+                session, LOCAL_USER_ID, application_id, body.reason, utc(request.app.state.clock())
             ),
         )
 

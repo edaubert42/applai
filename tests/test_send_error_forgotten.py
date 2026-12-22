@@ -64,8 +64,7 @@ def test_fill_again_forgets_the_send_error_and_its_alarm_and_keeps_the_trace(
     app = chrome_app(tmp_path, Chrome(), None)  # without applAI's address: no run
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        assert _send_fails(client, application_id) == 204
-        supervisor.tick(engine, tmp_path, app.state.watch.runner, local_now)
+        assert _send_fails(client, application_id) == 204  # no tick before the fill again
         marked = _row(client, application_id)["blocked"]
         assert fill_again(client, application_id) == 204
         late = _send_fails(client, application_id)  # the same report again
@@ -138,10 +137,13 @@ def test_a_send_failing_after_the_new_fill_shows_its_own_error(tmp_path: Path, e
         authorized = validate_and_authorize(client, application_id).status_code
         failed = _send_fails(client, application_id, "no_button")
         review = _review(client, application_id)
+        trace = client.get(f"/api/applications/{application_id}/trace").json()
 
     assert (filled["state"], filled["send_error"]) == ("reviewed", None)
     assert (authorized, failed) == (204, 204)
     assert (review["state"], review["send_error"]) == ("validated", "send_no_button")
+    errors = [act["error"] for act in trace["supervisions"]]
+    assert errors == ["send_captcha", "send_no_button"]
 
 
 def test_a_fill_again_that_fails_shows_its_own_error_and_nothing_reads_as_sent(

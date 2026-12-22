@@ -10,7 +10,8 @@ application and stage, ever, once it is MIN_AGE old: an agent's error in Draftin
 Filling's plan or in Review, or a fill the extension failed with no_screenshot, not_loaded or
 not_filled. Any other failure, or one after that retry, is marked blocked at once, with the
 step the candidate takes. Each retry and each mark is a row of supervisions, which the Trace
-shows; a mark shows on Applications while its error stays. An application that moves is never
+shows; a mark shows on Applications while its error stays. A send failure's mark is written
+as it is reported (applai.form.validation). An application that moves is never
 touched: a retry is taken only if the application still holds the error, in the same
 state, in the transaction that clears it, and Drafting's retry under Drafting's lock. The
 supervisor never sends nor authorizes a send (ADR 0003).
