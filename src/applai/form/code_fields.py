@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from applai.form.fill_files import CV, PHOTO
+from applai.form.fill_files import CV, PHOTO, lists_cvs
 from applai.form.workday import (
     CHOICES,
     DEVICE,
@@ -357,8 +357,8 @@ def _dial_options(fields: list[dict[str, Any]], profile: Profile) -> dict[int, l
 
 def choice_fields(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> list[int]:
     """The form's own choice fields with options, which the form_filler agent picks: those of
-    an add-another section are planned from the CV source, and a country code is planned by
-    code (a "choose" action of the plan)."""
+    an add-another section are planned from the CV source, a country code is planned by code (a
+    "choose" action of the plan), and among the CVs a site keeps none is this application's."""
     planned = {action["field"] for action in plan if action["kind"] == "choose"}
     flat = flat_indices(fields)  # a level left unplanned is the candidate's, not a model's pick
     return [
@@ -367,6 +367,7 @@ def choice_fields(fields: list[dict[str, Any]], plan: list[dict[str, Any]]) -> l
         if field["type"] in CHOICES
         and field["options"]
         and not _in_section(field)
+        and not lists_cvs(field)
         and i not in planned | flat
     ]
 
