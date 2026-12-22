@@ -379,8 +379,7 @@ def _take_retry(
     clear: dict[str, Any],
 ) -> bool:
     """Clear the error and record the retry, only if the application still holds the error in
-    one of states and was not taken over: else the candidate acted first, and nothing is
-    written."""
+    one of states: else the candidate acted first, and nothing is written."""
     column = _RETRIED_ERRORS[failure.stage]
     with Session(engine) as session, session.begin():
         result = session.execute(
@@ -388,7 +387,7 @@ def _take_retry(
             .where(
                 Application.id == application_id,
                 Application.state.in_(states),
-                Application.copilot_taken_over_at.is_(None),
+                Application.copilot_taken_over_at.is_(None),  # nor taken over since the tick
                 column == failure.error,
             )
             .values(**clear)

@@ -98,16 +98,9 @@ def test_a_form_an_agent_filled_becomes_the_candidates_in_its_tab(
 
     assert _take(client, app_id) == (204, None)
 
-    assert client.get("/api/browser/locks").json() == [
-        {
-            "application_id": app_id,
-            "tab_id": TAB,
-            "set": True,
-            "send": "candidate",
-            "allowed_hosts": ["jobs.example.org"],
-            "copilot": True,
-        }
-    ]
+    lock = {"application_id": app_id, "tab_id": TAB, "set": True, "send": "candidate"}
+    lock |= {"allowed_hosts": ["jobs.example.org"], "copilot": True}
+    assert client.get("/api/browser/locks").json() == [lock]
     status = _status(client, url)
     assert (status["state"], status["language"], status["photo"]) == ("filled", language, "auto")
     assert (status["review"], status["by_code"]) == (review, False)
@@ -155,18 +148,15 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
 
 
 TAKEN = {"copilot_at": AT, "copilot_tab_id": TAB, "copilot_language": "fr"}
+CLOSED = {"lock_tab": None, "fill_error": "fill_lock_failed"}
+REFILL_FAILED = {"fill_again_at": AT, "fill_error": "fill_agent_failed"}
 
 
 @pytest.mark.parametrize(
     ("state", "columns", "tab", "why"),
     [
         ("reviewed", {}, OTHER, copilot_take_over.OTHER_TAB),
-        (
-            "reviewed",
-            {"lock_tab": None, "fill_error": "fill_lock_failed"},
-            TAB,
-            copilot_take_over.TAB_LOST,
-        ),
+        ("reviewed", CLOSED, TAB, copilot_take_over.TAB_LOST),
         ("reviewed", {"lock_tab": None}, TAB, copilot_take_over.TAB_LOST),  # rescued from a drop
         ("created", {}, TAB, copilot_take_over.NOT_FILLED),
         ("form_captured", {}, TAB, copilot_take_over.NOT_FILLED),
@@ -175,12 +165,7 @@ TAKEN = {"copilot_at": AT, "copilot_tab_id": TAB, "copilot_language": "fr"}
         ("filled", {"review_problems": None}, TAB, copilot_take_over.REVIEWING),
         ("reviewed", {"review_problems": None}, TAB, copilot_take_over.REVIEWING),  # filled again
         ("reviewed", {"fill_again_at": AT}, TAB, copilot_take_over.FILLING_AGAIN),
-        (
-            "form_checked",
-            {"fill_again_at": AT, "fill_error": "fill_agent_failed"},
-            TAB,
-            copilot_take_over.FILLING_AGAIN,
-        ),
+        ("form_checked", REFILL_FAILED, TAB, copilot_take_over.FILLING_AGAIN),
         ("validated", {}, TAB, copilot_take_over.VALIDATED),
         ("validated", {"send_authorized_at": AT}, TAB, copilot_take_over.VALIDATED),
         ("sent", {}, TAB, copilot_take_over.SENT),
