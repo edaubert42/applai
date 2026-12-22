@@ -197,7 +197,8 @@ def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
 def test_applai_s_own_click_on_a_send_button_in_a_shadow_root_is_cancelled_while_locked(
     answer: str, posted: list[str]
 ):
-    field = """<x-field></x-field><script>customElements.define("x-field", class extends HTMLElement {
+    field = """<x-field></x-field><script>
+customElements.define("x-field", class extends HTMLElement {
   connectedCallback() { this.attachShadow({mode: "open"}).innerHTML = "<input name='nom'>"; }
 });"""
     done = _in_chromium(answer, "send", html={"/apply": SLOTTED.replace("<script>", field, 1)})
