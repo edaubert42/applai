@@ -45,7 +45,7 @@ describe("the loading line of the offers", () => {
     expect(screen.queryByText(fr["screen.loading"])).toBeNull();
   });
 
-  it("never comes back on a refresh of a list already shown", async () => {
+  it("never comes back on a refresh of a list already shown, and does on a screen opened again", async () => {
     const { hold, answer } = openHeld();
     await answer([aCard({ can_reread: true, full_text_read: false })]);
 
@@ -56,6 +56,11 @@ describe("the loading line of the offers", () => {
 
     expect(screen.getByRole("alert").textContent).toBe(fr["review.error"]);
     expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+
+    hold();
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.review"] }));
+    expect(screen.getByText(fr["screen.loading"])).toBeTruthy(); // nothing is shown there yet
   });
 
   it("does not take the error's place when the cards load again after a first failure", async () => {
