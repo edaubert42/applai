@@ -102,10 +102,12 @@ def filled_before(application: Application, offer_url: str) -> bool:
     return application.fill_count > 0 and not keeps_cvs(application, offer_url)
 
 
-def other_day(output: dict[str, Any], today: date) -> str | None:
+def other_day(
+    application: Application, offer_url: str, output: dict[str, Any], today: date
+) -> str | None:
     """The date of the CV card the form_filler reported, when it is not today's: any other
-    text is another day's."""
-    shown = output.get("cv_date")
+    text is another day's. None on a form that keeps no CV (keeps_cvs)."""
+    shown = output.get("cv_date") if keeps_cvs(application, offer_url) else None
     return None if shown in (None, today.isoformat()) else shown
 
 

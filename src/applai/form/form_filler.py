@@ -181,7 +181,7 @@ of the files the field holds, as a list; unfilled, a short reason when you could
 asked ("option_missing", "not_found", "refused"), and for the last two, reason, the words the tool
 or the hook gave you, as given, at most 500 characters. Give null for what does not apply.
 
-cv_date, asked only on a site that keeps the CVs it was sent (LinkedIn, Welcome to the Jungle):
+cv_date, for a site that lists the CVs it keeps (LinkedIn, Welcome to the Jungle), on any page:
 the date the CV card selected shows, as YYYY-MM-DD; null when it shows none, or none is selected.
 
 unread_fields: each field you met on a page that none of fields is on, in the page's
@@ -266,7 +266,6 @@ def _fill(
                                           application.fill_choices or []
                                           if c["rests_on"] == CANDIDATE}  # fmt: skip
         to_pick = choices_left(application)
-        kept_cvs = {i for i, f in enumerate(fields) if lists_cvs(f)}  # older plans picked in them
         kept = base_answers(session, application.user_id, [fields[i]["label"] for i in to_pick])
         street = kept_street(session, application.user_id)
     choices = [i for i in to_pick if i not in answered]
@@ -277,11 +276,7 @@ def _fill(
             choosing_sent, texts = choosing(data_dir, offer, choices, kept)
             uploads = to_upload(data_dir, application_id, plan, letter_lang)
             # A search list's alternatives are the extension's: the agent picks the row given.
-            given = [
-                {k: v for k, v in a.items() if k != "alternatives"}
-                for a in left
-                if a["kind"] != "choose" or a["field"] not in kept_cvs
-            ]
+            given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
             to_send = _one_file(fields, given)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
@@ -343,9 +338,11 @@ def _fill(
                     _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
                 application.unread_fields = merged(application, unread)
-                application.fill_cv_date = other_day(result.output, clock().date())
+                today = clock().date()
+                application.fill_cv_date = other_day(application, offer_url, result.output, today)
+                listed = {i for i, f in enumerate(fields) if lists_cvs(f)}  # an older fill's pick
                 picker = [c for c in application.fill_choices or [] if c["field"] not in mine
-                          and c["field"] not in {*choices, *kept_cvs}]  # fmt: skip
+                          and c["field"] not in {*choices, *listed}]  # fmt: skip
                 application.fill_choices = sorted([*mine.values(), *picker, *(  # text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
                      "text": texts.get(pick["rests_on"])} for i, pick in chosen)],
@@ -389,7 +386,8 @@ def _spec(
 ) -> AgentSpec:
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
     with choosing, the choice fields and what a pick may rest on, one of sources; again, that
-    a file a field holds is its earlier fill's (filled_before); dated, to give cv_date."""
+    a file a field holds is its earlier fill's (filled_before); dated, that cv_date is required:
+    without, it is optional, for a list of kept CVs met on a page not read."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
     filled = json_object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
@@ -401,8 +399,6 @@ def _spec(
         "unread_fields": UNREAD_SCHEMA,
         "error": {"enum": [None, *AGENT_ERRORS]},
     }
-    if dated:
-        properties["cv_date"] = CV_DATE
     if choosing:
         choices: list[int] = choosing["choices"]
         properties["choices"] = json_object(
@@ -415,8 +411,10 @@ def _spec(
         sent["tab_id"] = tab_id
     if again:
         sent["filled_before"] = True
+    schema = json_object(properties | ({"cv_date": CV_DATE} if dated else {}))
+    schema["properties"]["cv_date"] = CV_DATE
     return AgentSpec(name=AGENT, model=FORM_FILLER_MODEL, effort=FORM_FILLER_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=json_object(properties),
+                     system_prompt=SYSTEM_PROMPT, json_schema=schema,
                      input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
 
 

@@ -181,29 +181,42 @@ def test_a_fill_again_drops_the_kept_cv_an_earlier_plan_and_fill_picked(
     assert (review["state"], review["choices"]) == ("reviewed", [])
 
 
-def test_kept_cvs_listed_on_a_page_not_read_first_protect_the_next_fill(
+def test_kept_cvs_first_met_on_a_page_not_read_block_another_day_and_protect_the_next_fill(
     tmp_path: Path, engine: Engine
 ):
     application_id = checked_application(engine)
     first = AgentResult(
-        output={"fields": FILLED, "error": None, "unread_fields": [{**KEPT, "page": 2}]},
-        usage=USAGE,
+        output={**_filled(_day(2)).output, "unread_fields": [{**KEPT, "page": 2}]}, usage=USAGE
     )
-    fills = (first, NO_PROBLEM, _filled(_day(2)), NO_PROBLEM)
+    fills = (first, NO_PROBLEM, _filled(_day(0)), NO_PROBLEM)
     backend = Chrome(*fills, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
+        blocked = client.get(f"{path}/review").json()["problems"]
         assert client.post(f"{path}/fill-again").status_code == 204
         ask_for_fills(client)
         review = client.get(f"{path}/review").json()
 
-    second = _fillers(backend)[1]
+    first_run, second = _fillers(backend)
+    assert "cv_date" in first_run.json_schema["properties"]  # asked before the list is known
+    assert OTHER_DAY in blocked and OTHER_DAY not in review["problems"]
     assert "filled_before" not in json.loads(second.input)
     assert _attached(second) == [CV_NAME]
-    assert OTHER_DAY in review["problems"]
+
+
+def test_a_day_shown_by_a_site_that_keeps_no_cv_blocks_nothing(tmp_path: Path, engine: Engine):
+    application_id = checked_application(engine)
+    backend = Chrome(_filled(_day(2)), NO_PROBLEM, during=opens_its_tab(engine))
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        review = client.get(f"/api/applications/{application_id}/review").json()
+
+    assert (review["state"], OTHER_DAY in review["problems"]) == ("reviewed", False)
 
 
 def test_a_linkedin_upload_refused_moves_nothing_and_a_retry_uploads_the_cv_once(

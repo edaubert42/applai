@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
 from applai.form.code_fields import FillAction, choice_fields
+from applai.form.fill_files import lists_cvs
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, move
 from applai.settings import SettingsError, filling_agents_max, final_validation_max
@@ -139,11 +140,18 @@ def choices_left(application: Application) -> list[int]:
 def left_to_agent(application: Application) -> list[dict[str, Any]]:
     """The plan's actions the agent carries out: every one, but on code's first fill only those
     of the last page code did not report held (a turned page held whole), nor on Workday
-    option_missing: no option holds the row, and code turns the page (#1128)."""
-    plan = application.fill_plan or []
+    option_missing: no option holds the row, and code turns the page (#1128). An older plan's
+    pick of a CV the site keeps is left out."""
+    fields = application.fields_to_fill
+    listed = {i for i, field in enumerate(fields) if lists_cvs(field)}
+    plan = [
+        action
+        for action in application.fill_plan or []
+        if action["kind"] != "choose" or action["field"] not in listed
+    ]
     if not code_fills_first(application):
         return plan
-    keys, reported = page_keys(application.fields_to_fill), application.code_fill_reports or {}
+    keys, reported = page_keys(fields), application.code_fill_reports or {}
     done = ("held", "option_missing") if on_workday(application.form_url or "") else ("held",)
     return [a for a in plan if a["field"] in keys and reported.get(keys[a["field"]]) not in done]
 
