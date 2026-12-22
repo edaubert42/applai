@@ -15,6 +15,7 @@ from chrome_reading import EXTENSION, NAME, WHY, Chrome, add_application, get_ap
 from chrome_reading import engine as engine  # fixture
 from chrome_refilling import fill_again
 from demo_cv import demo_cv_sources
+from fastapi.testclient import TestClient
 from later_pages import WHY_TEXT, check_answers, states, step_1_checked
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -25,56 +26,34 @@ from applai.models import Application, DraftAnswer
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
 type Field = dict[str, Any]
-LEVEL: Field = {
-    "label": "Niveau d'anglais",
-    "type": "select",
-    "required": True,
-    "options": ["Débutant", "Courant"],
-    "page": 2,
-}
-TEAM: Field = {
-    "label": "Quelle équipe vous attire ?",
-    "type": "textarea",
-    "required": True,
-    "options": [],
-    "page": 2,
-}
-CONSENT: Field = {
-    "label": "J'accepte la politique de confidentialité",
-    "type": "checkbox",
-    "required": True,
-    "options": [],
-    "page": 2,
-}
-CITY: Field = {"label": "Ville", "type": "text", "required": False, "options": [], "page": 2}
+
+
+def _field(label: str, kind: str, *options: str, required: bool = True, page: int = 2) -> Field:
+    asked = {"label": label, "type": kind, "required": required}
+    return {**asked, "options": list(options), "page": page}
+
+
+LEVEL = _field("Niveau d'anglais", "select", "Débutant", "Courant")
+TEAM = _field("Quelle équipe vous attire ?", "textarea")
+CONSENT = _field("J'accepte la politique de confidentialité", "checkbox")
+CITY = _field("Ville", "text", required=False)
 PAGE_2 = [LEVEL, TEAM, CONSENT, CITY]  # fields 2 to 5 once joined
-LICENCE: Field = {**LEVEL, "label": "Permis B", "options": ["Oui", "Non"], "page": 3}
+LICENCE = _field("Permis B", "select", "Oui", "Non", page=3)
 STEP_1 = [{**NAME, "page": 1}, {**WHY, "page": 1}]
 TEAM_TEXT = "L'équipe data, pour ses prévisions."
 FLUENT = {"options": ["Courant"], "rests_on": "base_answers"}
+YES = {"options": ["Oui"], "rests_on": "base_answers"}
 BLANK = {"options": None, "rests_on": None}
 SENT_BACK = ["reviewed", "form_captured", "drafted"]
 
 
-def _filled(
-    *unread: Field, values: tuple[Any, ...] = (), choices: dict[str, Any] | None = None
-) -> AgentResult:
+def _filled(*unread: Field, values: tuple[Any, ...] = (), **picks: Any) -> AgentResult:
     """The form_filler's run: step 1 filled, then the values of the fields after it, its picks
-    when choice fields were sent, and the fields it met on pages it was sent none of."""
+    (choices) when choice fields were sent, and the fields it met on pages it was sent none of."""
     shown = enumerate(["Jeanne Dupont", WHY_TEXT, *values])
-    output: dict[str, Any] = {
-        "fields": [{"field": i, "value": v, "file": None, "unfilled": None} for i, v in shown],
-        "error": None,
-        "unread_fields": list(unread),
-    }
-    if choices is not None:
-        output["choices"] = choices
+    fields = [{"field": i, "value": v, "file": None, "unfilled": None} for i, v in shown]
+    output = {"fields": fields, "error": None, "unread_fields": list(unread), **picks}
     return AgentResult(output=output, usage=USAGE)
-
-
-def _all_filled() -> AgentResult:
-    values = ("Courant", TEAM_TEXT, [CONSENT["label"]], "Lyon")
-    return _filled(values=values, choices={"2": FLUENT})
 
 
 def _drafted(index: int = 3, missing: bool = False) -> list[AgentResult]:
@@ -86,15 +65,16 @@ def _drafted(index: int = 3, missing: bool = False) -> list[AgentResult]:
     return [drafted] if missing else [drafted, judged]
 
 
-def _problems(application: Application) -> list[tuple[str, str]]:
-    return [(p["field"], p["message"]) for p in application.review_problems or []]
+def _down(agent: str) -> AgentError:
+    return AgentError(agent, FailureKind.TIMEOUT)
 
 
-def _names(backend: Chrome) -> list[str]:
-    return [spec.name for spec in backend.specs]
+ALL_VALUES = ("Courant", TEAM_TEXT, [CONSENT["label"]], "Lyon")
+ALL_FILLED = _filled(values=ALL_VALUES, choices={"2": FLUENT})
+LEVEL_FILLED = _filled(values=("Courant",), choices={"2": FLUENT})
 
 
-class _Reviewing(Chrome):
+class _Models(Chrome):
     """The models, where meanwhile runs once, during the first Review's model call."""
 
     meanwhile: Callable[[], None] | None = None
@@ -105,23 +85,36 @@ class _Reviewing(Chrome):
             meanwhile()
         return super().run(spec)
 
+    @property
+    def ran(self) -> list[str]:
+        return [spec.name for spec in self.specs]
+
+
+def _models(engine: Engine, *results: AgentResult | Exception) -> _Models:
+    return _Models(*results, during=opens_its_tab(engine))
+
+
+def _fill(client: TestClient, application_id: int) -> None:
+    """The form is planned and filled, then what follows runs."""
+    plan(client, application_id)
+    ask_for_fills(client)
+
+
+def _reviewed(engine: Engine, application_id: int) -> tuple[str, list[tuple[str, str]]]:
+    """The application's state, and each problem Review found: its field and its message."""
+    app = get_application(engine, application_id)
+    return app.state, [(p["field"], p["message"]) for p in app.review_problems or []]
+
 
 def test_a_required_page_joins_is_answered_at_its_own_gate_and_the_whole_form_is_filled(
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    backend = Chrome(
-        _filled(*PAGE_2, LICENCE),
-        NO_PROBLEM,
-        *_drafted(),
-        _all_filled(),
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    first = [_filled(*PAGE_2, LICENCE), NO_PROBLEM, *_drafted()]
+    backend = _models(engine, *first, ALL_FILLED, NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         joined = get_application(engine, application_id)
         checked = check_answers(client, application_id)
         ask_for_fills(client)
@@ -129,33 +122,26 @@ def test_a_required_page_joins_is_answered_at_its_own_gate_and_the_whole_form_is
     assert joined.form_fields == [*STEP_1, *PAGE_2]
     assert (joined.state, joined.unread_fields) == ("drafted", [LICENCE])
     assert states(engine, application_id)[:4] == ["filled", *SENT_BACK]
-    assert json.loads(backend.specs[2].input)["questions"][0]["field"] == 3
+    assert [q["field"] for q in json.loads(backend.specs[2].input)["questions"]] == [3]
     assert checked == [(3, "question")]  # no answer of page 1
     sent = json.loads(backend.specs[4].input)
-    assert {a["field"]: a["value"] for a in sent["actions"]} == {
-        0: "Jeanne Dupont",
-        1: WHY_TEXT,
-        3: TEAM_TEXT,
-        4: [CONSENT["label"]],
-        5: "Lyon",
-    }
+    entered = {0: "Jeanne Dupont", 1: WHY_TEXT, 3: TEAM_TEXT, 4: [CONSENT["label"]], 5: "Lyon"}
+    assert {a["field"]: a["value"] for a in sent["actions"]} == entered
     assert sent["choices"] == [2]
-    application = get_application(engine, application_id)
-    assert (application.state, application.review_problems) == ("reviewed", [])
+    assert _reviewed(engine, application_id) == ("reviewed", [])
 
 
 def test_the_page_joined_does_not_tailor_the_cv_again(tmp_path: Path, engine: Engine):
     demo_cv_sources(tmp_path, "fr", "en")
     application_id = step_1_checked(engine)
-    backend = Chrome(_filled(TEAM), NO_PROBLEM, *_drafted(2), during=opens_its_tab(engine))
+    backend = _models(engine, _filled(TEAM), NO_PROBLEM, *_drafted(2))
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         gate = client.get(f"/api/applications/{application_id}/draft").json()
 
     assert get_application(engine, application_id).state == "drafted"
-    assert _names(backend) == ["form_filler", "review", "drafting", "drafting_judge"]
+    assert backend.ran == ["form_filler", "review", "drafting", "drafting_judge"]
     assert (gate["cv_changes"], gate["cv_photo"]) == ([], None)
 
 
@@ -163,22 +149,12 @@ def test_a_third_page_joins_in_its_turn_and_a_gate_with_nothing_to_decide_is_pas
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    licence = {"options": ["Oui"], "rests_on": "base_answers"}
     second = _filled(LICENCE, values=("Courant",), choices={"2": FLUENT})
-    third = _filled(values=("Courant", "Oui"), choices={"2": FLUENT, "3": licence})
-    backend = Chrome(
-        _filled(LEVEL),
-        NO_PROBLEM,
-        second,
-        NO_PROBLEM,
-        third,
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    third = _filled(values=("Courant", "Oui"), choices={"2": FLUENT, "3": YES})
+    backend = _models(engine, _filled(LEVEL), NO_PROBLEM, second, NO_PROBLEM, third, NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         gates = [check_answers(client, application_id)]
         ask_for_fills(client)
         joined = get_application(engine, application_id)
@@ -186,10 +162,9 @@ def test_a_third_page_joins_in_its_turn_and_a_gate_with_nothing_to_decide_is_pas
         ask_for_fills(client)
 
     assert gates == [[], []]  # « Valider les réponses » alone, and no Drafting run
-    assert _names(backend) == ["form_filler", "review"] * 3
+    assert backend.ran == ["form_filler", "review"] * 3
     assert (joined.state, joined.form_fields) == ("drafted", [*STEP_1, LEVEL, LICENCE])
-    application = get_application(engine, application_id)
-    assert (application.state, application.review_problems) == ("reviewed", [])
+    assert _reviewed(engine, application_id) == ("reviewed", [])
 
 
 @pytest.mark.parametrize("values", [(None,), ()], ids=["left empty", "not reported"])
@@ -197,24 +172,18 @@ def test_a_field_of_the_page_left_empty_blocks_and_the_page_is_not_sent_back(
     tmp_path: Path, engine: Engine, values: tuple[Any, ...]
 ):
     application_id = step_1_checked(engine)
-    backend = Chrome(
-        _filled(LEVEL),
-        NO_PROBLEM,
-        _filled(values=values, choices={"2": BLANK}),
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    empty = _filled(values=values, choices={"2": BLANK})
+    backend = _models(engine, _filled(LEVEL), NO_PROBLEM, empty, NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         check_answers(client, application_id)
         ask_for_fills(client)
         refused = client.post(f"/api/applications/{application_id}/form-checked", json={})
 
-    application = get_application(engine, application_id)
-    assert (application.state, refused.status_code) == ("reviewed", 409)
-    assert _problems(application) == [(LEVEL["label"], "required_empty")]
+    problems = [(LEVEL["label"], "required_empty")]
+    assert _reviewed(engine, application_id) == ("reviewed", problems)
+    assert refused.status_code == 409
     assert states(engine, application_id).count("form_captured") == 1
 
 
@@ -222,23 +191,19 @@ def test_an_optional_page_before_the_one_that_joins_stays_unread_with_its_warnin
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    licence = {"2": {"options": ["Oui"], "rests_on": "base_answers"}}
-    again = _filled(CITY, values=("Oui",), choices=licence)  # page 2 met again on the way
-    backend = Chrome(
-        _filled(CITY, LICENCE), NO_PROBLEM, again, NO_PROBLEM, during=opens_its_tab(engine)
-    )
+    again = _filled(CITY, values=("Oui",), choices={"2": YES})  # page 2 met again on the way
+    backend = _models(engine, _filled(CITY, LICENCE), NO_PROBLEM, again, NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         joined = get_application(engine, application_id)
         check_answers(client, application_id)
         ask_for_fills(client)
 
     assert (joined.form_fields, joined.unread_fields) == ([*STEP_1, LICENCE], [CITY])
-    application = get_application(engine, application_id)
-    assert (application.state, application.unread_fields) == ("reviewed", [CITY])
-    assert _problems(application) == [(CITY["label"], "unread_field:2")]
+    assert get_application(engine, application_id).unread_fields == [CITY]
+    problems = [(CITY["label"], "unread_field:2")]
+    assert _reviewed(engine, application_id) == ("reviewed", problems)
 
 
 def test_neither_an_entry_in_error_nor_a_copilot_applications_page_joins(
@@ -246,76 +211,49 @@ def test_neither_an_entry_in_error_nor_a_copilot_applications_page_joins(
 ):
     entry = {**LEVEL, "error": "Champ obligatoire"}
     now = datetime.now(UTC).replace(tzinfo=None)
-    copilot = add_application(
-        engine,
-        state="answers_checked",
-        form_fields=[NAME, WHY],
-        read_in_chrome_at=now,
-        copilot_at=now,
-        copilot_tab_id=TAB,
-    )
-    backend = Chrome(
-        _filled(LEVEL), NO_PROBLEM, _filled(entry), NO_PROBLEM, during=opens_its_tab(engine)
-    )
+    taken: Field = {"read_in_chrome_at": now, "copilot_at": now, "copilot_tab_id": TAB}
+    copilot = add_application(engine, state="answers_checked", form_fields=[NAME, WHY], **taken)
+    backend = _models(engine, _filled(LEVEL), NO_PROBLEM, _filled(entry), NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, copilot)
-        ask_for_fills(client)
+        _fill(client, copilot)
         other = step_1_checked(engine)
-        plan(client, other)
-        ask_for_fills(client)
+        _fill(client, other)
 
     kept = [get_application(engine, i) for i in (copilot, other)]
-    assert [(a.state, a.form_fields, a.unread_fields) for a in kept] == [
-        ("filled", [NAME, WHY], [LEVEL]),
-        ("reviewed", [NAME, WHY], [entry]),
-    ]
-    assert [_problems(a) for a in kept] == [
-        [(LEVEL["label"], "unread_field:2")],
-        [(LEVEL["label"], "site_entry_error")],
-    ]
+    assert [a.form_fields for a in kept] == [[NAME, WHY]] * 2
+    assert [a.unread_fields for a in kept] == [[LEVEL], [entry]]
+    assert _reviewed(engine, copilot) == ("filled", [(LEVEL["label"], "unread_field:2")])
+    assert _reviewed(engine, other) == ("reviewed", [(LEVEL["label"], "site_entry_error")])
 
 
 def test_each_step_that_fails_is_shown_and_its_retry_joins_and_drafts_the_page_once(
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    backend = Chrome(
-        _filled(*PAGE_2),
-        AgentError("review", FailureKind.TIMEOUT),
-        NO_PROBLEM,
-        AgentError("drafting", FailureKind.TIMEOUT),
-        *_drafted(),
-        AgentError("form_filler", FailureKind.TIMEOUT),
-        _all_filled(),
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    joins = [_filled(*PAGE_2), _down("review"), NO_PROBLEM, _down("drafting"), *_drafted()]
+    backend = _models(engine, *joins, _down("form_filler"), ALL_FILLED, NO_PROBLEM)
     path = f"/api/applications/{application_id}"
-    seen: list[Application] = []
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
-        seen.append(get_application(engine, application_id))
+        _fill(client, application_id)
+        unreviewed = get_application(engine, application_id)
         client.post(f"{path}/review")
-        seen.append(get_application(engine, application_id))
+        undrafted = get_application(engine, application_id)
         shown = client.get(f"{path}/draft").json()["draft_error"]
         client.post(f"{path}/draft")
         check_answers(client, application_id)
         ask_for_fills(client)
-        seen.append(get_application(engine, application_id))
-        plan(client, application_id)
-        ask_for_fills(client)
+        unfilled = get_application(engine, application_id)
+        _fill(client, application_id)
 
-    unreviewed, undrafted, unfilled = seen
     assert (unreviewed.state, unreviewed.form_fields) == ("filled", [NAME, WHY])
     assert unreviewed.review_error is not None and unreviewed.unread_fields == PAGE_2
     assert undrafted.state == "form_captured" and shown == undrafted.draft_error is not None
     assert (unfilled.state, unfilled.fill_error) == ("answers_checked", "fill_agent_timeout")
-    assert [a.form_fields for a in (undrafted, unfilled)] == [[*STEP_1, *PAGE_2]] * 2
-    application = get_application(engine, application_id)
-    assert (application.state, application.form_fields) == ("reviewed", [*STEP_1, *PAGE_2])
+    last = get_application(engine, application_id)
+    assert [a.form_fields for a in (undrafted, unfilled, last)] == [[*STEP_1, *PAGE_2]] * 3
+    assert _reviewed(engine, application_id) == ("reviewed", [])
     with Session(engine) as session:
         drafted = select(DraftAnswer.field_index).order_by(DraftAnswer.id)
         assert list(session.scalars(drafted)) == [1, 3]
@@ -325,54 +263,39 @@ def test_a_form_filled_again_while_it_is_reviewed_joins_one_page_with_both_fills
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    backend = _Reviewing(
-        _filled(LEVEL, TEAM),
-        _filled(TEAM, LICENCE),
-        NO_PROBLEM,
-        *_drafted(),
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    fills = [_filled(LEVEL, TEAM), _filled(TEAM, LICENCE)]
+    backend = _models(engine, *fills, NO_PROBLEM, *_drafted(), NO_PROBLEM)
+
+    def again() -> None:
+        fill_again(client, application_id)
+        ask_for_fills(client)  # filled and reviewed before the first Review ends
 
     with fill_client(tmp_path, backend) as client:
-
-        def again() -> None:
-            fill_again(client, application_id)
-            ask_for_fills(client)  # filled and reviewed before the first Review ends
-
         backend.meanwhile = again
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
 
     application = get_application(engine, application_id)
     assert application.form_fields == [*STEP_1, LEVEL, TEAM]
     assert (application.state, application.unread_fields) == ("drafted", [LICENCE])
     assert states(engine, application_id) == ["filled", *SENT_BACK]
-    assert _names(backend).count("drafting") == 1
+    assert backend.ran.count("drafting") == 1
 
 
 def test_a_fill_again_that_failed_while_the_form_is_reviewed_leaves_no_error_on_the_page(
     tmp_path: Path, engine: Engine
 ):
     application_id = step_1_checked(engine)
-    backend = _Reviewing(
-        _filled(LEVEL),
-        AgentError("form_filler", FailureKind.TIMEOUT),
-        NO_PROBLEM,
-        during=opens_its_tab(engine),
-    )
+    backend = _models(engine, _filled(LEVEL), _down("form_filler"), NO_PROBLEM)
     failed: list[str | None] = []
 
-    with fill_client(tmp_path, backend) as client:
-
-        def again() -> None:
-            fill_again(client, application_id)
-            ask_for_fills(client)
-            failed.append(get_application(engine, application_id).fill_error)
-
-        backend.meanwhile = again
-        plan(client, application_id)
+    def again() -> None:
+        fill_again(client, application_id)
         ask_for_fills(client)
+        failed.append(get_application(engine, application_id).fill_error)
+
+    with fill_client(tmp_path, backend) as client:
+        backend.meanwhile = again
+        _fill(client, application_id)
 
     application = get_application(engine, application_id)
     assert failed == ["fill_agent_timeout"]
@@ -380,7 +303,7 @@ def test_a_fill_again_that_failed_while_the_form_is_reviewed_leaves_no_error_on_
     assert (application.fill_error, application.fill_again_at) == (None, None)
 
 
-@pytest.mark.parametrize("stale", [_filled(LEVEL), AgentError("form_filler", FailureKind.TIMEOUT)])
+@pytest.mark.parametrize("stale", [_filled(LEVEL), _down("form_filler")], ids=["filled", "failed"])
 def test_a_fill_begun_before_the_page_joined_is_not_kept_as_the_fill_with_it(
     tmp_path: Path, engine: Engine, stale: AgentResult | Exception
 ):
@@ -393,29 +316,19 @@ def test_a_fill_begun_before_the_page_joined_is_not_kept_as_the_fill_with_it(
             client.post(f"/api/applications/{application_id}/review")
             check_answers(client, application_id)
 
-    last = _filled(values=("Courant",), choices={"2": FLUENT})
-    backend = Chrome(
-        _filled(LEVEL),
-        AgentError("review", FailureKind.TIMEOUT),
-        NO_PROBLEM,
-        stale,
-        last,
-        NO_PROBLEM,
-        during=during,
-    )
+    results = [_filled(LEVEL), _down("review"), NO_PROBLEM, stale, LEVEL_FILLED, NO_PROBLEM]
+    backend = Chrome(*results, during=during)
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         fill_again(client, application_id)
         ask_for_fills(client)
         waiting = get_application(engine, application_id)
         ask_for_fills(client)
 
     assert (waiting.state, waiting.fill_error) == ("answers_checked", None)
-    application = get_application(engine, application_id)
-    assert (application.state, application.review_problems) == ("reviewed", [])
-    assert application.form_fields == [*STEP_1, LEVEL]
+    assert _reviewed(engine, application_id) == ("reviewed", [])
+    assert get_application(engine, application_id).form_fields == [*STEP_1, LEVEL]
 
 
 @pytest.mark.parametrize("missing", [False, True], ids=["clean", "missing answer"])
@@ -427,17 +340,13 @@ def test_fast_apply_passes_the_pages_gate_only_with_every_answer(
         session.get_one(Application, application_id).fast_apply_at = datetime(2026, 12, 7, 9, 0)
         for answer in session.scalars(select(DraftAnswer)):
             answer.judge_issues = []  # step 1's answer, judged clean
-    backend = Chrome(
-        _filled(*PAGE_2), NO_PROBLEM, *_drafted(missing=missing), during=opens_its_tab(engine)
-    )
+    backend = _models(engine, _filled(*PAGE_2), NO_PROBLEM, *_drafted(missing=missing))
 
     with fill_client(tmp_path, backend) as client:
-        plan(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
-    application = get_application(engine, application_id)
-    assert (application.state, application.fast_apply_stopped) == (
-        ("drafted", "answer_missing") if missing else ("answers_checked", None)
-    )
-    assert (sends, application.send_authorized_at) == ([], None)
+    app = get_application(engine, application_id)
+    stopped = ("drafted", "answer_missing") if missing else ("answers_checked", None)
+    assert (app.state, app.fast_apply_stopped) == stopped
+    assert (sends, app.send_authorized_at) == ([], None)
