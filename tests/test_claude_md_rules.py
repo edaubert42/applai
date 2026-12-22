@@ -1,15 +1,41 @@
-"""CLAUDE.md's rules on tests: what a change to a state must cover."""
+"""CLAUDE.md's rules on tests: what a change to a state or to a form-page matcher must cover."""
 
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 
 
-def _state_rule() -> str:
+def _rule(marker: str) -> str:
     tests = (ROOT / "CLAUDE.md").read_text().split("## Tests", 1)[1].split("\n## ", 1)[0]
-    bullets = [" ".join(b.split()) for b in tests.split("\n- ") if "enters or restarts" in b]
+    bullets = [" ".join(b.split()) for b in tests.split("\n- ") if marker in b]
     assert len(bullets) == 1
     return bullets[0]
+
+
+def _state_rule() -> str:
+    return _rule("enters or restarts")
+
+
+def _matcher_rule() -> str:
+    return _rule("click or tick on a form page")
+
+
+def test_a_change_to_what_is_clicked_or_ticked_tests_each_near_miss():
+    rule = _matcher_rule()
+    assert "tests each one through the public interface" in rule
+    for near_miss in (
+        "a refusal or unrelated sentence with the same words",
+        "another kind of send control",
+        "a neighbouring button",
+        "several matching controls with none named",
+    ):
+        assert near_miss in rule
+
+
+def test_when_unsure_the_control_is_left_alone_and_nothing_reads_as_success():
+    rule = _matcher_rule()
+    assert "When unsure, the code leaves the control alone" in rule
+    assert "the result does not read as success" in rule
 
 
 def test_the_rule_names_retry_reopen_restart_and_the_lock_as_paths_to_test():
