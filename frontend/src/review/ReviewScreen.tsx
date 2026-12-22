@@ -319,6 +319,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         </div>
       )}
       {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
+      {!lists && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
       {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
       {full && <p role="alert" className="text-minus">{quotaText(full)}</p>}
       {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}
