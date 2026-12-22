@@ -30,11 +30,11 @@ fills is asked too (applai.form.street_answers): the answer is a "fill" action o
 The form_reader stops at the first page asking for a value: past the last page of the fields
 it was sent, the agent fills nothing but a CV field, with the candidate's CV, sent whenever
 there is one, and stops at the first page it cannot turn. It lists the fields it met there,
-stored as unread_fields, each on a later page than the last read, in order, or the run fails
-(fill_agent_unreadable); Review flags them (applai.form.review_form), for the candidate's tab.
-The first of those pages joins the form when it holds the letter's slot and the form had none:
-Review flags the slot, and that page goes through its own answers gate. An entry the site opened
-from the CV in error, which it could not cancel, is listed too (applai.form.unread_fields).
+stored as unread_fields, each on a page not read, in order, or the run fails
+(fill_agent_unreadable). Once Review read the fill, the first of those pages with a required
+field, or the letter's slot, joins the form (applai.form.unread_fields) and goes through its own
+answers gate; Review flags the others, for the candidate's tab (applai.form.review_form). An entry
+the site opened from the CV in error, which it could not cancel, is listed too and never joins.
 
 Its fields and the last screenshot the hook kept are stored (applai.form.fill_queue.form_filled),
 only from the tab the extension reported locked: the application moves to filled, then is
@@ -80,7 +80,7 @@ from applai.form.review.screen import SCREENSHOT
 from applai.form.review_form import Review
 from applai.form.street_answers import kept as kept_street
 from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
-from applai.form.unread_fields import checked, letter_page_read
+from applai.form.unread_fields import checked, merged
 from applai.models import AgentRun, Application, Offer
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
@@ -158,8 +158,8 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    earlier fill). Without filled_before, upload each attach action's file even when the field
    already shows a file of that name, and select it: it may be another application's.
    Leave a field without an action as it is. Then click « Suivant », « Continuer », « Next » or
-   « Review » to reach the next page, until the page shows a send button. On a page after the
-   last page of fields (page 1 when fields give no page), list each field you meet in
+   « Review » to reach the next page, until the page shows a send button. On a page that none of
+   fields is on (any after page 1 when fields give no page), list each field you meet in
    unread_fields and fill none of them,
    except a file field asking for the CV (CV, résumé, curriculum), where you upload cv when it
    is not null. When a page cannot be turned without filling it, stop there.
@@ -181,7 +181,7 @@ or the hook gave you, as given, at most 500 characters. Give null for what does 
 cv_date, asked on LinkedIn only: the date the CV card selected shows, as YYYY-MM-DD; null
 when no CV card is selected.
 
-unread_fields: each field you met on a page after the last page of fields, in the page's
+unread_fields: each field you met on a page that none of fields is on, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
 "text", "email", "phone", "file", "select", "radio", "checkbox" or "textarea"; required, true
 when the page marks it required; options, the choices of a select, radio or checkbox, as
@@ -302,7 +302,7 @@ def _fill(
         except Exception as error:  # in the trace, and on the application
             failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
             run_id = result.run_id if result is not None else None
-            _record_error(engine, application_id, plan, failed, run_id,
+            _record_error(engine, application_id, plan, fields, failed, run_id,
                           last_run=called and result is None)  # fmt: skip
             return False
     try:
@@ -317,7 +317,7 @@ def _fill(
             reported: str | None = result.output["error"]
             unread = checked(result.output["unread_fields"], fields)
             if reported is None and screenshot is not None and locked and unread is not None:
-                if not _still(application, plan):
+                if not _still(application, plan, fields):
                     return False  # planned again meanwhile: the next ask fills it in a new tab
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
                         for c in application.fill_choices or []  # pending: not sent
@@ -334,7 +334,7 @@ def _fill(
                 application.filled_fields = [  # the draft stays the send's baseline (_drafted)
                     _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
-                application.unread_fields = letter_page_read(application, unread)
+                application.unread_fields = merged(application, unread)
                 application.fill_cv_date = other_day(result.output, clock().date())
                 picker = [c for c in application.fill_choices or [] if c["field"] not in mine
                           and c["field"] not in choices]  # the choice_picker's, kept  # fmt: skip
@@ -351,7 +351,7 @@ def _fill(
                                    else NOT_LOCKED if not locked else UNREADABLE)  # fmt: skip
     except OSError:  # rolled back: record the failure instead of retrying on the next ask
         outcome = UNEXPECTED
-    _record_error(engine, application_id, plan, outcome, result.run_id)
+    _record_error(engine, application_id, plan, fields, outcome, result.run_id)
     return False
 
 
@@ -452,15 +452,20 @@ def _shown(
     return {**filled, "value": kept_value, "unfilled": filled["unfilled"] or "option_missing"}
 
 
-def _still(application: Application, plan: list[dict[str, Any]]) -> bool:
-    """Whether the application still waits for the fill of the plan the run was given."""
-    return waiting(application) and application.fill_plan == plan
+def _still(
+    application: Application, plan: list[dict[str, Any]], fields: list[dict[str, Any]]
+) -> bool:
+    """Whether the application still waits for the fill of the plan the run was given, for as
+    many fields: a page that joined meanwhile may add no action to the plan."""
+    same = application.fill_plan == plan and len(application.fields_to_fill) == len(fields)
+    return waiting(application) and same
 
 
 def _record_error(
     engine: Engine,
     application_id: int,
     plan: list[dict[str, Any]],
+    fields: list[dict[str, Any]],
     outcome: str,
     run_id: int | None,
     *,
@@ -472,7 +477,7 @@ def _record_error(
     moved or was planned again meanwhile is no failure of the agent: the outcome is MOVED_ON."""
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if _still(application, plan):
+        if _still(application, plan, fields):
             application.fill_error = ERRORS.get(outcome, FAILED)
         elif application.fill_error is None:
             outcome = MOVED_ON
