@@ -1,6 +1,7 @@
-"""Review reads the base answers a filled field holds: an address the form_filler typed from a
-base answer, or from the street kept in Review, is not missing from the profile (#1132). In the
-real app, with a real database; the review model is mocked."""
+"""Review reads the base answers Drafting is given (#1322), the salary, address and disability
+only when a filled field shows them: an address the form_filler typed from a base answer, or from
+the street kept in Review, is not missing from the profile (#1132). In the real app, with a real
+database; the review model is mocked."""
 
 import json
 from pathlib import Path
@@ -21,6 +22,13 @@ from applai.models import AgentRun, Application, Offer, StreetAnswer
 from applai.watch.scan import Watch
 
 STREET, POSTAL, ELSEWHERE = "12 rue de l'Exemple", "69003", "5 avenue Inconnue"
+# The base answers Review reads only when a field shows them.
+WITHHELD = {
+    "salary_expectation": "Autour de 55 k€",
+    "street": STREET,
+    "postal_code": POSTAL,
+    "disability": "Aucun handicap à déclarer",
+}
 FIELDS: list[dict[str, Any]] = [
     {"label": "Nom complet", "type": "text", "required": True, "options": []},
     {"label": "Address Line 1", "type": "text", "required": True, "options": []},
@@ -57,15 +65,17 @@ def data_dir(candidate_dir: Path) -> Path:
     path = candidate_dir / "profile.yaml"
     profile = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert "street" not in profile["identity"] and "postal_code" not in profile["identity"]
-    profile["base_answers"]["street"] = {"fr": STREET, "en": STREET}
-    profile["base_answers"]["postal_code"] = {"fr": POSTAL, "en": POSTAL}
+    profile["base_answers"] |= {name: {"fr": v, "en": v} for name, v in WITHHELD.items()}
     path.write_text(yaml.safe_dump(profile, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return candidate_dir
 
 
 def _filled(engine: Engine, street: str, postal: str = POSTAL) -> int:
     """An application to the fictional Pivoine Analytics, its form filled with this address."""
-    values = ["Jeanne Dupont", street, postal]
+    return _form(engine, FIELDS, ["Jeanne Dupont", street, postal])
+
+
+def _form(engine: Engine, fields: list[dict[str, Any]], values: list[str]) -> int:
     filled = [{"field": i, "value": value} for i, value in enumerate(values)]
     url = f"https://jobs.example.org/pivoine/{uuid4()}"
     with Session(engine) as session, session.begin():
@@ -75,7 +85,7 @@ def _filled(engine: Engine, street: str, postal: str = POSTAL) -> int:
         session.add(offer)
         session.flush()
         app = Application(
-            user_id=1, offer_id=offer.id, state="filled", form_fields=FIELDS, filled_fields=filled
+            user_id=1, offer_id=offer.id, state="filled", form_fields=fields, filled_fields=filled
         )
         session.add(app)
         session.flush()
@@ -131,24 +141,61 @@ def test_a_street_in_no_identity_base_answer_or_street_answer_is_still_flagged(
     assert review["problems"][0]["message"] == ABSENT
 
 
-def test_the_payload_holds_only_the_base_answers_and_street_a_filled_field_holds(
+def test_the_payload_holds_the_base_answers_drafting_is_given_and_no_withheld_one(
     engine: Engine, data_dir: Path
 ):
     _kept_street(engine, "3 place du Test")  # the page holds another: not sent
-    elsewhere, matched = _filled(engine, ELSEWHERE), _filled(engine, "3 PLACE du test ")
+    elsewhere, matched = _filled(engine, ELSEWHERE, ""), _filled(engine, "3 PLACE du test ", "")
     backend = _Reviewer()
 
     _reviewed(data_dir, elsewhere, backend)
     _reviewed(data_dir, matched, backend)
 
     first, second = (json.loads(spec.input)["profile"] for spec in backend.specs)
-    assert first["base_answers"] == {"postal_code": {"fr": POSTAL, "en": POSTAL}}
-    assert "street_answer" not in first
-    assert second["street_answer"] == "3 place du Test"
+    assert set(first["base_answers"]) == {"pitch", "availability", "work_authorization"}
+    assert first["base_answers"]["availability"]["fr"] == "Disponible sous un mois."
     assert set(first) == {"identity", "base_answers", "targets", "facts"}
-    for sent in (spec.input for spec in backend.specs):  # pitch, availability, work permit: none
-        assert "Disponible sous un mois" not in sent and "Autorisée à travailler" not in sent
-        assert "Data engineer depuis six ans" not in sent and STREET not in sent
+    assert second == first | {"street_answer": "3 place du Test"}
+    for spec in backend.specs:
+        assert not [value for value in WITHHELD.values() if value in spec.input]
+
+
+@pytest.mark.parametrize("name", WITHHELD)
+def test_a_withheld_base_answer_is_sent_alone_when_a_filled_field_shows_it(
+    engine: Engine, data_dir: Path, name: str
+):
+    application_id = _form(engine, FIELDS[:2], ["Jeanne Dupont", WITHHELD[name].upper()])
+    backend = _Reviewer()
+
+    _reviewed(data_dir, application_id, backend)
+
+    sent = json.loads(backend.specs[0].input)["profile"]["base_answers"]
+    assert set(WITHHELD) & set(sent) == {name}
+    assert sent[name] == {"fr": WITHHELD[name], "en": WITHHELD[name]}
+
+
+def test_the_prompt_rests_a_sentence_on_a_base_answer_and_still_flags_the_rest(
+    engine: Engine, data_dir: Path
+):
+    backend = _Reviewer()
+    _reviewed(data_dir, _filled(engine, STREET), backend)
+
+    prompt = " ".join(backend.specs[0].system_prompt.split())
+    assert "A sentence may rest on a base answer, as on a fact" in prompt
+    blocking, warning = prompt.split("Also `blocking`:")[1].split("`warning` for")
+    assert "a contradiction with the facts, base answers or checked answers" in blocking
+    assert "claim about the candidate that neither a fact nor a base answer" in warning
+
+
+def test_a_profile_with_no_base_answers_gives_review_none(engine: Engine, data_dir: Path):
+    path = data_dir / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8")) | {"base_answers": {}}
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True), encoding="utf-8")
+    backend = _Reviewer()
+
+    _reviewed(data_dir, _filled(engine, STREET), backend)
+
+    assert list(json.loads(backend.specs[0].input)["profile"]) == ["identity", "targets", "facts"]
 
 
 def test_a_failed_review_is_recorded_keeps_the_state_and_a_retry_reviews_once(

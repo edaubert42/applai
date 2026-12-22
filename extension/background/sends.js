@@ -57,7 +57,7 @@ async function sendAuthorized(fetch, browser, wait, pending) {
             const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm, args: [url, labels] });
             const res = ran?.result;
             if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
-            if (!(await confirmedIn(tab.id, res.url, res.beforeText ?? "", browser, wait))) {
+            if (!(await confirmedIn(tab.id, res.url ?? url, res.beforeText ?? "", browser, wait, res.shadows))) {
               return ["/failure", { reason: "not_confirmed" }];
             }
             return ["", fields ? { fields } : {}];
@@ -145,7 +145,7 @@ export async function flushCopilotSends(
   }
 }
 
-async function confirmedIn(tabId, url, beforeText, browser, wait) {
+async function confirmedIn(tabId, url, beforeText, browser, wait, shadows = false) {
   for (let tries = 0; tries <= CONFIRM_TRIES; tries++) {
     if (tries) await wait(1000);
     try {
@@ -153,7 +153,7 @@ async function confirmedIn(tabId, url, beforeText, browser, wait) {
       if (tab?.url && !sameFormUrl(tab.url, url)) return true;
       if (tab?.status === "complete") {
         const [chk] = await browser.scripting.executeScript({
-          target: { tabId }, func: isConfirmed, args: [url, beforeText],
+          target: { tabId }, func: isConfirmed, args: shadows ? [url, beforeText, null, true] : [url, beforeText],
         });
         if (chk?.result) return true;
       }

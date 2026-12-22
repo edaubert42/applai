@@ -56,7 +56,7 @@ async function sendFormsWith(
     scripting: {
       executeScript: async ({ target, func, args }) =>
         fake.overlay(target.tabId, func) ||
-        (calls.push(["run", target, func]) && (func === readForm ? read(args)
+        (func === isConfirmed && calls.push(["confirm", args]), calls.push(["run", target, func]) && (func === readForm ? read(args)
           : submit instanceof Error && func === submitForm ? Promise.reject(submit)
           : [{ result: func !== isConfirmed ? submit : typeof confirmedAfter === "function" ? await confirmedAfter() : confirmedAfter }])),
     },
@@ -145,6 +145,13 @@ test("sendForms sends only in the tab of the last fill: another tab on the same 
   assert.deepEqual(await inTab([before], 7), [[], noTab]); // the last fill's tab closed, the one before open
   assert.deepEqual(await inTab([before], null), [[], noTab]); // it closed before final validation
   assert.deepEqual(await inTab([{ ...last, url: OFFER }], 7), [[], noTab]); // it left the form
+});
+
+test("only a send clicked in shadow roots has its confirmation read there too (#1335)", async () => {
+  for (const [shadows, args] of [[true, [LEVER, "Form", null, true]], [false, [LEVER, "Form"]]]) {
+    const log = await sendFormsWith([{ application_id: 44, url: LEVER }], { submit: { ok: true, beforeText: "Form", shadows } });
+    assert.deepEqual(log.find(([k]) => k === "confirm")[1], args);
+  }
 });
 
 test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {
