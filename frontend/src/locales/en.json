@@ -359,7 +359,7 @@
   "trace.gate.later": "Offer kept for later",
   "trace.gate.answers_checked": "Answers checked",
   "trace.gate.filled": "Back to the filled form",
-  "trace.gate.form_checked":"Form checked",
+  "trace.gate.form_checked": "Form checked",
   "trace.gate.validated": "Final validation",
   "trace.gate.sent": "Sent",
   "trace.gate.refused": "Refused by the company",

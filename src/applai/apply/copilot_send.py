@@ -126,6 +126,8 @@ def record_sent(
     add(validation.APPLICATION_LEVEL, "sent", reasons=noted)
     if compared is not None:
         by_field = {at: (filled, sent) for at, _, filled, sent in compared}
+        gated = select(Label.answer_id).where(Label.decision.in_(("accepted", "edited")))
+        labeled = set(session.scalars(gated.where(Label.application_id == app.id)))
         query = select(DraftAnswer).where(DraftAnswer.application_id == app.id)
         for answer in session.scalars(query.order_by(DraftAnswer.field_index, DraftAnswer.id)):
             if (at := _answer_field(app, answer)) is not None and at in by_field:
@@ -133,7 +135,8 @@ def record_sent(
                 changed = sent != filled
                 diff = word_diff(filled, sent or "") if changed else None
                 decision = AnswerStatus.EDITED if changed else AnswerStatus.ACCEPTED
-                add(ANSWERS_LEVEL, decision, changed, diff=diff, answer_id=answer.id)
+                if changed or answer.id not in labeled:  # accepted at the gate: counted there
+                    add(ANSWERS_LEVEL, decision, changed, diff=diff, answer_id=answer.id)
         corrected = any(s != f for _, _, f, s in compared) or app.copilot_by_hand_at is not None
         add(validation.APPLICATION_LEVEL, "validated", corrected)
     session.flush()

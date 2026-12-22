@@ -359,7 +359,7 @@
   "trace.gate.later": "Offre gardée pour plus tard",
   "trace.gate.answers_checked": "Réponses vérifiées",
   "trace.gate.filled": "Retour au formulaire rempli",
-  "trace.gate.form_checked":"Formulaire vérifié",
+  "trace.gate.form_checked": "Formulaire vérifié",
   "trace.gate.validated": "Validation finale",
   "trace.gate.sent": "Envoi",
   "trace.gate.refused": "Refus de l’entreprise",

@@ -3,7 +3,8 @@ it is a copilot application, sent by the candidate's click. Real SQLite, migrati
 
 Paths of copilot_taken_over_at covered: the same post again, overlapping posts, a send, a
 validation at the same moment, Review ending after, its retry, the supervisor's tick before and
-after, a reopen."""
+after, a reopen, a drop and
+rescue, a new click."""
 
 import threading
 from collections.abc import Callable
@@ -12,7 +13,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from copilot_sending import EXT, FIELDS, FILLED, NOON, PAGE1, PAGE2, Env, copilot_post, sending_app
+from copilot_pages import copilot as click
+from copilot_sending import EXT, FIELDS, FILLED, NOON, PAGE1, PAGE2, WHY, Env, autonomy_levels
+from copilot_sending import copilot_post, sending_app
 from copilot_sending import env as env  # fixture
 from fast_apply_forms import CLEAN, application_of, moves
 from fastapi import FastAPI
@@ -27,7 +30,7 @@ from applai.control import supervisor
 from applai.database import hold_write_lock
 from applai.form import validation
 from applai.form.review.problems import CV_MISSING, REQUIRED_EMPTY
-from applai.models import AgentRun, Application, Offer, Supervision
+from applai.models import AgentRun, Application, DraftAnswer, Label, Offer, Supervision
 from applai.orchestrator import move
 from applai.pipeline.review import review_in_background
 
@@ -130,8 +133,15 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
 ):
     _, engine, _, client, written = env
     app_id, _ = _filled(engine, "form_checked", review_problems=[problem])
+    with Session(engine) as session, session.begin():  # the answers gate labeled its two answers
+        ids = {"user_id": 1, "offer_id": application_of(engine, app_id).offer_id}
+        for answer in session.scalars(select(DraftAnswer).where(DraftAnswer.status == "accepted")):
+            label = Label(**ids, application_id=app_id, level="answers", decision="accepted")
+            label.answer_id, label.reasons, label.correction = answer.id, [], False
+            session.add(label)
     assert _take(client, app_id) == (204, None)
     changed = [PAGE1[0], {"label": "Ville", "value": "Villeurbanne"}, PAGE1[2], *PAGE2]
+    changed[3] = {**PAGE2[0], "value": "Autre."}
 
     sent = [copilot_post(client, app_id, "sent", {"fields": changed}) for _ in range(2)]
 
@@ -139,8 +149,12 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
     review = client.get(f"/api/applications/{app_id}/review").json()
     assert (review["state"], review["send_corrections"]) == (
         "sent",
-        [{"label": "Ville", "filled": "Lyon", "sent": "Villeurbanne"}],
+        [
+            {"label": "Ville", "filled": "Lyon", "sent": "Villeurbanne"},
+            {"label": PAGE2[0]["label"], "filled": WHY, "sent": "Autre."},
+        ],
     )
+    assert autonomy_levels(client)["answers"] == (3, 1)  # the gate's two, then the edit alone
     steps = client.get(f"/api/applications/{app_id}/trace").json()["steps"]
     assert [(s["to_state"], s["reasons"]) for s in steps] == [("filled", []), ("sent", reasons)]
     assert _take(client, app_id) == (409, copilot_take_over.SENT)
@@ -352,6 +366,15 @@ def test_no_agent_starts_on_a_taken_over_application(env: Env, monkeypatch: pyte
 
     assert (read.json(), report.status_code) == ({"answer": "agent", "actions": []}, 409)
     assert (_runs(engine), _row(engine, app_id)) == ([], before)
+    for route, body in [("drop", {"reasons": ["offer_closed"]}), ("rescue", None)]:
+        answer = client.post(f"/api/applications/{app_id}/{route}", json=body, headers=HERE)
+        assert answer.is_success
+    _tick(env)
+    with Session(engine) as session, session.begin():  # its tab closed: a new click takes it
+        session.get_one(Application, app_id).copilot_tab_id = None
+    assert click(client, url, tab_id=OTHER).status_code == 202
+    _tick(env)
+    assert (_runs(engine), _row(engine, app_id)["copilot_taken_over_at"]) == ([], AT)
     with Session(engine) as session:
         assert session.scalars(select(Supervision)).all() == []
 
