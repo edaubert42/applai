@@ -32,7 +32,7 @@ from applai.text import fold, same_company
 from applai.watch.alerts import SITE_NAMES
 
 AGENT = "choice_picker"
-CHOICE_PICKER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
+CHOICE_PICKER_MODEL = "claude-sonnet-5-6"  # pinned, as the other agents
 CHOICE_PICKER_EFFORT: Effort = "medium"
 
 # How a pick is made and what it rests on, the same for the form_filler (applai.form.form_filler).

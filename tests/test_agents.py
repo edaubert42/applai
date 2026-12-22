@@ -160,7 +160,7 @@ def test_drafting_command_passes_opus_and_high_effort():
 
     command = ClaudeCLI().command(spec)
     pairs = list(itertools.pairwise(command))
-    assert ("--model", "claude-opus-5-5") in pairs
+    assert ("--model", "claude-opus-5-6") in pairs
     assert ("--effort", "high") in pairs
 
 
@@ -172,16 +172,19 @@ def test_every_agent_pins_its_effort():
     from applai.texts.draft import agent as drafting
     from applai.texts.draft import judge as drafting_judge
 
-    assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-5", "high")
+    assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-6", "high")
     assert (cv_tailoring.CV_TAILORING_MODEL, cv_tailoring.CV_TAILORING_EFFORT) == (
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         "high",
     )
     assert triage.TRIAGE_EFFORT == "high"
     assert form_reader.FORM_READER_EFFORT == "medium"
-    assert sections.FILLING_EFFORT == "medium"
-    assert agent.REVIEW_EFFORT == "medium"
-    assert drafting_judge.JUDGE_EFFORT == "medium"
+    assert (sections.FILLING_MODEL, sections.FILLING_EFFORT) == ("claude-sonnet-5-6", "medium")
+    assert (agent.REVIEW_MODEL, agent.REVIEW_EFFORT) == ("claude-sonnet-5-6", "medium")
+    assert (drafting_judge.JUDGE_MODEL, drafting_judge.JUDGE_EFFORT) == (
+        "claude-sonnet-5-6",
+        "medium",
+    )
 
 
 @pytest.mark.parametrize(

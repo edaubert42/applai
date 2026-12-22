@@ -15,7 +15,7 @@ from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.form.review.problems import ReviewProblem
 from applai.headline import REVIEW_RULE, SUGGESTED, suggested
 
-AGENT, REVIEW_MODEL = "review", "claude-sonnet-5-5"
+AGENT, REVIEW_MODEL = "review", "claude-sonnet-5-6"
 REVIEW_EFFORT: Effort = "medium"
 SYSTEM_PROMPT = f"""\
 You review a filled job application form before the candidate checks and sends it.
