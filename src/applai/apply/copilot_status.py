@@ -26,7 +26,7 @@ type ReviewState = Literal["running", "done", "failed"]
 
 class File(BaseModel):
     """A file of the application; attached is whether the fill plan attaches it (the CV may
-    not be: the site keeps its own); warning is CV tailoring's code (cv_untailored...)."""
+    not be: the site keeps its own); warning is cv_untailored for a CV not tailored."""
 
     slot: Slot
     name: str
@@ -126,7 +126,8 @@ def _files(data_dir: Path, application: Application, offer: Offer) -> list[File]
         warning = None
         if slot == CV:
             untailored = application.cv_photo is None and load_profile(data_dir).cv_sources
-            warning = application.cv_warning or (UNTAILORED if untailored else None)
+            untailored = untailored or (application.cv_warning or "").startswith(UNTAILORED)
+            warning = UNTAILORED if untailored else None
         url = f"/api/applications/{application.id}/files/{slot}"
         files.append(File(slot=slot, name=found[1], url=url, warning=warning,
                           attached=slot in attached))  # fmt: skip

@@ -130,8 +130,24 @@ def cv_source(path: Path, contract: str, changes: Sequence[Change] = ()) -> CvSo
     source = _load_source(path)
     if contract not in source.headlines:
         raise CvError(f"{path}: headlines.{contract}: no headline")
-    if not changes:
-        return source
+    return _changed(source, contract, changes) if changes else source
+
+
+def stale_changes(path: Path, contract: str, changes: Sequence[Change]) -> list[int]:
+    """The places in changes of those whose old text the source at path no longer has.
+
+    CvError when the source itself is refused: that says nothing of a change.
+    """
+    source, stale = cv_source(path, contract), list[int]()
+    for i, change in enumerate(changes):
+        try:
+            _changed(source, contract, [change])
+        except CvError:
+            stale.append(i)
+    return stale
+
+
+def _changed(source: CvSource, contract: str, changes: Sequence[Change]) -> CvSource:
     bullets = [change for change in changes if change.op != "intro"]
     data = _apply_changes(source.model_dump(mode="json"), bullets)
     for intro in (change for change in changes if change.op == "intro"):
@@ -139,15 +155,6 @@ def cv_source(path: Path, contract: str, changes: Sequence[Change] = ()) -> CvSo
             raise CvError(f"{intro.path}: the CV source changed since it was tailored")
         data["summaries"] = {**data["summaries"], contract: intro.new}
     return CvSource.model_validate(data)
-
-
-def applies(path: Path, contract: str, change: Change) -> bool:
-    """Whether the source at path still has the text the change replaces."""
-    try:
-        cv_source(path, contract, [change])
-    except CvError:
-        return False
-    return True
 
 
 def source_headlines(data_dir: Path | str, source: Path | str) -> list[str]:

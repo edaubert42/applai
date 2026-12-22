@@ -43,12 +43,12 @@ from applai.texts.cv import (
 from applai.texts.pdf.cv_source import (
     Change,
     CvError,
-    applies,
     bullet,
     contract_intro,
     listed,
     source_dump,
     source_headlines,
+    stale_changes,
 )
 from applai.texts.pdf.printing import RenderedCv
 
@@ -395,6 +395,7 @@ def store(session: Session, application: Application, tailored: Tailored | None)
     application.cv_headline = tailored.headline if tailored else None
     application.cv_photo = tailored.photo if tailored else None
     application.cv_photo_reason = tailored.photo_reason if tailored else None
+    application.cv_warning = None  # the last one's
     for change in tailored.changes if tailored else []:
         if kept is None or change.op != "intro":
             change.user_id, change.application_id = application.user_id, application.id
@@ -419,16 +420,14 @@ def _change(kept: CvChange) -> Change:
     return Change(op=kept.op, path=kept.path, old=kept.old_text, new=new)  # type: ignore[arg-type]
 
 
-def _render(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[RenderedCv | None, str]:
-    """The tailored CV, None if its changes no longer apply, and its warning."""
+def _render(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[RenderedCv, str]:
+    """The tailored CV and its warning. CvError when the source is refused or a change is stale."""
     lang, source, contract = chosen
     photo = tailored.photo == "with" and (data_dir / CV_DIR / PHOTO_FILE).is_file()
     warning = {"unknown": NO_PHOTO, "with": "" if photo else NO_PHOTO_FILE}.get(tailored.photo, "")
-    try:
-        return render_cv(data_dir, lang, contract, photo, source, tailored.headline,
-                         [_change(kept) for kept in tailored.changes]), warning  # fmt: skip
-    except CvError:
-        return None, warning
+    changes = [_change(kept) for kept in tailored.changes]
+    rendered = render_cv(data_dir, lang, contract, photo, source, tailored.headline, changes)
+    return rendered, warning
 
 
 def title_line_problem(
@@ -456,45 +455,39 @@ def tailored_pdf(
     """The tailored CV's PDF, or None for the untailored CV; its warning on the application.
 
     The CV has the changes the candidate accepted or edited; one whose text its source no longer
-    has is deleted, and the application warns of it until the CV is tailored again, unless the
-    next warning takes its place. Over one page with them, it has the contract's intro instead of
-    the adapted one, and the application warns of it; still over, it is a failure (CvError) the
-    candidate reads. Failing another check, the tailoring is dropped and the application warns of
-    it. strict, for the intro the candidate just typed (applai.form.cv_headline), falls back to
-    nothing: CvError says why, nothing stored.
+    has is deleted, and the application says so, before any other warning, until the CV is
+    tailored again. Over one page with them, it has the contract's intro instead of the adapted
+    one, and the application warns of it; still over, or its source refused, it is a failure
+    (CvError) the candidate reads. Failing another check, the tailoring is dropped and the
+    application warns of it. strict, for the intro the candidate just typed
+    (applai.form.cv_headline), falls back to nothing: CvError says why, nothing stored.
     """
     stored = _stored(database, application_id)
     if stored is None:
         return None
-    file, contract = data_dir / chosen[1], chosen[2]
-    stale = [c.id for c in stored.changes if not applies(file, contract, _change(c))]
-    left_out = [] if strict else stale
-    stored.changes = [change for change in stored.changes if change.id not in left_out]
+    changes = [_change(change) for change in stored.changes]
+    stale = [stored.changes[i] for i in stale_changes(data_dir / chosen[1], chosen[2], changes)]
+    if strict and stale:  # the extension's panel shows the refusal as it is: in words
+        raise CvError(f"{UNTAILORED}: its changes no longer apply")
+    stored.changes = [change for change in stored.changes if change not in stale]
     rendered, warning = _render(data_dir, chosen, stored)
-    over = rendered is not None and rendered.checks.pages > 1
-    if over and any(change.op == "intro" for change in stored.changes):
+    if rendered.checks.pages > 1 and any(change.op == "intro" for change in stored.changes):
         stored.changes = [change for change in stored.changes if change.op != "intro"]
         (rendered, _), warning = _render(data_dir, chosen, stored), INTRO_OVER_ONE_PAGE
-        if strict and rendered is not None and rendered.checks.pages == 1:
+        if strict and rendered.checks.pages == 1:
             raise CvError(INTRO_OVER_ONE_PAGE)
-    if rendered is not None and rendered.checks.pages > 1:
+    checks = rendered.checks
+    if checks.pages > 1:
         raise CvError(OVER_ONE_PAGE)
-    if rendered is None or rendered.checks.problems:  # the warning names the failed check
-        if strict:  # the extension's panel shows the refusal as it is: in words
-            failed = (
-                "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
-            )
-            raise CvError(f"{UNTAILORED}: {failed}")
-        codes = "; ".join(rendered.checks.codes) if rendered else "cv_changes_stale"
-        rendered, warning = None, f"{UNTAILORED}: {codes}"
+    if checks.problems and strict:
+        raise CvError(f"{UNTAILORED}: {'; '.join(checks.problems)}")
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if rendered is None:  # what is kept is what the CV shows
+        if checks.problems:  # what is kept is what the CV shows; the warning names the check
             store(session, application, None)
-        elif warning != INTRO_OVER_ONE_PAGE and (
-            left_out or application.cv_warning == CHANGE_LEFT_OUT
-        ):
-            warning = CHANGE_LEFT_OUT
-        session.execute(delete(CvChange).where(CvChange.id.in_(left_out)))
+            warning = f"{UNTAILORED}: {'; '.join(checks.codes)}"
+        elif stale or (application.cv_warning or "").startswith(CHANGE_LEFT_OUT):
+            warning = f"{CHANGE_LEFT_OUT}: {warning}" if warning else CHANGE_LEFT_OUT
+        session.execute(delete(CvChange).where(CvChange.id.in_([change.id for change in stale])))
         application.cv_warning = warning or None
-    return rendered.pdf if rendered else None
+    return None if checks.problems else rendered.pdf
