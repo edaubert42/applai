@@ -1,8 +1,9 @@
 """The files the form_filler uploads (applai.form.form_filler), and whether a file a field
-already holds is this application's: only on a fill again off LinkedIn, whose Easy Apply keeps
-the CVs of every application under one name and selects one. On LinkedIn the form_filler
-reports the date of the CV card selected; one other than the candidate's day when the fill is
-stored is kept (fill_cv_date), and Review blocks it: another application's CV.
+already holds is this application's: only on a fill again off the sites that keep the CVs of
+every application under one name and select one (keeps_cvs: LinkedIn's Easy Apply, a form that
+lists them, as Welcome to the Jungle's). There the form_filler reports the date of the CV card
+selected; one other than the candidate's day when the fill is stored is kept (fill_cv_date), and
+Review blocks it: another application's CV.
 
 What each slot is, and the name it is served under (file_path): the CV is named
 CV_<first>_<last>.pdf, the letter Lettre_de_motivation_<first>_<last>.pdf, or Cover_letter_...
@@ -10,6 +11,7 @@ in English. A file field asking for the candidate's photo gets cv/photo.jpg, ser
 Photo_<first>_<last>.jpg.
 """
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -29,8 +31,10 @@ LETTER_PDF = "cover_letter.pdf"  # in the application's directory
 LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 
-# The date of the CV card LinkedIn selected, as the form_filler reports it.
+# The date of the CV card the site selected, as the form_filler reports it.
 CV_DATE: dict[str, Any] = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+
+_KEPT_FILE = re.compile(r"\w\.(pdf|docx?|odt|rtf)\b", re.IGNORECASE)  # its name, in an option
 
 # For a file input no tool finds, in a shadow root (SmartRecruiters): the file is uploaded to an
 # input added to the page, then copied, INDEX being the field's place in the list. Without a file
@@ -80,10 +84,22 @@ def easy_apply(form_url: str | None, offer_url: str) -> bool:
     return form_url is None and on_linkedin(offer_url)
 
 
+def lists_cvs(field: dict[str, Any]) -> bool:
+    """Whether a field offers the files the site keeps: other applications', never a pick."""
+    options: list[str] = field.get("options") or []
+    return any(_KEPT_FILE.search(option) for option in options)
+
+
+def keeps_cvs(form_url: str | None, offer_url: str, fields: list[dict[str, Any]]) -> bool:
+    """Whether the form can select a CV sent with another application."""
+    return easy_apply(form_url, offer_url) or any(map(lists_cvs, fields))
+
+
 def filled_before(application: Application, offer_url: str) -> bool:
-    """Whether a file a field holds is the application's earlier fill's: a fill again, off
-    LinkedIn."""
-    return application.fill_count > 0 and not easy_apply(application.form_url, offer_url)
+    """Whether a file a field holds is the application's earlier fill's: a fill again, on a site
+    that keeps no other application's CV."""
+    fields = application.fields_to_fill
+    return application.fill_count > 0 and not keeps_cvs(application.form_url, offer_url, fields)
 
 
 def other_day(output: dict[str, Any], today: date) -> str | None:

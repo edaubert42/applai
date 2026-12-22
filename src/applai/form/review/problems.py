@@ -2,7 +2,7 @@
 
 Code flags as blocking an empty required field (a required choice the form_filler left blank
 too), the cover letter's field or the CV's left empty, even when optional (missing_slots), a CV
-attached whose title line was not tailored, LinkedIn's CV card of another day than the fill
+attached whose title line was not tailored, the site's CV card of another day than the fill
 (another application's), and the offer's gender marker in any text sent; the form gate refuses
 them (applai.form.validation). A required field the form_filler met on a page the form_reader did
 not reach is blocking too, an optional one a warning: the candidate fills them in the tab, and the
@@ -30,7 +30,7 @@ from applai.texts.letter import letter_subject
 REQUIRED_EMPTY, NOT_TAILORED, GENDER = "required_empty", "cv_title_not_tailored", "gender_marker"
 LETTER_MISSING, CV_MISSING = "letter_missing", "cv_missing"  # their field optional, left empty
 UNFILLED = "unfilled"  # an optional field the form_filler reports it could not fill
-CV_OTHER_DAY = "cv_not_this_application"  # LinkedIn's CV card is of another day (fill_cv_date)
+CV_OTHER_DAY = "cv_not_this_application"  # the site's CV card is of another day (fill_cv_date)
 NO_PHOTO = "Pas de photo : cv/photo.jpg est absent."  # a photo field left empty, as shown
 UNREAD = "unread_field"  # "unread_field:<page>": blocking when required, else a warning
 SITE_ENTRY = "site_entry_error"  # an entry the site opened from the CV, left in error
@@ -215,7 +215,7 @@ def code_problems(  # noqa: PLR0913 - each argument a fact Review reads, as revi
     """Deterministic code checks, each blocking: an empty required field, a required choice left
     blank among choices (missing_required); the letter's field, at letter_at, or the CV's left empty
     (missing_slots); any other field the form_filler left unfilled, a missing photo apart; a CV card
-    of another day, cv_date (LinkedIn); with tailoring (cv_sources), a CV attached with its title
+    of another day, cv_date (fill_files); with tailoring (cv_sources), a CV attached with its title
     line not tailored; the offer's gender marker in a filled text field, a checked answer, the CV's
     title line, the letter's subject or text. Each field of unread, on a page the form_reader did
     not reach, is one too, with its page: blocking when required, else a warning; one of an entry

@@ -68,8 +68,8 @@ from applai.form.fill_files import (
     CV_DATE,
     LIST_FILE_INPUTS,
     both,
-    easy_apply,
     filled_before,
+    keeps_cvs,
     letter_language,
     other_day,
     to_upload,
@@ -156,7 +156,8 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    Enter each field once: never type again in a field you filled. With filled_before, a file
    the field already holds is attached: never upload it again (the site kept it from your
    earlier fill). Without filled_before, upload each attach action's file even when the field
-   already shows a file of that name, and select it: it may be another application's.
+   already shows a file of that name, and select it: it may be another application's. So is
+   each CV a site lists as kept (« Depuis votre profil »): never select one.
    Leave a field without an action as it is. Then click « Suivant », « Continuer », « Next » or
    « Review » to reach the next page, until the page shows a send button. On a page that none of
    fields is on (any after page 1 when fields give no page), list each field you meet in
@@ -165,8 +166,9 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    is not null. When a page cannot be turned without filling it, stop there.
    Never click a send button (« Envoyer », « Soumettre », « Submit », « Envoyer la
    candidature »): the candidate sends, not you.
-4. On the last page you reach, take a screenshot of your tab showing the filled fields. You
-   never close your tab: it stays open for the candidate. Never open another tab.
+4. On the last page you reach, take a screenshot of your tab showing the filled fields, a form
+   that scrolls sideways at its left edge. You never close your tab: it stays open for the
+   candidate. Never open another tab.
 5. After the screenshot, as your last browser call, close your group's blank tab with
    tabs_close_mcp: the blank tab your first tabs_context_mcp listed, never your own tab. Never
    close it earlier: Claude in Chrome would then lose your tab. When that call is refused or
@@ -178,8 +180,8 @@ of the files the field holds, as a list; unfilled, a short reason when you could
 asked ("option_missing", "not_found", "refused"), and for the last two, reason, the words the tool
 or the hook gave you, as given, at most 500 characters. Give null for what does not apply.
 
-cv_date, asked on LinkedIn only: the date the CV card selected shows, as YYYY-MM-DD; null
-when no CV card is selected.
+cv_date, asked only on a site that keeps the CVs it was sent (LinkedIn, Welcome to the Jungle):
+the date the CV card selected shows, as YYYY-MM-DD; null when it shows none, or none is selected.
 
 unread_fields: each field you met on a page that none of fields is on, in the page's
 order: label, its question or name as the page writes it, without its required mark (*); type,
@@ -392,7 +394,7 @@ def _spec(
         "unread_fields": UNREAD_SCHEMA,
         "error": {"enum": [None, *AGENT_ERRORS]},
     }
-    if easy_apply(form_url, offer_url):
+    if keeps_cvs(form_url, offer_url, fields):
         properties["cv_date"] = CV_DATE
     if choosing:
         choices: list[int] = choosing["choices"]

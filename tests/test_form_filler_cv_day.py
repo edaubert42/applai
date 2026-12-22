@@ -1,9 +1,11 @@
-"""A LinkedIn Easy Apply form gets this application's CV (#1011): the form_filler uploads the
-plan's CV on every fill there, reports the date of the CV card selected, and Review blocks a
-card of another day. The real app, SQLite and hook; the models are mocked."""
+"""On a site that keeps the CVs it was sent, a form gets this application's CV (LinkedIn's Easy
+Apply, #1011; one listing them to choose from, as Welcome to the Jungle): the form_filler uploads
+the plan's CV on every fill there, picks none of the kept ones, reports the date of the CV card
+selected, and Review blocks a card of another day. The real app, SQLite and hook; the models are
+mocked."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,15 @@ from chrome_filling import (
     opens_its_tab,
     plan_fill,
 )
-from chrome_reading import EXTENSION, LINKEDIN, Chrome, get_application
+from chrome_reading import (
+    CV,
+    EXTENSION,
+    LINKEDIN,
+    NAME,
+    Chrome,
+    add_application,
+    get_application,
+)
 from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
 
@@ -46,6 +56,18 @@ def _linkedin(engine: Engine) -> int:
     return checked_application(engine, LINKEDIN, form_url=None)
 
 
+def _listed(engine: Engine) -> int:
+    """An application whose answers are checked, its form listing the CVs the site keeps, each
+    under the name this application's has too."""
+    kept = {"label": "Sélectionnez votre CV", "type": "radio", "required": False,
+            "options": [f"{CV_NAME} 88 KB, ajouté le 16/12/2026", "Ajouter un CV"]}  # fmt: skip
+    return add_application(engine, state="answers_checked", form_fields=[NAME, CV, kept],
+                           read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None))  # fmt: skip
+
+
+SITES = {"linkedin": _linkedin, "kept CVs listed": _listed}
+
+
 def _fillers(backend: Chrome) -> list[AgentSpec]:
     return [spec for spec in backend.specs if spec.name == "form_filler"]
 
@@ -56,20 +78,22 @@ def _attached(spec: AgentSpec) -> list[str]:
     return [Path(a["value"]).name for a in actions if a["kind"] == "attach"]
 
 
-SHOWN: dict[str, tuple[int | str, list[dict[str, str]], int]] = {
+SHOWN: dict[str, tuple[int | str | None, list[dict[str, str]], int]] = {
     "two days ago": (2, [OTHER_DAY], 409),
     "today": (0, [], 204),
+    "no date": (None, [], 204),  # a card just uploaded may show none
     "no such day": ("2026-02-30", [OTHER_DAY], 409),
 }
 
 
+@pytest.mark.parametrize("site", SITES)
 @pytest.mark.parametrize("shown", SHOWN)
-def test_a_linkedin_cv_card_of_another_day_is_blocking_and_gets_no_send_authorization(
-    tmp_path: Path, engine: Engine, shown: str
+def test_a_kept_cv_card_of_another_day_is_blocking_and_gets_no_send_authorization(
+    tmp_path: Path, engine: Engine, shown: str, site: str
 ):
     day, problems, gate = SHOWN[shown]
     cv_date = _day(day) if isinstance(day, int) else day  # days before the candidate's day
-    application_id = _linkedin(engine)
+    application_id = SITES[site](engine)
     backend = Chrome(_filled(cv_date), NO_PROBLEM, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
 
@@ -88,10 +112,11 @@ def test_a_linkedin_cv_card_of_another_day_is_blocking_and_gets_no_send_authoriz
     assert (application.send_authorized_at is None) == bool(problems)
 
 
-def test_a_linkedin_fill_again_uploads_the_plans_cv_once_more_and_clears_the_other_day(
-    tmp_path: Path, engine: Engine
+@pytest.mark.parametrize("site", SITES)
+def test_a_fill_again_uploads_the_plans_cv_once_more_picks_no_kept_one_and_clears_the_other_day(
+    tmp_path: Path, engine: Engine, site: str
 ):
-    application_id = _linkedin(engine)
+    application_id = SITES[site](engine)
     fills = (_filled(_day(2)), NO_PROBLEM, _filled(_day(0)), NO_PROBLEM)
     backend = Chrome(*fills, during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
@@ -107,7 +132,12 @@ def test_a_linkedin_fill_again_uploads_the_plans_cv_once_more_and_clears_the_oth
     first, second = _fillers(backend)
     assert (blocked, again) == ([OTHER_DAY], 204)
     assert _attached(first) == _attached(second) == [CV_NAME]
-    assert "filled_before" not in json.loads(second.input)  # LinkedIn: the plan's CV each fill
+    assert "filled_before" not in json.loads(second.input)  # the plan's CV each fill
+    for spec in (first, second):
+        sent = json.loads(spec.input)
+        assert "choices" not in sent
+        assert {a["field"] for a in sent["actions"]} == {0, 1}  # the kept CVs' list: no action
+        assert "a form\n   that scrolls sideways at its left edge" in spec.system_prompt
     assert (review["state"], review["problems"]) == ("reviewed", [])
 
 

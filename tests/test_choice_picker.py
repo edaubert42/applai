@@ -42,6 +42,7 @@ WORK = read_field("Êtes-vous autorisée à travailler en France ?", "radio") | 
     "options": ["Oui", "Non"]
 }
 GENDER = read_field("Genre", "select") | {"options": ["Femme", "Homme", "Non précisé"]}
+KEPT_CVS = read_field("Sélectionnez votre CV", "radio") | {"options": ["CV_Camille_Martin.pdf"]}
 CHOOSING = [*PLANNED, CONSENT, WORK, GENDER]  # choice fields 7, 8 and 9
 BLANK = {"options": None, "rests_on": None}  # nothing the candidate gave settles it
 CHOICES_HELD = ALL_HELD | {7: "held", 8: "held", 9: "held"}
@@ -103,6 +104,19 @@ def test_each_pick_is_a_choose_action_of_the_plan_and_kept_with_what_it_rests_on
         "Femme",
     ]
     assert agent_names(backend) == ["drafting", "drafting_judge", "choice_picker", "review"]
+
+
+def test_the_list_of_the_cvs_a_site_keeps_is_no_pick_the_upload_selects_the_new_one(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*drafted_answers())
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, [*PLANNED, KEPT_CVS])
+        plan = get_application(engine, aid).fill_plan or []
+
+    assert "choice_picker" not in agent_names(backend)
+    assert [a["kind"] for a in plan if a["value"] == "cv" or a["field"] == 7] == ["attach"]
 
 
 def test_a_pick_outside_its_options_fails_the_plan_moves_nothing_and_a_retry_plans_once(
