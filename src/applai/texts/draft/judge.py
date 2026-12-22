@@ -23,7 +23,7 @@ from applai.texts.draft.base import SHORT
 from applai.texts.draft.fields import is_message
 
 JUDGE = "drafting_judge"
-JUDGE_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
+JUDGE_MODEL = "claude-sonnet-5-6"  # pinned, as the bench measures one version
 JUDGE_EFFORT: Effort = "medium"
 # What code finds wrong in a whole answer, stored with sentence None (Correct: judge_answer:<code>).
 SHORT_VALUE, COMPANY_NOT_NAMED = "short_value", "company_not_named"

@@ -86,7 +86,7 @@ FORM_CAPTURE, DRAFTING_STAGE, FILLING, REVIEW, SEND, WATCH, ANSWERS = (
 )  # fmt: skip
 ANSWERS_FLAGGED = "answers_flagged"
 DROP_CLOSED, HAND_OVER = "drop_closed", "hand_over"
-AGENT, SUPERVISOR_MODEL = "supervisor", "claude-sonnet-5-5"
+AGENT, SUPERVISOR_MODEL = "supervisor", "claude-sonnet-5-6"
 SUPERVISOR_EFFORT: Effort = "medium"
 SYSTEM_PROMPT = """\
 You supervise one blocked job application that applAI prepares while the candidate is away.
