@@ -80,7 +80,9 @@ def test_browser_sends_lists_only_authorized_validated_forms_and_checks_origin(
 
     listed = client.get("/api/browser/sends", headers=EXTENSION)
     assert listed.status_code == 200
-    assert listed.json() == [{"application_id": authorized, "url": FORM, "tab_id": None}]
+    assert listed.json() == [
+        {"application_id": authorized, "url": FORM, "tab_id": None, "labels": []}
+    ]
     assert (unauthorized, checked) != (authorized, authorized)
 
     for origin in ("https://evil.example", f"chrome-extension://{'a' * 32}", "http://127.0.0.1"):

@@ -7,7 +7,36 @@
 // ones too, the one so named.
 // Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
 // is never clicked.
-export function submitForm(root = document) {
+// At another address than formUrl, the page may be another offer's form of the same site: it clicks
+// only when the page shows each of formLabels, one at least, checked in the same run as the click (#1334).
+// url is the page's at the click: the confirmation is judged from it (isConfirmed).
+export function submitForm(formUrl = "", formLabels = [], root = document) {
+  const win = root.defaultView ?? globalThis;
+  const url = win.location.href;
+  const page = (href) => {
+    const { origin, pathname, search } = new URL(href);
+    return `${origin}${pathname.replace(/\/$/, "")}${search}`;
+  };
+  // The text as shown, through slots and open shadow roots; a slot has no box of its own.
+  const textOf = (node, visible = true) => {
+    if (node.nodeType === Node.TEXT_NODE) return visible ? node.data : "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const style = win.getComputedStyle(node);
+    if (style.display === "none") return "";
+    const slotted = node.localName === "slot" ? node.assignedNodes() : [];
+    const inside = slotted.length ? slotted : (node.shadowRoot ?? node).childNodes;
+    return [...inside].map((child) => textOf(child, style.visibility === "visible")).join(" ");
+  };
+  // Whole words, in any alphabet: « Nom » is not in « Prénom ».
+  const spaced = (text) =>
+    ` ${text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const showsLabels = () => {
+    const shownText = spaced(textOf(root.body));
+    return formLabels.length > 0 && formLabels.map(spaced).every((label) => label.trim() && shownText.includes(label));
+  };
+  if (formUrl && page(url) !== page(formUrl) && (new URL(url).origin !== new URL(formUrl).origin || !showsLabels())) {
+    return { ok: false, reason: "no_tab" };
+  }
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
   const SUBMIT = 'button[type="submit"], input[type="submit"], form button:not([type="button"]):not([type="reset"])';
@@ -47,7 +76,7 @@ export function submitForm(root = document) {
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
-  return { ok: true, beforeText };
+  return { ok: true, beforeText, url };
 }
 
 export function isConfirmed(initialUrl = "", beforeText = "", root = document) {

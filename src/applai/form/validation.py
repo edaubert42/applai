@@ -58,6 +58,7 @@ from applai.models import (
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
+from applai.texts.draft.fields import last_page
 from applai.watch import notion
 from applai.watch.page.logos import LOGOS_DIR, cached_logo
 
@@ -268,9 +269,18 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
     )  # fmt: skip
 
 
-def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None]]:
+def _last_page_labels(app: Application) -> list[str]:
+    """The labels of the required fields of the form's last page, or of the whole form read at
+    once, checkboxes apart."""
+    fields = app.form_fields or []
+    last = [field for field in fields if field.get("page") == last_page(fields)]
+    return [f["label"] for f in last if f["required"] and f["type"] != "checkbox"]
+
+
+def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None, list[str]]]:
     """The id, form URL and tab of each validated application with an active send authorization
-    and a form URL (ADR 0003). The tab is the last fill's, the form checked; none once it closed."""
+    and a form URL (ADR 0003). The tab is the last fill's, the form checked; none once it closed.
+    At another address of the form's site, it is sent only when it shows the labels, the last."""
     rows = session.scalars(
         select(Application)
         .where(
@@ -281,7 +291,9 @@ def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None]]
         )
         .order_by(Application.id)
     )
-    return [(app.id, app.form_url, app.send_tab) for app in rows if app.form_url]
+    return [
+        (app.id, app.form_url, app.send_tab, _last_page_labels(app)) for app in rows if app.form_url
+    ]
 
 
 def _waiting_send(session: Session, user_id: int, application_id: int) -> Application:

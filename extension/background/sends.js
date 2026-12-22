@@ -38,14 +38,15 @@ async function sendAuthorized(fetch, browser, wait, pending) {
     if (!asked.ok) return;
     sends = await asked.json();
   } catch { return; }
-  for (const { application_id, url, tab_id } of sends) {
+  for (const { application_id, url, tab_id, labels = [] } of sends) {
     const key = sendReportKey(application_id);
     let report = pending.get(application_id) ?? (await browser.storage.local.get(key))[key];
     if (!report) {
       let path = "", body = {};
       try {
         // Another tab may show the same form: an earlier fill's, with answers changed since.
-        const tab = ((await browser.tabs.query({})) ?? []).find((t) => t.id === tab_id && sameFormUrl(t.url, url));
+        // The form's last page may have another address on its site: submitForm then checks what it shows.
+        const tab = ((await browser.tabs.query({})) ?? []).find((t) => t.id === tab_id && sameSite(t.url, url));
         if (!tab) [path, body] = ["/failure", { reason: "no_tab" }];
         else {
           await groupTab(tab, browser); // the candidate may have moved it out of the group
@@ -53,10 +54,10 @@ async function sendAuthorized(fetch, browser, wait, pending) {
             const fields = await shownFields(tab, browser, wait);
             // Noted before the click: Chrome stopping this worker while it waits never leads to a second one.
             await browser.storage.local.set({ [key]: { path: "/failure", body: { reason: "not_confirmed" } } });
-            const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm });
+            const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm, args: [url, labels] });
             const res = ran?.result;
             if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
-            if (!(await confirmedIn(tab.id, url, res.beforeText ?? "", browser, wait))) {
+            if (!(await confirmedIn(tab.id, res.url, res.beforeText ?? "", browser, wait))) {
               return ["/failure", { reason: "not_confirmed" }];
             }
             return ["", fields ? { fields } : {}];
@@ -159,6 +160,10 @@ async function confirmedIn(tabId, url, beforeText, browser, wait) {
     } catch { /* tab may be navigating */ }
   }
   return false;
+}
+
+function sameSite(a, b) {
+  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
 }
 
 function sameFormUrl(a, b) {
