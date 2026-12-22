@@ -4,6 +4,7 @@ import ConfirmPanel from "./ConfirmPanel";
 import DropPanel from "./DropPanel";
 import FastApplyMark from "../shared/FastApplyMark";
 import FormUrlPaste from "./FormUrlPaste";
+import InterviewButton from "../shared/InterviewButton";
 import Mark from "../shared/Mark";
 import MoreMenu from "./MoreMenu";
 import { reloadExtension } from "../shared/ReloadExtension";
@@ -49,7 +50,13 @@ export default function ApplicationRow({
   const { t, lookup, formatTime, language } = useSettings();
   const notionOnly = row.id === null;
   // An application's state is translated; a Notion status stays as written.
-  const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
+  const state =
+    row.state === "sent" && row.interview_at
+      ? t("applications.interview")
+      : notionOnly
+        ? row.state
+        : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
+  const day = (at: string) => new Date(at).toLocaleDateString(language, { day: "numeric", month: "short" });
   const method =
     row.by_hand_at !== null
       ? "by_hand"
@@ -251,10 +258,11 @@ export default function ApplicationRow({
       {/* The company's acknowledgment of receipt, read in a mail: a fact, not a stage. */}
       {row.acknowledged_at && (row.state === "sent" || row.state === "refused") && (
         <p className="basis-full text-sm text-muted">
-          {t("applications.acknowledged", {
-            day: new Date(row.acknowledged_at).toLocaleDateString(language, { day: "numeric", month: "short" }),
-          })}
+          {t("applications.acknowledged", { day: day(row.acknowledged_at) })}
         </p>
+      )}
+      {row.interview_at && sent && (
+        <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
       )}
       <RefusalNote row={row} onDone={onStale} />
       {causeLine && (
@@ -284,6 +292,7 @@ export default function ApplicationRow({
             <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
               {t("validation.open_sent")}
             </button>
+            {row.state === "sent" && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
           </>
         )}

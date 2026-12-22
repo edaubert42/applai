@@ -1,0 +1,136 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import type { Row } from "../api";
+import { aFormReview, aRow, applicationsRoutes, fakeApi, reviewRoutes } from "../fake-api";
+import fr from "../locales/fr.json";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const AT = "2026-12-16T09:30:00Z";
+const day = new Date(AT).toLocaleDateString("fr", { day: "numeric", month: "short" });
+const said = fr["applications.interviewed"].replace("{day}", day);
+const groupName = (key: "interviews" | "sent", n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
+const group = (key: "interviews" | "sent", n: number) => within(screen.getByRole("region", { name: groupName(key, n) }));
+const found = async (key: "interviews" | "sent", n: number) => within(await screen.findByRole("region", { name: groupName(key, n) }));
+
+const sentRow = () => aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent" });
+
+async function openBoard(routes: Parameters<typeof fakeApi>[0]) {
+  const calls = fakeApi({
+    ...reviewRoutes(),
+    ...applicationsRoutes(),
+    "GET /api/applications/4/review": aFormReview({ application_id: 4, state: "sent", title: "Agent de transit" }),
+    ...routes,
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+  await screen.findAllByRole("region");
+  return calls;
+}
+
+/** The board with Camille's sent application, which the server moves on each record or undo. */
+function server() {
+  let row: Row = sentRow();
+  const set = (interview_at: string | null) => () => {
+    row = { ...row, interview_at };
+    return new Response(null, { status: 204 });
+  };
+  return {
+    "GET /api/applications": () =>
+      applicationsRoutes(row.interview_at ? { interviews: [row] } : { sent: [row] })["GET /api/applications"],
+    "POST /api/applications/4/interview": set(AT),
+    "DELETE /api/applications/4/interview": set(null),
+  };
+}
+
+const methods = (calls: { method: string; path: string }[]) =>
+  calls.filter((c) => c.path === "/api/applications/4/interview").map((c) => c.method);
+
+describe("an interview", () => {
+  it("is one click on a sent row, which moves to « Entretiens », and the undo moves it back", async () => {
+    const calls = await openBoard(server());
+
+    fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.interview"] }));
+
+    const interviews = await found("interviews", 1);
+    expect(interviews.getByText(said)).toBeTruthy();
+    expect(interviews.getByText(fr["applications.interview"])).toBeTruthy(); // the pill
+    expect(interviews.queryByText(fr["applications.state.sent"])).toBeNull();
+    expect(interviews.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
+    expect(interviews.getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
+    expect(group("sent", 0).queryByRole("listitem")).toBeNull();
+
+    fireEvent.click(interviews.getByRole("button", { name: fr["applications.interview_undo"] }));
+
+    const sent = await found("sent", 1);
+    expect(sent.getByRole("button", { name: fr["applications.interview"] })).toBeTruthy();
+    expect(sent.queryByText(said)).toBeNull();
+    expect(methods(calls)).toEqual(["POST", "DELETE"]);
+  });
+
+  it("is one click in the panel of a sent application, which then offers the undo", async () => {
+    const calls = await openBoard(server());
+    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    const side = within(await screen.findByRole("complementary"));
+
+    fireEvent.click(side.getByRole("button", { name: fr["applications.interview"] }));
+
+    expect(await side.findByRole("button", { name: fr["applications.interview_undo"] })).toBeTruthy();
+    expect(side.getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
+    expect(methods(calls)).toEqual(["POST"]);
+  });
+
+  it("stays noted on a refused row, which offers neither the record nor its undo", async () => {
+    await openBoard({
+      "GET /api/applications": applicationsRoutes({
+        refused: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "refused", interview_at: AT })],
+      })["GET /api/applications"],
+    });
+    const card = within(screen.getByRole("heading", { name: "Agent de transit" }).closest("li") as HTMLElement);
+
+    expect(card.getByText(said)).toBeTruthy();
+    expect(card.getByText(fr["applications.state.refused"])).toBeTruthy();
+    expect(card.getByRole("button", { name: fr["applications.refuse_undo"] })).toBeTruthy();
+    expect(card.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
+    expect(card.queryByRole("button", { name: fr["applications.interview_undo"] })).toBeNull();
+
+    fireEvent.click(card.getByRole("button", { name: fr["validation.open_sent"] }));
+    const side = within(await screen.findByRole("complementary"));
+    expect(side.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
+    expect(side.queryByRole("button", { name: fr["applications.interview_undo"] })).toBeNull();
+  });
+
+  it.each([
+    ["POST", "sent", null, "applications.interview"],
+    ["DELETE", "interviews", AT, "applications.interview_undo"],
+  ] as const)("says so when the server fails a %s, and the row stays where it is", async (method, key, interview_at, name) => {
+    const calls = await openBoard({
+      "GET /api/applications": applicationsRoutes({ [key]: [{ ...sentRow(), interview_at }] })["GET /api/applications"],
+      [`${method} /api/applications/4/interview`]: new Response("boom", { status: 500 }),
+    });
+
+    fireEvent.click(group(key, 1).getByRole("button", { name: fr[name] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr["applications.interview_failed"]);
+    expect(group(key, 1).getByRole("button", { name: fr[name] })).toBeTruthy();
+    expect(methods(calls)).toEqual([method]);
+  });
+
+  it("loads the board again on a 409, with no failure shown", async () => {
+    let loads = 0;
+    await openBoard({
+      "GET /api/applications": () => // recorded elsewhere after the first load
+        applicationsRoutes(loads++ === 0 ? { sent: [sentRow()] } : { interviews: [{ ...sentRow(), interview_at: AT }] })["GET /api/applications"],
+      "POST /api/applications/4/interview": new Response("{}", { status: 409 }),
+    });
+
+    fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.interview"] }));
+
+    expect((await found("interviews", 1)).getByText(said)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
