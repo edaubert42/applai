@@ -3,22 +3,19 @@ it is a copilot application, sent by the candidate's click. Real SQLite, migrati
 
 Paths of copilot_taken_over_at covered: the same post again, overlapping posts, a send, a
 validation at the same moment, Review ending after, its retry, the supervisor's tick before and
-after, a reopen, a drop and
-rescue, a new click."""
+after, a reopen, a drop and rescue, a new click."""
 
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from copilot_pages import copilot as click
-from copilot_sending import EXT, FIELDS, FILLED, NOON, PAGE1, PAGE2, WHY, Env, autonomy_levels
-from copilot_sending import copilot_post, sending_app
+from copilot_sending import FIELDS, FILLED, NOON, PAGE1, PAGE2, WHY, Env, copilot_post, sending_app
 from copilot_sending import env as env  # fixture
 from fast_apply_forms import CLEAN, application_of, moves
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.orm import Session
@@ -66,10 +63,6 @@ def _row(engine: Engine, app_id: int) -> dict[str, Any]:
     return {c.key: getattr(app, c.key) for c in inspect(Application).column_attrs}
 
 
-def _status(client: TestClient, url: str) -> dict[str, Any]:
-    return client.get("/api/browser/copilot", params={"url": url}).json()
-
-
 def _runs(engine: Engine) -> list[str]:
     with Session(engine) as session:
         return list(session.scalars(select(AgentRun.agent).order_by(AgentRun.id)))
@@ -98,13 +91,11 @@ def test_a_form_an_agent_filled_becomes_the_candidates_in_its_tab(
     _, engine, _, client, _ = env
     app_id, url = _filled(engine, state, review_problems=problems, review_error=error)
     _describe(engine, url, description=text)
-
     assert _take(client, app_id) == (204, None)
-
     lock = {"application_id": app_id, "tab_id": TAB, "set": True, "send": "candidate"}
     lock |= {"allowed_hosts": ["jobs.example.org"], "copilot": True}
     assert client.get("/api/browser/locks").json() == [lock]
-    status = _status(client, url)
+    status = client.get("/api/browser/copilot", params={"url": url}).json()
     assert (status["state"], status["language"], status["photo"]) == ("filled", language, "auto")
     assert (status["review"], status["by_code"]) == (review, False)
     shown = [problem["message"] for problem in status["problems"]]
@@ -134,17 +125,15 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
     _, engine, _, client, written = env
     app_id, _ = _filled(engine, "form_checked", review_problems=[problem])
     with Session(engine) as session, session.begin():  # the answers gate labeled its two answers
-        ids = {"user_id": 1, "offer_id": application_of(engine, app_id).offer_id}
-        for answer in session.scalars(select(DraftAnswer).where(DraftAnswer.status == "accepted")):
-            label = Label(**ids, application_id=app_id, level="answers", decision="accepted")
-            label.answer_id, label.reasons, label.correction = answer.id, [], False
-            session.add(label)
+        offer = application_of(engine, app_id).offer_id
+        ids: dict[str, Any] = {"user_id": 1, "offer_id": offer, "application_id": app_id}
+        ids |= {"level": "answers", "decision": "accepted", "correction": False, "reasons": []}
+        accepted = select(DraftAnswer.id).where(DraftAnswer.status == "accepted")
+        session.add_all(Label(**ids, answer_id=i) for i in session.scalars(accepted))
     assert _take(client, app_id) == (204, None)
     changed = [PAGE1[0], {"label": "Ville", "value": "Villeurbanne"}, PAGE1[2], *PAGE2]
     changed[3] = {**PAGE2[0], "value": "Autre."}
-
     sent = [copilot_post(client, app_id, "sent", {"fields": changed}) for _ in range(2)]
-
     assert (sent, written) == ([204, 204], [app_id])
     review = client.get(f"/api/applications/{app_id}/review").json()
     assert (review["state"], review["send_corrections"]) == (
@@ -154,7 +143,8 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
             {"label": PAGE2[0]["label"], "filled": WHY, "sent": "Autre."},
         ],
     )
-    assert autonomy_levels(client)["answers"] == (3, 1)  # the gate's two, then the edit alone
+    answers = client.get("/api/control").json()["levels"][1]  # the gate's two, then the edit
+    assert (answers["level"], answers["labels"], answers["corrections"]) == ("answers", 3, 1)
     steps = client.get(f"/api/applications/{app_id}/trace").json()["steps"]
     assert [(s["to_state"], s["reasons"]) for s in steps] == [("filled", []), ("sent", reasons)]
     assert _take(client, app_id) == (409, copilot_take_over.SENT)
@@ -221,14 +211,9 @@ def test_unknown_foreign_invalid_other_origin_and_demo_posts_are_refused(env: En
     elsewhere = {"Origin": "https://example.org"}
     assert copilot_post(client, app_id, "take-over", {"tab_id": TAB}, headers=elsewhere) == 403
     demo = create_app(tmp_path, frontend_dir=tmp_path / "none", demo=True)
-    with TestClient(demo, base_url="http://127.0.0.1", headers=EXT) as demo_client:
+    with TestClient(demo, base_url="http://127.0.0.1", headers=client.headers) as demo_client:
         assert _take(demo_client, app_id)[0] == 403
     assert _row(engine, app_id) == before
-
-
-def _app(client: TestClient) -> FastAPI:
-    assert isinstance(client.app, FastAPI)
-    return client.app
 
 
 def test_the_same_post_again_answers_204_and_changes_nothing(env: Env):
@@ -240,10 +225,8 @@ def test_the_same_post_again_answers_204_and_changes_nothing(env: Env):
     with Session(engine) as session, session.begin():  # its Review runs again since
         session.get_one(Application, app_id).review_error = None
     before = _row(engine, app_id)
-    _app(client).state.clock = lambda: NOON + timedelta(hours=1)
-
+    cast(Any, client.app).state.clock = lambda: NOON + timedelta(hours=1)
     assert _take(client, app_id) == (204, None)
-
     assert _row(engine, app_id) == before
     assert moves(engine, app_id) == [("reviewed", "filled", "candidate")]
 
@@ -325,15 +308,13 @@ def test_a_review_that_ends_after_the_takeover_never_moves_it_to_reviewed(env: E
     if seen:  # the app's own runner knows of the run: the takeover waits for its end
         watch.runner.backend = backend
         runner = watch.runner
-
     review_in_background(engine, tmp_path, runner, app_id, lambda: NOON)
-
     assert answers == [(409, copilot_take_over.BUSY) if seen else (204, None)]
     assert _row(engine, app_id)["state"] == ("reviewed" if seen else "filled")
     if not seen:  # its result was of the form before: the window offers to review it again
         watch.runner.backend = FakeBackend([CLEAN])
         assert copilot_post(client, app_id, "review") == 202
-        status = _status(client, url)
+        status = client.get("/api/browser/copilot", params={"url": url}).json()
         assert (status["state"], status["review"], status["problems"]) == ("filled", "done", [])
 
 
@@ -357,13 +338,12 @@ def test_no_agent_starts_on_a_taken_over_application(env: Env, monkeypatch: pyte
     before = _row(engine, app_id)
     _describe(engine, url, closed_at=AT)
     _tick(env)
-    _app(client).state.address = "http://127.0.0.1:8000"  # fill_next runs after the answer
+    cast(Any, client.app).state.address = "http://127.0.0.1:8000"  # fill_next runs after the answer
     assert client.get("/api/browser/locks").status_code == 200
     page: dict[str, Any] = {"tab_id": TAB, "url": f"{url}/apply", "fields": [FIELDS[2]]}
     code_fill = f"/api/browser/code-fills/{app_id}"
     read = client.post(code_fill, json=page | {"send": True, "google_sign_in": False})
     report = client.post(f"{code_fill}/filled", json={"tab_id": TAB, "actions": []})
-
     assert (read.json(), report.status_code) == ({"answer": "agent", "actions": []}, 409)
     assert (_runs(engine), _row(engine, app_id)) == ([], before)
     for route, body in [("drop", {"reasons": ["offer_closed"]}), ("rescue", None)]:
@@ -387,10 +367,8 @@ def test_the_supervisor_still_works_on_copilots_own_and_on_one_whose_answers_are
     assert _take(client, mine) == (204, None)
     _tick(env)
     assert _runs(engine) == ["review"]  # copilot's own, its Review failed
-
     reopened = client.post(f"/api/applications/{mine}/reopen-answers", headers=HERE)
     _describe(engine, url, closed_at=AT)
     _tick(env)
-
     assert (reopened.status_code, _row(engine, mine)["state"]) == (204, "drafted")
     assert _runs(engine)[-1] == "supervisor"

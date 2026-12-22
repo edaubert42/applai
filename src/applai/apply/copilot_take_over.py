@@ -8,9 +8,8 @@ kept, and fast apply ends (TAKEN_OVER). It sends nothing and authorizes nothing 
 
 A refusal answers 409 with a French sentence and writes nothing (_refusal). The run locks of the
 agents that work on a filled form are held meanwhile, so none starts on it, and the write goes
-under the database's write lock: of a takeover and a final validation at the same moment, one
-wins. The same post again changes nothing. Afterwards no agent starts on it by itself: the
-supervisor skips it (copilot_taken_over_at), until its answers are reopened."""
+under the database's write lock: a takeover or a final validation wins, never both. The same
+post again changes nothing. The supervisor then skips it, until its answers are reopened."""
 
 from contextlib import ExitStack
 from datetime import datetime
