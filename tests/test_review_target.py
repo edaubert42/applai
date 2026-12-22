@@ -97,7 +97,7 @@ def test_prepare_skips_without_issue_or_target(tmp_path: Path):
 
 
 def test_prepare_reviews_without_images_when_no_screenshots_run_starts(tmp_path: Path):
-    # A PR outside frontend/ (an extension window) never triggers screenshots.yml.
+    # A PR outside frontend/ and extension/ never triggers screenshots.yml.
     now = [0.0]
     with _ImageServer({"/t.png": (200, PNG)}) as srv:
         res = review_target.prepare_target_review(
@@ -109,11 +109,12 @@ def test_prepare_reviews_without_images_when_no_screenshots_run_starts(tmp_path:
     assert not (tmp_path / "target.png").exists() and not (tmp_path / "after.png").exists()
 
 
-def test_prepare_fails_when_a_frontend_prs_screenshots_run_never_starts(tmp_path: Path):
-    # A frontend PR whose run is late keeps waiting past the grace, then fails loudly.
+@pytest.mark.parametrize("changed", ["frontend/src/App.tsx", "extension/panel/cv.js"])
+def test_prepare_fails_when_a_screen_prs_screenshots_run_never_starts(tmp_path: Path, changed: str):
+    # A PR that changes a screen and whose run is late waits past the grace, then fails loudly.
     now = [0.0]
     with _ImageServer({"/t.png": (200, PNG)}) as srv:
-        run = _stub(f"## Target\n![T]({srv.base}/t.png)\n", files_out="frontend/src/App.tsx\n")
+        run = _stub(f"## Target\n![T]({srv.base}/t.png)\n", files_out=f"{changed}\n")
         with pytest.raises(review_target.ReviewTargetError, match="timed out"):
             review_target.prepare_target_review(
                 run, 9, "Closes #378", SHA, tmp_path, allowed_hosts=LOCAL,
