@@ -59,6 +59,7 @@ export interface Draft {
   cv_warning: string | null; // a message code: of the CV the last fill rendered
   cv_changes: CvChange[];
   resolved: boolean;
+  cv_tailoring?: boolean; // only GET .../draft says it, as src/applai/api/texts.py serves it
 }
 
 export type AnswerDecision =

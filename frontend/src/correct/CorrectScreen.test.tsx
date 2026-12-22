@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { Answer, Draft } from "../api";
@@ -521,6 +521,131 @@ describe("the answers gate", () => {
     ].map((key) => words[key as keyof typeof words]);
     expect(names.filter((name) => !allowed.includes(name ?? ""))).toEqual([]);
     expect(screen.queryByRole("button", { name: /fill|send|submit|rempli|envoy|soumett/i })).toBeNull();
+  });
+});
+
+describe("while the CV is adapted again", () => {
+  const answers: Answer[] = [anAnswer({ status: "accepted" }), second];
+  const running = aDraft(answers, { cv_tailoring: true, cv_warning: "cv_untailored: 1 em or en dash found" });
+  const ended = aDraft(answers, { cv_tailoring: false, cv_photo: "with", cv_changes: [aCvChange()] });
+  const reads = (calls: { method: string; path: string }[]) =>
+    calls.filter((c) => c.method === "GET" && c.path.endsWith("/draft")).length;
+  const later = (ms = 3000) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const validate = () => screen.queryByRole("button", { name: fr["correct.validate"] });
+  const adapting = () => screen.queryByRole("status");
+
+  /** The Correct screen opened while the tailoring runs; served.draft is what the next read gets. */
+  async function openRunning(routes: Record<string, unknown> = {}) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const served: { draft: Draft | Promise<Draft> | number } = { draft: running };
+    const read = () =>
+      typeof served.draft === "number" ? new Response("down", { status: served.draft }) : served.draft;
+    const { calls } = await openCorrect({ [DRAFT]: read, ...routes });
+    return { calls, served };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(["fr", "en"] as const)("says so, offers no Validate and reads the draft again, in %s", async (language) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls, words } = await openCorrect({}, language, running);
+
+    expect(adapting()?.textContent).toBe(words["correct.tailoring"]);
+    expect(screen.queryByRole("button", { name: words["correct.validate"] })).toBeNull();
+    expect(reads(calls)).toBe(1);
+    await later();
+    await later();
+    expect(reads(calls)).toBe(3);
+  });
+
+  it("shows the new CV changes once it ends, keeps the answer being typed, and stops reading", async () => {
+    const { calls, served } = await openRunning();
+    const letter = answerNamed("Lettre de motivation");
+    fireEvent.click(letter.getByRole("button", { name: fr["correct.edit"] }));
+    fireEvent.change(letter.getByLabelText(fr["correct.edit_text"]), { target: { value: "Je tape encore." } });
+
+    served.draft = ended;
+    await later();
+
+    expect(screen.getByText("Réduit les retards de livraison de 20 %.")).toBeTruthy();
+    expect(screen.queryByText(/1 em or en dash/)).toBeNull();
+    expect(adapting()).toBeNull();
+    expect(validate()).not.toBeNull();
+    expect((letter.getByLabelText(fr["correct.edit_text"]) as HTMLTextAreaElement).value).toBe("Je tape encore.");
+    const before = reads(calls);
+    await later(9000);
+    expect(reads(calls)).toBe(before);
+  });
+
+  it("shows the failure once it ends", async () => {
+    const { served } = await openRunning();
+
+    served.draft = { ...running, cv_tailoring: false, draft_error: "agent cv_tailoring failed: timeout" };
+    await later();
+
+    expect(screen.getByText(/agent cv_tailoring failed: timeout/)).toBeTruthy();
+    expect(adapting()).toBeNull();
+    expect(validate()).not.toBeNull();
+  });
+
+  it("says a read failed, keeps reading, and stops saying it once applAI is back from a restart", async () => {
+    const { served } = await openRunning();
+
+    served.draft = 502;
+    await later();
+    expect(screen.getByRole("alert").textContent).toBe(fr["correct.error"]);
+    expect(adapting()).not.toBeNull();
+    expect(validate()).toBeNull();
+
+    served.draft = { ...running, cv_tailoring: false };
+    await later();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(adapting()).toBeNull();
+    expect(validate()).not.toBeNull();
+  });
+
+  const { cv_tailoring: _, ...written } = running; // only a read of the draft says it
+
+  it("keeps saying it after a title line set meanwhile", async () => {
+    await openRunning({ "POST /api/applications/1/cv/headline": { ...written, cv_headline: "Data lead" } });
+    const block = within(screen.getByRole("region", { name: fr["cv.title"] }));
+
+    fireEvent.click(block.getByRole("button", { name: fr["cv.headline_edit"] }));
+    fireEvent.change(block.getByLabelText(fr["cv.headline"]), { target: { value: "Data lead" } });
+    fireEvent.click(block.getByRole("button", { name: fr["correct.save"] }));
+
+    expect(await block.findByText("Data lead")).toBeTruthy();
+    expect(adapting()).not.toBeNull();
+    expect(validate()).toBeNull();
+  });
+
+  it("keeps saying it after a rewrite meanwhile", async () => {
+    const rewritten = { ...written, answers: [anAnswer({ text: "Nouveau texte." }), second] };
+    await openRunning({ "POST /api/applications/1/rewrite": rewritten });
+
+    fireEvent.change(screen.getByLabelText(fr["correct.instruction_label"]), { target: { value: "Plus court." } });
+    fireEvent.click(screen.getByRole("button", { name: fr["correct.rewrite"] }));
+
+    expect(await screen.findByText("Nouveau texte.")).toBeTruthy();
+    expect(adapting()).not.toBeNull();
+    expect(validate()).toBeNull();
+  });
+
+  it("drops a read sent before a decision made meanwhile", async () => {
+    const accepted = { ...second, status: "accepted" as const };
+    const { served } = await openRunning({ [decision(2)]: accepted });
+    let release: (draft: Draft) => void = () => {};
+    served.draft = new Promise<Draft>((resolve) => (release = resolve));
+    await later();
+
+    const letter = answerNamed("Lettre de motivation");
+    fireEvent.click(letter.getByRole("button", { name: fr["correct.accept"] }));
+    await letter.findByText(fr["correct.status.accepted"]);
+    await act(async () => release(running));
+
+    expect(letter.getByText(fr["correct.status.accepted"])).toBeTruthy();
   });
 });
 

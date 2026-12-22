@@ -445,6 +445,7 @@
   "correct.error": "Le brouillon n’a pas pu être chargé.",
   "correct.none": "Aucune réponse à corriger.",
   "correct.draft_error": "La rédaction a échoué : {error}",
+  "correct.tailoring": "Adaptation du CV en cours : les réponses se valideront ensuite.",
   "correct.facts": "Faits cités",
   "correct.fact_missing": "Ce fait n’est plus dans le profil.",
   "correct.warning": "À vérifier : {warning}",
