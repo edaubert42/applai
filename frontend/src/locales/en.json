@@ -662,6 +662,7 @@
   "message.validation_blocking": "The review found a blocking problem: resume the application to fix it.",
   "message.cv_untailored": "the tailored CV failed its checks or no longer matches its source, so it is not tailored. {reason}",
   "message.cv_checks_failed": "the CV {detail} fails its checks. {reason}",
+  "message.cv_change_left_out": "an accepted change no longer matches your CV, edited since: it is left out, the others are kept. {reason}",
   "message.cv_changes_stale": "Its changes no longer apply.",
   "message.cv_pages": "Page count: {detail}, expected 1.",
   "message.cv_title_lines": "The title line takes {detail} lines, expected 1.",

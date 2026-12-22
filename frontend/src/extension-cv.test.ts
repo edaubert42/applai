@@ -385,10 +385,12 @@ test("the draft's CV changes show in words, one line each, the rejected ones lef
   expect(changes(others)).toEqual(["Point retiré", "Intro adaptée"]);
 
   // an intro the last render dropped (over one page) is not in the CV
-  const none = setup({ draft: { ...DRAFT, cv_warning: "cv_intro_over_one_page", cv_changes: [change("intro")] } });
-  await onCv(none);
-  expect(none.view.textContent).not.toContain("Ce qui a changé");
-  expect(changes(none)).toEqual([]);
+  for (const warning of ["cv_intro_over_one_page", "cv_change_left_out: cv_intro_over_one_page"]) {
+    const none = setup({ draft: { ...DRAFT, cv_warning: warning, cv_changes: [change("intro")] } });
+    await onCv(none);
+    expect(none.view.textContent).not.toContain("Ce qui a changé");
+    expect(changes(none)).toEqual([]);
+  }
 });
 
 test("« Modifier » on the title posts the text typed; applAI renders the CV again and the panel attaches it to the CV slot, once", async () => {

@@ -195,6 +195,27 @@ def test_a_retry_click_tailoring_the_cv_again_keeps_the_intro_the_candidate_type
     assert mine in retried and HEADLINE in retried
 
 
+def test_a_retry_click_tailoring_the_cv_again_clears_the_warning_of_a_change_left_out(
+    tmp_path: Path, engine: Engine
+):
+    source = tmp_path / "cv" / "cv_fr.yaml"
+
+    with chrome_client(tmp_path, Models(tailoring=[FAILED, TAILORED])) as client:
+        aid = start_code_fill(client)
+        post_form(client, aid)  # the tailoring failed: the fill goes on untailored
+        client.post(f"/api/applications/{aid}/cv/intro", json={"text": "Data engineer à Lyon."})
+        was = source.read_text()
+        source.write_text(was.replace("data depuis six ans", "data depuis sept ans"))
+        client.post(f"/api/applications/{aid}/cv/headline", json={"text": "Data lead"})
+        left_out = get_application(engine, aid).cv_warning
+        files = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION)
+        assert start_code_fill(client) == aid  # the retry
+
+    assert left_out == "cv_change_left_out"
+    assert [f["warning"] for f in files.json()["files"] if f["slot"] == "cv"] == [None]
+    assert get_application(engine, aid).cv_warning is None
+
+
 def test_a_click_retrying_drafting_and_tailoring_tailors_first_and_drafting_plans_after_it(
     tmp_path: Path, engine: Engine
 ):

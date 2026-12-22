@@ -172,7 +172,7 @@ def _intro_change(session: Session, application_id: int) -> CvChange | None:
 def _held_intro(change: CvChange, warning: str | None) -> str:
     """The intro the CV holds with the change: the candidate's, else the tailored one, else the
     contract's (rejected, or dropped by the last render: over one page)."""
-    if warning == INTRO_OVER_ONE_PAGE or change.status == AnswerStatus.REJECTED:
+    if INTRO_OVER_ONE_PAGE in (warning or "") or change.status == AnswerStatus.REJECTED:
         return change.old_text
     if change.status == AnswerStatus.EDITED and change.edited_text:
         return change.edited_text

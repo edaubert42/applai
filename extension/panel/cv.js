@@ -68,7 +68,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
   // What CV tailoring changed that the CV holds: not a change rejected, nor an intro dropped to fit one page.
   const held = () => {
     const { cv_changes: all, cv_warning: warning } = own ?? draft();
-    return all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning === "cv_intro_over_one_page"));
+    return all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning?.includes("cv_intro_over_one_page")));
   };
   const open = () => {
     opened = true;

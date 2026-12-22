@@ -9,7 +9,15 @@ from pathlib import Path
 import httpx2
 import pytest
 from cv_correcting import REORDER, REWORD, application_url, decide_change, served_cv
-from cv_tailoring import cv_application, drafted, flat_text, tailored_cv
+from cv_tailoring import (
+    FORECAST,
+    INTRO,
+    cv_application,
+    cv_changes,
+    drafted,
+    flat_text,
+    tailored_cv,
+)
 from cv_tailoring import data_dir as data_dir  # fixture
 from demo_cv import demo_headline
 from fastapi.testclient import TestClient
@@ -81,20 +89,92 @@ def test_the_review_gives_the_check_that_dropped_the_tailoring(engine: Engine, d
     assert review["cv_warning"] == "cv_untailored: cv_dashes:1"
 
 
-def test_the_review_gives_a_code_when_the_changes_no_longer_apply(engine: Engine, data_dir: Path):
-    application_id = drafted(engine, data_dir, tailored_cv(REWORD))
+STALE = {  # what the CV source had when it was tailored, and the changes still applied
+    "a bullet": (BULLET, "Animation d'un atelier.", ["intro"], INTRO),
+    "the intro": ("data depuis six ans", "data depuis sept ans", ["reword"], FORECAST),
+}
+
+
+@pytest.mark.parametrize("changed", STALE)
+def test_a_change_that_no_longer_applies_is_left_out_alone_and_said_until_the_next_tailoring(
+    engine: Engine, data_dir: Path, changed: str
+):
+    was, now, kept, text = STALE[changed]
+    cv = tailored_cv(REWORD, intro=INTRO, intro_facts=("F3",))
+    application_id = drafted(engine, data_dir, cv)
     source = data_dir / "cv" / "cv_fr.yaml"
 
     with _client(data_dir, FakeBackend([])) as client:
-        [reword] = client.get(application_url(application_id, "/draft")).json()["cv_changes"]
-        decide_change(client, application_id, reword["id"], decision="accept")
-        source.write_text(source.read_text().replace(BULLET, "Animation d'un atelier."))
+        for change in client.get(application_url(application_id, "/draft")).json()["cv_changes"]:
+            decide_change(client, application_id, change["id"], decision="accept")
+        assert was in source.read_text()
+        source.write_text(source.read_text().replace(was, now))
         checked = client.post(application_url(application_id, "/answers-checked")).status_code
+        first = client.get(application_url(application_id, "/review")).json()["cv_warning"]
+        planned_again = client.post(application_url(application_id, "/fill")).status_code
+        pdf = flat_text(served_cv(client, application_id))
         review = client.get(application_url(application_id, "/review")).json()
 
-    assert checked == 204
-    assert review["cv_warning"] == "cv_untailored: cv_changes_stale"
-    assert cv_application(engine, application_id).cv_photo is None
+    assert (checked, planned_again) == (204, 202)
+    assert (first, review["cv_warning"]) == ("cv_change_left_out", "cv_change_left_out")
+    assert "Analytics engineer" in pdf and now in pdf and was not in pdf
+    assert text in pdf and (INTRO in pdf) == (kept == ["intro"])
+    assert [change.op for change in cv_changes(engine)] == kept
+
+
+def test_a_cv_source_that_cannot_be_read_fails_the_fill_keeps_every_change_and_a_retry_renders(
+    engine: Engine, data_dir: Path
+):
+    application_id = drafted(engine, data_dir, tailored_cv(REWORD))
+    source = data_dir / "cv" / "cv_fr.yaml"
+    valid = source.read_text()
+
+    with _client(data_dir, FakeBackend([])) as client:
+        [change] = client.get(application_url(application_id, "/draft")).json()["cv_changes"]
+        decide_change(client, application_id, change["id"], decision="accept")
+        source.write_text("name: [")  # read in the middle of a save
+        client.post(application_url(application_id, "/answers-checked"))
+        failed = client.get(application_url(application_id, "/review")).json()
+        kept = [change.status for change in cv_changes(engine)]
+        source.write_text(valid)
+        again = client.post(application_url(application_id, "/fill")).status_code
+        retried = client.get(application_url(application_id, "/review")).json()
+        pdf = flat_text(served_cv(client, application_id))
+
+    assert failed["fill_error"] and failed["state"] == "answers_checked"
+    assert kept == ["accepted"]
+    assert (again, retried["fill_error"], retried["cv_warning"]) == (202, None, None)
+    assert FORECAST in pdf and "Analytics engineer" in pdf
+
+
+@pytest.mark.parametrize(
+    ("photo", "intro", "other"),
+    [
+        ("unknown", None, "cv_no_photo"),
+        ("without", " ".join(["données"] * 900) + ".", "cv_intro_over_one_page"),
+    ],
+)
+def test_a_change_left_out_hides_no_other_warning_and_correct_says_it_too(
+    engine: Engine, data_dir: Path, photo: str, intro: str | None, other: str
+):
+    facts = {"intro": INTRO, "intro_facts": ("F3",)} if intro else {}
+    cv = tailored_cv(REWORD, photo=photo, **facts)  # type: ignore[arg-type]
+    application_id = drafted(engine, data_dir, cv)
+    source = data_dir / "cv" / "cv_fr.yaml"
+
+    with _client(data_dir, FakeBackend([])) as client:
+        for change in client.get(application_url(application_id, "/draft")).json()["cv_changes"]:
+            how = {"decision": "accept"}
+            if change["op"] == "intro":
+                how = {"decision": "edit", "text": str(intro)}
+            decide_change(client, application_id, change["id"], **how)
+        source.write_text(source.read_text().replace(BULLET, "Animation d'un atelier."))
+        client.post(application_url(application_id, "/answers-checked"))
+        warning = client.get(application_url(application_id, "/review")).json()["cv_warning"]
+        assert _reopen(client, application_id) == 204
+        correct = client.get(application_url(application_id, "/draft")).json()["cv_warning"]
+
+    assert warning == correct == f"cv_change_left_out: {other}"
 
 
 def test_a_source_cv_that_fails_its_checks_is_a_coded_fill_error_and_a_retry_clears_it(
