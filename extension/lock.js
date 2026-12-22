@@ -50,7 +50,7 @@
   // The text as shown: a web component's button holds a slot, its label outside the shadow root.
   const textOf = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.data;
-    if (["STYLE", "SCRIPT"].includes(node.tagName)) return ""; // a component's own, never shown
+    if (["style", "script"].includes(node.localName)) return ""; // a component's own, never shown
     const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
     return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
   };

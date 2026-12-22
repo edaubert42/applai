@@ -155,8 +155,8 @@ SLOTTED = """<!doctype html><title>Brindille Logistique</title>
 <x-button id="send"><span>Envoyer</span></x-button>
 <script>customElements.define("x-icon", class extends HTMLElement {
   connectedCallback() {
-    this.attachShadow({mode: "open"}).innerHTML =
-      "<style>:host([type=submit]) { color: red }</style><script>/* apply */</scr" + "ipt><i></i>";
+    this.attachShadow({mode: "open"}).innerHTML = "<style>:host([type=submit]) {}</style>"
+      + "<script>/* apply */</scr" + "ipt><svg><style>i[type=submit] {}</style></svg>";
   }
 });
 customElements.define("x-button", class extends HTMLElement {
@@ -179,7 +179,8 @@ def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
 ):
     done = _in_chromium(
         answer,
-        "click #send span; click #send button; enter #send button; click #back span; click #next span",
+        "click #send span; click #send button; enter #send button;"
+        " click #back span; click #next span",
         html={"/apply": SLOTTED},
     )
     assert (done["posted"], done["title"]) == (posted, "Brindille Logistique back next")
