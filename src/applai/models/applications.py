@@ -138,6 +138,11 @@ class Application(Base):
         return self.code_fill_reports is not None and self.read_in_chrome_at is None
 
     @property
+    def copilot_tab_closed(self) -> bool:
+        """Whether a copilot application's tab closed: only the extension opens it again."""
+        return self.copilot_at is not None and self.copilot_tab_id is None
+
+    @property
     def read_at(self) -> dict[int, int]:
         """Each field to fill the page has, by its index in the form's read: a copy of a block
         the plan added after a section's last one is not in the page."""

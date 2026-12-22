@@ -64,7 +64,7 @@ class FormReview(BaseModel):
     fill_error: str | None = None  # why the last fill, or fill again, failed (applai.api.browser)
     fill_again: bool = False  # asked, and the extension has not reported it yet
     filled_in_chrome: bool = False  # by the agent in Chrome (applai.form.form_filler)
-    copilot: bool = False  # in the candidate's tab, which applAI cannot open again (ADR 0014)
+    copilot_tab_closed: bool = False  # the candidate's tab: applAI cannot open it (ADR 0014)
     cv_warning: str | None = None  # of the CV Filling rendered (applai.texts.cv_tailoring)
     sent_files: list[Slot] = []  # the PDFs kept of an application sent outside (applai.form.sent)
     answers: SentAnswers | None = None  # likewise, the answers sent
@@ -113,7 +113,8 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         send_read_error=app.send_read_error,
         offer_closed=offer.closed_at is not None,
         fill_error=app.fill_error, fill_again=app.fill_again_at is not None,
-        filled_in_chrome=app.read_in_chrome_at is not None, copilot=app.copilot_at is not None,
+        filled_in_chrome=app.read_in_chrome_at is not None,
+        copilot_tab_closed=app.copilot_tab_closed,
         cv_warning=app.cv_warning, sent_files=sent_slots(data_dir, app.id),
         answers=sent_answers(data_dir, app.id),
         fast_apply_at=app.fast_apply_at, fast_apply_stopped=app.fast_apply_stopped,

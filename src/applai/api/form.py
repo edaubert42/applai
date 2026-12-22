@@ -71,7 +71,7 @@ def plan_again(
     application = _for_agents(session, application_id)
     if application.state != ApplicationState.ANSWERS_CHECKED:
         raise HTTPException(409, f"Application {application_id} is not waiting for Filling.")
-    if copilot.tab_closed(application):
+    if application.copilot_tab_closed:
         raise HTTPException(409, copilot.TAB_CLOSED)
     watch: Watch | None = request.app.state.watch
     if watch is None:
@@ -102,7 +102,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
         or (application.form_url is None and not in_chrome)
     ):
         raise HTTPException(409, f"Application {application_id} has no filled form to fill again.")
-    if copilot.tab_closed(application):
+    if application.copilot_tab_closed:
         raise HTTPException(409, copilot.TAB_CLOSED)
     application.fill_again_at = utc(request.app.state.clock())
     application.fill_error = application.send_error = application.send_authorized_at = None

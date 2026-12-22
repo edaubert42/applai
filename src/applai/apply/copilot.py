@@ -143,11 +143,6 @@ class Refused(Exception):
         super().__init__(reason)
 
 
-def tab_closed(application: Application) -> bool:
-    """Whether a copilot application's tab closed and must be reopened from the extension."""
-    return application.copilot_at is not None and application.copilot_tab_id is None
-
-
 def fill_failed(application: Application) -> bool:
     """Whether a click fills the application again: its fill failed, or the tab of its filled
     form closed (fill_error says either)."""
