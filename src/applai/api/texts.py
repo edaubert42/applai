@@ -190,27 +190,6 @@ def _start_drafting(
     later.add_task(draft_in_background, s.engine, s.data_dir, s.watch.runner, application_id, lock)
 
 
-class DraftRead(correct.Draft):
-    cv_tailoring: bool  # CV tailoring holds its run lock on the application
-
-
-@router.get("/applications/{application_id}/draft")
-def read_draft(
-    application_id: int, session: _Session, profile: _Profile, request: Request
-) -> DraftRead:
-    """The answers drafted for an application, each with the facts its sentences cite, and
-    whether its CV is being tailored."""
-    watch: Watch | None = request.app.state.watch
-    subject = locked_subject(application_id=application_id)
-    # Before the draft: a run stores its result before it releases its lock.
-    tailoring = watch is not None and watch.runner.held(CV_TAILORING, subject) > 0
-    try:
-        view = correct.draft(session, LOCAL_USER_ID, application_id, profile)
-    except NotFound:
-        raise HTTPException(404, "no such application") from None
-    return DraftRead(**dict(view), cv_tailoring=tailoring)
-
-
 @router.post("/applications/{application_id}/draft/{answer_id}")
 def decide_answer(
     application_id: int,
