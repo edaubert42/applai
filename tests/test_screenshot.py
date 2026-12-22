@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -13,9 +14,17 @@ from pathlib import Path
 from typing import Any
 
 import demo_gif
+import panel_screen
 import pytest
 import screenshot
 import yaml
+from playwright.sync_api import Browser
+
+from applai.apply.copilot_infos import Info
+from applai.apply.copilot_status import File, Status
+from applai.texts.correct import Answer, Draft
+from applai.texts.gate.cv import CvChangeView
+from applai.texts.pdf.printing import run_in_chromium
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
@@ -109,6 +118,17 @@ def test_a_pr_without_a_filled_screen_gets_the_screen_of_its_changed_files():
         # Several match: the first in the order of the list.
         ("frontend/src/SentPanel.tsx\nfrontend/src/SettingsScreen.tsx\n", "settings"),
         ("frontend/src/CvBlock.tsx\nfrontend/src/TraceScreen.tsx\n", "trace"),
+        # The extension's side panel: a file of its own screen, else the overview; web first.
+        ("extension/panel/cv.js\n", "panel-cv"),
+        ("extension/panel/infos.js\n", "panel-infos"),
+        ("extension/panel/answers.js\n", "panel-answer"),
+        ("extension/panel.html\n", "panel"),
+        ("extension/panel.css\nextension/manifest.json\n", "panel"),
+        ("extension/panel.js\n", "panel"),
+        ("extension/panel/overview.js\n", "panel"),
+        ("extension/panel.css\nextension/panel.js\nextension/panel/infos.js\n", "panel-infos"),
+        ("extension/panel/cv.js\nfrontend/src/SentPanel.tsx\n", "sent"),
+        ("extension/background/tabs.js\nsrc/applai/cv.js\n", "applications"),
         ("src/applai/app.py\nREADME.md\n", "applications"),
         ("", "applications"),
     ):
@@ -197,6 +217,148 @@ def test_the_generate_screen_is_listed_and_waits_for_the_generer_un_cv_heading(t
     with pytest.raises(screenshot.ScreenshotError, match="generate"):
         screenshot.capture_screen("generate", none, base=broken.as_uri(), timeout_ms=500)
     assert not none.exists()
+
+
+PANEL_SCREENS = ("panel", "panel-cv", "panel-infos", "panel-answer")
+
+
+def _panel_root(root: Path, file: str, old: str, new: str) -> Path:
+    """A copy of the extension under root, old replaced by new in one of its files."""
+    shutil.copytree(ROOT / "extension", root / "extension")
+    changed = root / "extension" / file
+    text = changed.read_text(encoding="utf-8")
+    assert old in text, (file, old)
+    changed.write_text(text.replace(old, new), encoding="utf-8")
+    return root
+
+
+def test_each_side_panel_screen_is_listed_and_writes_its_own_356px_png(tmp_path: Path):
+    template = (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
+    assert ", ".join(PANEL_SCREENS) in template
+    shots: set[bytes] = set()
+    for screen in PANEL_SCREENS:
+        assert screen in screenshot.SCREENS
+        assert screenshot.screen_from_issue(f"## Screen\n{screen}\n") == screen
+        out = tmp_path / f"{screen}.png"
+        assert screenshot.main([screen, str(out)]) == 0
+        assert _png_size(out.read_bytes())[0] == 356
+        shots.add(out.read_bytes())
+    assert len(shots) == len(PANEL_SCREENS)
+
+
+@pytest.mark.parametrize(
+    ("screen", "shown"),
+    [
+        (
+            "panel",
+            [
+                "6 champs remplis · 1 pour toi",
+                "Obligatoire · vide dans la page",
+                "Dans la page",
+                "Modifiée dans la page",
+                "CV · joint",
+                "Lettre",
+            ],
+        ),
+        (
+            "panel-cv",
+            [
+                "adapté à l'offre",
+                "Titre · repris de l'offre",
+                "Intro · adaptée à l'offre",
+                "Python, Airflow, SQL",
+                "Pipeline de nuit ramené de 6 heures à 40 minutes.",
+            ],
+        ),
+        ("panel-infos", ["Contact", "jeanne.dupont@example.org", "Candidature", "Prétentions"]),
+        ("panel-answer", ["Plus court", "Identique à la page", "Retenir pour la suite"]),
+    ],
+)
+def test_the_side_panel_shows_the_fictional_application_and_reads_its_form(
+    screen: str, shown: list[str]
+):
+    def missing(browser: Browser) -> list[str]:
+        page = browser.new_page()
+        try:
+            panel_screen.open_panel(page, ROOT, screen)
+            return [text for text in shown if not page.get_by_text(text, exact=True).count()]
+        finally:
+            page.close()
+
+    assert run_in_chromium(missing) == []
+
+
+def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_writes_no_png(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    # The panel still draws its screen: only the error tells.
+    root = _panel_root(
+        tmp_path, "panel.js", "const POLL_MS", 'Promise.reject(new Error("boom"));\nconst POLL_MS'
+    )
+    for screen in PANEL_SCREENS:
+        out = tmp_path / f"{screen}.png"
+        assert screenshot.main([screen, str(out), "--root", str(root)]) == 1
+        said = capsys.readouterr().err
+        assert f"'{screen}'" in said and "boom" in said
+        assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    ("screen", "file", "old"),
+    [
+        ("panel", "panel/overview.js", '"Pour toi"'),
+        ("panel-cv", "panel/cv.js", '"Ce qui a changé pour cette offre"'),
+        ("panel-infos", "panel/infos.js", '"Contact"'),
+        ("panel-answer", "panel/answers.js", '"Identique à la page"'),
+    ],
+)
+def test_a_side_panel_whose_screen_does_not_show_fails_naming_it_and_writes_no_png(
+    tmp_path: Path, screen: str, file: str, old: str
+):
+    root = _panel_root(tmp_path, file, old, '"Autre"')
+    out = tmp_path / "out.png"
+    with pytest.raises(screenshot.ScreenshotError) as failed:
+        screenshot.capture_screen(screen, out, root=root, timeout_ms=3000)
+    assert f"screen '{screen}'" in str(failed.value)
+    assert old.strip('"') in str(failed.value)  # what it waited for, not an earlier step
+    assert not out.exists()
+
+
+def test_the_side_panel_gets_its_files_and_any_other_request_is_refused(tmp_path: Path):
+    # The panel starts only once these requests went as expected.
+    asks = """
+    const api = "http://127.0.0.1:8000/api";
+    const went = (url, init) => fetch(url, init).then((reply) => reply.ok, () => "refused");
+    const seen = await Promise.all([
+      went(`${api}/applications/42/files/cv`), went(`${api}/applications/42/files/cover_letter`),
+      went(`${api}/offers`), went(`${api}/applications/42/draft`, { method: "POST" }),
+      went("https://jobs.example.org/"),
+    ]);
+    if (seen.join() !== "true,true,refused,refused,refused") throw new Error(seen.join());
+    const POLL_MS"""
+    root = _panel_root(tmp_path, "panel.js", "const POLL_MS", asks)
+    screenshot.capture_screen("panel", tmp_path / "out.png", root=root, timeout_ms=5000)
+
+
+def test_the_side_panels_replies_have_the_keys_applai_answers():
+    status, draft, infos = (
+        panel_screen.REPLIES[path]
+        for path in (
+            "/api/browser/copilot",
+            "/api/applications/42/draft",
+            "/api/browser/copilot/42/infos",
+        )
+    )
+    assert set(status) <= set(Status.model_fields)
+    assert set(draft) <= set(Draft.model_fields)
+    for file in status["files"]:
+        File.model_validate(file)
+    for answer in draft["answers"]:
+        assert set(answer) <= set(Answer.model_fields)
+    for change in draft["cv_changes"]:
+        assert set(change) <= set(CvChangeView.model_fields)
+    for row in infos:
+        Info.model_validate(row)
 
 
 def test_push_screenshots_manages_orphan_branch_and_rejects_empty_png(tmp_path: Path):

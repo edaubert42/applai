@@ -56,8 +56,8 @@ that post and not at a report. An action no option holds (option_missing) counts
 its field stored empty and unfilled (#1128).
 
 An answer the candidate adjusts past drafted (applai.texts.adjust) is handed to the page by
-refill, in the transaction that replaces it: the next post sends it again. A profile or a
-workday.yaml applAI cannot read answers 500, and nothing is stored.
+applai.apply.code_refill, in the transaction that replaces it: the next post sends it again.
+A profile or a workday.yaml applAI cannot read answers 500, and nothing is stored.
 """
 
 from datetime import datetime, timedelta
@@ -81,6 +81,7 @@ from applai.form.code_fields import FillAction, by_code, listed_fields
 from applai.form.fill_files import file_path, letter_language
 from applai.form.fill_queue import (
     FORM_FILLER,
+    NEW_FILE,
     choices_left,
     code_fills_first,
     form_filled,
@@ -91,14 +92,12 @@ from applai.form.fill_queue import (
 )
 from applai.form.filling import flat_actions
 from applai.form.workday import workday_rows
-from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
+from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
-from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, FormField, on_workday
-from applai.texts.draft.answer import AnswerStatus
-from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.fields import last_page
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
@@ -212,7 +211,10 @@ def code_filled(
             if unknown:
                 raise HTTPException(422, f"No action fills field {unknown[0]}.")
             reports = {keys[on[report.field]]: report.outcome for report in kept}
-            app.code_fill_reports = (app.code_fill_reports or {}) | reports
+            old = app.code_fill_reports or {}
+            # of a file replaced since, whatever it says: the next post hands out the new one
+            reports = {k: v for k, v in reports.items() if NEW_FILE + k not in old}
+            app.code_fill_reports = old | reports
             filled = not filling and _filled_whole(app)
             if filled:
                 app.filled_fields = _filled(session, app, s.data_dir)
@@ -312,10 +314,17 @@ def _left(
     if _stored_page(fields, read) not in (None, last_page(fields) or 1):
         return CodeFill(answer="wait")
     at: dict[int | None, int] = {i: n for n, i in enumerate(keys)}  # each field's place there
-    actions = [
-        action.model_copy(update={"field": at[action.field], "dial": at.get(action.dial)})
+    left = [
+        action
         for action in _code_actions(session, app, profile, data_dir)
         if action.field in at and keys[action.field] not in reported
+    ]
+    handed = {NEW_FILE + keys[action.field] for action in left}
+    if handed & reported.keys():  # its new file goes out: a report of it counts again
+        app.code_fill_reports = {k: v for k, v in reported.items() if k not in handed}
+    actions = [
+        action.model_copy(update={"field": at[action.field], "dial": at.get(action.dial)})
+        for action in left
     ]
     if actions:
         return CodeFill(answer="fill", actions=actions)
@@ -442,43 +451,6 @@ def _whole(app: Application) -> bool:
     last page held, and no choice field is left for the form_filler to pick."""
     whole = not left_to_agent(app) and not choices_left(app)
     return code_fills_first(app) and whole
-
-
-def refill(session: Session, app: Application, answer: DraftAnswer) -> None:
-    """Hand the page an answer adjusted on a copilot application past drafted: accepted, as
-    copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
-    the next post sends it, and filled_fields says it, for the send's comparison. Takes the
-    database's write lock, then reads the application again: a report kept meanwhile stays.
-    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
-    keep the old text), and for a text no text field takes (none, a letter attached as a file):
-    the answer keeps its text."""
-    early = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
-    if app.by_hand_at is not None or app.state in early:
-        return
-    hold_write_lock(session)
-    session.refresh(app)
-    if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
-        raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
-    if not app.code_read:  # read by the form_reader: the page never gets the text
-        raise DraftingError(f"Application {app.id}'s form was not read by code: adjust it by hand.")
-    text, fields = answer.edited_text or answer.text, app.fields_to_fill
-    at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
-    if app.fill_plan is None and app.fill_error is None:
-        raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
-    if at is None or not text or fields[at]["type"] not in ("text", "number", "textarea"):
-        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
-    answer.status = AnswerStatus.ACCEPTED
-    action = {"field": at, "label": fields[at]["label"], "kind": "fill", "value": text}
-    if app.fill_plan is not None:
-        plan = [a for a in app.fill_plan if a["field"] != at]
-        app.fill_plan = sorted([*plan, action], key=lambda a: a["field"])
-    if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
-        reports, key = app.code_fill_reports.items(), page_keys(fields).get(at)
-        app.code_fill_reports = {k: v for k, v in reports if k != key}
-    if app.filled_fields is not None:
-        app.filled_fields = [
-            e | {"value": text} if e["field"] == at else e for e in app.filled_fields
-        ]
 
 
 def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
