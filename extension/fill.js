@@ -7,7 +7,7 @@
 // holding the code, else the country's name, none: not_held, and the phone (its dial) is typed
 // with the code. Text: native value setter, then input, change, blur; select: its option's value; dropdown
 // button: clicked, then its option; radio, checkbox: clicked; file input: a DataTransfer of the files
-// (files[slot]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
+// (files[value]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
 // search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
 // written as the value clicked; not found, each of its alternatives in order, up to the first found.
 // An add-another section the actions name more blocks of than it
