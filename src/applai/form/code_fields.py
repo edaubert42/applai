@@ -323,6 +323,18 @@ def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
             and field.get("page") in phone_pages and not _in_section(field)]  # fmt: skip
 
 
+def unlisted_choices(fields: list[dict[str, Any]]) -> set[int]:
+    """The required selects and radios read with no option, a phone's country code apart."""
+    dial = set(_dial_selects(fields))
+    return {
+        index
+        for index, field in enumerate(fields)
+        if field.get("required")
+        and field["type"] in ("select", "radio")
+        and not field.get("options")
+    } - dial
+
+
 def _dial_options(fields: list[dict[str, Any]], profile: Profile) -> dict[int, list[str]]:
     """For each country-code select, the one option holding the phone's code at a token
     boundary (+33, not +331); with no options read (the page fills them in later), the code and

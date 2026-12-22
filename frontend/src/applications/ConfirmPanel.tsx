@@ -10,7 +10,7 @@ export default function ConfirmPanel({
   onDone,
   onCancel,
 }: {
-  kind: "sent_outside" | "rescue";
+  kind: "sent_outside" | "rescue" | "read_again";
   call: () => Promise<unknown>;
   /** The call succeeded, or answered 409: the application moved on meanwhile, the board shows where it stands. */
   onDone: () => void;

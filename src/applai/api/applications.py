@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from applai import trace
+from applai.agents import locked_subject
 from applai.api.deps import _company_logos, _Session
 from applai.applications import Board, board
 from applai.chrome.extension import open_tabs
@@ -16,6 +17,7 @@ from applai.form import fill_queue
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.texts import form_reader
 from applai.watch import glassdoor, notion
 from applai.watch.scan import Watch
 
@@ -37,6 +39,10 @@ def applications(session: _Session, request: Request) -> Board:
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
     for row in rows:
         row.glassdoor = rated.get(row.company)
+        # A read asked for holds its lock before its run starts: the card says so at once.
+        if watch and row.id is not None and row.running is None:
+            on = locked_subject(application_id=row.id)
+            row.running = form_reader.AGENT if watch.runner.held(form_reader.AGENT, on) else None
     _company_logos(request, rows)
     return found
 

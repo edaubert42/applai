@@ -19,6 +19,7 @@ from applai.apply.by_hand import defaults
 from applai.chrome.send_lock import TAB_LEFT
 from applai.control.supervisor import Blocked
 from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
+from applai.form.review.problems import lists_without_choices
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.offers.contract import offer_contract_type
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -92,6 +93,8 @@ class Row(BaseModel):
     form_url_error: str | None = None
     form_agent_error: str | None = None  # why the agent reading it in Chrome failed
     form_agent_reason: str | None = None  # what that agent saw on the page, in its own sentence
+    # Required lists read without their choices: the page offers to read the form again.
+    lists_without_choices: int = 0
     fill_error: str | None = (
         None  # why Filling failed: the plan, or the extension (applai.api.browser)
     )
@@ -298,6 +301,7 @@ def board(
                 form_url_error=application.form_url_error,
                 form_agent_error=application.form_agent_error,
                 form_agent_reason=application.form_agent_reason,
+                lists_without_choices=lists_without_choices(application),
                 fill_error=application.fill_error,
                 draft_error=application.draft_error,
                 review_error=application.review_error,
