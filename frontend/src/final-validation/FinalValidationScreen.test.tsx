@@ -350,6 +350,23 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByRole("alert").textContent).toBe(words["validation.cv_warning"].replace("{warning}", warning));
   });
 
+  it.each(["fr", "en"] as const)("shows the whole warning of a CV left untailored and its failed checks in %s", async (language) => {
+    const review = aFormReview({
+      cv_warning: "cv_untailored: cv_changes_stale",
+      fill_error: "cv_checks_failed:cv_fr.yaml: cv_pages:2; cv_title_lines:2; cv_dashes:1",
+    });
+    const { words } = await openValidation({}, language, review);
+
+    const warning = words["message.cv_untailored"].replace("{reason}", words["message.cv_changes_stale"]);
+    const checks = [["cv_pages", "2"], ["cv_title_lines", "2"], ["cv_dashes", "1"]]
+      .map(([code, detail]) => words[`message.${code}`].replace("{detail}", detail)).join(" ");
+    const failed = words["message.cv_checks_failed"].replace("{detail}", "cv_fr.yaml").replace("{reason}", checks);
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(expect.arrayContaining([
+      words["validation.cv_warning"].replace("{warning}", warning),
+      words["validation.fill_error"].replace("{error}", failed),
+    ]));
+  });
+
   it.each(["fr", "en"] as const)("lists the choices made with what each rests on, and the choice fields left blank, in %s", async (language) => {
     expect([fr["validation.choices.title"], fr["validation.choices.blank"]]).toEqual(["Choix faits", "Laissé vide"]);
     const review = aFormReview({

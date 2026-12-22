@@ -21,6 +21,7 @@ from applai.texts.cv_tailoring import AGENT
 from applai.watch.scan import Watch
 
 DASHED = "Prévision des délais \N{EM DASH} 120 entrepôts."  # fails the CV's dash check
+BULLET = "Animation d'un atelier mensuel de revue de données avec les équipes métier."
 FAILED = AgentError(AGENT, FailureKind.TIMEOUT)
 
 
@@ -76,7 +77,43 @@ def test_the_review_gives_the_check_that_dropped_the_tailoring(engine: Engine, d
     with _client(data_dir, FakeBackend([])) as client:
         review = client.get(application_url(application_id, "/review")).json()
 
-    assert review["cv_warning"] == "cv_untailored: 1 em or en dash found (U+2014, U+2013)"
+    assert review["cv_warning"] == "cv_untailored: cv_dashes:1"
+
+
+def test_the_review_gives_a_code_when_the_changes_no_longer_apply(engine: Engine, data_dir: Path):
+    application_id = drafted(engine, data_dir, tailored_cv(REWORD))
+    source = data_dir / "cv" / "cv_fr.yaml"
+
+    with _client(data_dir, FakeBackend([])) as client:
+        [reword] = client.get(application_url(application_id, "/draft")).json()["cv_changes"]
+        decide_change(client, application_id, reword["id"], decision="accept")
+        source.write_text(source.read_text().replace(BULLET, "Animation d'un atelier."))
+        checked = client.post(application_url(application_id, "/answers-checked")).status_code
+        review = client.get(application_url(application_id, "/review")).json()
+
+    assert checked == 204
+    assert review["cv_warning"] == "cv_untailored: cv_changes_stale"
+    assert cv_application(engine, application_id).cv_photo is None
+
+
+def test_a_source_cv_that_fails_its_checks_is_a_coded_fill_error_and_a_retry_clears_it(
+    engine: Engine, data_dir: Path
+):
+    application_id = drafted(engine, data_dir, backend=FakeBackend([FAILED]))
+    source = data_dir / "cv" / "cv_fr.yaml"
+    valid = source.read_text()
+    source.write_text(valid.replace(BULLET, DASHED))
+
+    with _client(data_dir, FakeBackend([])) as client:
+        client.post(application_url(application_id, "/answers-checked"))
+        failed = client.get(application_url(application_id, "/review")).json()
+        source.write_text(valid)
+        again = client.post(application_url(application_id, "/fill")).status_code
+        retried = client.get(application_url(application_id, "/review")).json()
+
+    assert failed["fill_error"] == "cv_checks_failed:cv_fr.yaml: cv_dashes:1"
+    assert failed["state"] == "answers_checked"
+    assert (again, retried["fill_error"]) == (202, None)
 
 
 def test_reopening_an_application_whose_tailoring_was_dropped_tailors_its_cv_again(

@@ -470,10 +470,11 @@ def tailored_pdf(
     if rendered is not None and rendered.checks.pages > 1:
         raise CvError(OVER_ONE_PAGE)
     if rendered is None or rendered.checks.problems:  # the warning names the failed check
-        failed = "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
-        if strict:
+        if strict:  # the extension's panel shows the refusal as it is: in words
+            failed = "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
             raise CvError(f"{UNTAILORED}: {failed}")
-        rendered, warning = None, f"{UNTAILORED}: {failed}"
+        codes = "; ".join(rendered.checks.codes) if rendered else "cv_changes_stale"
+        rendered, warning = None, f"{UNTAILORED}: {codes}"
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         if rendered is None:  # what is kept is what the CV shows

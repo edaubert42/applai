@@ -122,8 +122,8 @@ def write_cv(
         lang, source, contract = chosen
         rendered = render_cv(data_dir, lang, contract, source_file=source)
         if rendered.checks.problems:
-            raise FillingError(f"The CV {source.name} fails its checks: "
-                               + "; ".join(rendered.checks.problems))  # fmt: skip
+            codes = "; ".join(rendered.checks.codes)
+            raise FillingError(f"cv_checks_failed:{source.name}: {codes}")
         pdf = rendered.pdf
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)

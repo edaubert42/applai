@@ -5,7 +5,8 @@ export const LOCK_FAILED = "fill_lock_failed";
 /** What the server recorded, in the candidate's language: a code, maybe with a detail after ":".
  * A detail with a sentence of its own keyed `code.detail` shows that sentence (judge_answer:short_value).
  * A message with {reason} takes the detail up to its next ":" as {detail}, and words what follows
- * as a code of its own (linkedin_offer:562:linkedin_stopped).
+ * as codes of their own (linkedin_offer:562:linkedin_stopped); with no {detail}, it words the
+ * whole detail (cv_untailored: cv_pages:2; cv_dashes:1).
  * Free text (an agent's words or error, a message stored before codes) shows as it is. */
 export function serverMessage(text: string, lookup: (key: string) => string | undefined): string {
   const [code, ...rest] = text.split(":");
@@ -15,8 +16,9 @@ export function serverMessage(text: string, lookup: (key: string) => string | un
   const message = lookup(`message.${code}`);
   if (message === undefined) return text;
   if (!message.includes("{reason}")) return message.replace("{detail}", detail);
-  const [first = "", ...reason] = rest;
-  return message.replace("{detail}", first).replace("{reason}", serverMessage(reason.join(":"), lookup));
+  const [first = "", ...after] = rest;
+  const reason = message.includes("{detail}") ? after.join(":") : detail;
+  return message.replace("{detail}", first).replace("{reason}", serverMessages(reason.trim(), lookup));
 }
 
 /** The errors the server joined with "; " (the scan's), each worded and joined with a space;
