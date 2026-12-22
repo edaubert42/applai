@@ -154,8 +154,9 @@ def merge(run: Run, number: int, env: Mapping[str, str], report: Callable[[str],
         if merged.returncode == 0:
             report(f"Merged {name} at {pr['headRefOid']}.")
             return 0
-        if gh_json(run, *view)["state"] != "OPEN":
-            report(f"Not merged {name}: not open (another run merged or closed it).")
+        # Merged by another run meanwhile, or a conflict GitHub had not computed yet.
+        if reason := refusal(run, number, gh_json(run, *view)):
+            report(f"Not merged {name}: {reason}.")
             return 0
     except subprocess.CalledProcessError as error:
         report(f"Not merged {name}: gh failed ({' '.join(error.cmd)}): {error.stderr}".strip())

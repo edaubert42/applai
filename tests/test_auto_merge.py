@@ -56,6 +56,7 @@ class FakeGh:
         self.fail: dict[str, str] = changes.pop("fail", {})
         self.listed: list[dict[str, Any]] = changes.pop("listed", [LISTED])  # by its branch
         self.race = changes.pop("race", False)  # another run merges it just before this one
+        self.conflict = changes.pop("conflict", False)  # known only once the merge is tried
         # The completed runs of each workflow on main, newest first; the labels of what 12 closes.
         self.main = {"ci.yml": ["success"], "frontend-ci.yml": ["success"]}
         self.main |= changes.pop("main", {})
@@ -101,6 +102,9 @@ class FakeGh:
                 return _ok(args, code=self.checks)
             case ["gh", "pr", "merge", "12", "--squash", "--admin", "--match-head-commit", sha]:
                 self.merge_tokens.append(options["env"]["GH_TOKEN"])
+                if self.conflict:
+                    self.pr["mergeable"] = "CONFLICTING"
+                    return subprocess.CompletedProcess(args, 1, "", "merge conflicts")
                 if self.race:
                     self.pr["state"] = "MERGED"
                     return subprocess.CompletedProcess(
@@ -434,6 +438,14 @@ def test_a_green_run_on_main_leaves_a_fork_s_pr_and_a_pr_in_conflict_without_a_c
         assert _merge(gh, summary, by=["--branch", "main"]) == 0
         assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
     assert "in conflict with main" in summary.read_text()
+
+
+def test_a_conflict_github_had_not_computed_yet_posts_no_comment_and_fails_no_job(summary: Path):
+    gh = FakeGh(pr={"mergeable": "UNKNOWN"}, conflict=True)  # main has just moved
+    assert _merge(gh, summary, by=["--branch", "main"]) == 0
+    assert gh.pr["state"] == "OPEN"
+    assert gh.written("pr", "comment") == []
+    assert "Not merged #12: in conflict with main" in summary.read_text()
 
 
 def test_on_a_green_main_a_pr_that_cannot_be_read_does_not_stop_the_next_one(summary: Path):

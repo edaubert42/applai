@@ -11,19 +11,20 @@ on:
 
 permissions: {}
 
-# CI and Frontend can fail on one push: the second run sees the first one's issue.
-concurrency:
-  group: red-main
-  cancel-in-progress: false
-
 jobs:
   issue:
-    # A fork's branch may be named main, but its runs here are never a push.
+    # A fork's branch may be named main, but its runs here are never a push. Red as in
+    # tools/auto_merge.py: neither green nor cancelled.
     if: >-
       github.event.workflow_run.event == 'push'
-      && (github.event.workflow_run.conclusion == 'failure'
-          || github.event.workflow_run.conclusion == 'timed_out')
+      && github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
+    # CI and Frontend can fail on one push: the second run sees the first one's issue. On the job:
+    # on the workflow, a green run would cancel a red one that waits.
+    concurrency:
+      group: red-main
+      cancel-in-progress: false
     timeout-minutes: 5
     permissions:
       contents: read

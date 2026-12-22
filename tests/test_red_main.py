@@ -85,11 +85,14 @@ def test_only_a_red_push_run_on_main_starts_it_one_at_a_time_with_main_s_code():
     names = {yaml.safe_load(p.read_text())["name"] for p in WORKFLOWS.glob("*.yml")}
     assert set(started["workflows"]) <= names
     assert workflow["permissions"] == {}
-    assert workflow["concurrency"] == {"group": "red-main", "cancel-in-progress": False}
     [job] = workflow["jobs"].values()
+    # On the job: on the workflow, a green run, skipped, would cancel a red one that waits.
+    assert "concurrency" not in workflow
+    assert job["concurrency"] == {"group": "red-main", "cancel-in-progress": False}
     assert "github.event.workflow_run.event == 'push'" in job["if"]  # never a fork's `main`
-    for conclusion in ("failure", "timed_out"):
-        assert f"github.event.workflow_run.conclusion == '{conclusion}'" in job["if"]
+    # What tools/auto_merge.py holds the merges for: every conclusion but these two.
+    for conclusion in ("success", "cancelled"):
+        assert f"github.event.workflow_run.conclusion != '{conclusion}'" in job["if"]
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     [checkout] = [step for step in job["steps"] if "actions/checkout" in step.get("uses", "")]
     assert "ref" not in checkout["with"]
