@@ -1,5 +1,5 @@
 """CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher, to a reader of
-page text or to code that finds an item again must cover."""
+page text, to code that finds an item again or to a message shown to the candidate must cover."""
 
 from pathlib import Path
 
@@ -27,6 +27,28 @@ def _matcher_rule() -> str:
 
 def _found_again_rule() -> str:
     return _rule("finds again an item read earlier")
+
+
+def _message_rule() -> str:
+    return _rule("a message shown to the candidate")
+
+
+def test_a_message_lists_every_case_that_shows_it_and_every_screen_that_reads_it():
+    rule = _message_rule()
+    assert "adds, rewords or reuses" in rule
+    assert "adds a value that an existing one is shown for" in rule
+    assert "lists every cause and state that shows it" in rule
+    assert "every screen that reads it (web app and side panel)" in rule
+
+
+def test_a_case_the_message_is_untrue_for_gets_its_own_sentence():
+    rule = _message_rule()
+    assert "the sentence is true and the next step it names works" in rule
+    assert "else that case gets its own sentence" in rule
+
+
+def test_each_case_of_a_message_has_its_test_through_the_public_interface():
+    assert "One test per case, through the public interface" in _message_rule()
 
 
 def test_an_item_read_earlier_is_found_again_by_a_key_no_other_item_shares():
