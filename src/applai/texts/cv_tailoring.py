@@ -471,7 +471,9 @@ def tailored_pdf(
         raise CvError(OVER_ONE_PAGE)
     if rendered is None or rendered.checks.problems:  # the warning names the failed check
         if strict:  # the extension's panel shows the refusal as it is: in words
-            failed = "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
+            failed = (
+                "; ".join(rendered.checks.problems) if rendered else "its changes no longer apply"
+            )
             raise CvError(f"{UNTAILORED}: {failed}")
         codes = "; ".join(rendered.checks.codes) if rendered else "cv_changes_stale"
         rendered, warning = None, f"{UNTAILORED}: {codes}"

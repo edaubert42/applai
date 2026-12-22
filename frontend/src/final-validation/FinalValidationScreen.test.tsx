@@ -358,8 +358,11 @@ describe("FinalValidationScreen", () => {
     const { words } = await openValidation({}, language, review);
 
     const warning = words["message.cv_untailored"].replace("{reason}", words["message.cv_changes_stale"]);
-    const checks = [["cv_pages", "2"], ["cv_title_lines", "2"], ["cv_dashes", "1"]]
-      .map(([code, detail]) => words[`message.${code}`].replace("{detail}", detail)).join(" ");
+    const checks = [
+      words["message.cv_pages"].replace("{detail}", "2"),
+      words["message.cv_title_lines"].replace("{detail}", "2"),
+      words["message.cv_dashes"].replace("{detail}", "1"),
+    ].join(" ");
     const failed = words["message.cv_checks_failed"].replace("{detail}", "cv_fr.yaml").replace("{reason}", checks);
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(expect.arrayContaining([
       words["validation.cv_warning"].replace("{warning}", warning),

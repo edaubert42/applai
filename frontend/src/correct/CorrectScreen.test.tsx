@@ -673,7 +673,7 @@ describe("the CV block", () => {
   });
 
   it.each(["fr", "en"] as const)("says in %s that the changes no longer apply", async (language) => {
-    const words: Record<string, string> = language === "fr" ? fr : en;
+    const words = language === "fr" ? fr : en;
     const untailored = aDraft([anAnswer({ status: "accepted" })], { cv_warning: "cv_untailored: cv_changes_stale" });
     await openCorrect({}, language, untailored);
 
