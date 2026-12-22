@@ -138,24 +138,35 @@ def write_cv(
     (directory / CV_PDF).write_bytes(pdf)
 
 
-def _render_letter(
-    data_dir: Path, application_id: int, profile: Profile,
-    offer: tuple[str, str, str | None, str | None, str | None, str], text: str, day: date,
-    still_current: Callable[[], None],
-) -> None:  # fmt: skip
-    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
-    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
-    is kept."""
+# What a letter reads of its offer: company, title, description, language chosen, address, URL.
+type LetterOffer = tuple[str, str, str | None, str | None, str | None, str]
+
+
+def rendered_letter(profile: Profile, offer: LetterOffer, text: str, day: date) -> bytes:
+    """The checked letter's PDF, in the offer's language or the one chosen in the extension,
+    dated day. Raises FillingError for a letter over one page."""
     company, title, description, chosen, address, url = offer
     lang = offer_language(title, description, ("fr", "en"), chosen)
     rendered = render_letter(profile, company, title, description, text, lang, day, address, url)
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
+    return rendered.pdf
+
+
+def _render_letter(
+    data_dir: Path, application_id: int, profile: Profile,
+    offer: LetterOffer, text: str, day: date,
+    still_current: Callable[[], None],
+) -> None:  # fmt: skip
+    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
+    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
+    is kept."""
+    pdf = rendered_letter(profile, offer, text, day)
     still_current()  # raises if a newer plan owns the letter: nothing is written over it
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / LETTER_PDF).write_bytes(rendered.pdf)
+    (directory / LETTER_PDF).write_bytes(pdf)
 
 
 def plan_fill(

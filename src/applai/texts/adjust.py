@@ -10,6 +10,9 @@ each passage holds whole, for the facts they cite; each run's citations pass ADR
 final text the checks every drafted text passes: the whole text's length, and a letter's
 structure unless the candidate edited it; the judge reads it once. One passage failing leaves
 the text as it was.
+
+A new text that passed its checks goes to Asked.ready before it is judged or stored, with no
+session held: a letter the page takes as a file is rendered there (Refill), or refused.
 """
 
 import hashlib
@@ -55,18 +58,32 @@ of a question do not hold for it.
 """
 
 type OnReplace = Callable[[Session, Application, DraftAnswer, str], None]
-type Refill = Callable[[Session, Application, DraftAnswer], None]  # hands the page a new text
+
+
+class FileNotReady(DraftingError):
+    """A new text whose file the page cannot get: over one page, not rendered or not written."""
+
+
+class Refill(Protocol):
+    """Hands the page a new text (applai.apply.code_refill): ready makes its file, if it takes one,
+    with no session held; then the call, in the transaction that stores the text."""
+
+    def ready(self, answer_id: int, text: str) -> None: ...
+
+    def __call__(self, session: Session, app: Application, answer: DraftAnswer) -> None: ...
 
 
 @dataclass(frozen=True)
 class Asked:
     """What a rewrite asks of one text: its remarks, each a passage and what is wrong, and its
-    instruction; only_passage, for its remarks' passages alone (RewriteRequest)."""
+    instruction; only_passage, for its remarks' passages alone (RewriteRequest); and what makes
+    its new text ready for the page (Refill.ready)."""
 
     answer_id: int
     remarks: list[dict[str, str]]
     instruction: str | None
     only_passage: bool
+    ready: Callable[[int, str], None]
 
 
 def rewrite_key(request: BaseModel) -> str:
@@ -93,6 +110,7 @@ def redraft(
         remarks=asked.remarks or None,
         instruction=asked.instruction,
         require_rejected=False,
+        before_replace=asked.ready,
         on_replace=on_replace,
     )
 
@@ -133,8 +151,8 @@ def redraft_passage(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
-    text, sentences, run_id = shown, old, 0
-    replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
+    # each passage's start, text, new sentences and new words
+    run_id, replaced = 0, list[tuple[int, str, list[dict[str, Any]], str]]()
     if any(r["passage"] not in shown for r in asked.remarks):  # edited since the remarks
         raise DraftingError(f"Answer {aid} was changed while it was drafted again.")
     for n, remark in enumerate(asked.remarks, 1):
@@ -162,10 +180,11 @@ def redraft_passage(
             passage[len(passage.rstrip()) :],
         )
         replaced.append((shown.find(passage), passage, new, lead + rendered(new) + tail))
-    text, sentences = _placed(text, sentences, replaced)
+    text, sentences = _placed(shown, old, replaced)
     _check_length(database, run_id, kind, fields[index], text)
     if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
         _check_structure(database, run_id, sentences, LETTER_WORDS)
+    asked.ready(aid, text)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
     with Session(database, expire_on_commit=False) as session, session.begin():
