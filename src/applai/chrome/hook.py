@@ -30,7 +30,8 @@ past final validation, every call is refused.
 On copilot the agent's tab is the candidate's, which the extension moves into the agent's group
 as it asks for the locks, once a minute at the latest. Until a tabs_context_mcp lists it there,
 every other call is refused; tabs_context_mcp waits, up to group_within_s after applAI was told
-the group, until the extension asked.
+the group, until the extension asked. Its ask is no proof of the move: while Chrome's answer does
+not list the tab, the agent is told to call tabs_context_mcp again.
 
 A refusal exits 2 with its reason on stderr, which Claude Code shows to the agent instead of
 running the call. Anything unreadable (the call, the state file, applAI's answer) refuses too,
@@ -167,6 +168,14 @@ def _ensure_posted(state: dict[str, Any]) -> None:
         raise Refused("applAI could not be told your tab yet: try again in a moment.") from None
 
 
+def _joining(state: dict[str, Any]) -> bool:
+    """Whether copilot's tab, not listed in the agent's group yet, may still join it."""
+    posted_at = state.get("group_posted_at")
+    if not state.get("copilot") or state.get("tab_listed") or posted_at is None:
+        return False
+    return time.time() < posted_at + float(state["group_within_s"])
+
+
 def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> None:
     """Let a call through once applAI reports the tab locked (or for non-clicking calls) and
     below final validation; runs outside the state lock so parallel calls do not queue. Copilot's
@@ -191,8 +200,7 @@ def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> 
                 )
             if group_failed:
                 raise Refused("applAI could not be told your tab group yet: try again.")
-            posted_at = state.get("group_posted_at")
-            if posted_at is None or time.time() >= posted_at + float(state["group_within_s"]):
+            if not _joining(state):
                 return
             if lock.get("group_taken"):
                 time.sleep(GROUP_SETTLES_S)
@@ -396,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         if not tool.startswith(PREFIX):
             return 0
         wait_for: tuple[dict[str, Any], str, bool] | None = None
+        joining: int | None = None  # the tab the agent is to ask for again
         with _state(Path(args[0])) as state:
             if event == "PreToolUse":
                 name = tool.removeprefix(PREFIX)
@@ -410,12 +419,18 @@ def main(argv: list[str] | None = None) -> int:
                 keep_screenshot(state, directory, screenshot, call.get("tool_response"))
             elif event == "PostToolUse":
                 record(state, call.get("tool_response"))
+                joining = state["tab"] if _joining(state) else None
             elif event == "PostToolUseFailure":
                 state["created"] = state["tab"] is not None  # a failed create may be retried
             else:
                 raise ValueError(f"an event this hook does not handle: {event!r}")
         if wait_for is not None:
             _wait_lock(*wait_for)
+        if joining is not None:
+            told = f"Your tab {joining} is not in the group yet: call tabs_context_mcp again, "
+            told += "which waits for it, until it lists your tab."
+            output = {"hookEventName": "PostToolUse", "additionalContext": told}
+            print(json.dumps({"hookSpecificOutput": output}))
     except Refused as refusal:
         _keep_refusal(args, str(refusal))
         print(refusal, file=sys.stderr)

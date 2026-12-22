@@ -68,6 +68,36 @@ def test_the_agent_waits_until_the_extension_took_its_group_then_acts_in_the_tab
     assert ch.allowed(agent.call("computer", CLICK))
 
 
+def _told(agent: ch.Agent, tabs: ch.Tabs) -> str:
+    """What the hook tells the agent once Chrome answered its tabs_context_mcp with tabs."""
+    answer: dict[str, Any] = {"tool_input": {}, "tool_response": ch.tab_context(tabs)}
+    done = agent.run("PostToolUse", CONTEXT, answer)
+    assert done.returncode == 0, done.stderr
+    if not done.stdout:
+        return ""
+    told = json.loads(done.stdout)["hookSpecificOutput"]
+    assert told["hookEventName"] == "PostToolUse"
+    return told["additionalContext"]
+
+
+def test_a_tab_slow_to_move_is_asked_for_again_until_chrome_lists_it(
+    tmp_path: Path, applai: ch.Applai
+) -> None:
+    agent = working_agent(tmp_path / "run", applai)
+    assert _output(_asks_again(agent))[0] == 0
+    assert "call tabs_context_mcp again" in _told(agent, ALONE)
+
+    applai.locks()  # taken, but the extension still runs its script in slow tabs
+    for _ in range(2):
+        assert _output(_asks_again(agent))[0] == 0
+        assert "call tabs_context_mcp again" in _told(agent, ALONE)
+        assert not ch.allowed(agent.call("find", {"query": "Nom", "tabId": TAB}))
+
+    assert _output(_asks_again(agent))[0] == 0
+    assert _told(agent, JOINED) == ""  # Chrome lists it: nothing left to wait for
+    assert ch.allowed(agent.call("navigate", {"url": ch.FORM, "tabId": TAB}))
+
+
 def test_a_tab_that_never_joins_ends_the_wait_once_and_no_call_acts_in_it(
     tmp_path: Path, applai: ch.Applai
 ) -> None:
@@ -81,6 +111,7 @@ def test_a_tab_that_never_joins_ends_the_wait_once_and_no_call_acts_in_it(
     start = time.monotonic()
     assert ch.allowed(agent.call("tabs_context_mcp", {}, ALONE))
     assert time.monotonic() - start < 4  # the wait counts from the group, not from each call
+    assert _told(agent, ALONE) == ""  # no longer asked for again
     assert not ch.allowed(agent.call("computer", CLICK))
 
 
