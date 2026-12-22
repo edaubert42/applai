@@ -47,13 +47,20 @@
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  // The text as shown: a web component's button holds a slot, its label outside the shadow root.
+  const textOf = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (["style", "script"].includes(node.localName)) return ""; // a component's own, never shown
+    const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
+    return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
+  };
   const labels = (el) =>
-    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+    [el.tagName === "INPUT" ? el.value : textOf(el), el.getAttribute("aria-label"), el.getAttribute("title")]
       .map(fold).filter(Boolean);
   const onLinkedIn = () => location.hostname === "linkedin.com" || location.hostname.endsWith(".linkedin.com");
   const controlOf = (event) => {
-    const target = event.composedPath?.()[0] ?? event.target; // inside an open shadow root too
-    return typeof target?.closest === "function" ? target.closest(CONTROL) : null;
+    const path = event.composedPath?.() ?? [event.target]; // through every open shadow root
+    return path.find((el) => typeof el?.matches === "function" && el.matches(CONTROL)) ?? null;
   };
   const controlSends = (control) => {
     if (!control) return false;

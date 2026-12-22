@@ -251,7 +251,8 @@ def plan_fill(
         application.code_fill_reports = planned_reports(application)  # by the fields to fill
         if picked is not None:
             application.fill_choices = picked
-        if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
+        # the copilot tab to fill closed meanwhile: it stays said
+        if application.copilot_at is None or application.fill_error != LOCK_FAILED:
             application.fill_error = None
     return actions
 
