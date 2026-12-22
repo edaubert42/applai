@@ -133,22 +133,26 @@ function Block({ title, tone, children }: { title: ReactNode; tone: string; chil
   );
 }
 
-// From the best score to the lowest, solid like the primary pill, white text readable in both themes:
-// blue from 75, green from 65, amber from 55, grey below.
+// The ring's colour from the best score to the lowest: blue from 75, green from 65, amber from 55, grey below.
 const SCORE_TONES = [
-  [75, "bg-primary"],
-  [65, "bg-[#188038]"],
-  [55, "bg-[#B06000]"],
-  [0, "bg-[#5F6368]"],
+  [75, "text-score"],
+  [65, "text-status-green"],
+  [55, "text-status-orange"],
+  [0, "text-muted"],
 ] as const;
 
-/** The score in a pill coloured by its level, the number only; « Score 87 » for screen readers. */
-function ScorePill({ score }: { score: number }) {
+/** The score in a ring filled to it and coloured by its level; « Score 87 » for screen readers. */
+function ScoreRing({ score, small }: { score: number; small: boolean }) {
   const { t } = useSettings();
   const tone = SCORE_TONES.find(([from]) => score >= from)![1];
+  const circle = { cx: 18, cy: 18, r: 16.25, fill: "none", strokeWidth: 3 };
   return (
-    <span data-score className={`shrink-0 rounded-pill px-3.5 py-1 font-semibold text-on-primary tabular-nums ${tone}`}>
-      <span aria-hidden="true">{score}</span>
+    <span data-score className={`relative grid shrink-0 place-items-center font-bold tabular-nums ${small ? "size-13" : "size-18 text-xl"}`}>
+      <svg aria-hidden="true" viewBox="0 0 36 36" className={`score-ring absolute inset-0 -rotate-90 ${tone}`}>
+        <circle {...circle} className="stroke-border" />
+        <circle {...circle} data-score-fill pathLength={100} stroke="currentColor" style={{ strokeDasharray: `${score} 100` }} />
+      </svg>
+      <span aria-hidden="true" className="text-text">{score}</span>
       <span className="sr-only">{t("card.score", { n: score })}</span>
     </span>
   );
@@ -176,7 +180,7 @@ export function Stars({ rating }: { rating: number }) {
             className="absolute inset-0 overflow-hidden"
             style={{ width: `${Math.round(Math.min(1, Math.max(0, rating - index)) * 100)}%` }}
           >
-            <Star className="size-4 text-unknown" />
+            <Star className="size-4 text-status-orange" />
           </span>
         </span>
       ))}
@@ -217,7 +221,7 @@ export function RowCompany({ company, glassdoor }: { company: string; glassdoor:
       <span className="text-[11px] font-bold tracking-wider text-link uppercase [overflow-wrap:anywhere]">{company}</span>
       {glassdoor && (
         <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-unknown">
-          <Star className="size-3" />
+          <Star className="size-3 text-status-orange" />
           <span aria-hidden="true">{ratingText(glassdoor.rating, language)}</span>
           <span className="sr-only">{t("card.glassdoor", { rating: ratingText(glassdoor.rating, language) })}</span>
         </span>
@@ -244,7 +248,7 @@ export function Header({ card, compact = false }: { card: Card; compact?: boolea
             {card.title}
           </h2>
         </div>
-        {card.score !== null && <ScorePill score={card.score} />}
+        {card.score !== null && <ScoreRing score={card.score} small={compact} />}
       </div>
       {card.earlier_application && (
         <p className="mt-4 rounded-2xl border border-unknown-border bg-background px-4 py-2 text-sm font-semibold text-unknown [overflow-wrap:anywhere]">
@@ -312,8 +316,8 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
       data-row-id={card.id}
       aria-current={selected ? "true" : undefined}
       onClick={onSelect}
-      className={`flex min-h-11 w-full items-center gap-4 rounded-block bg-surface p-4 text-left hover:bg-raised ${focus} ${
-        selected ? "ring-2 ring-link" : ""
+      className={`flex min-h-11 w-full items-center gap-4 rounded-block p-4 text-left ${focus} ${
+        selected ? "row-selected bg-selected" : "lift bg-surface hover:bg-raised"
       }`}
     >
       <Logo card={card} className="size-10 shrink-0 rounded-xl" />
@@ -336,7 +340,7 @@ export function OfferRow({ card, selected, onSelect }: { card: Card; selected: b
           )}
         </span>
       </span>
-      {card.score !== null && <ScorePill score={card.score} />}
+      {card.score !== null && <ScoreRing score={card.score} small />}
     </button>
   );
 }
@@ -368,7 +372,7 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
               {t("card.pros")}
             </span>
           }
-          tone="border-plus-border bg-plus-bg"
+          tone="glow-plus border-plus-border bg-plus-bg"
         >
           {card.pros && <Points points={card.pros.map((pro) => ({ ...pro, verdict: "+" as const }))} />}
         </Block>
@@ -379,7 +383,7 @@ export function CardBody({ card, onReread }: { card: Card; onReread: () => void 
               {t("card.cons")}
             </span>
           }
-          tone="border-minus-border bg-minus-bg"
+          tone="glow-minus border-minus-border bg-minus-bg"
         >
           {card.cons && <Points points={card.cons} />}
         </Block>
@@ -465,7 +469,7 @@ export function Decisions({
         </button>
       )}
       {!accepted && (
-        <button type="button" onClick={onInterested} className={`${button} bg-primary text-on-primary hover:brightness-90`}>
+        <button type="button" onClick={onInterested} className={`${button} blue-pill hover:brightness-90`}>
           {t("card.interested")}
         </button>
       )}

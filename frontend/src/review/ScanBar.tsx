@@ -82,7 +82,7 @@ export default function ScanBar({ onScanned, onAdded }: { onScanned: () => void;
       : t("scan.button");
 
   return (
-    <section aria-label={t("scan.label")} className="space-y-3 rounded-block bg-surface p-5">
+    <section aria-label={t("scan.label")} className="lift space-y-3 rounded-block bg-surface p-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <button
           type="button"
@@ -91,7 +91,7 @@ export default function ScanBar({ onScanned, onAdded }: { onScanned: () => void;
           className={`min-h-11 rounded-pill px-5 font-semibold focus-visible:outline-2 focus-visible:outline-link ${
             disabled
               ? "cursor-not-allowed border border-outline text-muted"
-              : "cursor-pointer bg-primary text-on-primary hover:brightness-90"
+              : "blue-pill cursor-pointer hover:brightness-90"
           }`}
         >
           {label}
