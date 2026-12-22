@@ -93,8 +93,10 @@ def test_among_several_submits_the_one_that_names_the_application_is_clicked(lab
         f"{CLEAR}<button disabled>Submit application</button>",  # the upload is not over
         f"{CLEAR}{'<button>Submit application</button>' * 2}",
         f"{CLEAR}<button>Continue</button>",
+        f"{CLEAR}<button disabled>Postuler</button>",  # the cross alone can be clicked
+        f"{CLEAR}<button hidden>Postuler</button>",
     ],
-    ids=["disabled", "twice", "none-named"],
+    ids=["disabled", "twice", "none-named", "unnamed-disabled", "unnamed-hidden"],
 )
 def test_several_submits_without_one_to_click_that_names_the_application_get_none(buttons: str):
     result, clicked = _submit(_apply(buttons))
