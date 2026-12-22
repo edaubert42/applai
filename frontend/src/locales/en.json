@@ -675,7 +675,7 @@
   "message.interrupted_review": "Interrupted: applAI stopped during review.",
   "message.rate_limit": "Claude’s usage limit is reached: wait until it resets, then retry.",
   "message.overloaded": "Claude’s service is overloaded: retry later.",
-  "message.api_error": "Claude’s service answered with an error: retry later.",
+  "message.api_error": "Claude’s service answered with an error: check the Claude login or API key, or retry later.",
   "message.unknown": "The agent stopped on an error: check the Claude connection, then retry.",
   "message.exit": "The agent stopped on an error: check the Claude connection, then retry.",
   "message.unexpected": "An unexpected applAI error stopped the agent: retry.",

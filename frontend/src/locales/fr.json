@@ -675,7 +675,7 @@
   "message.interrupted_review": "Interrompu : applAI s’est arrêté pendant la relecture.",
   "message.rate_limit": "La limite d’utilisation de Claude est atteinte : attendez qu’elle soit levée, puis réessayez.",
   "message.overloaded": "Le service de Claude est surchargé : réessayez plus tard.",
-  "message.api_error": "Le service de Claude a répondu par une erreur : réessayez plus tard.",
+  "message.api_error": "Le service de Claude a répondu par une erreur : vérifiez la connexion à Claude ou la clé d’API, ou réessayez plus tard.",
   "message.unknown": "L’agent s’est arrêté sur une erreur : vérifiez la connexion à Claude, puis réessayez.",
   "message.exit": "L’agent s’est arrêté sur une erreur : vérifiez la connexion à Claude, puis réessayez.",
   "message.unexpected": "Une erreur inattendue d’applAI a arrêté l’agent : réessayez.",
