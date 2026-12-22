@@ -109,8 +109,7 @@ def test_a_form_an_agent_filled_becomes_the_candidates_in_its_tab(
     row = _row(engine, app_id)
     assert (row["copilot_at"], row["copilot_tab_id"]) == (AT, TAB)
     assert (row["filled_fields"], row["review_error"]) == (FILLED, error)
-    back = [] if state == "filled" else [(state, "filled", "candidate")]
-    assert moves(engine, app_id) == back
+    assert moves(engine, app_id) == [(state, "filled", "candidate")][state == "filled" :]
 
 
 @pytest.mark.parametrize(

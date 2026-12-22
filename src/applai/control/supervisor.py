@@ -145,8 +145,7 @@ def _failures(a: Application, closed: bool, answers: Sequence[DraftAnswer] = ())
     """The failed stages of an application, none once it is sent or dropped; closed: the site
     closed its offer; answers: its drafted answers. None by hand, nor once the candidate took
     its form over in its tab (applai.apply.copilot_take_over): no agent runs on it."""
-    theirs = a.by_hand_at is not None or a.copilot_taken_over_at is not None
-    if a.state in ENDED_STATES or theirs:
+    if a.state in ENDED_STATES or a.by_hand_at is not None or a.copilot_taken_over_at is not None:
         return []
     found: list[_Failure] = []
     form = a.form_url_error
