@@ -413,18 +413,18 @@ def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv:
 
 
 @pytest.mark.parametrize(
-    ("copilot", "kept"),
+    ("copilot_at", "kept"),
     [
-        ({"copilot_at": datetime(2026, 11, 20, 12, 0)}, "fill_lock_failed"),  # its tab is to fill
-        ({}, None),  # the tab of a read or fill before: the form_filler opens its own
+        (datetime(2026, 11, 20, 12, 0), "fill_lock_failed"),  # its tab is to fill
+        (None, None),  # the tab of a read or fill before: the form_filler opens its own
     ],
     ids=["copilot", "agent"],
 )
 def test_planning_keeps_the_lock_failure_of_the_copilot_tab_alone(
-    data_dir: Path, engine: Engine, copilot: dict[str, datetime], kept: str | None
+    data_dir: Path, engine: Engine, copilot_at: datetime | None, kept: str | None
 ):
     application_id = answered_application(
-        engine, IDENTITY, fill_error="fill_lock_failed", **copilot
+        engine, IDENTITY, fill_error="fill_lock_failed", copilot_at=copilot_at
     )
 
     plan_fill(
