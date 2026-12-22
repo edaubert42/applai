@@ -21,6 +21,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind
+from applai.headline import suggested
 from applai.models import AgentRun, Application, DraftAnswer
 from applai.orchestrator import move
 
@@ -50,7 +51,7 @@ TEAM_TEXT = "L'équipe data, pour ses prévisions."
 FLUENT = {"options": ["Courant"], "rests_on": "base_answers"}
 YES = {"options": ["Oui"], "rests_on": "base_answers"}
 SENT_BACK = ["reviewed", "form_captured", "drafted"]
-REVIEWS = {"failed": "timeout", "ended before pages joined": "ok", "cut by a restart": "running"}
+LEFT: Field = {"failed": None, "done": ("ok", []), "cut": ("running", None), "late": ("ok", None)}
 
 
 def _filled(*unread: Field, values: tuple[Any, ...] = (), **picks: Any) -> AgentResult:
@@ -80,24 +81,25 @@ LEVEL_FILLED = _filled(values=("Courant",), choices={"2": FLUENT})
 
 
 class _Models(Chrome):
-    """The models, where meanwhile runs once, during the first Review's model call."""
+    """The models, where meanwhile runs once, during the next Review's run."""
 
     meanwhile: Callable[[], None] | None = None
 
     def run(self, spec: AgentSpec) -> AgentResult:
+        result = super().run(spec)
         if spec.name == "review" and (meanwhile := self.meanwhile):
             self.meanwhile = None
             meanwhile()
-        return super().run(spec)
+        return result
 
 
 def _models(engine: Engine, *results: AgentResult | Exception) -> _Models:
     return _Models(*results, during=opens_its_tab(engine))
 
 
-def _fill(client: TestClient, application_id: int) -> None:
-    """The form is planned and filled, then what follows runs."""
-    plan(client, application_id)
+def _fill(client: TestClient, application_id: int, ask: Callable[..., int] = plan) -> None:
+    """The form is planned, or asked to be filled again, and filled, then what follows runs."""
+    ask(client, application_id)
     ask_for_fills(client)
 
 
@@ -136,23 +138,26 @@ def test_a_required_page_joins_is_answered_at_its_own_gate_and_the_whole_form_is
     assert _reviewed(engine, application_id) == ("reviewed", [])
 
 
+@pytest.mark.parametrize("again", [False, True], ids=["filled once", "filled again in Review"])
 def test_a_third_page_joins_in_its_turn_and_a_gate_with_nothing_to_decide_is_passed(
-    tmp_path: Path, engine: Engine, application_id: int
+    tmp_path: Path, engine: Engine, application_id: int, again: bool
 ):
     second = _filled(LICENCE, values=("Courant",), choices={"2": FLUENT})
     third = _filled(values=("Courant", "Oui"), choices={"2": FLUENT, "3": YES})
-    backend = _models(engine, _filled(LEVEL), NO_PROBLEM, second, NO_PROBLEM, third, NO_PROBLEM)
+    seconds = [second, NO_PROBLEM] + [LEVEL_FILLED, NO_PROBLEM] * again  # page 3 not listed again
+    backend = _models(engine, _filled(LEVEL), NO_PROBLEM, *seconds, third, NO_PROBLEM)
 
     with fill_client(tmp_path, backend) as client:
         _fill(client, application_id)
         gates = [check_answers(client, application_id)]
+        backend.meanwhile = (lambda: _fill(client, application_id, fill_again)) if again else None
         ask_for_fills(client)
         joined = get_application(engine, application_id)
         gates.append(check_answers(client, application_id))
         ask_for_fills(client)
 
     assert gates == [[], []]  # « Valider les réponses » alone, and no Drafting run
-    assert [s.name for s in backend.specs] == ["form_filler", "review"] * 3
+    assert [s.name for s in backend.specs] == ["form_filler", "review"] * (3 + again)
     assert (joined.state, joined.form_fields) == ("drafted", [*STEP_1, LEVEL, LICENCE])
     assert _reviewed(engine, application_id) == ("reviewed", [])
 
@@ -245,20 +250,21 @@ def test_each_step_that_fails_is_shown_and_its_retry_joins_and_drafts_the_page_o
 
 @pytest.mark.parametrize("fails", [False, True], ids=["filled", "failed"])
 def test_a_fill_again_while_the_form_is_reviewed_joins_one_page_with_both_fills_fields(
-    tmp_path: Path, engine: Engine, application_id: int, fails: bool
+    tmp_path: Path, engine: Engine, application_id: int, monkeypatch: Any, fails: bool
 ):
     second = _down("form_filler") if fails else _filled(TEAM, LICENCE)
-    results = [second, NO_PROBLEM, *_drafted(), *([] if fails else [NO_PROBLEM])]
+    results = [NO_PROBLEM, second, *([] if fails else [NO_PROBLEM]), *_drafted()]
     backend = _models(engine, _filled(LEVEL, TEAM), *results)
     errors: list[str | None] = []
 
-    def again() -> None:
-        fill_again(client, application_id)
-        ask_for_fills(client)  # once filled, reviewed too, before the first Review ends
+    def again(*args: Any) -> Any:  # the first Review's run ended, its page has not joined yet
+        monkeypatch.setattr("applai.form.review.agent.suggested", suggested)
+        _fill(client, application_id, fill_again)  # once filled, reviewed too
         errors.append(get_application(engine, application_id).fill_error)
+        return suggested(*args)
 
+    monkeypatch.setattr("applai.form.review.agent.suggested", again)
     with fill_client(tmp_path, backend) as client:
-        backend.meanwhile = again
         _fill(client, application_id)
 
     application = get_application(engine, application_id)
@@ -270,27 +276,24 @@ def test_a_fill_again_while_the_form_is_reviewed_joins_one_page_with_both_fills_
     assert [s.name for s in backend.specs].count("drafting") == 1
 
 
-@pytest.mark.parametrize("failed", [0, 1], ids=["at once", "after a failed fill"])
-@pytest.mark.parametrize("outcome", REVIEWS.values(), ids=REVIEWS)
+@pytest.mark.parametrize("left", LEFT.values(), ids=LEFT)
 def test_a_fill_again_once_review_ended_keeps_no_field_of_the_fill_before(
-    tmp_path: Path, engine: Engine, application_id: int, failed: int, outcome: str
+    tmp_path: Path, engine: Engine, application_id: int, left: Any
 ):
-    refills = [_down("form_filler")] * failed + [_filled(TEAM), NO_PROBLEM, *_drafted(2)]
+    refills = [_down("form_filler"), _filled(TEAM), NO_PROBLEM, *_drafted(2)]
     backend = _models(engine, _filled(LEVEL), _down("review"), *refills)
 
     with fill_client(tmp_path, backend) as client:
         _fill(client, application_id)
     with Session(engine) as session, session.begin():
         application = session.get_one(Application, application_id)
-        if outcome != "timeout":  # as that Review left a reviewed form
+        if left:  # as that Review left a reviewed form
             move(session, application, "reviewed", "review")
-            application.review_error = None
-            application.review_problems = [] if outcome == "ok" else None
-            session.execute(update(AgentRun).filter_by(agent="review").values(outcome=outcome))
+            application.review_error, application.review_problems = None, left[1]
+            session.execute(update(AgentRun).filter_by(agent="review").values(outcome=left[0]))
     with fill_client(tmp_path, backend) as client:  # applAI starts again
-        for _ in range(failed + 1):
-            fill_again(client, application_id)
-            ask_for_fills(client)
+        for _ in range(2):
+            _fill(client, application_id, fill_again)
 
     app = get_application(engine, application_id)
     assert app.form_fields == [*STEP_1, TEAM]
@@ -314,8 +317,7 @@ def test_a_fill_begun_before_the_page_joined_is_not_kept_as_the_fill_with_it(
 
     with fill_client(tmp_path, backend) as client:
         _fill(client, application_id)
-        fill_again(client, application_id)
-        ask_for_fills(client)
+        _fill(client, application_id, fill_again)
         waiting = get_application(engine, application_id)
         ask_for_fills(client)
 
@@ -330,8 +332,7 @@ def test_fast_apply_passes_the_pages_gate_only_with_every_answer(
 ):
     with Session(engine) as session, session.begin():
         session.get_one(Application, application_id).fast_apply_at = datetime(2026, 12, 7, 9, 0)
-        for answer in session.scalars(select(DraftAnswer)):
-            answer.judge_issues = []  # step 1's answer, judged clean
+        session.execute(update(DraftAnswer).values(judge_issues=[]))  # step 1's, judged clean
     backend = _models(engine, _filled(*PAGE_2), NO_PROBLEM, *_drafted(missing=missing))
 
     with fill_client(tmp_path, backend) as client:

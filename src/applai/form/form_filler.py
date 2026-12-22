@@ -334,7 +334,7 @@ def _fill(
                 application.filled_fields = [  # the draft stays the send's baseline (_drafted)
                     _shown(_drafted(f, overridden), picked, fields) for f in result.output["fields"]
                     if f["field"] < len(fields)]  # fmt: skip
-                application.unread_fields = merged(session, application, unread)
+                application.unread_fields = merged(application, unread)
                 application.fill_cv_date = other_day(result.output, clock().date())
                 picker = [c for c in application.fill_choices or [] if c["field"] not in mine
                           and c["field"] not in choices]  # the choice_picker's, kept  # fmt: skip
