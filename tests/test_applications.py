@@ -23,7 +23,7 @@ from applai.models import Application, CompanyRating, DraftAnswer, Offer, OfferO
 from applai.orchestrator import ApplicationState
 from applai.watch.scan import Watch
 
-GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"]
+GROUPS = ["in_progress", "waiting", "interviews", "sent", "refused", "dropped", "archived"]
 
 
 def _application(
@@ -183,6 +183,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "refusal_quote": None,
         "refusal_received_at": None,
         "acknowledged_at": None,
+        "interview_at": None,
     }
 
 
@@ -386,6 +387,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "refusal_quote": None,
             "refusal_received_at": None,
             "acknowledged_at": None,
+            "interview_at": None,
         }
     ]
     assert board["sent"] == []
