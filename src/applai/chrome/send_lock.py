@@ -141,7 +141,7 @@ def locks(
     of readers. group_tabs: the blank tab of each copilot agent's group, by application; working:
     the applications an agent that works in a copilot tab runs on."""
     tabs = {i: tab for i, tab in list(readers.items()) if tab.tab_id is not None}
-    again = session.scalars(select(Application).where(Application.id.in_(tabs)))
+    again = session.scalars(select(Application).where(Application.id.in_(list(tabs))))
     rows = session.scalars(
         select(Application)
         .where(Application.user_id == LOCAL_USER_ID, Application.lock_tab.is_not(None))

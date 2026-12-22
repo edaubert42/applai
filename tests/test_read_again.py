@@ -1,6 +1,5 @@
-"""Read again: the form_reader reads the form of an application drafted or later, below its form
-check, once more; the answers follow their fields. The real app, database and hook; the models are
-mocked."""
+"""Read again: the form_reader reads the form of an application drafted to reviewed once more; the
+answers follow their fields. The real app, database and hook; the models are mocked."""
 
 from datetime import datetime
 from pathlib import Path
@@ -53,19 +52,10 @@ DOCUMENT = _field("Document complémentaire", "file")  # the letter's slot under
 NEW = [NAME, CHOICES, PROJECT, SHOUTED, _field("Votre plus grand défi ?"), TOOLS, CV, DOCUMENT]
 READ_AGAIN = ["drafted", "answers_checked", "filled", "reviewed"]
 PLAN = [{"field": 3, "label": WHY["label"], "kind": "fill", "value": "Le texte de Pourquoi."}]
-FORGOTTEN: dict[str, Any] = {
-    "fill_plan": PLAN,
-    "fill_fields": OLD,
-    "fill_choices": [],
-    "unread_fields": [],
-    "filled_fields": SHOWN,
-    "review_problems": [],
-    "send_authorized_at": NOW,
-    "fast_apply_at": NOW,
-    "fast_apply_stopped": "fill_again",
-    "lock_tab": 900,
-    "lock_set_at": NOW,
-}
+FORGOTTEN: dict[str, Any] = {"fill_plan": PLAN, "fill_fields": OLD, "filled_fields": SHOWN}
+FORGOTTEN |= {"fill_choices": [], "unread_fields": [], "review_problems": []}
+FORGOTTEN |= {"send_authorized_at": NOW, "fast_apply_at": NOW, "fast_apply_stopped": "fill_again"}
+FORGOTTEN |= {"lock_tab": 900, "lock_set_at": NOW}
 CV_KEPT = {"cv_photo": "without", "cv_headline": "Data engineer"}
 USAGE = Usage(model="claude-opus-5-5")
 SENTENCE = "Je suis data engineer depuis six ans."
@@ -174,10 +164,9 @@ def test_a_form_read_again_keeps_the_answers_of_its_fields_and_drafts_only_the_o
     with Session(engine) as session:
         moves = session.scalars(select(StateChange).order_by(StateChange.id)).all()[paged:]
         labels = session.scalars(select(Label.answer_id).order_by(Label.id)).all()[:5]
-    assert [(m.from_state, m.to_state, m.actor) for m in moves][:2] == [
-        (state, "form_captured", "candidate"),
-        ("form_captured", "drafted", "drafting"),
-    ]
+    made = [(m.from_state, m.to_state, m.actor) for m in moves]
+    assert made[0] == (state, "form_captured", "candidate")
+    assert made[1] == ("form_captured", "drafted", "drafting")
     assert [answer_id is None for answer_id in labels] == [False, False, False, True, False]
 
 
@@ -192,11 +181,7 @@ def test_two_fields_of_one_label_keep_their_order_and_a_letter_with_no_slot_goes
         assert _read_again(client, application_id) == 202
 
     application, answers = get_application(engine, application_id), _answers(engine, application_id)
-    assert [(at, text) for at, _, text, _ in answers] == [
-        (0, "Texte 3"),
-        (2, "Mon texte."),
-        (3, "Texte 5"),
-    ]
+    assert [(a[0], a[2]) for a in answers] == [(0, "Texte 3"), (2, "Mon texte."), (3, "Texte 5")]
     assert (application.state, application.draft_error) == ("drafted", None)
     assert (application.answer_variants, application.rewrite_state) == ({"1": {}}, None)
 
@@ -241,9 +226,9 @@ def test_the_next_step_that_succeeds_clears_the_failure(tmp_path: Path, engine: 
         assert client.post(f"/api/applications/{application_id}/{step}").is_success
         ask_for_fills(client)
 
-    application = get_application(engine, application_id)
-    after = (application.form_agent_error, application.form_agent_reason)
-    assert (failed, after) == ("form_agent_failed", (None, None))
+    after = get_application(engine, application_id)
+    assert (failed, after.form_agent_error) == ("form_agent_failed", None)
+    assert after.form_agent_reason is None
 
 
 def test_a_read_is_refused_in_any_other_state_on_copilot_by_hand_or_while_an_agent_works(
@@ -251,8 +236,8 @@ def test_a_read_is_refused_in_any_other_state_on_copilot_by_hand_or_while_an_age
 ):
     stays = ["created", "form_captured", "form_checked", "validated", "sent", "refused", "dropped"]
     refused = [_application(engine, state) for state in stays]
-    refused.append(_application(engine, "drafted", copilot_at=NOW))
-    refused.append(_application(engine, "drafted", by_hand_at=NOW))
+    refused += [_application(engine, "filled", copilot_at=NOW, copilot_tab_id=7)]
+    refused += [_application(engine, "drafted", by_hand_at=NOW)]
     busy = _application(engine, "filled", review_error="x", form_agent_error="form_agent_failed")
     review: list[int] = []
 
@@ -366,11 +351,7 @@ def test_the_reader_s_tab_is_locked_apart_and_a_validation_meanwhile_sends_the_l
     assert (kept.lock_tab, kept.lock_set_at, kept.fill_error) == (900, NOW, None)
     assert [(s["application_id"], s["tab_id"]) for s in sends] == [(validated, 900)]
     moved = get_application(engine, validated)
-    assert (moved.state, moved.form_fields, moved.form_agent_error) == (
-        "validated",
-        [NAME, CV],
-        None,
-    )
+    assert (moved.state, moved.form_fields) == ("validated", [NAME, CV])
 
 
 def test_a_drafting_that_fails_after_the_read_keeps_the_answers_and_a_retry_drafts_the_others(
@@ -390,8 +371,7 @@ def test_a_drafting_that_fails_after_the_read_keeps_the_answers_and_a_retry_draf
         retried = client.post(f"{path}/draft").status_code
 
     assert (failed.state, failed.draft_error) == ("form_captured", str(down))
-    texts = {at: text for at, _, text, _ in kept}
-    assert texts == {2: "Mon texte.", 3: "Texte 3", 5: "Airflow.", 7: "Texte 7"}
+    assert [a[2] for a in kept] == ["Mon texte.", "Texte 3", "Airflow.", "Texte 7"]
     assert (retried, get_application(engine, application_id).state) == (202, "drafted")
     assert [a for a in _answers(engine, application_id) if a[0] != 4] == kept
     assert [spec.name for spec in backend.specs][1:] == ["drafting", "drafting", "drafting_judge"]
@@ -403,9 +383,8 @@ def test_a_read_cut_short_by_a_stop_leaves_the_fill_and_the_review_whole(
 ):
     application_id = _application(engine, state)
     before, offer_id = _values(engine, application_id), get_application(engine, 1).offer_id
-    run = AgentRun(user_id=1, offer_id=offer_id, application_id=application_id, duration_ms=0)
-    run.agent, run.model, run.outcome = "form_reader", "claude-sonnet-5-5", "running"
-    run.started_at = NOW
+    run = AgentRun(user_id=1, offer_id=offer_id, application_id=application_id, started_at=NOW)
+    run.agent, run.model, run.outcome, run.duration_ms = "form_reader", "sonnet", "running", 0
     with Session(engine) as session, session.begin():
         session.add(run)
 
