@@ -90,16 +90,16 @@ def lists_cvs(field: dict[str, Any]) -> bool:
     return any(_KEPT_FILE.search(option) for option in options)
 
 
-def keeps_cvs(form_url: str | None, offer_url: str, fields: list[dict[str, Any]]) -> bool:
-    """Whether the form can select a CV sent with another application."""
-    return easy_apply(form_url, offer_url) or any(map(lists_cvs, fields))
+def keeps_cvs(application: Application, offer_url: str) -> bool:
+    """Whether the form, its pages met while filling too, can select another application's CV."""
+    fields = [*application.fields_to_fill, *(application.unread_fields or [])]
+    return easy_apply(application.form_url, offer_url) or any(map(lists_cvs, fields))
 
 
 def filled_before(application: Application, offer_url: str) -> bool:
     """Whether a file a field holds is the application's earlier fill's: a fill again, on a site
     that keeps no other application's CV."""
-    fields = application.fields_to_fill
-    return application.fill_count > 0 and not keeps_cvs(application.form_url, offer_url, fields)
+    return application.fill_count > 0 and not keeps_cvs(application, offer_url)
 
 
 def other_day(output: dict[str, Any], today: date) -> str | None:

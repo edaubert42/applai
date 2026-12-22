@@ -71,6 +71,7 @@ from applai.form.fill_files import (
     filled_before,
     keeps_cvs,
     letter_language,
+    lists_cvs,
     other_day,
     to_upload,
 )
@@ -259,12 +260,13 @@ def _fill(
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
-        again = filled_before(application, offer_url)
+        again, dated = filled_before(application, offer_url), keeps_cvs(application, offer_url)
         letter_lang = letter_language(offer, application)
         answered: dict[int, list[str]] = {c["field"]: c["options"] for c in
                                           application.fill_choices or []
                                           if c["rests_on"] == CANDIDATE}  # fmt: skip
         to_pick = choices_left(application)
+        kept_cvs = {i for i, f in enumerate(fields) if lists_cvs(f)}  # older plans picked in them
         kept = base_answers(session, application.user_id, [fields[i]["label"] for i in to_pick])
         street = kept_street(session, application.user_id)
     choices = [i for i in to_pick if i not in answered]
@@ -275,7 +277,11 @@ def _fill(
             choosing_sent, texts = choosing(data_dir, offer, choices, kept)
             uploads = to_upload(data_dir, application_id, plan, letter_lang)
             # A search list's alternatives are the extension's: the agent picks the row given.
-            given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
+            given = [
+                {k: v for k, v in a.items() if k != "alternatives"}
+                for a in left
+                if a["kind"] != "choose" or a["field"] not in kept_cvs
+            ]
             to_send = _one_file(fields, given)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
@@ -293,7 +299,7 @@ def _fill(
                 key=lambda action: action["field"],
             )
             spec = _spec(form_url, offer_url, fields, sent, paths, choosing_sent, list(texts),
-                         copilot_tab, again)  # fmt: skip
+                         copilot_tab, again, dated)  # fmt: skip
             called = True
             result = runner.run_in_chrome(spec, settings, cwd=workdir if uploads else None,
                                           database=engine, offer_id=offer.id,
@@ -339,7 +345,7 @@ def _fill(
                 application.unread_fields = merged(application, unread)
                 application.fill_cv_date = other_day(result.output, clock().date())
                 picker = [c for c in application.fill_choices or [] if c["field"] not in mine
-                          and c["field"] not in choices]  # the choice_picker's, kept  # fmt: skip
+                          and c["field"] not in {*choices, *kept_cvs}]  # fmt: skip
                 application.fill_choices = sorted([*mine.values(), *picker, *(  # text as sent
                     {"field": i, "label": fields[i]["label"], **pick,
                      "text": texts.get(pick["rests_on"])} for i, pick in chosen)],
@@ -379,10 +385,11 @@ def _spec(
     sources: list[str],
     tab_id: int | None = None,
     again: bool = False,
+    dated: bool = False,
 ) -> AgentSpec:
     """What the agent is sent: the fields to fill and the plan's actions, a file as its path;
     with choosing, the choice fields and what a pick may rest on, one of sources; again, that
-    a file a field holds is its earlier fill's (filled_before)."""
+    a file a field holds is its earlier fill's (filled_before); dated, to give cv_date."""
     actions = [{**a, "value": paths[a["value"]]} if a["kind"] == "attach" else a for a in plan]
     filled = json_object({  # as applai.demo.demo_fill.FieldFilled
         "field": {"type": "integer", "minimum": 0, "maximum": max(len(fields) - 1, 0)},
@@ -394,7 +401,7 @@ def _spec(
         "unread_fields": UNREAD_SCHEMA,
         "error": {"enum": [None, *AGENT_ERRORS]},
     }
-    if keeps_cvs(form_url, offer_url, fields):
+    if dated:
         properties["cv_date"] = CV_DATE
     if choosing:
         choices: list[int] = choosing["choices"]

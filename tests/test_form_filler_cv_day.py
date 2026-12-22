@@ -7,6 +7,7 @@ mocked."""
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from chrome_filling import (
@@ -29,8 +30,10 @@ from chrome_reading import (
 )
 from chrome_reading import engine as engine  # fixture
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, Usage
+from applai.models import Application
 from applai.watch.scan import local_now
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
@@ -51,18 +54,27 @@ def _filled(cv_date: str | None) -> AgentResult:
     return AgentResult(output=output, usage=USAGE)
 
 
+# The CVs the site keeps, each under the name this application's has too.
+KEPT: dict[str, Any] = {
+    "label": "Sélectionnez votre CV",
+    "type": "radio",
+    "required": False,
+    "options": [f"{CV_NAME} 88 KB, ajouté le 16/12/2026", "Ajouter un nouveau CV"],
+}
+
+
 def _linkedin(engine: Engine) -> int:
     """An Easy Apply application whose answers are checked: its form opens from the offer."""
     return checked_application(engine, LINKEDIN, form_url=None)
 
 
 def _listed(engine: Engine) -> int:
-    """An application whose answers are checked, its form listing the CVs the site keeps, each
-    under the name this application's has too."""
-    kept = {"label": "Sélectionnez votre CV", "type": "radio", "required": False,
-            "options": [f"{CV_NAME} 88 KB, ajouté le 16/12/2026", "Ajouter un CV"]}  # fmt: skip
-    return add_application(engine, state="answers_checked", form_fields=[NAME, CV, kept],
-                           read_in_chrome_at=datetime.now(UTC).replace(tzinfo=None))  # fmt: skip
+    """An application whose answers are checked, its form listing the CVs the site keeps."""
+    read_at = datetime.now(UTC).replace(tzinfo=None)
+    form = [NAME, CV, KEPT]
+    return add_application(
+        engine, state="answers_checked", form_fields=form, read_in_chrome_at=read_at
+    )
 
 
 SITES = {"linkedin": _linkedin, "kept CVs listed": _listed}
@@ -139,6 +151,59 @@ def test_a_fill_again_uploads_the_plans_cv_once_more_picks_no_kept_one_and_clear
         assert {a["field"] for a in sent["actions"]} == {0, 1}  # the kept CVs' list: no action
         assert "a form\n   that scrolls sideways at its left edge" in spec.system_prompt
     assert (review["state"], review["problems"]) == ("reviewed", [])
+
+
+def test_a_fill_again_drops_the_kept_cv_an_earlier_plan_and_fill_picked(
+    tmp_path: Path, engine: Engine
+):
+    application_id = _listed(engine)
+    fills = (_filled(None), NO_PROBLEM, _filled(None), NO_PROBLEM)
+    backend = Chrome(*fills, during=opens_its_tab(engine))
+    path = f"/api/applications/{application_id}"
+    picked = {"field": 2, "label": KEPT["label"]}
+    kept = KEPT["options"][:1]
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        with Session(engine) as session, session.begin():  # as stored before a kept CV was no pick
+            application = session.get_one(Application, application_id)
+            choose = {**picked, "kind": "choose", "value": kept}
+            application.fill_plan = [*(application.fill_plan or []), choose]
+            choice = {**picked, "options": kept, "rests_on": "base_answers", "text": "{}"}
+            application.fill_choices = [choice]
+        assert client.post(f"{path}/fill-again").status_code == 204
+        ask_for_fills(client)
+        review = client.get(f"{path}/review").json()
+
+    sent = json.loads(_fillers(backend)[1].input)
+    assert {a["field"] for a in sent["actions"]} == {0, 1}
+    assert (review["state"], review["choices"]) == ("reviewed", [])
+
+
+def test_kept_cvs_listed_on_a_page_not_read_first_protect_the_next_fill(
+    tmp_path: Path, engine: Engine
+):
+    application_id = checked_application(engine)
+    first = AgentResult(
+        output={"fields": FILLED, "error": None, "unread_fields": [{**KEPT, "page": 2}]},
+        usage=USAGE,
+    )
+    fills = (first, NO_PROBLEM, _filled(_day(2)), NO_PROBLEM)
+    backend = Chrome(*fills, during=opens_its_tab(engine))
+    path = f"/api/applications/{application_id}"
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        assert client.post(f"{path}/fill-again").status_code == 204
+        ask_for_fills(client)
+        review = client.get(f"{path}/review").json()
+
+    second = _fillers(backend)[1]
+    assert "filled_before" not in json.loads(second.input)
+    assert _attached(second) == [CV_NAME]
+    assert OTHER_DAY in review["problems"]
 
 
 def test_a_linkedin_upload_refused_moves_nothing_and_a_retry_uploads_the_cv_once(
