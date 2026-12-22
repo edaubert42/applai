@@ -5,7 +5,8 @@ stage and every gate is the candidate's (ADR 0003): no agent can move anything t
 answers_checked, form_checked, validated or sent; fast apply, authorized in advance, passes the
 answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
 application it took, whose answers the candidate checks in their tab (ADR 0014). Past the
-answers gate and below validated, the candidate alone moves an application back to drafted. The
+answers gate and below validated, the candidate alone moves an application back to drafted, and
+from drafted to reviewed back to form_captured, its form read again at their ask. The
 supervisor's only move drops an application below validated whose offer the site closed
 (control.supervisor). dropped moves only back to a stage, the candidate's rescue to the one it
 left (applai.form.validation.rescue_application), and sent only to refused, the company's no the
@@ -83,10 +84,15 @@ OFFER_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingProxyType
 # Past the answers gate, before final validation: a validated application keeps its send
 # authorization (ADR 0003).
 ANSWERS_REOPEN_STATES = (_A.ANSWERS_CHECKED, _A.FILLED, _A.REVIEWED, _A.FORM_CHECKED)
+# The states whose form the candidate has read again (applai.texts.form_reader).
+READ_AGAIN_STATES = (_A.DRAFTED, _A.ANSWERS_CHECKED, _A.FILLED, _A.REVIEWED)
 _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     (_A.CREATED, _A.FORM_CAPTURED): Actor.FORM_CAPTURE,
     (_A.FORM_CAPTURED, _A.DRAFTED): Actor.DRAFTING,
     (_A.DRAFTED, _A.ANSWERS_CHECKED): Actor.CANDIDATE,
+    # The candidate has the form read again (READ_AGAIN_STATES; two more in _ALSO_BY).
+    (_A.DRAFTED, _A.FORM_CAPTURED): Actor.CANDIDATE,
+    (_A.FILLED, _A.FORM_CAPTURED): Actor.CANDIDATE,
     (_A.ANSWERS_CHECKED, _A.FILLED): Actor.FILLING,
     # A later page of a form read page by page asks open questions: its own answers gate.
     (_A.ANSWERS_CHECKED, _A.FORM_CAPTURED): Actor.FORM_CAPTURE,
@@ -108,6 +114,8 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
 # Who else makes a move: fast apply passes the gates (ADR 0012), copilot the answers gate
 # (ADR 0014), and the watch records a refusal it read in a mail, which the candidate undoes.
 _ALSO_BY: dict[tuple[str, str], set[Actor]] = {
+    (_A.ANSWERS_CHECKED, _A.FORM_CAPTURED): {Actor.CANDIDATE},
+    (_A.REVIEWED, _A.FORM_CAPTURED): {Actor.CANDIDATE},
     (_A.DRAFTED, _A.ANSWERS_CHECKED): {Actor.FAST_APPLY, Actor.COPILOT},
     (_A.REVIEWED, _A.FORM_CHECKED): {Actor.FAST_APPLY},
     (_A.FORM_CHECKED, _A.VALIDATED): {Actor.FAST_APPLY},
@@ -194,6 +202,9 @@ def move(
 
     lifts_lock = isinstance(item, Application) and to_state in _LOCK_LIFTED
     values: dict[str, Any] = {"state": str(to_state)}
+    # a step that succeeds: the last form read's failure is over; a drop's may be rescued
+    if isinstance(item, Application) and to_state not in ENDED_STATES and not rescue:
+        values["form_agent_error"] = values["form_agent_reason"] = None
     if lifts_lock:
         values["lock_tab"] = values["lock_set_at"] = None
         if to_state == ApplicationState.VALIDATED:
@@ -206,12 +217,7 @@ def move(
     )
     if cast(CursorResult[Any], result).rowcount != 1:
         raise StaleStateError(item, from_state, to_state, actor, f"it is no longer in {from_state}")
-    expired = (
-        ["state", "updated_at", "lock_tab", "lock_set_at", "send_tab"]
-        if lifts_lock
-        else ["state", "updated_at"]
-    )
-    session.expire(item, expired)
+    session.expire(item, [*values, "updated_at"])
 
     if isinstance(item, Offer):
         change = _record(session, item.user_id, item.id, None, from_state, to_state, actor)

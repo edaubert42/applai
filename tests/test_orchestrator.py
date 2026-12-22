@@ -56,6 +56,9 @@ APPLICATION_MOVES[("refused", "sent")] = "candidate"
 # The candidate reopens the answers past their gate, below validated (#816, ADR 0003).
 for _reopened in ("answers_checked", "filled", "reviewed", "form_checked"):
     APPLICATION_MOVES[(_reopened, "drafted")] = "candidate"
+# The candidate has the form read again (#1321).
+APPLICATION_MOVES[("drafted", "form_captured")] = "candidate"
+APPLICATION_MOVES[("filled", "form_captured")] = "candidate"
 # The candidate alone rescues a dropped application, back to a stage it can be dropped from,
 # and only as a rescue: no gate's move takes a dropped application (#824).
 RESCUES = [("dropped", origin) for origin, _, _ in APPLICATION_CHAIN]
@@ -85,6 +88,8 @@ for _gate in FAST_APPLY_GATES:
     MOVES["application"][_gate].add("fast_apply")
 for _gate in COPILOT_GATES:
     MOVES["application"][_gate].add("copilot")
+for _origin in ("answers_checked", "reviewed"):  # a form read again (#1321)
+    MOVES["application"][(_origin, "form_captured")].add("candidate")
 MOVES["application"][("sent", "refused")].add("watch")  # a refusal read in a mail (#797)
 STATES = {"offer": OFFER_STATES, "application": APPLICATION_STATES}
 

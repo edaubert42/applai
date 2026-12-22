@@ -13,6 +13,7 @@ from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import ApplicationState
 from applai.pipeline.review import review_in_background
 from applai.settings import SettingsError
+from applai.texts.form_reader import AGENT as FORM_READER
 
 
 def fill_next(state: State) -> None:
@@ -40,6 +41,9 @@ def fill_next(state: State) -> None:
             lock = runner.lock(FORM_FILLER, application_id=application_id)
         except AlreadyRunning:
             continue  # its run goes on: never two on one application
+        if runner.held(FORM_READER, lock.on):  # its form is read again: that read ends first
+            lock.release()
+            continue
         started = False
         try:
             try:

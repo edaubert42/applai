@@ -10,7 +10,9 @@ application's tab (the route names the applications they run on), GET /locks say
 extension reports the tab leaving them as a failure with reason left_site, which ends the lock as
 one failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab
 replaces the lock and clears the failure. A stored read ends its tab's lock too, outside
-copilot. Final validation lifts the lock: the tab is no longer
+copilot. While the form_reader reads a form again, its tab is locked as a ReaderTab, beside the
+last fill's lock, which stays: the tab final validation sends. Once the run ends, no longer
+listed, the extension keeps it locked. Final validation lifts the lock: the tab is no longer
 listed, and sends as any other; a validated form the agent is asked to fill again is locked
 again, in its new tab.
 
@@ -18,6 +20,7 @@ A report the lock refuses raises Refused, with the HTTP status the route answers
 """
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
@@ -56,6 +59,17 @@ class Lock(BaseModel):
     allowed_hosts: list[str] | None = None
     working: Literal[True] | None = None  # copilot: an agent reads or fills in the tab
     copilot: Literal[True] | None = None  # the candidate's tab, not one in its agent's group
+
+
+@dataclass
+class ReaderTab:
+    """The tab of the form_reader reading a form again, for its run alone."""
+
+    tab_id: int | None = None  # none until its hook posts it, and once its lock failed
+    status: Literal["pending", "set", "failed"] = "pending"
+
+
+type ReaderTabs = dict[int, ReaderTab]  # by application, kept by the app (app.state.reader_tabs)
 
 
 class LockFailure(LockedTab):
@@ -120,10 +134,14 @@ def _allowed_hosts(session: Session, app: Application) -> list[str] | None:
         return None
 
 
-def locks(session: Session, group_tabs: Mapping[int, int], working: Collection[int]) -> list[Lock]:
-    """The agents' tabs the extension locks against sending, below final validation. group_tabs:
-    the blank tab of each copilot agent's group, by application; working: the applications an
-    agent that works in a copilot tab runs on."""
+def locks(
+    session: Session, group_tabs: Mapping[int, int], working: Collection[int], readers: ReaderTabs
+) -> list[Lock]:
+    """The agents' tabs the extension locks against sending, below final validation, then those
+    of readers. group_tabs: the blank tab of each copilot agent's group, by application; working:
+    the applications an agent that works in a copilot tab runs on."""
+    tabs = {i: tab for i, tab in list(readers.items()) if tab.tab_id is not None}
+    again = session.scalars(select(Application).where(Application.id.in_(tabs)))
     rows = session.scalars(
         select(Application)
         .where(Application.user_id == LOCAL_USER_ID, Application.lock_tab.is_not(None))
@@ -143,13 +161,22 @@ def locks(session: Session, group_tabs: Mapping[int, int], working: Collection[i
         )
         for a in rows
         if a.lock_tab is not None and not _lifted(a)
+    ] + [
+        Lock(
+            application_id=a.id,
+            tab_id=tab_id,
+            set=tabs[a.id].status == "set",
+            allowed_hosts=_allowed_hosts(session, a),
+        )
+        for a in again
+        if (tab_id := tabs[a.id].tab_id) is not None and not _lifted(a)
     ]
 
 
-def status(session: Session, application_id: int) -> LockStatus:
-    """Whether the application's tab is locked yet, its lock failed, or final validation lifted
-    it; once sent or dropped, ended, with the hosts its agents were held to (none when its URL
-    is not a web page's)."""
+def status(session: Session, application_id: int, readers: ReaderTabs) -> LockStatus:
+    """Whether the tab its agent works in is locked yet, its lock failed, or final validation
+    lifted it; once sent or dropped, ended, with the hosts its agents were held to (none when its
+    URL is not a web page's)."""
     app = session.get(Application, application_id)
     if app is None or app.user_id != LOCAL_USER_ID:
         raise Refused(404, "no such application")
@@ -158,6 +185,8 @@ def status(session: Session, application_id: int) -> LockStatus:
         return LockStatus(status="lifted", tab_id=None, ended=True, hosts=hosts)
     if _lifted(app):
         return LockStatus(status="lifted", tab_id=None)
+    if reader := readers.get(application_id):
+        return LockStatus(status=reader.status, tab_id=reader.tab_id)
     if app.fill_error in (LOCK_FAILED, TAB_LEFT):
         return LockStatus(status="failed", tab_id=None)
     status = "set" if app.lock_set_at is not None else "pending"
@@ -173,10 +202,14 @@ def assign_tab(app: Application, tab_id: int) -> None:
         app.fill_error = None
 
 
-def lock_tab(session: Session, application_id: int, tab_id: int) -> None:
-    """The hook's report of the tab its agent works in, below final validation; a copilot
-    application's must be its copilot tab."""
+def lock_tab(session: Session, application_id: int, tab_id: int, readers: ReaderTabs) -> None:
+    """The hook's report of the tab its agent works in, below final validation: the reader's
+    while it reads the form again (no fill runs then); a copilot application's must be its
+    copilot tab."""
     app = _locked(session, application_id)
+    if reader := readers.get(application_id):
+        reader.tab_id, reader.status = tab_id, "pending"
+        return
     if app.copilot_at is not None and app.copilot_tab_id != tab_id:
         raise Refused(409, f"Tab {tab_id} is not application {application_id}'s copilot tab.")
     assign_tab(app, tab_id)
@@ -189,19 +222,37 @@ def lock_group(session: Session, application_id: int) -> None:
         raise Refused(409, f"Application {application_id} has no copilot tab.")
 
 
-def lock_set(session: Session, application_id: int, tab_id: int, now: datetime) -> None:
+def _reader(readers: ReaderTabs, application_id: int, tab_id: int) -> ReaderTab | None:
+    """The reader's tab of the application, when tab_id is that one."""
+    reader = readers.get(application_id)
+    return reader if reader is not None and reader.tab_id == tab_id else None
+
+
+def lock_set(
+    session: Session, application_id: int, tab_id: int, now: datetime, readers: ReaderTabs
+) -> None:
     """The extension guards the application's locked tab; the first report's time stays."""
+    if reader := _reader(readers, application_id, tab_id):
+        reader.status = "set"
+        return
     app = _locked(session, application_id, tab_id)
     app.lock_set_at = app.lock_set_at or now
 
 
 def lock_failed(
-    session: Session, application_id: int, failure: LockFailure, working: Collection[int]
+    session: Session,
+    application_id: int,
+    failure: LockFailure,
+    working: Collection[int],
+    readers: ReaderTabs,
 ) -> None:
     """End the lock of the application's locked tab, the failure shown on the application; the
     state stays. left_site: a copilot tab an agent works in left its hosts (409 otherwise); it
     ends the same, and the tab is kept. A copilot tab that failed otherwise is gone; a form not
-    read yet then shows its reader failed."""
+    read yet then shows its reader failed. The tab of a form read again stops its reader alone."""
+    if reader := _reader(readers, application_id, failure.tab_id):
+        reader.tab_id, reader.status = None, "failed"
+        return
     app = _locked(session, application_id, failure.tab_id)
     left = failure.reason == "left_site"
     if left and not _working(app, working):

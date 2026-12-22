@@ -36,7 +36,14 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, RunLock, locked_subject
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.offers.contract import offer_contract_type
-from applai.orchestrator import ANSWERS_REOPEN_STATES, ENDED_STATES, Actor, ApplicationState, move
+from applai.orchestrator import (
+    ANSWERS_REOPEN_STATES,
+    ENDED_STATES,
+    READ_AGAIN_STATES,
+    Actor,
+    ApplicationState,
+    move,
+)
 from applai.profile import Profile
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import store, tailor_cv
@@ -66,29 +73,32 @@ STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut 
 # A gate the caller hands Drafting: it runs with the open session, on the application just
 # moved to drafted, in that move's transaction (ADR 0018).
 Gate = Callable[[Session, Application], None]
-# Drafting started in the background, as a stage's caller hands it on (applai.pipeline).
-Draft = Callable[[Engine, Path, AgentRunner, int], None]
+# Drafting started in the background, as a stage's caller hands it on (applai.pipeline), with the
+# stage's lock of Drafting on the application, if it holds it.
+Draft = Callable[[Engine, Path, AgentRunner, int, RunLock | None], None]
+# A form read again, or a later page: the application was drafted before (StateChange.actor says).
+_CAPTURED_AGAIN = StateChange.from_state.in_(READ_AGAIN_STATES) & (
+    StateChange.to_state == ApplicationState.FORM_CAPTURED
+)
 
 
 def gate_page(session: Session, application: Application) -> range | None:
     """The indices of the fields a later answers gate is for: its form's last page, while a
     page posted after an answers gate, or met by the form_filler past those read
     (applai.form.review_form), is drafted and checked. None for the
-    first gate, which reads the whole form, and for answers the candidate reopened since the last
-    such page (applai.api.form.reopen_answers): every answer is theirs to correct again."""
+    first gate, which reads the whole form, and for answers the candidate reopened
+    (applai.api.form.reopen_answers) or a form they had read again (applai.texts.form_reader)
+    since the last such page: every answer is theirs to correct again."""
     page = last_page(application.form_fields)
     if application.state not in (ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED):
         return None
-    later = (ApplicationState.ANSWERS_CHECKED, ApplicationState.REVIEWED)
-    later_page = StateChange.from_state.in_(later) & (
-        StateChange.to_state == ApplicationState.FORM_CAPTURED)  # fmt: skip
     reopened = StateChange.from_state.in_(ANSWERS_REOPEN_STATES) & (
         StateChange.to_state == ApplicationState.DRAFTED)  # fmt: skip
-    last = select(StateChange.to_state).where(
-        StateChange.application_id == application.id, later_page | reopened
-    )
-    if page is None or session.scalar(last.order_by(StateChange.id.desc()).limit(1)) in (
-        None, ApplicationState.DRAFTED):  # fmt: skip
+    last = select(StateChange.actor).where(
+        StateChange.application_id == application.id, _CAPTURED_AGAIN | reopened
+    )  # the candidate's, but for a later page's
+    last = last.order_by(StateChange.id.desc()).limit(1)
+    if page is None or session.scalar(last) != Actor.FORM_CAPTURE:
         return None
     return page_range(application.form_fields or [], page)
 
@@ -154,9 +164,11 @@ def _draft_application(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language, copilot = application.copilot_language, application.copilot_at is not None
-    # A later gate's: the CV was decided at the first; copilot's: tailored from the click on
-    # (applai.pipeline.cv_tailoring).
-    cv_dir = data_dir if page is None and not copilot else None
+        again = select(StateChange.id).where(StateChange.application_id == application_id)
+        drafted_before = session.scalar(again.where(_CAPTURED_AGAIN).limit(1)) is not None
+    # Drafted before (a later page, a form read again): the CV was tailored then; copilot's:
+    # tailored from the click on (applai.pipeline.cv_tailoring).
+    cv_dir = data_dir if not drafted_before and not copilot else None
     questions, letter = drafted_fields(fields, page, COVER_LETTER in answered.values())
     items = ([i for i in questions if i not in answered], None if letter in answered else letter)
     try:

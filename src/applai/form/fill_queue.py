@@ -156,6 +156,7 @@ def form_filled(session: Session, application: Application) -> None:
     again = application.fill_again_at is not None
     application.fill_again_at = None
     application.fill_count += 1
+    application.form_agent_error = application.form_agent_reason = None  # a read again's
     if not again:
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
         return

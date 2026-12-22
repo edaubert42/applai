@@ -193,10 +193,11 @@ def _cause(
         )
         if flagged:
             return Cause(code="sentences_flagged", count=flagged)
-    signs_in = (a.form_agent_error, a.fill_error, a.form_url_error)
+    reader = a.form_agent_error if created else None  # a failed read again blocks nothing
+    signs_in = (reader, a.fill_error, a.form_url_error)
     if a.state in _FORM_READ and any(e in SIGN_IN for e in signs_in):
         return Cause(code="sign_in")
-    if a.form_agent_error == "form_agent_captcha":
+    if reader == "form_agent_captcha":
         return Cause(code="captcha")
     # a reason says what the page showed; a run that reached no browser, or no tab, saw no page
     if closed or (
