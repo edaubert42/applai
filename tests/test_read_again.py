@@ -52,10 +52,10 @@ DOCUMENT = _field("Document complémentaire", "file")  # the letter's slot under
 NEW = [NAME, CHOICES, PROJECT, SHOUTED, _field("Votre plus grand défi ?"), TOOLS, CV, DOCUMENT]
 READ_AGAIN = ["drafted", "answers_checked", "filled", "reviewed"]
 PLAN = [{"field": 3, "label": WHY["label"], "kind": "fill", "value": "Le texte de Pourquoi."}]
-FORGOTTEN: dict[str, Any] = {"fill_plan": PLAN, "fill_fields": OLD, "filled_fields": SHOWN}
-FORGOTTEN |= {"fill_choices": [], "unread_fields": [], "review_problems": []}
-FORGOTTEN |= {"send_authorized_at": NOW, "fast_apply_at": NOW, "fast_apply_stopped": "fill_again"}
-FORGOTTEN |= {"lock_tab": 900, "lock_set_at": NOW}
+FILL: dict[str, Any] = {"fill_plan": PLAN, "fill_fields": OLD, "filled_fields": SHOWN}
+EMPTY: dict[str, Any] = {"fill_choices": [], "unread_fields": [], "review_problems": []}
+SEND = {"send_authorized_at": NOW, "fast_apply_at": NOW, "fast_apply_stopped": "fill_again"}
+FORGOTTEN: dict[str, Any] = {**FILL, **EMPTY, **SEND, "lock_tab": 900, "lock_set_at": NOW}
 CV_KEPT = {"cv_photo": "without", "cv_headline": "Data engineer"}
 USAGE = Usage(model="claude-opus-5-5")
 SENTENCE = "Je suis data engineer depuis six ans."
