@@ -81,9 +81,17 @@ def test_an_interview_row_carries_its_companys_glassdoor_rating_as_the_other_gro
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     page = "https://jobs.example.org/glassdoor/brindille"
+    rating = CompanyRating(
+        user_id=1,
+        company="Brindille",
+        names=["brindille"],
+        rating=4.3,
+        url=page,
+        read_at=STORED,
+        due_at=STORED,
+    )
     with Session(engine) as session, session.begin():
-        session.add(CompanyRating(user_id=1, company="Brindille", names=["brindille"], rating=4.3,
-                                  url=page, read_at=STORED, due_at=STORED))  # fmt: skip
+        session.add(rating)
 
     assert _record(client, app_id) == 204
 
