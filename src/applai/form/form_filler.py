@@ -96,6 +96,7 @@ FORM_FILLER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
 FORM_FILLER_EFFORT: Effort = "medium"
 NO_SCREENSHOT, NOT_LOCKED = "no_screenshot", "not_locked"  # outcomes of a run code refuses
 MOVED_ON = "moved_on"  # the application no longer waited for the run's plan: no failure
+AGENT_ERRORS = (CHROME_NOT_CONNECTED, "no_form", "sign_in_needed")  # what the agent may answer
 # The code a failed run leaves on the application, by the run's outcome (else FAILED).
 ERRORS = {CHROME_NOT_CONNECTED: "fill_agent_chrome", "timeout": "fill_agent_timeout",
           NO_SCREENSHOT: "fill_agent_no_screenshot", UNREADABLE: "fill_agent_unreadable",
@@ -386,8 +387,7 @@ def _spec(
     filled["properties"]["reason"] = _LABEL  # optional: why a file field is not_found or refused
     properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
                   "unread_fields": UNREAD_SCHEMA,
-                  "error": {"enum": [None, CHROME_NOT_CONNECTED, "no_form",
-                                     "sign_in_needed"]}}  # fmt: skip
+                  "error": {"enum": [None, *AGENT_ERRORS]}}
     if easy_apply(form_url, offer_url):
         properties["cv_date"] = CV_DATE
     if choosing:
