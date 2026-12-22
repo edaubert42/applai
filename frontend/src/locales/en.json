@@ -446,6 +446,7 @@
   "correct.error": "The draft could not be loaded.",
   "correct.none": "No answer to correct.",
   "correct.draft_error": "Drafting failed: {error}",
+  "correct.tailoring": "CV tailoring is running: the answers can be validated once it ends.",
   "correct.facts": "Cited facts",
   "correct.fact_missing": "This fact is no longer in the profile.",
   "correct.warning": "To check: {warning}",
