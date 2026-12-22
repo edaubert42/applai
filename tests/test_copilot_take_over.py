@@ -278,7 +278,6 @@ def test_a_takeover_and_a_validation_at_the_same_moment_one_wins(
             monkeypatch.setattr(copilot_take_over, "hold_write_lock", writing(hold_write_lock))
             won = validate()
         lost = late[0].result(timeout=20)
-
     row = _row(engine, app_id)
     why = "validation_stale" if first == "take-over" else copilot_take_over.VALIDATED
     assert (won, lost) == ((204, None), (409, why))
