@@ -301,8 +301,9 @@ describe("the columns of the sends", () => {
       refused(before, { refusal_received_at: before, changed_at: TODAY }), // its mail is older than the period
       refused(before, { changed_at: TODAY, interview_at: INTERVIEW }),
     ];
+    const probable = sent(before, { refusal_received_at: TODAY }); // still to confirm: not a refusal yet
 
-    await openBoard({ refused: [mail, ...others] });
+    await openBoard({ sent: [probable], refused: [mail, ...others] });
     expect(older()!.textContent).toBe("1 autre refus reçu sur la période, pour un envoi plus ancien.");
     cleanup();
 
