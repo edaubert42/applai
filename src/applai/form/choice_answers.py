@@ -2,6 +2,7 @@
 options. The answer, written in fill_choices, fills it on « Remplir à nouveau » and is kept as a
 base answer, cited (ADR 0008), for a field with the same folded label. A new answer replaces."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -78,7 +79,7 @@ def answer(
 
 
 def held(
-    session: Session, user_id: int, profile: Profile, values: list[str | list[str] | None]
+    session: Session, user_id: int, profile: Profile, values: Sequence[str | list[str] | None]
 ) -> dict[str, Any]:
     """What Review reads of the base answers (applai.form.review_form, sent_check): the profile's,
     as Drafting is given them (applai.texts.draft.agent), so a text written from one is not
