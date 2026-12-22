@@ -108,6 +108,14 @@ def flat_actions(
     return []
 
 
+class _CvChecksFailed(FillingError):
+    """In words for the extension's panel, shown as it is; fill_error keeps code."""
+
+    def __init__(self, source: str, problems: list[str], codes: list[str]) -> None:
+        super().__init__(f"The CV {source} fails its checks: " + "; ".join(problems))
+        self.code = f"cv_checks_failed:{source}: " + "; ".join(codes)
+
+
 def write_cv(
     database: Engine, data_dir: Path, application_id: int, profile: Profile,
     offer: tuple[str, str | None, str | None], language: str | None = None, strict: bool = False,
@@ -122,32 +130,43 @@ def write_cv(
         lang, source, contract = chosen
         rendered = render_cv(data_dir, lang, contract, source_file=source)
         if rendered.checks.problems:
-            raise FillingError(f"The CV {source.name} fails its checks: "
-                               + "; ".join(rendered.checks.problems))  # fmt: skip
+            checks = rendered.checks
+            raise _CvChecksFailed(source.name, checks.problems, checks.codes)
         pdf = rendered.pdf
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / CV_PDF).write_bytes(pdf)
 
 
-def _render_letter(
-    data_dir: Path, application_id: int, profile: Profile,
-    offer: tuple[str, str, str | None, str | None, str | None, str], text: str, day: date,
-    still_current: Callable[[], None],
-) -> None:  # fmt: skip
-    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
-    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
-    is kept."""
+# What a letter reads of its offer: company, title, description, language chosen, address, URL.
+type LetterOffer = tuple[str, str, str | None, str | None, str | None, str]
+
+
+def rendered_letter(profile: Profile, offer: LetterOffer, text: str, day: date) -> bytes:
+    """The checked letter's PDF, in the offer's language or the one chosen in the extension,
+    dated day. Raises FillingError for a letter over one page."""
     company, title, description, chosen, address, url = offer
     lang = offer_language(title, description, ("fr", "en"), chosen)
     rendered = render_letter(profile, company, title, description, text, lang, day, address, url)
     if rendered.checks.pages != 1:
         raise FillingError(f"The cover letter is {rendered.checks.pages} pages, expected 1: "
                            "shorten it.")  # fmt: skip
+    return rendered.pdf
+
+
+def _render_letter(
+    data_dir: Path, application_id: int, profile: Profile,
+    offer: LetterOffer, text: str, day: date,
+    still_current: Callable[[], None],
+) -> None:  # fmt: skip
+    """Render the checked letter to the application's cover_letter.pdf, in the offer's language
+    or the one chosen in the extension, dated day. A letter over one page is a failure: no PDF
+    is kept."""
+    pdf = rendered_letter(profile, offer, text, day)
     still_current()  # raises if a newer plan owns the letter: nothing is written over it
     directory = data_dir / "applications" / str(application_id)
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / LETTER_PDF).write_bytes(rendered.pdf)
+    (directory / LETTER_PDF).write_bytes(pdf)
 
 
 def plan_fill(
@@ -237,8 +256,8 @@ def plan_fill(
         known = isinstance(error, AgentError | FillingError | CvError | ProfileError)
         with Session(database) as session, session.begin():
             if _last_move(session, application_id) == read_at:  # else a newer plan owns it
-                _keep_failure(session, application_id,
-                              str(error) if known else type(error).__name__)  # fmt: skip
+                why = error.code if isinstance(error, _CvChecksFailed) else str(error)
+                _keep_failure(session, application_id, why if known else type(error).__name__)
         raise
     with Session(database) as session, session.begin():
         hold_write_lock(session)  # a report kept meanwhile is re-keyed, not lost
@@ -251,7 +270,8 @@ def plan_fill(
         application.code_fill_reports = planned_reports(application)  # by the fields to fill
         if picked is not None:
             application.fill_choices = picked
-        if application.fill_error != LOCK_FAILED:  # the tab closed meanwhile: it stays said
+        # the copilot tab to fill closed meanwhile: it stays said
+        if application.copilot_at is None or application.fill_error != LOCK_FAILED:
             application.fill_error = None
     return actions
 

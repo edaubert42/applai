@@ -110,6 +110,23 @@ def test_the_buttons_click_while_the_tabs_tailoring_runs_starts_no_second_run(
     assert get_application(engine, aid).cv_headline == HEADLINE
 
 
+def test_the_draft_says_the_tabs_tailoring_runs(tmp_path: Path, engine: Engine):
+    backend = Models(TAILORING)
+
+    with chrome_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = accept_offer(client, engine)
+        tab = pool.submit(post_tab, client, aid)
+        try:
+            assert backend.reached[TAILORING].wait(10)
+            during = client.get(f"/api/applications/{aid}/draft").json()["cv_tailoring"]
+        finally:
+            backend.free[TAILORING].set()
+        tab.result(30)
+        after = client.get(f"/api/applications/{aid}/draft").json()["cv_tailoring"]
+
+    assert (during, after) == (True, False)
+
+
 def test_a_watchless_app_refuses_the_tab_and_starts_nothing(tmp_path: Path, engine: Engine):
     backend = Models()
 

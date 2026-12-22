@@ -156,6 +156,25 @@ def test_a_failed_tailoring_is_shown_the_fill_goes_on_untailored_and_a_retry_cli
     assert HEADLINE in retried
 
 
+def test_a_source_cv_that_fails_its_checks_reaches_the_extension_panel_in_words(
+    tmp_path: Path, engine: Engine
+):
+    source = tmp_path / "cv" / "cv_fr.yaml"
+    bullet = "Animation d'un atelier mensuel de revue de données avec les équipes métier."
+    source.write_text(source.read_text().replace(bullet, "Ateliers \N{EM DASH} métier."))
+    sentence = "The CV cv_fr.yaml fails its checks: 1 em or en dash found (U+2014, U+2013)"
+
+    with chrome_client(tmp_path, Models()) as client:
+        aid = start_code_fill(client)
+        post_form(client, aid)
+        status = client.get("/api/browser/copilot", params={"url": URL}, headers=EXTENSION)
+        refused = client.post(f"/api/applications/{aid}/cv/headline", json={"text": "Data lead"})
+
+    assert status.json()["cv_error"] == sentence
+    assert refused.json()["detail"] == f"The CV could not be rendered: {sentence}"
+    assert get_application(engine, aid).fill_error == "cv_checks_failed:cv_fr.yaml: cv_dashes:1"
+
+
 def test_a_retry_click_tailoring_the_cv_again_keeps_the_intro_the_candidate_typed(
     tmp_path: Path, engine: Engine
 ):

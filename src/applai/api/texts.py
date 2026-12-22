@@ -10,20 +10,23 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, locked_subject
-from applai.api.deps import _for_agents, _Profile, _Session
-from applai.apply import code_fill, copilot
+from applai.api.deps import _for_agents, _Profile, _Session, _watch
+from applai.apply import copilot
+from applai.apply.code_refill import PageRefill
 from applai.form import cv_headline
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.texts import correct, form_reader, variants
+from applai.texts.adjust import FileNotReady
 from applai.texts.capture import landed
 from applai.texts.cv import Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import COVER_LETTER
-from applai.texts.drafting import DraftingError, redraft_answer, redraft_short_letter
+from applai.texts.draft.checks import DraftingError
+from applai.texts.drafting import redraft_answer, redraft_short_letter
 from applai.texts.gate import cv as gate_cv
 from applai.texts.gate import rewrite as gate_rewrite
 from applai.texts.gate import writing_rules as rules
@@ -189,15 +192,6 @@ def _start_drafting(
     later.add_task(draft_in_background, s.engine, s.data_dir, s.watch.runner, application_id, lock)
 
 
-@router.get("/applications/{application_id}/draft")
-def read_draft(application_id: int, session: _Session, profile: _Profile) -> correct.Draft:
-    """The answers drafted for an application, each with the facts its sentences cite."""
-    try:
-        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-    except NotFound:
-        raise HTTPException(404, "no such application") from None
-
-
 @router.post("/applications/{application_id}/draft/{answer_id}")
 def decide_answer(
     application_id: int,
@@ -243,11 +237,10 @@ def short_cover_letter(
     profile: _Profile,
     request: Request,
 ) -> correct.Answer:
-    """Draft a cover letter again in 150 to 200 words, while the candidate waits.
-
-    Refuses non-cover-letter answers and applications not in drafted (409). On Drafting failure
-    (502), including a letter over 200 words, the earlier letter stays unchanged.
-    """
+    """Draft a cover letter again in 150 to 200 words, while the candidate waits. Refuses
+    non-cover-letter answers and applications not in drafted (409). On Drafting failure (502),
+    including a letter over 200 words or its field's max_chars, the earlier letter stays
+    unchanged."""
     watch = _watch(request)
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
@@ -301,11 +294,12 @@ def rewrite_answers(
     request: Request,
 ) -> correct.Draft:
     """Draft again the texts that got remarks (or every text with an instruction alone), or a
-    remark's passage alone; on copilot past drafted, the page gets it (code_fill.refill)."""
-    watch, engine = _watch(request), request.app.state.engine
+    remark's passage alone; on copilot past drafted, the page gets it (code_refill)."""
+    watch, state = _watch(request), request.app.state
+    refill = PageRefill(state, profile)
     try:
         return gate_rewrite.rewrite(
-            watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
+            watch.runner, state.engine, LOCAL_USER_ID, application_id, body, profile, refill
         )
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
@@ -348,22 +342,16 @@ def pick_variant(
     request: Request,
 ) -> correct.Draft:
     """Make an answer's variant n, from 0, its text; on copilot past drafted, the page gets it."""
-    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id, n)
+    runner, state = _watch(request).runner, request.app.state
+    on = variants.On(LOCAL_USER_ID, application_id, answer_id, n)
     try:
-        variants.pick(runner, request.app.state.engine, on, code_fill.refill, profile)
+        variants.pick(runner, state.engine, on, PageRefill(state, profile), profile)
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning, DraftingError) as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(502 if isinstance(error, FileNotReady) else 409, str(error)) from None
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-
-
-def _watch(request: Request) -> Watch:
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    return watch
 
 
 @router.post("/applications/{application_id}/cv/changes/{change_id}")

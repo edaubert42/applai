@@ -8,7 +8,7 @@ fewer than KEPT left, the ask fails, draft_error shows and nothing is stored. Th
 those kept. They are stored on the application (answer_variants), by answer, until one is
 picked: it becomes the answer's text, with the one correction label a rewrite with an
 instruction records, and the variants go; on copilot past drafted, the page gets it
-(applai.apply.code_fill.refill). Picking none keeps the answer as it is. Open where a rewrite
+(applai.apply.code_refill). Picking none keeps the answer as it is. Open where a rewrite
 is (drafts_open, copilot=True); an ask and a pick hold Drafting's lock on the application, so
 they never overlap.
 """
@@ -26,7 +26,7 @@ from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.profile import Profile
 from applai.texts import correct as c
 from applai.texts import drafting as d
-from applai.texts.adjust import Refill, kept_error
+from applai.texts.adjust import FileNotReady, Refill, kept_error
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.draft.agent import (
     _PARAGRAPHS,
@@ -40,12 +40,12 @@ from applai.texts.draft.agent import (
 )
 from applai.texts.draft.answer import (
     COVER_LETTER,
-    LETTER_WORDS,
     AnswerStatus,
     answer_text,
     paragraphed,
     sentence_text,
 )
+from applai.texts.draft.checks import DraftingError, _run_id, check
 from applai.texts.draft.judge import judge_answers
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
@@ -129,17 +129,22 @@ def ask(
             with Session(database) as session, session.begin():
                 application = session.get_one(Application, on.application_id)
                 if not d.drafts_open(application, copilot=True):
-                    raise d.DraftingError(f"Application {on.application_id} was closed meanwhile.")
+                    raise DraftingError(f"Application {on.application_id} was closed meanwhile.")
                 variants = application.answer_variants or {}
                 application.answer_variants = variants | {str(on.answer_id): stored}
                 application.draft_error = kept_error(application)
-        except (AgentError, d.DraftingError) as error:
-            with Session(database) as session, session.begin():
-                application = session.get_one(Application, on.application_id)
-                if d.drafts_open(application, copilot=True):
-                    application.draft_error = str(error)
+        except (AgentError, DraftingError) as error:
+            _record(database, on, error)
             raise
     return [_view(version, profile) for version in stored["versions"]]
+
+
+def _record(database: Engine, on: On, error: Exception) -> None:
+    """Keep error as the application's draft_error while its texts are open."""
+    with Session(database) as session, session.begin():
+        application = session.get_one(Application, on.application_id)
+        if d.drafts_open(application, copilot=True):
+            application.draft_error = str(error)
 
 
 def _drafted(
@@ -166,22 +171,19 @@ def _drafted(
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
-    run_id = d._run_id(result.run_id)
+    run_id = _run_id(result.run_id)
     kept, dropped = list[DraftAnswer](), list[str]()
     for n, version in enumerate(result.output["variants"], 1):
         sentences = paragraphed(version) if letter else version
         text = answer_text(kind, fields[index], sentences, sent, profile, lang, formal)
         try:  # each check marks the run's outcome with its refusal
-            d._check_citations(database, run_id, [sentences], profile)
-            if letter:
-                d._check_structure(database, run_id, sentences, LETTER_WORDS)
-            d._check_length(database, run_id, kind, fields[index], text)
-        except d.DraftingError as error:
+            check(database, run_id, profile, [(kind, fields[index], sentences, text)])
+        except DraftingError as error:
             dropped.append(f"variant {n}: {error}")
             continue
         kept.append(DraftAnswer(sentences=sentences, kind=kind, field_index=index, text=text))
     if len(kept) < KEPT:
-        raise d.DraftingError("; ".join(dropped))
+        raise DraftingError("; ".join(dropped))
     if dropped:  # the run kept the rest: a part refused, as CV tailoring's
         with Session(database) as session, session.begin():
             session.get_one(AgentRun, run_id).outcome = f"{REFUSED}: " + "; ".join(dropped)
@@ -205,34 +207,57 @@ def _view(version: dict[str, Any], profile: Profile) -> Variant:
     return Variant(text=version["text"], sentences=sentences, warnings=warnings)
 
 
+def _picked(
+    session: Session, on: On, profile: Profile
+) -> tuple[Application, DraftAnswer, dict[str, Any], str]:
+    """The application, its answer, its variants stored, and the text of the one picked, rendered
+    now. Raises NotFound, and GateRefused when it has no such variant."""
+    n = on.variant
+    application, answer = _open_answer(session, on)
+    stored = (application.answer_variants or {}).get(str(on.answer_id))
+    if stored is None or not 0 <= n < len(stored["versions"]):
+        raise GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
+    offer = session.get_one(Offer, application.offer_id)
+    sent = {"title": offer.title, "company": offer.company, "description": offer.description}
+    text = answer_text(
+        answer.kind,
+        (application.form_fields or [])[answer.field_index],
+        stored["versions"][n]["sentences"],
+        sent,
+        profile,
+        application.copilot_language,
+        answer.formal,
+    )
+    return application, answer, stored, text
+
+
 def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile: Profile) -> None:
     """Make the answer's variant on.variant (from 0) its text, rendered now as the answer's
     formal and language are, pending, with one correction label, and clear its variants; refill
-    hands the page the new text. Raises NotFound, AlreadyRunning, GateRefused when it has no
-    such variant, and DraftingError when the page cannot get it: then nothing changes."""
-    n = on.variant
-    with (
-        runner.lock(AGENT, application_id=on.application_id),
-        Session(database) as session,
-        session.begin(),
-    ):
-        application, answer = _open_answer(session, on)
-        stored = (application.answer_variants or {}).get(str(on.answer_id))
-        if stored is None or not 0 <= n < len(stored["versions"]):
-            raise GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
-        version, before = stored["versions"][n], answer.edited_text or answer.text
-        offer = session.get_one(Offer, application.offer_id)  # read before the first write
-        sent = {"title": offer.title, "company": offer.company, "description": offer.description}
-        field = (application.form_fields or [])[answer.field_index]
-        text = answer_text(
-            answer.kind,
-            field,
-            version["sentences"],
-            sent,
-            profile,
-            application.copilot_language,
-            answer.formal,
-        )
+    hands the page the new text, made ready before with no session held. Raises NotFound,
+    AlreadyRunning, GateRefused when it has no such variant, and DraftingError when the page
+    cannot get it: then nothing changes, but a FileNotReady is kept as draft_error."""
+    with runner.lock(AGENT, application_id=on.application_id):
+        with Session(database) as session:
+            _, answer, _, text = _picked(session, on, profile)
+            seen = (answer.text, answer.edited_text, answer.status)
+        try:
+            refill.ready(on.answer_id, text)
+            _store_picked(database, on, refill, profile, seen)
+        except FileNotReady as error:
+            _record(database, on, error)
+            raise
+
+
+def _store_picked(
+    database: Engine, on: On, refill: Refill, profile: Profile, seen: tuple[str, str | None, str]
+) -> None:
+    """Store the variant picked, if the answer is still as seen before its file was made."""
+    with Session(database) as session, session.begin():
+        application, answer, stored, text = _picked(session, on, profile)  # before the first write
+        version, before = stored["versions"][on.variant], answer.edited_text or answer.text
+        if (answer.text, answer.edited_text, answer.status) != seen:
+            raise DraftingError(f"Answer {on.answer_id} was changed while its variant was picked.")
         answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
         answer.text = text
         answer.judge_issues = version["judge_issues"]
@@ -243,5 +268,6 @@ def pick(runner: AgentRunner, database: Engine, on: On, refill: Refill, profile:
             application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]
         )
         session.add(label)
+        application.draft_error = kept_error(application)  # a pick that failed before
         variants = (application.answer_variants or {}).items()
         application.answer_variants = {k: v for k, v in variants if k != str(on.answer_id)} or None

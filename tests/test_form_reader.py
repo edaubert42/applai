@@ -359,19 +359,30 @@ def test_a_url_pasted_while_the_agent_reads_is_kept_and_nothing_is_stored(
         "created", pasted, None)  # fmt: skip
 
 
-def test_the_agent_s_tab_is_locked_through_its_hook_and_stays_locked_once_its_form_is_stored(
+def test_the_agent_s_tab_is_locked_through_its_hook_and_closed_later_is_no_failed_fill(
     tmp_path: Path, engine: Engine
 ):
+    """#1308: once the form is stored, the form_filler opens its own tab. The extension keeps this
+    one, no longer listed, locked until it closes (send_lock.test.js)."""
     application_id = add_application(engine)
-    backend = Chrome(form_read(NAME), during=lambda s: agent_opens_its_tab(s, url, application_id))
-    app = chrome_app(tmp_path, backend)
+    listed: list[Any] = []
+
+    def reads(settings: Path) -> None:
+        agent_opens_its_tab(settings, url, application_id)
+        listed.extend(httpx2.get(f"{url}/api/browser/locks").json())
+
+    app = chrome_app(tmp_path, Chrome(form_read(NAME), during=reads))
     with served_app(app) as url:
         httpx2.put(f"{url}/api/applications/{application_id}/form-url", json={"url": FORM})
         wait_until(lambda: get_application(engine, application_id).state != "created")
         locks = httpx2.get(f"{url}/api/browser/locks").json()
+        failure = f"{url}/api/browser/locks/{application_id}/failure"
+        closed = httpx2.post(failure, json={"tab_id": 102})
 
-    assert get_application(engine, application_id).state == "form_captured"
-    assert locks == [{"application_id": application_id, "tab_id": 102, "set": True, **FORM_HOSTS}]
+    lock = {"application_id": application_id, "tab_id": 102, "set": True, **FORM_HOSTS}
+    assert (listed, locks, closed.status_code) == ([lock], [], 409)
+    application = get_application(engine, application_id)
+    assert (application.state, application.fill_error) == ("form_captured", None)
 
 
 LANGUAGE: Field = {
@@ -744,6 +755,8 @@ def test_a_sign_in_stop_keeps_its_locked_tab_and_resume_reads_in_it_or_afresh_on
 ):
     application_id = add_application(engine)
     seen: list[int] = []
+    listed: list[Any] = []
+    set_at: list[datetime | None] = []
 
     def acts(settings: Path) -> None:
         if not backend.hooks[1:]:  # the first run opens its tab, then meets a sign-in page
@@ -751,6 +764,8 @@ def test_a_sign_in_stop_keeps_its_locked_tab_and_resume_reads_in_it_or_afresh_on
         elif not gone:  # the resumed run, in the tab it opened once
             seen.append(chrome_call(settings, "PreToolUse", "tabs_create_mcp"))
             seen.append(chrome_call(settings, "PreToolUse", "find", tabId=102))
+            listed.extend(httpx2.get(f"{url}/api/browser/locks").json())
+            set_at.append(get_application(engine, application_id).lock_set_at)
 
     backend = Chrome(form_read(error="sign_in"), form_read(NAME), during=acts)
     app = chrome_app(tmp_path, backend)
@@ -773,13 +788,13 @@ def test_a_sign_in_stop_keeps_its_locked_tab_and_resume_reads_in_it_or_afresh_on
     spec = [spec for spec in backend.specs if spec.name == "form_reader"][1]
     if gone:
         assert (json.loads(spec.input)["tab_id"], backend.hooks[1]["state"]["tab"]) == (None, None)
-        assert locks == []
     else:
         assert (json.loads(spec.input)["tab_id"], backend.hooks[1]["state"]["tab"]) == (102, 102)
         assert seen == [2, 0]  # no second tab; a call in its tab passes, still locked
-        assert application.lock_set_at == stopped.lock_set_at is not None
+        assert set_at == [stopped.lock_set_at] != [None]
         locked = {"application_id": application_id, "tab_id": 102, "set": True, **FORM_HOSTS}
-        assert locks == [locked]
+        assert listed == [locked]
+    assert locks == []  # read: the form_filler opens its own tab
     assert not _kept(tmp_path, application_id).exists()
 
 

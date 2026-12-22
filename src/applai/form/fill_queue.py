@@ -57,6 +57,10 @@ def code_fills_first(application: Application) -> bool:
     return checked and application.fill_plan is not None and application.code_read
 
 
+# Before a field's key: its file was replaced and no post has handed it to the page yet.
+NEW_FILE = "new:"
+
+
 def report_keys(fields: list[dict[str, Any]]) -> dict[int, str]:
     """Each field's key in code_fill_reports, "<page>:<its index among the page's fields>", by
     its index in fields; a form read at once is page 1."""
@@ -147,8 +151,8 @@ def left_to_agent(application: Application) -> list[dict[str, Any]]:
 def form_filled(session: Session, application: Application) -> None:
     """Move an application whose form was just filled, in the caller's session: to filled; or,
     filled again, a form checked or validated back to reviewed, its ask ended and its old
-    problems and send authorization dropped (ADR 0003). Counts the fill: Review keeps only the
-    latest fill's result (applai.form.review_form). Raises TransitionError."""
+    problems, send authorization and send error dropped (ADR 0003). Counts the fill: Review keeps
+    only the latest fill's result (applai.form.review_form). Raises TransitionError."""
     again = application.fill_again_at is not None
     application.fill_again_at = None
     application.fill_count += 1
@@ -158,7 +162,7 @@ def form_filled(session: Session, application: Application) -> None:
     if application.state in (ApplicationState.FORM_CHECKED, ApplicationState.VALIDATED):
         move(session, application, ApplicationState.REVIEWED, Actor.FILLING)
     application.review_problems = application.review_error = None
-    application.send_authorized_at = None
+    application.send_authorized_at = application.send_error = None
 
 
 def room(runner: AgentRunner, engine: Engine, data_dir: Path, application_id: int) -> bool:

@@ -39,10 +39,14 @@ class Status(BaseModel):
     offer_id: int
     application_id: int
     state: str
+    location: str | None = None  # this, work_mode and contract: the offer's
+    work_mode: str | None = None
+    contract: str | None = None
     files: list[File]  # none before the fill is planned
     filled: int | None  # the actions of the fill plan; none before it is planned
     send_unconfirmed: bool = False
     fill_error: str | None = None
+    filling_again: bool = False  # a filled form asked to fill again, until that fill ends
     by_hand: bool = False
     sign_in: bool = False  # its tab shows a sign-in page the candidate passes (ADR 0020)
     send_read_error: str | None = None
@@ -70,12 +74,14 @@ def status(
         raise Refused(404, NO_APPLICATION)
     files = _files(data_dir, application, offer := session.get_one(Offer, application.offer_id))
     return Status(offer_id=application.offer_id, application_id=application.id,
+                  location=offer.location, work_mode=offer.work_mode, contract=offer.contract,
                   cv_title_line=title_line(data_dir, application, offer), state=application.state,
                   cv_intro=shown_intro(session, data_dir, application, offer),
                   send_read_error=application.send_read_error,
                   filled=None if application.fill_plan is None else len(application.fill_plan),
                   send_unconfirmed=application.copilot_send_unconfirmed_at is not None, files=files,
                   fill_error=application.fill_error, sign_in=bool(application.copilot_sign_in_at),
+                  filling_again=application.fill_again_at is not None,
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   failed=_failed(application), review=review_state(application),

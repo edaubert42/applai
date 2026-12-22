@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx2
+import pytest
 from cv_correcting import REORDER, REWORD, application_url, decide_change, served_cv
 from cv_tailoring import cv_application, drafted, flat_text, tailored_cv
 from cv_tailoring import data_dir as data_dir  # fixture
@@ -15,12 +16,13 @@ from fastapi.testclient import TestClient
 from pivoine_filling import NOON
 from sqlalchemy import Engine
 
-from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend
 from applai.app import create_app
 from applai.texts.cv_tailoring import AGENT
 from applai.watch.scan import Watch
 
 DASHED = "Prévision des délais \N{EM DASH} 120 entrepôts."  # fails the CV's dash check
+BULLET = "Animation d'un atelier mensuel de revue de données avec les équipes métier."
 FAILED = AgentError(AGENT, FailureKind.TIMEOUT)
 
 
@@ -76,7 +78,43 @@ def test_the_review_gives_the_check_that_dropped_the_tailoring(engine: Engine, d
     with _client(data_dir, FakeBackend([])) as client:
         review = client.get(application_url(application_id, "/review")).json()
 
-    assert review["cv_warning"] == "cv_untailored: 1 em or en dash found (U+2014, U+2013)"
+    assert review["cv_warning"] == "cv_untailored: cv_dashes:1"
+
+
+def test_the_review_gives_a_code_when_the_changes_no_longer_apply(engine: Engine, data_dir: Path):
+    application_id = drafted(engine, data_dir, tailored_cv(REWORD))
+    source = data_dir / "cv" / "cv_fr.yaml"
+
+    with _client(data_dir, FakeBackend([])) as client:
+        [reword] = client.get(application_url(application_id, "/draft")).json()["cv_changes"]
+        decide_change(client, application_id, reword["id"], decision="accept")
+        source.write_text(source.read_text().replace(BULLET, "Animation d'un atelier."))
+        checked = client.post(application_url(application_id, "/answers-checked")).status_code
+        review = client.get(application_url(application_id, "/review")).json()
+
+    assert checked == 204
+    assert review["cv_warning"] == "cv_untailored: cv_changes_stale"
+    assert cv_application(engine, application_id).cv_photo is None
+
+
+def test_a_source_cv_that_fails_its_checks_is_a_coded_fill_error_and_a_retry_clears_it(
+    engine: Engine, data_dir: Path
+):
+    application_id = drafted(engine, data_dir, backend=FakeBackend([FAILED]))
+    source = data_dir / "cv" / "cv_fr.yaml"
+    valid = source.read_text()
+    source.write_text(valid.replace(BULLET, DASHED))
+
+    with _client(data_dir, FakeBackend([])) as client:
+        client.post(application_url(application_id, "/answers-checked"))
+        failed = client.get(application_url(application_id, "/review")).json()
+        source.write_text(valid)
+        again = client.post(application_url(application_id, "/fill")).status_code
+        retried = client.get(application_url(application_id, "/review")).json()
+
+    assert failed["fill_error"] == "cv_checks_failed:cv_fr.yaml: cv_dashes:1"
+    assert failed["state"] == "answers_checked"
+    assert (again, retried["fill_error"]) == (202, None)
 
 
 def test_reopening_an_application_whose_tailoring_was_dropped_tailors_its_cv_again(
@@ -136,6 +174,55 @@ def test_a_failed_tailoring_says_so_keeps_the_application_drafted_and_a_retry_is
     assert failed == ("drafted", str(FAILED), None, [])
     assert retried == ("drafted", None, "Analytics engineer", [("reorder", "pending")])
     assert len(backend.specs) == 2
+
+
+def _tailoring(client: TestClient, application_id: int) -> tuple[bool, str | None]:
+    draft = client.get(application_url(application_id, "/draft")).json()
+    return draft["cv_tailoring"], draft["draft_error"]
+
+
+@pytest.mark.parametrize(
+    ("result", "failure"), [(tailored_cv(REORDER), None), (FAILED, str(FAILED))]
+)
+def test_the_draft_says_the_cv_is_being_tailored_until_the_run_ends(
+    engine: Engine, data_dir: Path, result: AgentResult | AgentError, failure: str | None
+):
+    application_id = _dropped(engine, data_dir)
+    hold = threading.Event()
+    backend = FakeBackend([result], hold)
+
+    with _client(data_dir, backend) as client, ThreadPoolExecutor(1) as pool:
+        before = _tailoring(client, application_id)
+        first = pool.submit(_reopen, client, application_id)
+        try:
+            assert backend.started.wait(10)
+            during = _tailoring(client, application_id)
+        finally:
+            hold.set()
+        first.result(30)
+        after = _tailoring(client, application_id)
+
+    assert (before, during, after) == ((False, None), (True, None), (False, failure))
+
+
+def test_applai_restarted_during_the_tailoring_no_longer_says_it_runs(
+    engine: Engine, data_dir: Path
+):
+    application_id = _dropped(engine, data_dir)
+    hold = threading.Event()
+    backend = FakeBackend([tailored_cv(REORDER)], hold)
+
+    with _client(data_dir, backend) as client, ThreadPoolExecutor(1) as pool:
+        first = pool.submit(_reopen, client, application_id)
+        try:
+            assert backend.started.wait(10)
+            with _client(data_dir, FakeBackend([])) as restarted:
+                after = _tailoring(restarted, application_id)
+        finally:
+            hold.set()
+        first.result(30)
+
+    assert after == (False, None)
 
 
 def test_a_headline_set_while_the_cv_is_tailored_is_kept_with_the_agents_changes(

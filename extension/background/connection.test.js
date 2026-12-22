@@ -94,7 +94,7 @@ test("every fetch to applAI carries X-ApplAI-Extension with the manifest's versi
   await readPages(record(async (u) => (u.endsWith("/pages") ? Response.json([{ offer_id: 7, url: OFFER }]) : ok(u.startsWith(APPLAI) ? null : "<html>offer</html>"))), chrome, async () => {});
   await readApplyPages(record(async (u) => (u.endsWith("/apply-links") ? Response.json([{ application_id: 3, url: LINKEDIN }]) : ok(u.startsWith(APPLAI) ? null : "<html>li</html>"))), chrome);
   const fake = faked([], {});
-  await sendForms(record(async (u) => (u.endsWith("/sends") ? Response.json([{ application_id: 22, url: LEVER }]) : ok(null))), {
+  await sendForms(record(async (u) => (u.endsWith("/sends") ? Response.json([{ application_id: 22, url: LEVER, tab_id: 7 }]) : ok(null))), {
     ...chrome, ...fake, storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
     tabs: { ...fake.tabs, query: async () => [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], get: async (id) => ({ id, status: "complete", url: LEVER }) },
     scripting: { executeScript: async ({ func }) => [{ result: func === isConfirmed ? true : { ok: true, beforeText: "Form" } }] },

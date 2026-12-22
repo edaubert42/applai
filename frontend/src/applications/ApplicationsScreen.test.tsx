@@ -620,3 +620,58 @@ describe("board auto-refresh and menu placement", () => {
     expect(calls.filter((call) => call.path === "/api/applications")).toHaveLength(fetchesBeforeUnmount);
   });
 });
+
+describe("the loading line of the applications", () => {
+  const working = applicationsRoutes({ in_progress: [aRow({ state: "filled" })] })["GET /api/applications"];
+
+  /** The screen opened on an answer the test gives when it chooses. */
+  function openHeld() {
+    let answer: (value: unknown) => void = () => {};
+    let board: unknown = new Promise((resolve) => (answer = resolve));
+    fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), "GET /api/applications": () => board });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^(${fr["nav.applications"]}|${en["nav.applications"]})$`) }));
+    const hold = () => (board = new Promise((resolve) => (answer = resolve)));
+    return { hold, answer: (value: unknown) => act(async () => answer(value)) };
+  }
+
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("is read by a screen reader while the first answer is awaited, in %s", (language, words) => {
+    localStorage.setItem("applai.language", language);
+    openHeld();
+
+    expect(screen.getByRole("status").textContent).toBe(words["screen.loading"]);
+  });
+
+  it.each([
+    ["the list", working, fr["applications.state.filled"]],
+    ["the error", new Response("boom", { status: 500 }), fr["applications.error"]],
+  ])("is gone once %s is shown", async (_, reply, shown) => {
+    const { answer } = openHeld();
+
+    await answer(reply);
+
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+  });
+
+  it("never comes back on a refresh of a list already shown, and does on a screen opened again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { hold, answer } = openHeld();
+    await answer(working);
+
+    hold();
+    await act(() => vi.advanceTimersByTimeAsync(5_000)); // the poll of a working row
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+    await answer(new Response("boom", { status: 500 }));
+    expect(screen.getByRole("alert").textContent).toBe(fr["applications.error"]);
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+
+    hold();
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.review"] }));
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    expect(screen.getByText(fr["screen.loading"])).toBeTruthy(); // nothing is shown there yet
+  });
+});

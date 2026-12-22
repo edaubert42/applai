@@ -19,7 +19,8 @@ from applai.texts.adjust import Asked, Refill, kept_error, passage_problem, redr
 from applai.texts.correct import ANSWERS_LEVEL, Draft, draft, gate_answers, refuse_earlier
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
-from applai.texts.drafting import DraftingError, drafts_open
+from applai.texts.draft.checks import DraftingError
+from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 
 REMARK_DECISION = "remark"
@@ -96,7 +97,7 @@ def rewrite(
     application_id: int,
     request: RewriteRequest,
     profile: Profile,
-    refill: Refill | None = None,
+    refill: Refill,
 ) -> Draft:
     """Draft again each text with a remark (or every text given only an instruction, but an
     answer copied from a base answer: no model writes it unasked).
@@ -107,7 +108,7 @@ def rewrite(
     rule. Each remark is a correction label at the answers level once its text succeeds; on
     failure, that text keeps its previous version, draft_error shows, and posting the same
     rewrite again skips texts already rewritten. A remark with only_passage has its passage
-    alone drafted again; refill, if handed in, gives the page each new text as it is stored."""
+    alone drafted again; refill gives the page each new text as it is stored, made ready before."""
     with runner.lock(DRAFTING, application_id=application_id):
         key = rewrite_key(request)
         with Session(database) as session, session.begin():
@@ -148,14 +149,14 @@ def rewrite(
         for aid in remaining:
             items = by_answer.get(aid, [])
             said = [{"passage": r.passage, "text": r.text} for r in items]
-            asked = Asked(aid, said, request.instruction, any(r.only_passage for r in items))
+            alone = any(r.only_passage for r in items)
+            asked = Asked(aid, said, request.instruction, alone, refill.ready)
 
             def _record(
                 session: Session, app: Application, answer: DraftAnswer, before: str,
                 *, remarks: list[Remark] = items,
             ) -> None:  # fmt: skip
-                if refill is not None:  # first: it may take the database's write lock
-                    refill(session, app, answer)
+                refill(session, app, answer)  # first: it may take the database's write lock
                 labels = (
                     [answer_label(app, answer.id, before, REMARK_DECISION, r.text,
                                   passage=r.passage, keep=r.keep) for r in remarks]

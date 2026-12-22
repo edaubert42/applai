@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "../api";
 import ReloadExtension from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
+import { serverMessages } from "../shared/lib/server-message";
 import { modelName, serviceHint, serviceName } from "../shared/lib/service-state";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
@@ -30,7 +31,8 @@ function rowsOf(services: Services, category: Category): { service: Service; cat
  * is the component's state). Général: the theme and the language, each in its own block, and the CV block.
  * Rédaction: the candidate's writing rules (listed newest first, editable and deletable, general ones added here).
  * Sources, Agents and applAI: every service in its own block, by category, its state as a light, as /api/services computes it.
- * The services are only shown: the sentence of one that is not green says what to do, and nothing here signs in or sends;
+ * The services are only shown: the sentence of one that is not green says what to do (an agent's also says its last
+ * error), and nothing here signs in or sends;
  * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only.
  * (settings.tsx is the theme and language context, not this page.)
  */
@@ -230,6 +232,7 @@ function ServiceRow({ service, category, onServices }: { service: Service; categ
   const state = t(`settings.state.${service.state}`);
   const hint = serviceHint(service, lookup);
   const sub = [service.model && modelName(service.model), hint].filter(Boolean).join(" · ");
+  const error = category === "agents" && service.state !== "green" ? service.last_error : null;
 
   return (
     <li className="flex min-h-21.5 items-center gap-4 rounded-block border border-border bg-surface px-5 py-4">
@@ -237,6 +240,7 @@ function ServiceRow({ service, category, onServices }: { service: Service; categ
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <h3 className="text-[17px] font-semibold">{name}</h3>
         {sub && <p className="text-sm text-muted">{sub}</p>}
+        {error && <p className="text-sm">{serverMessages(error, lookup)}</p>}
         <ReloadExtension service={service} onServices={onServices} />
       </div>
       <span role="img" aria-label={state} title={state} className={`mr-1.5 size-4 shrink-0 rounded-full ring-5 ${LIGHT[service.state]}`} />

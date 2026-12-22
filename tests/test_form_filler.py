@@ -325,7 +325,8 @@ def test_the_fill_is_stored_traced_reviewed_and_its_tab_locked_until_final_valid
         "form_filler", "claude-sonnet-5-5", 95000, 0.61, "ok")  # fmt: skip
     assert [spec.name for spec in backend.specs] == ["form_filler", "review"]
     assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
-    assert (validate, lifted, sends) == (204, [], [{"application_id": application_id, "url": FORM}])
+    to_send = [{"application_id": application_id, "url": FORM, "tab_id": TAB}]
+    assert (validate, lifted, sends) == (204, [], to_send)
 
 
 FAILURES: dict[str, tuple[AgentResult | Exception, str, str | None]] = {

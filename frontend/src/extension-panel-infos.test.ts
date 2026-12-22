@@ -76,7 +76,7 @@ async function opened(infos?: (Reply | Promise<Reply>)[]) {
 test("with rows of the three groups, the screen lists each under its group, by its French label", async () => {
   const tab = await opened();
   const headings = [...tab.view.querySelectorAll("h2")].map((h) => h.textContent);
-  expect(headings).toEqual(["Mes infos", "Contact", "Réponses de base", "Cette candidature"]);
+  expect(headings).toEqual(["Mes infos", "Contact", "Candidature", "Cette candidature"]);
   const text = tab.view.textContent ?? "";
   for (const label of ["Prénom", "E-mail", "Code postal", "linkedin", "availability", "Prétentions", "Titre du CV"]) expect(text).toContain(label);
   expect(text).toContain("camille.martin@example.org");
@@ -172,7 +172,7 @@ test("« Mes infos » ends the overview, with what it holds", async () => {
   const tab = setup();
   await openPanel(tab.view);
   await settle();
-  expect(tab.view.lastElementChild?.textContent).toBe("Mes infosE-mail, téléphone, liens, salaire… à copier");
+  expect([...tab.view.children].slice(-2).map((node) => node.textContent)).toEqual(["Mes infosE-mail, téléphone, liens, salaire… à copier", "Clic droit sur une case de la page : « rédiger la réponse »"]);
 });
 
 test("the subtitle and the cards' labels are left-aligned, as in the target", async () => {

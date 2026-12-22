@@ -672,11 +672,20 @@ describe("the CV block", () => {
     expect(screen.queryByRole("region", { name: fr["cv.title"] })).toBeNull();
   });
 
+  it.each(["fr", "en"] as const)("says in %s that the changes no longer apply", async (language) => {
+    const words = language === "fr" ? fr : en;
+    const untailored = aDraft([anAnswer({ status: "accepted" })], { cv_warning: "cv_untailored: cv_changes_stale" });
+    await openCorrect({}, language, untailored);
+
+    const why = words["message.cv_untailored"].replace("{reason}", words["message.cv_changes_stale"]);
+    expect(screen.getByText(words["validation.cv_warning"].replace("{warning}", why))).toBeTruthy();
+  });
+
   it("says which check dropped the tailoring and sets a title line without one", async () => {
     const untailored = aDraft([anAnswer({ status: "accepted" })], { cv_warning: "cv_untailored: 1 em or en dash found" });
     const headlined = { ...untailored, cv_headline: "Data lead", cv_photo: "without" as const, cv_warning: null };
     const { calls } = await openCorrect({ "POST /api/applications/1/cv/headline": headlined }, "fr", untailored);
-    const why = fr["message.cv_untailored"].replace("{detail}", " 1 em or en dash found");
+    const why = fr["message.cv_untailored"].replace("{reason}", "1 em or en dash found"); // no code: as given
 
     expect(block().getByText(fr["validation.cv_warning"].replace("{warning}", why))).toBeTruthy();
     expect(block().queryByRole("button", { name: fr["cv.photo_with"] })).toBeNull();

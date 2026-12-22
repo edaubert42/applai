@@ -15,6 +15,7 @@ const onCv = async (tab: Tab) => {
   await openPanel(tab.view);
   await settle();
   openCv(tab);
+  await settle(); // its PDF
 };
 const titleBox = (tab: Tab) => tab.view.querySelector<HTMLInputElement>("input.title");
 const introBox = (tab: Tab) => tab.view.querySelector<HTMLTextAreaElement>("textarea.intro");
@@ -23,7 +24,10 @@ const type = (box: HTMLInputElement | HTMLTextAreaElement | null, text: string) 
   box?.dispatchEvent(new Event("input"));
 };
 const typeTitle = (tab: Tab, text: string) => type(titleBox(tab), text);
-const modifyIntro = (tab: Tab) => tab.buttons("Modifier")[1]?.click(); // the title's comes first
+const modifyIntro = (tab: Tab) => { // « Modifier » shows once a box is typed in; the title's comes first
+  type(introBox(tab), introBox(tab)?.value ?? "");
+  tab.buttons("Modifier").at(-1)?.click();
+};
 const attaches = (tab: Tab) => tab.woken().filter((m) => (m as { type: string }).type === "applai-attach").length;
 const changes = (tab: Tab) => [...tab.view.querySelectorAll(".changes li")].map((li) => li.textContent);
 const frame = (tab: Tab) => tab.view.querySelector("iframe");
@@ -31,7 +35,7 @@ const REFUSED = { status: 409, body: { detail: "The headline holds a contract wo
 const UNRENDERED = { status: 409, body: { detail: "The CV could not be rendered: cv_over_one_page" } };
 const OVER = { status: 409, body: { detail: "The intro takes the CV over one page." } };
 
-test("the overview's CV row opens the CV's screen: « Aperçu », the title and the intro; « ‹ Tout » comes back; no cv_intro, no intro box", async () => {
+test("the overview's CV row opens the CV's screen: its PDF, the title and the intro; « ‹ Tout » comes back; no cv_intro, no intro box", async () => {
   const tab = setup();
   await openPanel(tab.view);
   await settle();
@@ -40,12 +44,16 @@ test("the overview's CV row opens the CV's screen: « Aperçu », the title and 
 
   expect([titleBox(tab)?.value, introBox(tab)?.value]).toEqual([TITLE, INTRO]);
   expect([tab.view.querySelector(".answers"), tab.view.querySelector(".files")]).toEqual([null, null]);
-  type(introBox(tab), "Mon intro en cours.");
-  tab.pick("Aperçu");
   await settle();
-  expect(frame(tab)?.getAttribute("src")).toContain("/api/applications/42/files/cv#");
-  tab.pick("Fermer l'aperçu");
-  expect(introBox(tab)?.value).toBe("Mon intro en cours.");
+  const shown = [frame(tab), introBox(tab)];
+  expect(shown[0]?.getAttribute("src")).toContain("/api/applications/42/files/cv#");
+  expect(tab.buttons("Modifier")).toEqual([]); // nothing typed yet
+  introBox(tab)?.focus();
+  type(introBox(tab), "Mon intro en cours.");
+  window.dispatchEvent(new Event("focus")); // the page is read again: neither the PDF nor the box leaves its place
+  await settle();
+  expect([frame(tab), introBox(tab)]).toEqual(shown);
+  expect([document.activeElement, introBox(tab)?.value, tab.buttons("Modifier").length]).toEqual([introBox(tab), "Mon intro en cours.", 1]);
   tab.pick("‹ Tout");
   await settle();
   expect(tab.view.querySelector(".answers")).not.toBeNull();
@@ -53,14 +61,14 @@ test("the overview's CV row opens the CV's screen: « Aperçu », the title and 
 
   const none = setup({ status: { ...STATUS, cv_intro: null } });
   await onCv(none);
-  expect([titleBox(none)?.value, introBox(none), none.buttons("Modifier").length]).toEqual([TITLE, null, 1]);
+  expect([titleBox(none)?.value, introBox(none), none.buttons("Garder").length]).toEqual([TITLE, null, 1]);
 });
 
-test("with no CV file listed yet, a « CV » row still opens the title and the intro, with no « Aperçu »; with neither, no row", async () => {
+test("with no CV file listed yet, a « CV » row still opens the title and the intro, with no PDF; with neither, no row", async () => {
   const tab = setup({ status: { ...STATUS, files: FILES.slice(1) } });
   await openPanel(tab.view);
   tab.pick("CV");
-  expect([titleBox(tab)?.value, introBox(tab)?.value, tab.buttons("Aperçu")]).toEqual([TITLE, INTRO, []]);
+  expect([titleBox(tab)?.value, introBox(tab)?.value, tab.view.querySelectorAll("iframe, a").length]).toEqual([TITLE, INTRO, 0]);
 
   const none = setup({ status: { ...STATUS, files: [], cv_title_line: null, cv_intro: null } });
   await openPanel(none.view);
@@ -87,7 +95,50 @@ test("the title and the intro follow copilot's status till typed in; no title li
   vi.useRealTimers();
   const none = setup({ status: { ...STATUS, cv_title_line: null } });
   await onCv(none);
-  expect([none.view.textContent?.includes("Titre du CV"), titleBox(none)]).toEqual([false, null]);
+  expect([none.view.textContent?.includes("Titre"), titleBox(none)]).toEqual([false, null]);
+});
+
+test("the CV screen opened before its file is listed shows the PDF once it is; the intro typed in keeps its focus", async () => {
+  vi.useFakeTimers();
+  let status: unknown = { ...STATUS, filled: null, files: [] };
+  const tab = setup({ status: () => status });
+  await openPanel(tab.view);
+  tab.pick("CV");
+  introBox(tab)?.focus();
+  type(introBox(tab), "Mon intro.");
+  expect(frame(tab)).toBeNull();
+
+  status = { ...STATUS, filled: null }; // the plan lists the CV
+  await later(2000);
+  await later(0); // its PDF
+  expect(frame(tab)?.getAttribute("src")).toContain("/api/applications/42/files/cv#");
+  expect([document.activeElement, introBox(tab)?.value]).toEqual([introBox(tab), "Mon intro."]);
+});
+
+test("a title posted while the intro is typed leaves the intro its focus, till its answer and after", async () => {
+  let answer: (reply: { status: number; body: unknown }) => void = () => {};
+  const tab = setup({ titles: [new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; })] });
+  await onCv(tab);
+  typeTitle(tab, "Chargée des flux");
+  tab.pick("Modifier");
+  introBox(tab)?.focus();
+  type(introBox(tab), "Mon intro.");
+  expect(document.activeElement).toBe(introBox(tab));
+  answer(REFUSED);
+  await settle();
+  expect(tab.view.textContent).toContain("The headline holds a contract word.");
+  expect([document.activeElement, introBox(tab)?.value]).toEqual([introBox(tab), "Mon intro."]);
+});
+
+test("the title says « repris de l'offre » only when the offer's title holds it, not one the candidate typed", async () => {
+  const headed = async (cv_headline: string | null) => {
+    const tab = setup({ draft: { ...DRAFT, title: "Chargée de logistique - Lyon", cv_headline } });
+    await onCv(tab);
+    return tab.view.querySelector(".box .note")?.textContent;
+  };
+  expect(await headed(TITLE)).toBe("Titre · repris de l'offre");
+  expect(await headed("Responsable des flux")).toBe("Titre");
+  expect(await headed(null)).toBe("Titre");
 });
 
 test("« Modifier » on the intro posts the text typed once, then the CV is attached in its slot and its preview loaded again", async () => {
@@ -95,16 +146,9 @@ test("« Modifier » on the intro posts the text typed once, then the CV is atta
   const held = new Promise<{ status: number; body: unknown }>((resolve) => { answer = resolve; });
   const tab = setup({ html: FILE_PAGE("CV"), titles: [held] });
   await onCv(tab);
-  const src = async () => {
-    tab.pick("Aperçu");
-    await settle();
-    const read = frame(tab)?.getAttribute("src");
-    tab.pick("Fermer l'aperçu");
-    return read;
-  };
-  const before = await src();
+  const before = frame(tab)?.getAttribute("src");
   type(introBox(tab), "  Mon intro. ");
-  const modify = tab.buttons("Modifier")[1];
+  const modify = tab.buttons("Modifier")[0];
   modify?.click();
   modify?.click(); // a second click while applAI answers posts nothing
   expect(tab.view.textContent).toContain("Envoi à applAI");
@@ -118,7 +162,7 @@ test("« Modifier » on the intro posts the text typed once, then the CV is atta
   expect(tab.view.textContent).toContain("Joint.");
   expect(names(attachables(tab)[0])).toEqual(["CV_Camille_Martin.pdf"]);
   expect([attaches(tab), tab.clicked, tab.submitted]).toEqual([1, [], []]);
-  expect(await src()).not.toBe(before);
+  expect([before?.includes("rendered"), frame(tab)?.getAttribute("src")?.includes("?rendered=1")]).toEqual([false, true]);
 });
 
 test("an intro refused shows applAI's message, kept with the text on coming back, nothing attached; a retry posts once and attaches once", async () => {
@@ -143,6 +187,55 @@ test("an intro refused shows applAI's message, kept with the text on coming back
   await settle();
   await settle();
   expect([tab.titled.length, attaches(tab)]).toEqual([3, 1]);
+});
+
+test("a CV rendered again that the page did not take is not said joined, till « Joindre ici » puts it there", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  const old = new File(["old"], "CV_Camille_Martin.pdf");
+  Object.defineProperty(attachables(tab)[0], "files", { value: [old], configurable: true });
+  await onCv(tab);
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(async () => "refused");
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await settle();
+  await settle();
+  tab.pick("‹ Tout");
+  await settle();
+  const row = () => [".kind", ":scope > button"].map((part) => tab.view.querySelector(".file")?.querySelector(part)?.textContent);
+  expect(row()).toEqual(["CV · ancienne version dans la page", "Joindre ici"]);
+  await openPanel(tab.view); // another tab, then back: the page still holds the old one
+  await settle();
+  expect(row()).toEqual(["CV · ancienne version dans la page", "Joindre ici"]);
+  tab.pick("Joindre ici");
+  await settle();
+  await settle();
+  expect(row()).toEqual(["CV · joint", "Aperçu"]);
+  expect(attachables(tab)[0]?.files?.[0]).not.toBe(old);
+  await openPanel(tab.view);
+  await settle();
+  expect(row()).toEqual(["CV · joint", "Aperçu"]);
+});
+
+test("an attach begun before the CV is rendered again, answered after: the new one refused, the CV is not said joined", async () => {
+  const tab = setup({ html: FILE_PAGE("CV") });
+  Object.defineProperty(attachables(tab)[0], "files", { value: [new File(["old"], "CV_Camille_Martin.pdf")], configurable: true });
+  await onCv(tab);
+  let first: (reply: string) => void = () => {};
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(() => new Promise((resolve) => { first = resolve; })).mockImplementationOnce(async () => "refused");
+  tab.pick("Aperçu");
+  await settle();
+  tab.pick("Joindre ici");
+  await settle();
+  tab.pick("Fermer l'aperçu");
+  type(introBox(tab), "Mon intro.");
+  modifyIntro(tab);
+  await settle();
+  first("attached"); // the older file, or the new one: the panel cannot tell
+  await settle();
+  await settle();
+  tab.pick("‹ Tout");
+  await settle();
+  expect([tab.woken().length, tab.view.querySelector(".file .kind")?.textContent]).toEqual([2, "CV · ancienne version dans la page"]);
 });
 
 test("the panel opened again while an intro is posted: the late reply draws nothing over it, and the CV is attached once in its own tab", async () => {
@@ -261,7 +354,7 @@ test("the CV's screen says it is tailored to the offer and links its PDF, the ne
   const tab = setup();
   await onCv(tab);
   const link = () => tab.view.querySelector<HTMLAnchorElement>("a.voir");
-  expect(tab.view.textContent).toContain("CV adapté à l'offre");
+  expect(tab.view.textContent).toContain("adapté à l'offre");
   expect([link()?.textContent, link()?.getAttribute("href")]).toEqual(["Ouvrir le PDF", `${APPLAI}/api/applications/42/files/cv`]);
   modifyIntro(tab);
   await settle();
@@ -277,15 +370,15 @@ test("the CV's screen ends on what a change does; a CV with nothing to change do
   vi.unstubAllGlobals();
   const fixed = setup({ status: { ...STATUS, cv_title_line: null, cv_intro: null } });
   await onCv(fixed);
-  expect(fixed.view.textContent).toContain("CV adapté à l'offre");
+  expect(fixed.view.textContent).toContain("adapté à l'offre");
   expect(fixed.view.textContent).not.toContain(says);
 });
 
 test("the draft's CV changes show in words, one line each, the rejected ones left out; none, no section", async () => {
-  const two = setup({ draft: { ...DRAFT, cv_changes: [change("reorder"), change("reword"), change("drop", "rejected")] } });
+  const two = setup({ draft: { ...DRAFT, cv_changes: [{ ...change("reorder"), new_items: ["Python", "Airflow", "dbt", "Docker"] }, { ...change("reword"), new_text: "Piloté un entrepôt." }, change("drop", "rejected")] } });
   await onCv(two);
   expect(two.view.textContent).toContain("Ce qui a changé pour cette offre");
-  expect(changes(two)).toEqual(["Compétences réordonnées", "Point reformulé"]);
+  expect(changes(two)).toEqual(["Compétences réordonnéesPython, Airflow, dbt", "Point reformuléPiloté un entrepôt."]);
 
   const others = setup({ draft: { ...DRAFT, cv_changes: [change("drop"), change("intro", "edited")] } });
   await onCv(others);

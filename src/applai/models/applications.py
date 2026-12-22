@@ -76,6 +76,8 @@ class Application(Base):
     # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
     lock_tab: Mapped[int | None]
     lock_set_at: Mapped[datetime | None]
+    # The tab locked when final validation lifted its lock: the only one the extension sends in.
+    send_tab: Mapped[int | None]
     # CV tailoring (texts.cv_tailoring): the title line kept, none for the source's; the photo
     # (with, without, unknown) and why; what Filling warns of the CV it rendered; why copilot's
     # tailoring, started at the click, failed (applai.pipeline.cv_tailoring), none on success.

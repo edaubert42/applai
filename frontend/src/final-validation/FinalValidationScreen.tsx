@@ -125,8 +125,10 @@ export default function FinalValidationScreen({
   const waiting = review?.fill_again === true && review.fill_error === null;
   // A form filled again is reviewed again in reviewed: no problems nor error until it is done.
   const reviewing = !waiting && review?.state === "reviewed" && review.problems === null && review.review_error === null;
+  // The extension sends an authorized one: read till it is sent, or says why not.
+  const sending = review?.state === "validated" && review.send_authorized;
   useEffect(() => {
-    if (id === null || (!waiting && !reviewing)) return;
+    if (id === null || (!waiting && !reviewing && !sending)) return;
     const timer = setInterval(() => {
       api.formReview(id).then((loaded) => {
         setReview(loaded);
@@ -134,7 +136,7 @@ export default function FinalValidationScreen({
       }, () => {});
     }, FILL_AGAIN_POLL_MS);
     return () => clearInterval(timer);
-  }, [id, waiting, reviewing]);
+  }, [id, waiting, reviewing, sending]);
 
   /** What the form_filler's pick rests on, in the candidate's words; targets and base answers
    * by their name only, their text is JSON. */

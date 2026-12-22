@@ -1,9 +1,9 @@
-// The side panel's files: the ones the form gets, from copilot's status. Each has « Joindre ici »:
+// The side panel's files: the ones the form gets, from copilot's status, each saying whether the page
+// holds it. One it holds has « Aperçu », another « Joindre ici » (also on its screen, to replace it):
 // the worker (code_fill.js's attachFile) fetches it and attaches it, under its name, to the page's
 // file slot picked among those readForm lists (the only one by default), with no download. It posts
 // nothing to applAI and sends nothing (ADR 0003).
-import { readForm } from "../forms.js";
-import { button, file, h } from "../popup.js";
+import { button, h } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const ATTACH = "applai-attach"; // code_fill.js's attach of one file, answered when the page has it
@@ -15,35 +15,59 @@ const ATTACHED = {
 };
 
 // What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
-// preview: opens a file's « Aperçu », openCv: the CV's screen): nodes() are its section, readSlots()
-// reads the page's slots, attachNew(f) attaches the file f rendered again and note(slot) says how it went.
-export function filesSection({ applicationId: id, tabId, redraw, current, preview, openCv }) {
-  let slots = [], slot = null, notes = {}, joining = null; // the page's file slots, the one picked, what each file says, the attach under way
-  const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
-  const rowOf = (f) => {
-    const row = file(f, button("Joindre ici", () => attach(f)), button("Aperçu", () => preview.open(f.slot)), notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
-    if (f.slot === "cv") row.querySelector(".name").replaceChildren(button(f.name, openCv, "open")); // the CV's screen
-    return row;
-  };
-  const nodes = () => {
-    const status = current();
-    return [
-      h("h2", {}, "Fichiers transmis"),
-      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
-      status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
-      slots.length > 0 && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
-        slots.map((s) => button(s.label, () => useSlot(s), s === slot ? "answer picked" : "answer"))),
-    ];
+// page(): the page's fields as last read and reread() reads them again (overview.js), preview: links a
+// file's PDF, viewOf(slot): what opens its screen, none when it has none): nodes() are its section,
+// readSlots() reads the page's slots, join(slot) is a file's « Joindre ici » and how it went, for its
+// screen, attachNew(f) attaches the one rendered again.
+export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, viewOf }) {
+  let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
+  // The files rendered again that the page has not taken yet: what it holds is the old one. Kept in
+  // chrome.storage.session, one key a file, for the next opening of the panel.
+  const renewed = new Set(), keyOf = (slot) => `copilot-renewed:${tabId}:${id}:${slot}`;
+  const renew = async (slot, is) => {
+    renewed[is ? "add" : "delete"](slot);
+    await (is ? chrome.storage.session.set({ [keyOf(slot)]: true }) : chrome.storage.session.remove(keyOf(slot))).catch(() => {}); // kept in this opening
   };
   // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
+  const slots = () => (page() ?? []).map(({ label, type, file }, index) => ({ label, type, file, index })).filter((s) => s.type === "file");
+  const slotOf = (all) => all.find((s) => s.index === picked?.index && s.label === picked.label) ?? (all.length === 1 ? all[0] : null);
+  const holding = (f) => slots().find((s) => s.file?.split(", ").includes(f.name));
+  // A page with no slot left: the site took what the fill attached.
+  const joined = (f) => page() !== null && !renewed.has(f.slot) && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
+  const kind = (f) => {
+    const name = f.slot !== "cv" ? "Lettre" : f.warning ? "CV non adapté" : "CV";
+    if (!page()) return name;
+    if (joined(f)) return `${name} · joint`;
+    if (renewed.has(f.slot) && holding(f)) return `${name} · ancienne version dans la page`;
+    if (!f.attached) return `${name} · non joint, le site garde le sien`;
+    return `${name} · ${slots().length ? "pas dans la page" : "aucun emplacement dans la page"}`;
+  };
+  const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
+  const rowOf = (f) => {
+    const view = viewOf(f.slot), name = view ? button(f.name, view, "open") : f.name;
+    return h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"),
+      h("div", {}, h("div", { class: "name", title: f.name }, name), h("div", { class: "kind" }, kind(f))),
+      joined(f) ? (view ? button("Aperçu", view) : preview.link(f.slot)) : button("Joindre ici", () => attach(f)),
+      notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
+  };
+  const nodes = () => {
+    const status = current(), all = slots();
+    return [
+      h("h2", {}, "Fichiers"),
+      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
+      status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
+      all.length > 1 && !status.files.every(joined) && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
+        all.map((s) => button(s.label, () => useSlot(s), s === slotOf(all) ? "answer picked" : "answer"))),
+    ];
+  };
   const readSlots = async () => {
-    const [read] = await chrome.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, false, false] }).catch(() => []);
-    slots = (Array.isArray(read?.result) ? read.result : []).map(({ label, type }, index) => ({ label, type, index })).filter((s) => s.type === "file");
-    slot = slots.find((s) => s.index === slot?.index && s.label === slot.label) ?? (slots.length === 1 ? slots[0] : null);
+    for (const { slot } of current().files) if ((await chrome.storage.session.get(keyOf(slot)))[keyOf(slot)]) renewed.add(slot);
+    await reread();
+    const slot = slotOf(slots());
     if (slot) await mark(slot.index);
   };
   const useSlot = (s) => {
-    [slot, notes] = [s, {}];
+    [picked, notes] = [s, {}];
     redraw();
     mark(s.index);
   };
@@ -52,11 +76,14 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
     notes = {};
     redraw();
     await readSlots();
-    if (!slot) notes[f.slot] = slots.length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
+    const slot = holding(f) ?? slotOf(slots()); // the one that holds it, before the one picked
+    if (!slot) notes[f.slot] = slots().length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
+      if (reply === "attached") await renew(f.slot, false);
       notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
+      await reread();
     }
     redraw();
   };
@@ -65,12 +92,19 @@ export function filesSection({ applicationId: id, tabId, redraw, current, previe
     joining = join(f).finally(() => { joining = null; });
     await joining;
   };
-  // A file rendered again waits for the attach under way, then goes: it is never dropped.
+  // A file rendered again waits for the attach under way, then goes: it is never dropped. That attach
+  // may have put the old one: the file is marked again after it.
   const attachNew = async (f) => {
     delete notes[f.slot];
+    renew(f.slot, true);
     redraw();
     while (joining) await joining;
+    await renew(f.slot, true);
     await attach(f);
   };
-  return { nodes, readSlots, attachNew, note: (name) => notes[name] };
+  const own = (name) => {
+    const f = current().files.find((one) => one.slot === name);
+    return { again: f && button("Joindre ici", () => attach(f)), note: notes[name] && h("p", { class: "note" }, notes[name]) };
+  };
+  return { nodes, readSlots, attachNew, join: own };
 }

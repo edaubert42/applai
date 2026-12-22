@@ -68,7 +68,7 @@ from applai.profile import Profile, load_profile
 from applai.settings import review_min_score
 from applai.texts import correct
 from applai.texts.draft.answer import AnswerStatus
-from applai.texts.drafting import DraftingError
+from applai.texts.draft.checks import DraftingError
 from applai.texts.gate.cv import decide_cv_change
 from applai.texts.gate.decision import AnswerDecision, AnswerRequest
 from applai.texts.pdf.cv_source import CvError

@@ -53,10 +53,11 @@ const kept = (key) => sessionStorage.getItem("s:" + key);
 globalThis.chrome = {
   runtime: {getManifest: () => ({version: "9.9.9"}), sendMessage: async (message) =>
     sessionStorage.setItem("worker", JSON.stringify(message))},
-  tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}]},
+  tabs: {query: async () => [{id: %(tab)d, url: sessionStorage.getItem("tabUrl") || %(url)s}],
+    onActivated: {addListener: () => {}}},
   sidePanel: {open: async (options) => sessionStorage.setItem("panel", JSON.stringify(options))},
   scripting: {executeScript: async () => [{result: sessionStorage.getItem("tabHtml") || %(html)s}]},
-  storage: {session: {
+  storage: {onChanged: {addListener: () => {}}, session: {
     get: async (key) => (kept(key) === null ? {} : {[key]: JSON.parse(kept(key))}),
     set: async (items) => Object.entries(items).forEach(
       ([key, value]) => sessionStorage.setItem("s:" + key, JSON.stringify(value))),
@@ -80,9 +81,11 @@ class Seen:
 def _window[T](
     client: TestClient, act: Callable[[Page, Seen], T], url: str = URL, html: str = PAGE,
     offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
+    file: str = "popup.html",
 ) -> T:  # fmt: skip
-    """Open the window on the tab at url showing html, as Chrome does: served at applAI's own
-    origin, its calls answered by the real app with the extension's Origin."""
+    """Open the window (or the side panel, file) on the tab at url showing html, as Chrome does:
+    served at applAI's own origin, its calls answered by the real app with the
+    extension's Origin."""
     seen = Seen()
 
     def serve(route: Route) -> None:
@@ -114,7 +117,7 @@ def _window[T](
             )
             context.route(f"{APPLAI}/**", serve)
             page = context.new_page()
-            page.goto(f"{APPLAI}/__popup/popup.html")
+            page.goto(f"{APPLAI}/__popup/{file}")
             return act(page, seen)
         finally:
             context.close()
@@ -428,6 +431,51 @@ def test_a_row_no_option_of_the_site_holds_is_listed_with_the_labels_tried_in_pl
     ]
 
 
+# The tab of a filled form is closed: the window says it, and one click fills it in this tab.
+def test_a_filled_form_whose_tab_is_closed_is_filled_again_from_the_window(
+    engine: Engine, data_dir: Path
+):
+    plan = [{"field": 0, "label": "Prénom", "kind": "fill", "value": "Jeanne"}]
+    application_id = copilot_application(engine, FIELDS, "fr", "auto", state="filled")
+    _set(
+        engine,
+        application_id,
+        fill_plan=plan,
+        fill_count=1,
+        copilot_tab_id=None,
+        fill_error="fill_lock_failed",
+        review_problems=[],
+    )
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        before = [state for _, state in _steps(page)]
+        said = page.get_by_text("L'onglet du formulaire est fermé").is_visible()
+        buttons = page.locator("button").all_inner_texts()
+        page.get_by_role("button", name=START).click()
+        page.locator('.steps li[data-state="running"]').wait_for()
+        return {
+            "before": before,
+            "said": said,
+            "buttons": buttons,
+            "reviews": page.locator(".review").count(),
+            "after": [state for _, state in _steps(page)],
+            "seen": seen,
+        }
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act)
+
+    assert done["before"] == ["done", "done", "error", "waiting"] and done["said"]
+    assert done["buttons"] == [ADJUST, START]  # nothing to finish by hand in a closed tab
+    assert done["after"] == ["done", "done", "running", "waiting"]  # not ready to send yet
+    assert done["reviews"] == 0  # the earlier fill's
+    [click] = done["seen"].posts("/api/browser/copilot")
+    assert (click["tab_id"], click["language"]) == (TAB, "fr")
+    application = application_of(engine, application_id)
+    assert (application.copilot_tab_id, application.fill_error) == (TAB, None)
+    assert application.fill_again_at is not None
+
+
 @pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
     engine: Engine, data_dir: Path, action: str
@@ -667,6 +715,78 @@ def test_a_long_file_name_is_cut_with_an_ellipsis_and_never_pushes_voir_out(
     row, voir = done["row"], done["voir"]
     assert voir["x"] + voir["width"] <= row["x"] + row["width"]
     assert done["cut"] == ["ellipsis", True] and done["page"]
+
+
+# The buttons and titles drawn over another one, and the buttons narrower than their words.
+CROWDED = """() => {
+  const all = [...document.querySelectorAll("#view :is(button, a, h2)")];
+  const boxes = all.map((e) => e.getBoundingClientRect());
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  return all.filter((e, i) => boxes.some((box, j) => i !== j && over(boxes[i], box))
+    || (!e.matches(".open") && e.scrollWidth > e.clientWidth + 1)).map((e) => e.textContent);
+}"""
+
+
+def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_its_words(
+    engine: Engine, data_dir: Path
+):
+    application_id = copilot_application(engine, FIELDS, "fr")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_role("button", name="Joindre ici").first.wait_for()
+        rows = [page.locator(".answers li").count(), page.locator(".file").count()]
+        header = page.locator("header").inner_text().split()
+        card = page.locator(".offer").inner_text().splitlines()
+        # A click on the state under a question is a click on its row.
+        note = page.evaluate("""() => {
+          const box = document.querySelector(".answers li").getBoundingClientRect();
+          return document.elementFromPoint(box.left + 30, box.bottom - 5).tagName;
+        }""")
+        crowded = {"overview": page.evaluate(CROWDED)}
+        opened = {
+            "cv": ".files button",
+            "answer": ".answers button",
+            "letter": ".answers >> nth=1 >> button",
+        }
+        for name, row in opened.items():
+            page.locator(row).first.click()
+            page.locator(".head").wait_for()
+            crowded[name] = [*page.evaluate(CROWDED), *page.locator("header:visible").all()]
+            # Each remark box shows where to type: its own border, or its frame's.
+            borders = page.evaluate("""() => {
+              const width = (e) => e && getComputedStyle(e).borderTopWidth;
+              const boxes = [...document.querySelectorAll('.ask textarea')];
+              return boxes.map((e) => [width(e), width(e.closest('.box, .send, .card'))]);
+            }""")
+            assert all("1px" in pair for pair in borders), name
+            page.locator(".back").first.click()
+            page.locator(".answers li").first.wait_for()
+        page.get_by_role("button", name="Mes infos").click()
+        page.locator(".infos-rows li").first.wait_for()
+        titles = page.evaluate(
+            "() => [...document.querySelectorAll('.infos h2')].map((h) =>"
+            " h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom)"
+        )
+        return {
+            "rows": rows,
+            "header": header,
+            "card": card,
+            "note": note,
+            "crowded": crowded | {"infos": page.evaluate(CROWDED)},
+            "gaps": titles,
+        }
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act, file="panel.html")
+
+    assert min(done["rows"]) >= 2  # an answer and the letter, the CV and the letter's PDF
+    assert done["header"] == ["applAI", "copilote"]
+    assert done["card"][1:] == ["Data engineer", "Brightlake", "CDI"]  # after its initials
+    assert done["note"] == "BUTTON"
+    assert done["crowded"] == {key: [] for key in done["crowded"]}
+    assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
 
 
 def test_the_window_reopened_on_the_form_page_still_shows_the_application(

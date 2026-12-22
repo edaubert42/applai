@@ -29,12 +29,12 @@ export const DRAFT = {
     answer(2, "cover_letter", "Lettre de motivation", LETTER)],
 };
 export const FILES = [
-  { slot: "cv", name: "CV Camille Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
+  { slot: "cv", name: "CV_Camille_Martin.pdf", url: "/api/applications/42/files/cv", warning: null, attached: true },
   { slot: "cover_letter", name: "Lettre Northwind.pdf", url: "/api/applications/42/files/cover_letter", warning: null, attached: true },
 ];
 export const TITLE = "Chargée de logistique"; // the CV's tailored title line
 export const INTRO = "Six ans de logistique, dont trois à piloter un entrepôt."; // its intro
-export const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, cv_error: null, cv_title_line: TITLE, cv_intro: INTRO };
+export const STATUS = { application_id: 42, state: "filled", language: "fr", photo: "auto", files: FILES, filled: 2, failed: null, location: "Lyon", work_mode: "hybrid", contract: "CDI", cv_error: null, cv_title_line: TITLE, cv_intro: INTRO };
 
 export const FILE_PAGE = (...labels: string[]) => `<form>${labels.map((label, n) => `<label for="f${n}">${label}</label><input type="file" id="f${n}">`).join("")}
   <button type="submit">Envoyer</button></form>`;
@@ -135,7 +135,8 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
   vi.stubGlobal("chrome", chrome);
   document.body.innerHTML = '<div id="view"></div>';
   const view = document.getElementById("view") as HTMLElement;
-  const buttons = (text: string) => [...view.querySelectorAll("button")].filter((b) => b.textContent === text);
+  const buttons = (text: string) => [...view.querySelectorAll("button")].filter((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+  const side = (label: string) => [...view.querySelectorAll<HTMLElement>(".seg label")].find((l) => l.textContent === label)?.querySelector("input")?.click(); // the letter's « Aperçu », « Paragraphes »
   const pick = (label: string) => buttons(label)[0]?.click();
   const remark = (text: string) => {
     const box = view.querySelector("textarea") as HTMLTextAreaElement;
@@ -151,7 +152,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, pick, remark, woken, select };
+  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, side, pick, remark, woken, select };
 }
 
 export const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];

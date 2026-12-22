@@ -112,7 +112,7 @@ def test_a_source_on_two_pages_fails_the_filling_and_serves_nothing(data_dir: Pa
 
     application = stored_application(engine, application_id)
     assert (application.state, application.fill_plan) == ("answers_checked", None)
-    assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
+    assert application.fill_error == "cv_checks_failed:cv_fr.yaml: cv_pages:2"
     assert response.status_code == 404  # no fill plan: nothing to attach
     assert not (data_dir / "applications" / str(application_id) / "cv.pdf").exists()
 
@@ -153,7 +153,7 @@ def test_a_cv_that_fails_on_a_form_without_file_field_is_recorded_and_serves_not
 
     application = stored_application(engine, application_id)
     assert (application.state, application.fill_plan) == ("answers_checked", None)
-    assert "CV" in (application.fill_error or "") and "2 pages" in (application.fill_error or "")
+    assert application.fill_error == "cv_checks_failed:cv_fr.yaml: cv_pages:2"
     assert response.status_code == 404
     assert not (data_dir / "applications" / str(application_id) / "cv.pdf").exists()
 

@@ -48,7 +48,7 @@ function setup(rewrites: Reply[] = [], typed = LETTER) {
   const cards = () => [...view.querySelectorAll<HTMLElement>(".card")];
   const tick = (n: number) => (cards()[n]?.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
   const note = (n: number, text: string) => { (cards()[n]?.querySelector("textarea") as HTMLTextAreaElement).value = text; };
-  const whole = (text: string) => { (view.querySelector('textarea[aria-label="Retour sur tout le texte (facultatif)"]') as HTMLTextAreaElement).value = text; };
+  const whole = (text: string) => { (view.querySelector('textarea[aria-label="Retour sur toute la lettre (facultatif)"]') as HTMLTextAreaElement).value = text; };
   const click = async (text: string) => { buttons(text)[0]?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); };
   const woken = () => chrome.runtime.sendMessage.mock.calls.length;
   return { view, posted, server, buttons, cards, tick, note, whole, click, woken };
@@ -84,7 +84,7 @@ test("a selection across two paragraphs is that passage, without the cards' « �
   getSelection()?.addRange(range);
   document.dispatchEvent(new Event("selectionchange"));
   tab.whole("Plus direct.");
-  await tab.click("Réécrire tout le texte");
+  await tab.click("Réécrire toute la lettre");
 
   const passage = LETTER.slice(8, LETTER.indexOf(SECOND) + 12).trim();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage, text: "Plus direct.", keep: false, only_passage: true }] }]);
@@ -107,7 +107,7 @@ test("a refreshed draft with the same text keeps the ticks and remarks; with ano
   await later(2000);
   expect(tab.cards()).toHaveLength(2);
   expect(tab.view.querySelectorAll(".card textarea")).toHaveLength(0);
-  expect(tab.buttons("Réécrire tout le texte")).toHaveLength(1);
+  expect(tab.buttons("Réécrire toute la lettre")).toHaveLength(1);
   tab.tick(1);
   await later(0);
   expect((tab.cards()[1]?.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
@@ -118,7 +118,7 @@ test("a letter of three paragraphs shows three cards; ticking the second and the
   await opened(tab);
 
   expect(tab.cards().map((card) => card.querySelector("p")?.textContent)).toEqual([FIRST, SECOND, THIRD]);
-  expect(tab.buttons("Réécrire tout le texte")).toHaveLength(1);
+  expect(tab.buttons("Réécrire toute la lettre")).toHaveLength(1);
   tab.tick(1);
   tab.tick(2);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -161,7 +161,7 @@ test("the remark on the whole alone, no card ticked: one remark on the whole tex
   const tab = setup();
   await opened(tab);
   tab.whole("Ton plus chaleureux.");
-  await tab.click("Réécrire tout le texte");
+  await tab.click("Réécrire toute la lettre");
 
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Ton plus chaleureux.", keep: false, only_passage: false }] }]);
 });
@@ -177,7 +177,7 @@ test("a ticked paragraph with an empty box names it, and nothing is posted; no c
 
   tab.tick(1);
   tab.tick(2);
-  await tab.click("Réécrire tout le texte");
+  await tab.click("Réécrire toute la lettre");
   expect(tab.view.textContent).toContain("Écris ce que tu veux changer");
   expect(tab.view.textContent).not.toContain("au § 2");
   expect([tab.posted, tab.woken()]).toEqual([[], 0]);

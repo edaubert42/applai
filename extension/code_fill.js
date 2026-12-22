@@ -100,19 +100,20 @@ async function tabOf(applicationId, tabId, fetch, browser, known) {
   return null;
 }
 
-// The files the attach actions name, by slot, as fillFields takes them; throws when one is not served.
-async function filesOf(applicationId, actions, fetch, browser) {
+// The files the attach actions name, by the path applAI serves each at (applai.apply.code_fill), as
+// fillFields takes them; throws when one is not served.
+async function filesOf(actions, fetch, browser) {
   const files = {};
-  for (const slot of new Set(actions.filter((a) => a.kind === "attach").map((a) => String(a.value)))) {
-    const answer = await applaiFetch(fetch, browser, `/api/applications/${applicationId}/files/${encodeURIComponent(slot)}`);
+  for (const path of new Set(actions.filter((a) => a.kind === "attach").map((a) => String(a.value)))) {
+    const answer = await applaiFetch(fetch, browser, path);
     if (!answer.ok) throw new Error("file_not_served");
     const bytes = new Uint8Array(await answer.arrayBuffer());
     let binary = "";
     for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
     const disposition = answer.headers.get("Content-Disposition") ?? "";
     const encoded = disposition.match(/filename\*=utf-8''([^;]+)/i)?.[1];
-    const name = encoded ? decodeURIComponent(encoded) : disposition.match(/filename="([^"]+)"/)?.[1] ?? `${slot}.pdf`;
-    files[slot] = { name, type: (answer.headers.get("Content-Type") ?? "").split(";")[0].trim(), base64: btoa(binary) };
+    const name = encoded ? decodeURIComponent(encoded) : disposition.match(/filename="([^"]+)"/)?.[1] ?? `${path.split("/").pop()}.pdf`;
+    files[path] = { name, type: (answer.headers.get("Content-Type") ?? "").split(";")[0].trim(), base64: btoa(binary) };
   }
   return files;
 }
@@ -193,7 +194,7 @@ export async function codeFill(
         await wait(WAIT_MS); // the next page loads
         continue;
       }
-      const files = await filesOf(applicationId, actions, fetch, browser);
+      const files = await filesOf(actions, fetch, browser);
       const [filled] = await browser.scripting.executeScript({ target: { tabId }, func: fillFields, args: [null, actions, files] });
       if (!Array.isArray(filled?.result)) return;
       // with each action's label: one answered before the plan added blocks, posted after it, applAI drops
@@ -218,10 +219,10 @@ export async function attachFile(applicationId, tabId, slot, index, label, fetch
       tab && onLockHosts(tab.url, entry.allowedHosts);
   };
   if (!(await allowed())) return "refused";
-  const action = { field: index, label, kind: "attach", value: slot };
+  const action = { field: index, label, kind: "attach", value: `/api/applications/${applicationId}/files/${encodeURIComponent(slot)}` };
   let files;
   try {
-    files = await filesOf(applicationId, [action], fetch, browser);
+    files = await filesOf([action], fetch, browser);
   } catch {
     return "file_not_served";
   }

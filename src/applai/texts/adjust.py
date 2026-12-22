@@ -10,6 +10,9 @@ each passage holds whole, for the facts they cite; each run's citations pass ADR
 final text the checks every drafted text passes: the whole text's length, and a letter's
 structure unless the candidate edited it; the judge reads it once. One passage failing leaves
 the text as it was.
+
+A new text that passed its checks goes to Asked.ready before it is judged or stored, with no
+session held: a letter the page takes as a file is rendered there (Refill), or refused.
 """
 
 import hashlib
@@ -36,6 +39,13 @@ from applai.texts.draft.answer import (
     rendered,
     sentence_text,
 )
+from applai.texts.draft.checks import (
+    DraftingError,
+    _check_citations,
+    _check_length,
+    _check_structure,
+    _run_id,
+)
 from applai.texts.draft.judge import judge_answers
 
 PASSAGE_PROMPT = """
@@ -48,18 +58,32 @@ of a question do not hold for it.
 """
 
 type OnReplace = Callable[[Session, Application, DraftAnswer, str], None]
-type Refill = Callable[[Session, Application, DraftAnswer], None]  # hands the page a new text
+
+
+class FileNotReady(DraftingError):
+    """A new text whose file the page cannot get: over one page, not rendered or not written."""
+
+
+class Refill(Protocol):
+    """Hands the page a new text (applai.apply.code_refill): ready makes its file, if it takes one,
+    with no session held; then the call, in the transaction that stores the text."""
+
+    def ready(self, answer_id: int, text: str) -> None: ...
+
+    def __call__(self, session: Session, app: Application, answer: DraftAnswer) -> None: ...
 
 
 @dataclass(frozen=True)
 class Asked:
     """What a rewrite asks of one text: its remarks, each a passage and what is wrong, and its
-    instruction; only_passage, for its remarks' passages alone (RewriteRequest)."""
+    instruction; only_passage, for its remarks' passages alone (RewriteRequest); and what makes
+    its new text ready for the page (Refill.ready)."""
 
     answer_id: int
     remarks: list[dict[str, str]]
     instruction: str | None
     only_passage: bool
+    ready: Callable[[int, str], None]
 
 
 def rewrite_key(request: BaseModel) -> str:
@@ -86,6 +110,7 @@ def redraft(
         remarks=asked.remarks or None,
         instruction=asked.instruction,
         require_rejected=False,
+        before_replace=asked.ready,
         on_replace=on_replace,
     )
 
@@ -126,10 +151,10 @@ def redraft_passage(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         lang, ids = application.copilot_language, (offer.id, application.id)
-    text, sentences, run_id = shown, old, 0
-    replaced = list[tuple[int, str, list[dict[str, Any]], str]]()  # start, passage, new, words
+    # each passage's start, text, new sentences and new words
+    run_id, replaced = 0, list[tuple[int, str, list[dict[str, Any]], str]]()
     if any(r["passage"] not in shown for r in asked.remarks):  # edited since the remarks
-        raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
+        raise DraftingError(f"Answer {aid} was changed while it was drafted again.")
     for n, remark in enumerate(asked.remarks, 1):
         passage = remark["passage"]
         rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
@@ -144,21 +169,22 @@ def redraft_passage(
                 spec, database=database, offer_id=ids[0], application_id=ids[1]
             )
         except AgentError as error:
-            raise d.DraftingError(f"Answer {aid}'s passage {n}: {error}") from error
-        run_id = d._run_id(result.run_id)
+            raise DraftingError(f"Answer {aid}'s passage {n}: {error}") from error
+        run_id = _run_id(result.run_id)
         new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
         if missing is not None:
-            raise d.DraftingError(f"Drafting found no fact to write answer {aid}'s passage {n}.")
-        d._check_citations(database, run_id, [new], profile)
+            raise DraftingError(f"Drafting found no fact to write answer {aid}'s passage {n}.")
+        _check_citations(database, run_id, [new], profile)
         lead, tail = (
             passage[: len(passage) - len(passage.lstrip())],
             passage[len(passage.rstrip()) :],
         )
         replaced.append((shown.find(passage), passage, new, lead + rendered(new) + tail))
-    text, sentences = _placed(text, sentences, replaced)
-    d._check_length(database, run_id, kind, fields[index], text)
+    text, sentences = _placed(shown, old, replaced)
+    _check_length(database, run_id, kind, fields[index], text)
     if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        d._check_structure(database, run_id, sentences, LETTER_WORDS)
+        _check_structure(database, run_id, sentences, LETTER_WORDS)
+    asked.ready(aid, text)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
     with Session(database, expire_on_commit=False) as session, session.begin():
@@ -166,7 +192,7 @@ def redraft_passage(
         application = session.get_one(Application, answer.application_id)
         now = answer.text, answer.edited_text, answer.status
         if now != before or not d.drafts_open(application, copilot=True):
-            raise d.DraftingError(f"Answer {aid} was changed while it was drafted again.")
+            raise DraftingError(f"Answer {aid} was changed while it was drafted again.")
         answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
         answer.status, answer.edited_text, answer.base_answer = AnswerStatus.PENDING, None, None
         answer.judge_issues = judged.judge_issues
@@ -209,7 +235,7 @@ def _merged(
     if not held:  # inside one sentence: that sentence takes the new words, and their facts
         inside = [i for i, x in enumerate(old) if passage in sentence_text(x["text"])]
         if not inside:
-            raise d.DraftingError("The passage is in no sentence of the answer.")
+            raise DraftingError("The passage is in no sentence of the answer.")
         sentence = becomes.get(inside[0], [old[inside[0]]])[0]
         changed = sentence_text(sentence["text"]).replace(passage, words, 1)
         facts = [*sentence.get("facts", []), *(f for n in new for f in n.get("facts", []))]
