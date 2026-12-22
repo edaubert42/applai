@@ -26,6 +26,15 @@ def waits(app: Application) -> bool:
     return app.form_url is None and app.form_url_error in (None, *WAITING)
 
 
+def on_lock_hosts(session: Session, app: Application, url: str) -> bool:
+    """Whether url is on the hosts the copilot tab's lock allows."""
+    try:
+        hosts = allowed_hosts(app.form_url, session.get_one(Offer, app.offer_id).url, True)
+    except ValueError:  # a URL that is not a web page's: the lock has no host either
+        return False
+    return urlsplit(url).hostname in hosts
+
+
 def step(
     session: Session, app: Application, url: str, apply_href: str | None, now: datetime
 ) -> str | None:
@@ -34,11 +43,7 @@ def step(
     target = app.form_url if app.form_url != url else apply_href
     if app.copilot_step_at is not None or target is None or target == url:
         return None
-    try:
-        hosts = allowed_hosts(app.form_url, session.get_one(Offer, app.offer_id).url, True)
-    except ValueError:  # a URL that is not a web page's: the lock has no host either
-        return None
-    if urlsplit(target).hostname not in hosts:
+    if not on_lock_hosts(session, app, target):
         return None
     app.copilot_step_at = now
     return target
