@@ -1,0 +1,76 @@
+import type { Applications, Row } from "../api";
+import { matches, type ContractChoice } from "../shared/ContractFilter";
+import { useDemo } from "../shared/lib/demo";
+import { useSettings, useStored } from "../shared/lib/settings";
+
+type Period = "week" | "month" | "all";
+const PERIODS: readonly Period[] = ["week", "month", "all"];
+const DAYS = { week: 7, month: 30 };
+
+/**
+ * How the search goes: the sends of a period and the share of each answer, from the board loaded.
+ * A send counts once, at the furthest point it reached: an interview, else a refusal, else none.
+ */
+export default function SendStrip({ groups, contract }: { groups: Applications; contract: ContractChoice }) {
+  const { t, language } = useSettings();
+  const demo = useDemo();
+  // "" is no choice yet: the demo's answer may come after the first render.
+  const [choice, setChoice] = useStored<Period | "">("applai.period", ["", ...PERIODS], "");
+  const period = choice || (demo ? "all" : "week"); // the demo's past sends are months old
+  const sends = [...groups.interviews, ...groups.sent, ...groups.refused].filter(
+    (row): row is Row & { sent_at: string } => row.sent_at !== null,
+  );
+  if (sends.length === 0) return null;
+
+  // Whole local days, today included. sent_at is a fixed-format UTC string: it sorts as text.
+  const today = new Date();
+  const from =
+    period === "all"
+      ? new Date(sends.map((row) => row.sent_at).sort()[0]!)
+      : new Date(today.getFullYear(), today.getMonth(), today.getDate() - DAYS[period] + 1);
+  const counted = sends.filter((row) => matches(contract, row) && new Date(row.sent_at) >= from);
+  const interviews = counted.filter((row) => row.interview_at !== null).length;
+  const refusals = counted.filter((row) => row.interview_at === null && row.state === "refused").length;
+
+  const rate = (n: number, decimals = 0) =>
+    counted.length === 0
+      ? "–"
+      : new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: decimals }).format(n / counted.length);
+  const count = (key: "responses" | "refusals" | "interviews", n: number) =>
+    t(`applications.strip.${key}.${new Intl.PluralRules(language).select(n) === "one" ? "one" : "other"}`, { n });
+  const figures = [
+    ["sent", counted.length, t("applications.strip.since", { day: from.toLocaleDateString(language, { day: "numeric", month: "short" }) })],
+    ["return_rate", rate(refusals + interviews), count("responses", refusals + interviews)],
+    ["refusal_rate", rate(refusals), count("refusals", refusals)],
+    ["interview_rate", rate(interviews, 1), count("interviews", interviews)],
+  ] as const;
+
+  return (
+    <section aria-label={t("applications.strip.label")} className="space-y-5 rounded-block border border-border bg-surface p-5">
+      <div role="group" aria-label={t("applications.strip.period")} className="flex w-fit flex-wrap gap-1 rounded-pill bg-raised p-1">
+        {PERIODS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={name === period}
+            onClick={() => setChoice(name)}
+            className={`min-h-11 cursor-pointer rounded-pill px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-link ${
+              name === period ? "blue-pill" : "text-muted hover:text-text"
+            }`}
+          >
+            {t(`applications.strip.${name}`)}
+          </button>
+        ))}
+      </div>
+      <dl className="grid grid-cols-2 gap-4 divide-border sm:grid-cols-4 sm:gap-0 sm:divide-x">
+        {figures.map(([key, value, line]) => (
+          <div key={key} className="sm:px-4 sm:first:pl-0">
+            <dt className="text-sm text-muted">{t(`applications.strip.${key}`)}</dt>
+            <dd className="text-3xl font-semibold">{value}</dd>
+            <dd className="text-sm text-muted">{line}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

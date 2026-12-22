@@ -121,6 +121,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     refusal_received_at: null,
     acknowledged_at: null,
     interview_at: null,
+    sent_at: null,
     ...overrides,
   };
 }

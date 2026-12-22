@@ -5,6 +5,7 @@ import ApplicationRow from "./ApplicationRow";
 import CorrectScreen from "../correct/CorrectScreen";
 import { useDemo } from "../shared/lib/demo";
 import FinalValidationScreen from "../final-validation/FinalValidationScreen";
+import SendStrip from "./SendStrip";
 import SentPanel from "../sent/SentPanel";
 import { useSettings } from "../shared/lib/settings";
 import TraceScreen from "../trace/TraceScreen";
@@ -124,6 +125,7 @@ function Board({
           <ContractFilter items={GROUPS.flatMap((group) => groups[group])} choice={contract} onChoose={setContract} />
         </div>
       )}
+      {groups && <SendStrip groups={groups} contract={contract} />}
       {groups &&
         SHOWN.map((group) => (
           <section key={group} aria-labelledby={`group-${group}`}>

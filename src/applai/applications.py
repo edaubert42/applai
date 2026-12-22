@@ -23,6 +23,7 @@ from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
 from applai.form.review.problems import lists_without_choices
 from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
 from applai.offers.contract import offer_contract_type
+from applai.offers.quota import became_sent
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
@@ -142,10 +143,12 @@ class Row(BaseModel):
     acknowledged_at: datetime | None = None
     # When the candidate recorded an interview, in UTC.
     interview_at: datetime | None = None
+    # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
+    sent_at: datetime | None = None
 
     @field_serializer(
         "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
-        "acknowledged_at", "interview_at",
+        "acknowledged_at", "interview_at", "sent_at",
     )  # fmt: skip
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -256,10 +259,12 @@ def board(
         .group_by(StateChange.application_id)
         .subquery()
     )
+    sent = became_sent()
     applications = session.execute(
-        select(Application, Offer, last_change.c.at)
+        select(Application, Offer, last_change.c.at, sent.c.at)
         .join(Offer, Offer.id == Application.offer_id)
         .outerjoin(last_change, last_change.c.application_id == Application.id)
+        .outerjoin(sent, sent.c.application_id == Application.id)
         .where(Application.user_id == user_id)
     )
     # A send is terminal: one label at most. A rescued drop is followed by any later one: the
@@ -341,9 +346,10 @@ def board(
                 refusal_received_at=application.refusal_received_at,
                 acknowledged_at=application.acknowledged_at,
                 interview_at=application.interview_at,
+                sent_at=sent_at,
             ),
         )
-        for application, offer, changed_at in applications
+        for application, offer, changed_at, sent_at in applications
     ]
     old_workflow = session.scalars(
         select(Offer).where(
