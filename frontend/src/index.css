@@ -26,12 +26,58 @@
   --color-status-green: var(--ui-status-green);
   --color-status-orange: var(--ui-status-orange);
   --color-status-red: var(--ui-status-red);
+  --color-score: var(--ui-score);
+  --color-selected: var(--ui-selected);
 
   --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
 
   --radius-pill: 999px;
   --radius-card: 32px;
   --radius-block: 20px;
+}
+
+/* The light: a slight glow at night, a slight blue shadow by day (docs/design.md). */
+@utility blue-pill {
+  &:not(:disabled) {
+    color: var(--ui-on-primary);
+    background-image: linear-gradient(#0A6CFF, #0056D6);
+    box-shadow: 0 3px 8px -4px #0A6CFF66;
+    [data-theme="dark"] & {
+      box-shadow: inset 0 1px 0 #7CB8FF55, 0 2px 8px -3px #0A6CFF66;
+    }
+  }
+}
+
+@utility row-selected {
+  box-shadow: 0 0 0 2px #0A6CFF, 0 8px 22px -12px #0A6CFF66;
+  [data-theme="dark"] & {
+    box-shadow: 0 0 0 2px #4C9BFF, 0 0 22px -6px #0A6CFF80;
+  }
+}
+
+@utility lift {
+  box-shadow: 0 8px 26px -16px #1A56B066;
+  [data-theme="dark"] & {
+    box-shadow: none;
+  }
+}
+
+@utility glow-plus {
+  [data-theme="dark"] & {
+    box-shadow: 0 0 26px -14px var(--ui-plus-border);
+  }
+}
+
+@utility glow-minus {
+  [data-theme="dark"] & {
+    box-shadow: 0 0 26px -14px var(--ui-minus-border);
+  }
+}
+
+@utility score-ring {
+  [data-theme="dark"] & {
+    filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 35%, transparent));
+  }
 }
 
 @layer base {

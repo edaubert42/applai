@@ -1,23 +1,23 @@
 /* The window of docs/design.md, dark: its tokens, Figtree (figtree.css), pills and rounded blocks. */
 :root {
-  --background: #1c1d22;
-  --surface: #26282f;
-  --raised: #2c2f37;
-  --border: #3d414b;
-  --outline: #4a4e58;
-  --text: #e8eaed;
-  --muted: #9aa0a6;
-  --primary: #1a73e8;
+  --background: #0f1014;
+  --surface: #1d2029;
+  --raised: #292d3a;
+  --border: #444b5e;
+  --outline: #5e677d;
+  --text: #ffffff;
+  --muted: #b3bac8;
+  --primary: #0a6cff;
   --on-primary: #ffffff;
-  --link: #7db3ff;
-  --plus: #7ee2a0;
-  --plus-bg: #1d2e24;
-  --plus-border: #2e7d46;
-  --minus: #ff9a92;
-  --minus-bg: #33201f;
-  --minus-border: #a3403b;
-  --unknown: #ffc857;
-  --status-green: #4ade80;
+  --link: #7cb8ff;
+  --plus: #5cf598;
+  --plus-bg: #083d20;
+  --plus-border: #1fc662;
+  --minus: #ffa199;
+  --minus-bg: #561512;
+  --minus-border: #ff5246;
+  --unknown: #ffcb3d;
+  --status-green: #2be07a;
   --status-red: #ff6b61;
 }
 * { box-sizing: border-box; }
@@ -41,7 +41,7 @@ i.dot {
   height: 9px;
   border-radius: 50%;
   background: var(--status-green);
-  box-shadow: 0 0 0 3px #4ade8033;
+  box-shadow: 0 0 0 3px #2be07a33;
 }
 i.dot.off { background: var(--status-red); box-shadow: 0 0 0 3px #ff6b6133; }
 #view { display: flex; flex-direction: column; gap: 12px; }
@@ -175,7 +175,7 @@ button.ghost {
   }
 }
 .block { padding: 12px; border: 1px solid var(--minus-border); border-radius: 20px; background: var(--minus-bg); }
-.block.warn { border-color: #9a6b12; background: var(--background); }
+.block.warn { border-color: #d99a1c;background: var(--background); }
 .block strong { display: block; color: var(--minus); font-size: 14px; }
 .block.warn strong { color: var(--unknown); }
 .block p { margin: 4px 0 0; }
