@@ -81,7 +81,8 @@ export function submitForm(root = document) {
     if (node.nodeType === Node.TEXT_NODE) {
       const range = document.createRange();
       range.selectNode(node);
-      return range.getClientRects().length ? node.data : "";
+      const holder = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      return range.getClientRects().length && getComputedStyle(holder).visibility === "visible" ? node.data : "";
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.assignedNodes?.().length) return ""; // slotted: read where it is
     if (getComputedStyle(node).display === "contents") return [...node.childNodes].map(shownText).join(" ");
@@ -104,13 +105,15 @@ export function isConfirmed(initialUrl = "", beforeText = "", root = null, shado
   };
   const href = String((page.defaultView ?? globalThis).location?.href ?? "");
   if (initialUrl && href && norm(href) !== norm(initialUrl)) return true;
-  const CONFIRMED = /\b(merci|thank\s+you|candidature\s+(?:a\s+(?:bien\s+)?[ée]t[ée]\s+)?envoy[ée]e|application\s+(?:has\s+been\s+)?(?:submitted|received))\b/i;
+  // « Merci de renseigner ce champ » asks; « merci de votre candidature », « merci d'avoir postulé » thank.
+  const CONFIRMED = /\b(merci(?!\s+d(?:e\s+|['’])(?!(?:nous\s+|[ml]['’])?avoir\b|vo(?:tre|s)\b|t(?:on|a|es)\b|l['’]int[ée]r[êe]t\b))|thank\s+you|candidature\s+(?:a\s+(?:bien\s+)?[ée]t[ée]\s+)?envoy[ée]e|application\s+(?:has\s+been\s+)?(?:submitted|received))\b/i;
   // As shown: textContent glues a block's text to the next one's, and no phrase is found in it.
   const shownText = (node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const range = document.createRange();
       range.selectNode(node);
-      return range.getClientRects().length ? node.data : "";
+      const holder = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      return range.getClientRects().length && getComputedStyle(holder).visibility === "visible" ? node.data : "";
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.assignedNodes?.().length) return ""; // slotted: read where it is
     if (getComputedStyle(node).display === "contents") return [...node.childNodes].map(shownText).join(" ");

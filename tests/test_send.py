@@ -222,6 +222,7 @@ const shadow = (name, html) => customElements.define(name, class extends HTMLEle
 shadow("x-field", "<label><slot></slot> <input value='Jeanne Exemple'></label>");
 shadow("x-button", "<style>i {{}}</style><button type='button'><slot></slot></button>");
 shadow("x-wrap", "<form><slot></slot></form>");
+shadow("x-toast", "Candidature envoyée");
 shadow("x-form", {json.dumps(inside)});
 </script>"""
 
@@ -280,9 +281,14 @@ def test_a_form_in_shadow_roots_without_one_sure_send_button_gets_no_click(butto
         (f"{SHADOW_FIELDS}<form><input name='q'></form>", ""),
         (f"{SHADOW_FIELDS}<form><x-field>Ville</x-field></form>", ""),
         (f"{SHADOW_FIELDS}<x-wrap><x-field>Ville</x-field></x-wrap>", ""),
+        (f"{SHADOW_FIELDS}<form><input type='file' hidden></form>", ""),
+        (f"{SHADOW_FIELDS}<form><input name='q' disabled></form>", ""),
         ("", ""),
     ],
-    ids=["outside", "outside-in-a-form", "in-a-form", "nested-in-a-form", "slotted", "no-field"],
+    ids=[
+        *["outside", "outside-in-a-form", "in-a-form", "nested-in-a-form", "slotted"],
+        *["hidden-in-a-form", "disabled-in-a-form", "no-field"],
+    ],
 )
 def test_a_button_in_a_shadow_root_gets_no_click_unless_every_field_is_in_one_and_in_no_form(
     inside: str, outside: str
@@ -362,6 +368,11 @@ def test_a_confirmation_is_read_as_the_page_shows_it_block_by_block(
     assert run_in_chromium(_run) is confirmed
 
 
+# Bare text under visibility: hidden: laid out, though not seen.
+INVISIBLE_TOAST = '<x-toast style="visibility: hidden"></x-toast>'
+INVISIBLE_TEXT = '<div style="display: contents; visibility: hidden">Candidature envoyée</div>'
+
+
 @pytest.mark.parametrize(
     ("before", "shown", "confirmed"),
     [
@@ -372,8 +383,26 @@ def test_a_confirmation_is_read_as_the_page_shows_it_block_by_block(
         ("", "<p hidden>Candidature envoyée</p><p>Champ requis</p>", False),
         ("", '<div hidden>Candidature <b style="display: contents">envoyée</b></div>', False),
         ("<p>Merci de remplir ce formulaire</p>", "<p>Merci de remplir ce formulaire</p>", False),
+        ("<p>Merci de votre intérêt</p>", "<p>Merci de votre intérêt</p>", False),
+        ("", "<p>Merci de renseigner ce champ</p>", False),
+        ("", "<p>Champ requis : merci de nous l&rsquo;indiquer</p>", False),
+        ("", "<p>Merci d'indiquer votre ville</p>", False),
+        ("", "<p>Merci de votre candidature</p>", True),
+        ("", "<p>Merci d&rsquo;avoir postulé</p>", True),
+        ("", "<p>Merci de nous avoir écrit</p>", True),
+        ("", "<p>Merci !</p>", True),
+        ("<p>Merci de remplir ce formulaire</p>", "<p>Merci pour votre envoi</p>", True),
+        ("", INVISIBLE_TOAST, False),
+        (INVISIBLE_TOAST, "<x-toast></x-toast>", True),
+        ("", INVISIBLE_TEXT, False),
+        (INVISIBLE_TEXT, "Candidature envoyée", True),
     ],
-    ids=["block", "bare-text", "contents", "nested", "hidden", "hidden-around", "there-before"],
+    ids=[
+        *["block", "bare-text", "contents", "nested", "hidden", "hidden-around", "there-before"],
+        *["thanks-before", "field-error", "field-error-us", "field-error-d", "thanks-for-yours"],
+        *["thanks-for-applying", "thanks-for-writing", "thanks", "request-before"],
+        *["invisible-toast", "toast-revealed", "invisible-text", "text-revealed"],
+    ],
 )
 def test_a_confirmation_shown_in_the_forms_shadow_root_is_read(
     before: str, shown: str, confirmed: bool
