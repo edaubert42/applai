@@ -50,12 +50,7 @@ export default function ApplicationRow({
   const { t, lookup, formatTime, language } = useSettings();
   const notionOnly = row.id === null;
   // An application's state is translated; a Notion status stays as written.
-  const state =
-    row.state === "sent" && row.interview_at
-      ? t("applications.interview")
-      : notionOnly
-        ? row.state
-        : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
+  const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
   const day = (at: string) => new Date(at).toLocaleDateString(language, { day: "numeric", month: "short" });
   const method =
     row.by_hand_at !== null
@@ -216,7 +211,7 @@ export default function ApplicationRow({
       ) : (
         <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
-      {state && <span className={pill}>{state}</span>}
+      {state && <span className={pill}>{row.state === "sent" && row.interview_at ? t("applications.interview") : state}</span>}
       {(!hasError || reading) && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
