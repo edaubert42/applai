@@ -3,8 +3,10 @@
 // Only the filled form's own submit is clicked: its fields are found on the page, with nothing kept
 // from the fill. Fields in several forms, the form with the
 // file input when only one has it; fields in no form, the page's only submit. A form with no submit,
-// its only plain button named as sending the application. Anything else, or a form with not exactly
-// one of them, clicks nothing; a bookmark or alert control is never clicked.
+// its only plain button named as sending the application; a form with several, disabled or hidden
+// ones too, the one so named.
+// Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
+// is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
@@ -16,7 +18,8 @@ export function submitForm(root = document) {
   const shown = (el) =>
     !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
   const labels = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")];
-  const visible = (el) => !el.disabled && shown(el) && !labels(el).some((l) => BOOKMARK.test(fold(l)));
+  const marks = (el) => labels(el).some((l) => BOOKMARK.test(fold(l)));
+  const visible = (el) => !el.disabled && shown(el) && !marks(el);
   const formOf = (c) => c.form ?? c.closest("form");
   const fields = [...root.querySelectorAll("input, select, textarea")].filter((c) =>
     !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown)));
@@ -36,7 +39,11 @@ export function submitForm(root = document) {
   };
   const image = [...root.querySelectorAll('input[type="image"]')].some((i) => i.form === form); // a submit too
   const plain = form && holding.size === 1 && !buttons.length && !image ? [...form.querySelectorAll('button[type="button"]')] : [];
-  const shownButtons = [...buttons, ...plain.filter(sends)].filter(visible);
+  // Several submits, one that clears the CV attached: only the one that names the application counts,
+  // though none but the other can be clicked yet.
+  const own = buttons.filter((b) => !marks(b));
+  const several = form && own.length > 1;
+  const shownButtons = (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
