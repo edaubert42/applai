@@ -60,10 +60,11 @@ def test_the_last_fill_is_matched_to_the_field_read_past_an_added_block(
     tmp_path: Path, engine: Engine
 ):
     school = {**_field("École", "text"), "section": "Formation"}
+    read, planned = [school, YEARS], [school, school, YEARS]
+    shown = [{"field": 2, "value": "0 à 2"}]
     application_id = add_application(
-        engine, state="filled", form_fields=[school, YEARS], fill_fields=[school, school, YEARS],
-        filled_fields=[{"field": 2, "value": "0 à 2"}],
-    )  # fmt: skip
+        engine, state="filled", form_fields=read, fill_fields=planned, filled_fields=shown
+    )
 
     with _client(tmp_path) as client:
         assert _row(client, application_id)["lists_without_choices"] == 0

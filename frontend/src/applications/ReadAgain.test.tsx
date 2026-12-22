@@ -70,6 +70,8 @@ describe("reading a form again", () => {
     });
 
     ask();
+    const labels = [fr["applications.read_again.open"], fr["applications.read_again.confirm"], fr["decline.cancel"]];
+    expect(labels).toEqual(["Relire le formulaire", "Oui, relire", "Annuler"]);
     expect(fr["applications.read_again.question"]).toBe(
       "Les réponses déjà validées sont gardées quand leur question ne change pas. Le formulaire sera rempli de nouveau.",
     );

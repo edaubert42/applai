@@ -329,7 +329,9 @@ def unlisted_choices(fields: list[dict[str, Any]]) -> set[int]:
     return {
         index
         for index, field in enumerate(fields)
-        if field["required"] and field["type"] in ("select", "radio") and not field["options"]
+        if field.get("required")
+        and field["type"] in ("select", "radio")
+        and not field.get("options")
     } - dial
 
 
