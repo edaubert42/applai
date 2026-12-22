@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
 from applai.form import sent as kept
+from applai.form.choice_answers import held
 from applai.form.fill_files import LETTER_PREFIX, Slot, letter_language
 from applai.form.review import agent
 from applai.form.review.problems import ReviewProblem
@@ -44,6 +45,9 @@ def check_read(
 ) -> list[ReviewProblem]:  # fmt: skip
     """check() on files read as kept.read_files reads them: by their kept name, the file each
     is named as and its bytes. The by-hand screen's check gives the bytes it renders."""
+    answers = read.get(kept.ANSWERS)
+    sent = kept.SentAnswers.model_validate_json(answers[1]) if answers else None
+    pasted = [q.answer for q in sent.questions] + [f.value for f in sent.fields] if sent else []
     with Session(engine) as session:
         application = kept.application_of(session, user_id, offer_url)
         offer = session.get_one(Offer, application.offer_id)
@@ -54,6 +58,7 @@ def check_read(
             "offer": {"title": offer.title, "company": offer.company,
                       "description": offer.description},
             "profile": {"identity": profile.identity.for_model(),  # as review_form gives them
+                        **held(session, user_id, profile, pasted),
                         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
                         "facts": [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]},
         }  # fmt: skip
@@ -63,8 +68,6 @@ def check_read(
             {"title_line": title_line(source, content, profile.identity)} if slot == "cv"
             else {"text": "\n".join(_pages(source, content))}
         )  # fmt: skip
-    answers = read.get(kept.ANSWERS)
-    sent = kept.SentAnswers.model_validate_json(answers[1]) if answers else None
     payload["attachments"] = attached
     payload["sent_answers"] = sent.model_dump(exclude={"notes"}) if sent else None  # not sent
     found = sent_problems(attached, sent, profile.identity, company, contract, lang)
