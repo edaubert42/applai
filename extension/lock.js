@@ -139,5 +139,13 @@
   const EVENTS = ["submit", "click", "dblclick", "auxclick", "mousedown", "mouseup", "pointerdown", "pointerup",
     "touchstart", "touchend", "keydown", "keypress", "keyup"];
   for (const type of EVENTS) window.addEventListener(type, guard, { capture: true, passive: false });
+  // Reloading the extension leaves the lock of the one before in the page, cut off from any worker:
+  // it would cancel the authorized send for ever. It goes off when another, now on, takes over (or
+  // unlockPage says the tab is lifted). As a page loads there is none, and the page is told nothing.
+  const TAKEN = "applai-lock-taken";
+  if (document.readyState !== "loading") window.dispatchEvent(new Event(TAKEN));
+  window.addEventListener(TAKEN, () => {
+    if (!chrome.runtime?.id) [lock.asks, lock.state] = [lock.asks + 1, "free"];
+  });
   ask();
 })();

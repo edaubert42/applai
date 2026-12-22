@@ -180,10 +180,12 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
 }
 
 // Run in every frame of a tab whose lock final validation lifted: lock.js there lets sends through,
-// and drops an answer on its way. Chrome injects this function alone.
+// and drops an answer on its way; so does the lock a reload of the extension left there. Chrome
+// injects this function alone.
 export function unlockPage() {
   const lock = globalThis.applaiSendLock;
   if (lock) [lock.asks, lock.state] = [lock.asks + 1, "free"];
+  globalThis.dispatchEvent?.(new Event("applai-lock-taken"));
 }
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
