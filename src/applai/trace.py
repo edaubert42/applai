@@ -14,7 +14,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.models import AgentRun, Application, Label, Offer, StateChange, Supervision
-from applai.orchestrator import ENDED_STATES, ApplicationState
+from applai.orchestrator import ENDED_STATES, READ_AGAIN_STATES, ApplicationState
 
 OK = "ok"
 UNEXPECTED = "unexpected"  # a failure that is not an AgentError
@@ -299,6 +299,10 @@ def interrupt_runs(database: Engine) -> None:
             copilot = application.copilot_at is not None
             if row.agent == "cv_tailoring" and copilot and application.state not in ENDED_STATES:
                 application.cv_error = "interrupted_tailoring"
+            if row.agent == "form_reader":  # a form read again: its fill and review stay whole
+                if application.state in READ_AGAIN_STATES and not copilot:
+                    application.form_agent_error = "form_agent_failed"
+                continue
             stage = _INTERRUPTED_ERRORS.get(ApplicationState(application.state))
             if stage is None:
                 continue

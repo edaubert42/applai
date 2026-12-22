@@ -18,17 +18,20 @@ from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, street_answers, validation
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language
+from applai.form.fill_queue import FORM_FILLER
 from applai.form.review import screen
 from applai.form.sent import sent_file
-from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, stop
+from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, forget_fill, stop
 from applai.models.base import utc
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
+from applai.pipeline.drafting import draft_in_background
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
-from applai.texts import correct
+from applai.texts import correct, form_reader
 from applai.texts.cv import cv_name
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
 from applai.texts.cv_tailoring_again import tailor_again
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.checks import DraftingError
 from applai.texts.gate.decision import NotFound
@@ -131,8 +134,7 @@ def reopen_answers(
             ) from None
     try:
         move(session, application, ApplicationState.DRAFTED, Actor.CANDIDATE)
-        for column in _REOPEN_FORGETS:
-            setattr(application, column, None)
+        forget_fill(application)
         session.commit()
     except BaseException as error:  # nothing written, and no background task releases the lock
         if lock is not None:
@@ -143,6 +145,39 @@ def reopen_answers(
     if watch is not None and lock is not None:
         s = request.app.state
         later.add_task(tailor_again, s.engine, s.data_dir, watch.runner, application_id, lock)
+
+
+@router.post("/applications/{application_id}/read-again", status_code=202)
+def read_again(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Have the form_reader agent read the form again, in the background, of an application
+    drafted to reviewed (applai.texts.form_reader): it changes only once the read succeeds.
+    409 in any other state, on copilot, by hand, or while an agent works on it: the
+    form_reader's lock is taken first, as fill_next then starts no fill, and the background
+    task releases it."""
+    application = _for_agents(session, application_id)
+    if not form_reader.to_read_again(application):
+        raise HTTPException(409, f"Application {application_id}'s form cannot be read again.")
+    s, runner = request.app.state, _watch(request).runner
+    if s.address is None:
+        raise HTTPException(503, "applAI has no address for the agent: it was started without it.")
+    busy = HTTPException(409, f"An agent works on application {application_id}.")
+    try:
+        lock = runner.lock(form_reader.AGENT, application_id=application_id)
+    except AlreadyRunning:
+        raise busy from None
+    try:
+        others = (DRAFTING, CV_TAILORING, FORM_FILLER)
+        if application_id in runner.running() or any(runner.held(a, lock.on) for a in others):
+            raise busy
+        application.form_agent_error = application.form_agent_reason = None
+        session.commit()
+    except BaseException:  # no background task will release the lock
+        lock.release()
+        raise
+    args = (s.engine, s.data_dir, runner, application_id, s.address, s.clock, draft_in_background)
+    later.add_task(form_reader.read_in_chrome, *args, lock, tabs=s.reader_tabs)
 
 
 class DraftRead(correct.Draft):
@@ -164,13 +199,6 @@ def read_draft(
     except NotFound:
         raise HTTPException(404, "no such application") from None
     return DraftRead(**dict(view), cv_tailoring=tailoring)
-
-
-# What a reopen forgets: the fill, its review, the send authorization, its error and fast apply.
-_REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
-                   "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
-                   "review_error", "send_authorized_at", "send_error", "fast_apply_at",
-                   "fast_apply_stopped", "code_fill_reports")  # fmt: skip
 
 
 @router.get("/applications/{application_id}/review")

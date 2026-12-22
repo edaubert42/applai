@@ -92,8 +92,8 @@ def status(
 
 def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:
     """The step of the application's start whose last run failed, the first one."""
-    if application.form_agent_error:
-        return "read"
+    if application.form_agent_error and application.state == ApplicationState.CREATED:
+        return "read"  # past created, a form read again before copilot took it
     if application.draft_error and application.state == ApplicationState.FORM_CAPTURED:
         return "draft"
     return "fill" if application.fill_error else None

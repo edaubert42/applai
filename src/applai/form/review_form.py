@@ -123,6 +123,7 @@ def review_form(
                 raise ReviewError(f"Application {application_id} moved while being reviewed.")
             app.review_problems = [p.model_dump() for p in problems]
             app.review_agent_run_id, app.review_error = run_id, None
+            app.form_agent_error = app.form_agent_reason = None  # a read again's (move does not)
             if app.copilot_at is None:
                 if app.state == ApplicationState.FILLED:
                     move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
@@ -137,7 +138,7 @@ def review_form(
         _record(database, application_id, reviewed, error)
         raise
     if page and draft is not None:
-        draft(database, data_dir, runner, application_id)
+        draft(database, data_dir, runner, application_id, None)
     return problems
 
 

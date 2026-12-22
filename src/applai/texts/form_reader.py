@@ -33,6 +33,14 @@ agent's tab), or solves the captcha in it, then POST /api/applications/{id}/resu
 the agent again with that state, in that tab, which applAI is not told again (that would unset
 its lock). When the tab is gone (its lock lost, applai.api.browser), the run starts afresh. Any
 other end of a run forgets the kept state.
+
+Read again (POST /api/applications/{id}/read-again): at the candidate's ask, the form of an
+application drafted to reviewed is read once more, in a new tab locked apart from the last
+fill's (applai.chrome.send_lock.ReaderTab), and nothing changes until the read succeeds. Its
+fields then replace the old, the answers follow them (applai.texts.read_again), and the
+candidate's move to form_captured has Drafting draft the others. A read that failed, or that ends
+on an application which moved or which another agent works on, stores nothing but
+form_agent_error, until the next read or the next step that succeeds.
 """
 
 import json
@@ -48,11 +56,11 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
-from applai.chrome.send_lock import TAB_LEFT
+from applai.chrome.send_lock import TAB_LEFT, ReaderTab, ReaderTabs
 from applai.chrome.settings import STATE, hook_settings
 from applai.database import hold_write_lock
 from applai.models import AgentRun, Application, Offer
-from applai.orchestrator import Actor, ApplicationState, move
+from applai.orchestrator import ENDED_STATES, READ_AGAIN_STATES, Actor, ApplicationState, move
 from applai.texts.capture import (
     FIELDS_SCHEMA,
     MAX_FIELDS,
@@ -61,7 +69,9 @@ from applai.texts.capture import (
     FormField,
     without_captcha,
 )
+from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.drafting import Draft
+from applai.texts.read_again import carry_over
 from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
 
@@ -76,6 +86,8 @@ CHROME_NOT_CONNECTED = "chrome_not_connected"  # the outcome of a run that reach
 TAB_UNUSABLE = "tab_unusable"  # a copilot run Chrome answered, never listing its tab in its group
 KEPT = ("sign_in", "captcha")  # the stops the candidate gets through: the run's state is kept
 MAX_REASON = 200  # the sentence a run with an error writes for the candidate's row
+# That of a read again that ended on an application no longer as it was at the ask.
+MOVED = "La candidature a changé pendant la lecture du formulaire : relisez-le."
 # The code a failed run leaves on the application, by the run's outcome (else form_agent_failed).
 ERRORS = {
     CHROME_NOT_CONNECTED: "form_agent_chrome",
@@ -87,6 +99,8 @@ ERRORS = {
     "captcha": "form_agent_captcha",
 }
 KEPT_ERRORS = tuple(ERRORS[outcome] for outcome in KEPT)
+# Where an application stands as a run starts: its state, its form_url_error and form_url.
+type _StoppedAt = tuple[str, str | None, str | None]
 # What a resumed run takes from the kept state: the record of its tab; the rest is the new run's.
 _TAB_KEYS = ("context_seen", "created", "before", "blank", "tab", "posted")
 _FIELD = FIELDS_SCHEMA["properties"]["fields"]["items"]
@@ -199,6 +213,12 @@ def to_read(application: Application) -> bool:
     )
 
 
+def to_read_again(application: Application) -> bool:
+    """Whether the candidate may have the form read again; never on copilot, nor by hand."""
+    ours = application.by_hand_at is None and application.copilot_at is None
+    return ours and application.state in READ_AGAIN_STATES
+
+
 def read_in_chrome(
     engine: Engine,
     data_dir: Path,
@@ -209,6 +229,7 @@ def read_in_chrome(
     draft: Draft,
     lock: RunLock | None = None,
     in_kept_tab: bool = False,
+    tabs: ReaderTabs | None = None,
 ) -> None:
     """Read the application's form in Chrome and store it, then draft it with draft, which
     the caller hands in; address is
@@ -216,17 +237,52 @@ def read_in_chrome(
     gives. lock is the caller's lock of the agent on
     the application, released at the end; without it, this takes one. in_kept_tab: run with the
     hook state a stop at a sign-in page or a captcha kept, in its tab, when that tab still holds
-    the application's lock. A failure is in the trace and, as a code, on the application
-    (form_agent_error)."""
+    the application's lock. tabs, for a form read again only: where its tab is locked, for the
+    run alone; Drafting's lock is held from before the form is stored to the end of draft. A
+    failure is in the trace and, as a code, on the application (form_agent_error)."""
+    again = tabs is not None
     if lock is None:
         try:
             lock = runner.lock(AGENT, application_id=application_id)
         except AlreadyRunning:
             return
     with lock:
-        if not _read(engine, data_dir, runner, application_id, address, in_kept_tab, clock):
+        if tabs is not None:
+            tabs[application_id] = ReaderTab()
+        try:
+            read = _read(engine, data_dir, runner, application_id, address, in_kept_tab, again)
+        finally:
+            if tabs is not None:
+                tabs.pop(application_id, None)
+        if read is None:
             return
-    draft(engine, data_dir, runner, application_id)
+        fields, stopped_at = read
+        drafting = _free_to_draft(runner, application_id) if again else None
+        stored = False
+        try:
+            if not again or drafting is not None:
+                stored = _store(engine, application_id, fields, stopped_at, clock)
+        finally:
+            if drafting is not None and not stored:
+                drafting.release()
+        if not stored:
+            if again:
+                _record_error(engine, application_id, stopped_at, "moved", MOVED)
+            return
+    draft(engine, data_dir, runner, application_id, drafting)
+
+
+def _free_to_draft(runner: AgentRunner, application_id: int) -> RunLock | None:
+    """Drafting's lock on the application, or None while an agent works on it: a text drafted
+    again meanwhile would land on the answers as they were."""
+    try:
+        lock = runner.lock(DRAFTING, application_id=application_id)
+    except AlreadyRunning:
+        return None
+    if application_id in runner.running():
+        lock.release()
+        return None
+    return lock
 
 
 def _read(
@@ -236,17 +292,18 @@ def _read(
     application_id: int,
     address: str,
     in_kept_tab: bool,
-    clock: Clock,
-) -> bool:
-    """Whether the form was read and stored."""
+    again: bool,
+) -> tuple[list[dict[str, Any]], _StoppedAt] | None:
+    """The form's fields, with where the application stood; None when nothing was read."""
     with Session(engine) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
-        if not to_read(application) or application.form_agent_error is not None:
-            return False  # a failed read runs again only at the candidate's ask
+        waits = to_read_again(application) if again else to_read(application)
+        if not waits or application.form_agent_error is not None:
+            return None  # a failed read runs again only at the candidate's ask
         if application.copilot_at is not None and application.copilot_tab_id is None:
-            return False  # copilot tab closed: never open a new tab
-        code, form_url, offer_url = application.form_url_error, application.form_url, offer.url
+            return None  # copilot tab closed: never open a new tab
+        form_url, offer_url, stopped_at = application.form_url, offer.url, _stands(application)
         lock_tab, copilot_tab = application.lock_tab, application.copilot_tab_id
     kept = data_dir / "chrome" / str(application_id) / STATE
     with TemporaryDirectory(prefix="applai-chrome-") as directory:  # a fresh hook state each run
@@ -265,8 +322,8 @@ def _read(
         except Exception as error:  # in the trace, and on the application
             failed = error.kind.value if isinstance(error, AgentError) else UNEXPECTED
             _keep(kept, None)
-            _record_error(engine, application_id, (code, form_url), failed)
-            return False
+            _record_error(engine, application_id, stopped_at, failed)
+            return None
         state = (settings.parent / STATE).read_text(encoding="utf-8")
     fields = _fields(result.output)
     if isinstance(fields, str):  # the run's outcome says why
@@ -274,15 +331,30 @@ def _read(
         fields, reason = _tab_unusable(state) or (fields, reason)
         with Session(engine) as session, session.begin():
             session.get_one(AgentRun, result.run_id).outcome = fields
-        _keep(kept, state if fields in KEPT and copilot_tab is None else None)
-        _record_error(engine, application_id, (code, form_url), fields, reason)
-        return False
+        resumes = fields in KEPT and copilot_tab is None and not again  # as resume-capture may
+        _keep(kept, state if resumes else None)
+        _record_error(engine, application_id, stopped_at, fields, reason)
+        return None
     _keep(kept, None)
+    return fields, stopped_at
+
+
+def _store(
+    engine: Engine,
+    application_id: int,
+    fields: list[dict[str, Any]],
+    stopped_at: _StoppedAt,
+    clock: Clock,
+) -> bool:
+    """Whether the form was stored: the application still stands where it did."""
+    again = stopped_at[0] != ApplicationState.CREATED
     with Session(engine) as session, session.begin():
         hold_write_lock(session)  # a paste or a take-over by hand lands before or after, whole
         application = session.get_one(Application, application_id)
-        if not _still(application, (code, form_url)):
-            return False  # the candidate pasted a URL, or took it over by hand, meanwhile
+        if not _still(application, stopped_at):
+            return False  # the candidate pasted a URL, moved it, or took it over, meanwhile
+        if again:
+            carry_over(session, application, fields)
         application.form_fields, application.form_url_error = fields, None
         application.form_agent_error = application.form_agent_reason = None
         application.read_in_chrome_at = (
@@ -290,7 +362,8 @@ def _read(
         )  # as the scans'
         if application.copilot_at is None:  # its tab has served: the form_filler opens its own
             application.lock_tab = application.lock_set_at = None
-        move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
+        actor = Actor.CANDIDATE if again else Actor.FORM_CAPTURE  # as gate_page tells them apart
+        move(session, application, ApplicationState.FORM_CAPTURED, actor)
     return True
 
 
@@ -339,12 +412,16 @@ def _keep(kept: Path, state: str | None) -> None:
         log.warning("the hook state of %s could not be kept", kept.parent.name, exc_info=True)
 
 
-def _still(application: Application, stopped_at: tuple[str | None, str | None]) -> bool:
+def _stands(application: Application) -> _StoppedAt:
+    return application.state, application.form_url_error, application.form_url
+
+
+def _still(application: Application, stopped_at: _StoppedAt) -> bool:
     """Whether the application still waits as it did when the run started, its copilot tab
     neither closed nor gone off its hosts meanwhile."""
     return (
-        to_read(application)
-        and (application.form_url_error, application.form_url) == stopped_at
+        (to_read(application) or to_read_again(application))
+        and _stands(application) == stopped_at
         and not (application.copilot_at is not None and application.copilot_tab_id is None)
         and application.fill_error != TAB_LEFT
     )
@@ -353,16 +430,19 @@ def _still(application: Application, stopped_at: tuple[str | None, str | None]) 
 def _record_error(
     engine: Engine,
     application_id: int,
-    stopped_at: tuple[str | None, str | None],
+    stopped_at: _StoppedAt,
     outcome: str,
     reason: str | None = None,
 ) -> None:
     """Keep the code of a failed run on the application, with the reason the agent wrote, if it
-    wrote one, unless the candidate pasted a URL or took it over by hand."""
+    wrote one, unless the candidate pasted a URL or took it over by hand. A form read again says
+    so wherever the application moved, below validated, unless copilot took it."""
+    past = (ApplicationState.VALIDATED, *ENDED_STATES)
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         application = session.get_one(Application, application_id)
-        if _still(application, stopped_at):
+        moved = stopped_at[0] != ApplicationState.CREATED and application.state not in past
+        if _still(application, stopped_at) or (moved and application.copilot_at is None):
             application.form_agent_error = ERRORS.get(outcome, "form_agent_failed")
             application.form_agent_reason = reason
 

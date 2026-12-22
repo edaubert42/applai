@@ -21,6 +21,7 @@ from applai.models.applications import (
     StreetAnswer,
     Supervision,
     WritingRule,
+    forget_fill,
     stop,
 )
 from applai.models.base import LOCAL_USER_ID, Base
@@ -56,5 +57,6 @@ __all__ = [
     "Supervision",
     "Triage",
     "WritingRule",
+    "forget_fill",
     "stop",
 ]

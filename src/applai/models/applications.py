@@ -24,7 +24,7 @@ class Application(Base):
     form_failed_at: Mapped[datetime | None]  # the last of them
     form_failed_page: Mapped[int | None]  # read page by page: the page form_url_error is about
     # Why the form_reader agent failed to read the form in Chrome (texts.form_reader), until a
-    # read succeeds or the candidate pastes the URL.
+    # read succeeds or the candidate pastes the URL; of a form read again, the next step does too.
     form_agent_error: Mapped[str | None]
     # What the page showed, in the sentence that run wrote, when it ended with an error; cleared
     # with form_agent_error. The row shows it instead of the error's message.
@@ -279,6 +279,20 @@ def stop(application: Application, code: str) -> None:
     """End fast apply on an application it runs on, saying why with code."""
     if application.fast_apply_at is not None and application.fast_apply_stopped is None:
         application.fast_apply_stopped = code
+
+
+# What a reopen forgets: the fill, its review, the send authorization, its error and fast apply.
+_REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
+                   "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
+                   "review_error", "send_authorized_at", "send_error", "fast_apply_at",
+                   "fast_apply_stopped", "code_fill_reports")  # fmt: skip
+
+
+def forget_fill(application: Application) -> None:
+    """Forget what follows the answers gate: the answers are reopened (applai.api.form), or the
+    form was read again (applai.texts.form_reader)."""
+    for column in _REOPEN_FORGETS:
+        setattr(application, column, None)
 
 
 class Supervision(Base):

@@ -438,7 +438,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[send_lock.Lock]:
     group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
     working = _agents_working(request)
     with Session(request.app.state.engine) as session:
-        listed = send_lock.locks(session, group_tabs, working)
+        listed = send_lock.locks(session, group_tabs, working, request.app.state.reader_tabs)
     later.add_task(fill_next, request.app.state)
     return listed
 
@@ -450,7 +450,7 @@ def lock_status(application_id: int, request: Request) -> send_lock.LockStatus:
     the extension: once sent or dropped, the application ended, with the hosts its agents
     were held to (none when its URL is not a web page's)."""
     with _refused(), Session(request.app.state.engine) as session:
-        return send_lock.status(session, application_id)
+        return send_lock.status(session, application_id, request.app.state.reader_tabs)
 
 
 @router.post("/locks/{application_id}", status_code=204)
@@ -458,7 +458,7 @@ def lock_tab(application_id: int, body: LockedTab, request: Request) -> None:
     """The hook's report of the tab its agent works in: replaces any earlier run's (keeping
     lock_set_at when the same tab stays locked), and clears an earlier lock's failure."""
     with _refused(), Session(request.app.state.engine) as session, session.begin():
-        send_lock.lock_tab(session, application_id, body.tab_id)
+        send_lock.lock_tab(session, application_id, body.tab_id, request.app.state.reader_tabs)
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
 
@@ -474,9 +474,9 @@ def lock_group(application_id: int, body: LockedTab, request: Request) -> None:
 @router.post("/locks/{application_id}/set", status_code=204)
 def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
     """The extension guards the tab, in its page and after each navigation."""
-    now = utc(request.app.state.clock())
+    now, readers = utc(request.app.state.clock()), request.app.state.reader_tabs
     with _refused(), Session(request.app.state.engine) as session, session.begin():
-        send_lock.lock_set(session, application_id, body.tab_id, now)
+        send_lock.lock_set(session, application_id, body.tab_id, now, readers)
 
 
 @router.post("/locks/{application_id}/failure", status_code=204)
@@ -485,9 +485,9 @@ def lock_failed(application_id: int, body: send_lock.LockFailure, request: Reque
     the failure shows on the application and its agent is stopped (applai.chrome.hook); the
     state stays. Only the next agent's tab clears it (lock_tab). left_site: a copilot tab an
     agent works in left its hosts (409 otherwise); it ends the same, and the tab is kept."""
-    working = _agents_working(request)
+    working, readers = _agents_working(request), request.app.state.reader_tabs
     with _refused(), Session(request.app.state.engine) as session, session.begin():
-        send_lock.lock_failed(session, application_id, body, working)
+        send_lock.lock_failed(session, application_id, body, working, readers)
     request.app.state.copilot_group_tabs.pop(application_id, None)
 
 
