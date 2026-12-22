@@ -27,7 +27,7 @@ test("isConfirmed ignores pre-existing text, and detects new confirmation text o
 
 async function sendFormsWith(
   sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = new Set(), shown = null } = {},
+  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = { now: false }, shown = null } = {},
 ) {
   // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
   const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
@@ -112,17 +112,20 @@ test("a send whose worker stops while it waits is reported not confirmed by the 
   assert.deepEqual([clicks(next), next.at(-1), stored], [0, notConfirmed, {}]);
 });
 
-test("a second round while a send waits for its confirmation leaves it alone: one click, one report, sent (#1306)", async () => {
-  const shared = { stored: {}, sending: new Set(), pending: new Map() }, send = [{ application_id: 41, url: LEVER }];
-  let confirm, first;
+test("a round that starts while an earlier one waits for a confirmation sends nothing: each form is clicked once (#1306)", async () => {
+  const shared = { stored: {}, sending: { now: false }, pending: new Map() };
+  const send = [{ application_id: 41, url: LEVER }, { application_id: 42, url: LEVER }];
+  let confirm, first, checks = 0;
   await new Promise((waiting) => {
-    first = sendFormsWith(send, { ...shared, confirmedAfter: () => new Promise((done) => { confirm = done; waiting(); }) });
+    first = sendFormsWith(send, { ...shared, confirmedAfter: () => ++checks > 1 || new Promise((done) => { confirm = done; waiting(); }) });
   });
   const second = await sendFormsWith(send, shared);
   confirm(true);
   const done = await first;
-  assert.deepEqual([clicks(second), second.at(-1)[0]], [0, `${APPLAI}/api/browser/sends`]); // asked, nothing posted
-  assert.deepEqual([clicks(done), done.at(-1), shared.stored], [1, [`${APPLAI}/api/browser/sends/41`, { ...SENT, body: "{}" }], {}]);
+  assert.deepEqual([second, clicks(done), shared.stored], [[], 2, {}]);
+  const posted = done.filter(([url]) => String(url).startsWith(`${APPLAI}/api/browser/sends/`)).map(([url]) => url);
+  assert.deepEqual(posted, [41, 42].map((id) => `${APPLAI}/api/browser/sends/${id}`));
+  assert.equal(clicks(await sendFormsWith([{ application_id: 43, url: LEVER }], shared)), 1); // the next round sends again
 });
 
 test("a send that cannot be noted before its click is not clicked (#1306)", async () => {

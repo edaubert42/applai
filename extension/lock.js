@@ -104,7 +104,7 @@
     const now = Date.now();
     if (now - lastSendAt < 500) return;
     lastSendAt = now;
-    const url = location.href, beforeText = (document.body?.textContent ?? "").replace(/\s+/g, " ");
+    const url = location.href, beforeText = (document.body?.innerText ?? "").replace(/\s+/g, " ");
     readFields().then(
       (fields) => notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
