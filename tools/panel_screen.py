@@ -127,7 +127,7 @@ if (window === top) {
 # Each screen: the overview's button that opens it (none: the overview), a text it shows once drawn.
 SCREENS = {
     "panel": (None, "Pour toi"),
-    "panel-cv": (_CV, "CV adapté à l'offre"),
+    "panel-cv": (_CV, "adapté à l'offre"),
     "panel-infos": ("Mes infos", "Contact"),
     "panel-answer": (_ANSWERS[0]["label"], "Identique à la page"),
 }
