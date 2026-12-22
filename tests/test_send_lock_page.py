@@ -148,6 +148,35 @@ def test_linkedin_easy_apply_s_first_postuler_opens_its_dialog_and_nothing_else_
     assert done["posted"] == []
 
 
+# A site built of web components: the label is a slot's, outside the shadow root of its button.
+SLOTTED = """<!doctype html><title>Brindille Logistique</title>
+<x-button id="back"><span>Retour</span></x-button>
+<x-button id="send"><span>Envoyer</span></x-button>
+<script>customElements.define("x-button", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({mode: "open"}).innerHTML =
+      "<button type='button'><slot name='icon'></slot><slot></slot></button>";
+    this.shadowRoot.querySelector("button").addEventListener("click", () => {
+      if (this.id === "send") fetch("/apply/send", {method: "POST", body: "cv"});
+      else document.title = "Page 1";
+    });
+  }
+});</script>"""
+
+
+@pytest.mark.parametrize(
+    ("answer", "posted"), [("{locked: true}", []), ("{locked: false}", ["/apply/send"] * 3)]
+)
+def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
+    answer: str, posted: list[str]
+):
+    done = _in_chromium(
+        answer, "click #send span; click #send button; enter #send button; click #back span",
+        html={"/apply": SLOTTED},
+    )  # fmt: skip
+    assert (done["posted"], done["title"]) == (posted, "Page 1")
+
+
 BANK = "https://carrieres.example.org"  # Exemple Banque's careers site
 OFFER = "/offres/4012-charge-de-clientele"
 FORM_PAGE = "/mon-compte/ma-candidature-4012"
