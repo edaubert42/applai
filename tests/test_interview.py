@@ -23,9 +23,11 @@ from reply_mails import (
     sent_application,
 )
 from sqlalchemy import Engine, event
+from sqlalchemy.orm import Session
 
 from applai.agents import FakeBackend
 from applai.app import create_app
+from applai.models import CompanyRating
 
 NOW = datetime(2026, 12, 16, 9, 30, tzinfo=UTC)
 AT, STORED = "2026-12-16T09:30:00Z", NOW.replace(tzinfo=None)
@@ -72,6 +74,21 @@ def test_an_interview_is_dated_without_a_state_change_and_its_undo_puts_it_back_
 
     assert _placed(client, app_id) == ("sent", None)
     assert changes_after_send(engine, app_id) == []
+
+
+def test_an_interview_row_carries_its_companys_glassdoor_rating_as_the_other_groups_do(
+    engine: Engine, client: TestClient
+):
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    page = "https://jobs.example.org/glassdoor/brindille"
+    with Session(engine) as session, session.begin():
+        session.add(CompanyRating(user_id=1, company="Brindille", names=["brindille"], rating=4.3,
+                                  url=page, read_at=STORED, due_at=STORED))  # fmt: skip
+
+    assert _record(client, app_id) == 204
+
+    group, row = board_row(client, app_id)
+    assert (group, row["glassdoor"]) == ("interviews", {"rating": 4.3, "url": page})
 
 
 @pytest.mark.parametrize("state", ["validated", "refused", "dropped"])
