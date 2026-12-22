@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
+import yaml
 from demo_candidate import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
 from generated_letters import ASK_LETTER, LETTER, NOON, judge_result, letter_result
@@ -122,6 +123,25 @@ def test_a_letter_the_review_agent_blocks_answers_its_problem_and_nothing_is_rec
     assert not (data_dir / "applications" / "1" / "checked").exists()
     with pytest.raises(SystemExit, match="applai check"):
         _sent(files)
+
+
+def test_the_check_gives_the_base_answers_without_the_salary_the_address_and_the_disability(
+    data_dir: Path, engine: Engine
+):
+    path = data_dir / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    withheld = ("salary_expectation", "street", "postal_code", "disability")
+    profile["base_answers"] |= {name: {"fr": "Réservé.", "en": "Réservé."} for name in withheld}
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True), encoding="utf-8")
+    backend = FakeBackend(drafted(review_ok()))
+    with _client(data_dir, backend) as client:
+        _generate(client)
+        assert _check(client).status_code == 200
+
+    review = backend.specs[-1]
+    sent = json.loads(review.input)["profile"]["base_answers"]
+    assert set(sent) == {"pitch", "availability", "work_authorization"}
+    assert "Réservé." not in review.input
 
 
 def test_a_cv_and_letter_with_no_blocking_problem_are_recorded_and_applai_sent_keeps_them(

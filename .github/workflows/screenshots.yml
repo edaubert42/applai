@@ -1,9 +1,9 @@
-# A PR changing frontend/ gets one Before (main) | After (PR) screenshot comment.
+# A PR changing frontend/ or extension/ gets one Before (main) | After (PR) screenshot comment.
 name: Screenshots
 
 on:
   pull_request:
-    paths: ["frontend/**"]
+    paths: ["frontend/**", "extension/**"]
 
 permissions: {}
 

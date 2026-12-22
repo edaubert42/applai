@@ -4,12 +4,17 @@
 // from the fill. Fields in several forms, the form with the
 // file input when only one has it; fields in no form, the page's only submit. A form with no submit,
 // its only plain button named as sending the application; a form with several, disabled or hidden
-// ones too, the one so named.
+// ones too, the one so named. Every field in a shadow root and in no form, the one button there
+// whose whole label is « Envoyer », « Submit » or names the application (#1335).
 // Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
 // is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
-  if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
+  // Every element inside the page's open shadow roots, nested ones too.
+  const inShadow = (node) => [...node.querySelectorAll("*")].flatMap(({ shadowRoot }) =>
+    shadowRoot ? [...shadowRoot.querySelectorAll("*"), ...inShadow(shadowRoot)] : []);
+  const shadowed = inShadow(root);
+  if (root.querySelector(CAPTCHA) || shadowed.some((el) => el.matches(CAPTCHA))) return { ok: false, reason: "captcha" };
   const SUBMIT = 'button[type="submit"], input[type="submit"], form button:not([type="button"]):not([type="reset"])';
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const BOOKMARK = /\b(favoris?|bookmarks?|save jobs?|alertes?|alerts?)\b/;
@@ -21,8 +26,9 @@ export function submitForm(root = document) {
   const marks = (el) => labels(el).some((l) => BOOKMARK.test(fold(l)));
   const visible = (el) => !el.disabled && shown(el) && !marks(el);
   const formOf = (c) => c.form ?? c.closest("form");
-  const fields = [...root.querySelectorAll("input, select, textarea")].filter((c) =>
-    !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown)));
+  const isEntry = (c) => c.matches("input, select, textarea") && !SKIPPED.includes(c.type);
+  const isField = (c) => isEntry(c) && !c.disabled && (shown(c) || [...(c.labels ?? [])].some(shown));
+  const fields = [...root.querySelectorAll("input, select, textarea")].filter(isField);
   const forms = new Set(fields.map(formOf).filter(Boolean));
   const withFile = [...forms].filter((f) => fields.some((c) => formOf(c) === f && c.type === "file"));
   const filled = forms.size > 1 && withFile.length === 1 ? fields.filter((c) => formOf(c) === withFile[0]) : fields;
@@ -43,22 +49,79 @@ export function submitForm(root = document) {
   // though none but the other can be clicked yet.
   const own = buttons.filter((b) => !marks(b));
   const several = form && own.length > 1;
-  const shownButtons = (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
+  // Every field in a shadow root and in no form (SmartRecruiters): the only button there seen as
+  // « Envoyer », « Submit » or naming the application; a second one, though disabled: none.
+  const around = (el, selector) => { // el or what holds it on screen, through slots and shadow roots
+    for (let at = el; at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) if (at.matches(selector)) return true;
+    return false;
+  };
+  const inForm = (el) => Boolean(el.form) || around(el, "form");
+  const textOf = (node) => { // the label as shown, slotted from outside the shadow root: as lock.js's
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (["style", "script"].includes(node.localName)) return "";
+    const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
+    return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
+  };
+  const seen = (el) => !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const sendsAlone = (el) => {
+    const [text, ...others] = [el.tagName === "INPUT" ? el.value : textOf(el), ...labels(el).slice(1)].map(fold);
+    const says = (l) => /^(envoyer|submit)$/.test(l) || SENDS.test(l);
+    return says(text) && others.filter(Boolean).every(says);
+  };
+  // A field outside, though disabled or hidden (a file input behind a dropzone), rules this out.
+  const outside = [...root.querySelectorAll("input, select, textarea")].some(isEntry);
+  const shadowFields = outside ? [] : shadowed.filter(isField);
+  const alone = !shadowFields.length || shadowed.filter(isEntry).some(inForm) ? []
+    : shadowed.filter((el) => el.matches('button, input[type="submit"], input[type="button"]') && !inForm(el) && seen(el) && sendsAlone(el));
+  const shownButtons = shadowFields.length ? (alone.some((el) => around(el, ':disabled, [aria-disabled="true"]')) ? [] : alone)
+    : (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
-  const beforeText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
+  const shadows = shadowFields.length > 0; // the confirmation may show in a shadow root
+  const shownText = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const range = document.createRange();
+      range.selectNode(node);
+      const holder = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      return range.getClientRects().length && getComputedStyle(holder).visibility === "visible" ? node.data : "";
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.assignedNodes?.().length) return ""; // slotted: read where it is
+    if (getComputedStyle(node).display === "contents") return [...node.childNodes].map(shownText).join(" ");
+    return node.checkVisibility() ? node.innerText ?? "" : "";
+  };
+  const shadowText = (node) => [...node.querySelectorAll("*")].flatMap(({ shadowRoot }) =>
+    shadowRoot ? [...[...shadowRoot.childNodes].map(shownText), shadowText(shadowRoot)] : []).join(" ");
+  const light = root.body?.innerText ?? root.body?.textContent ?? "";
+  const beforeText = (shadows ? `${light} ${shadowText(root)}` : light).replace(/\s+/g, " ");
   shownButtons[0].click();
-  return { ok: true, beforeText };
+  return { ok: true, beforeText, shadows };
 }
 
-export function isConfirmed(initialUrl = "", beforeText = "", root = document) {
+// shadows: read the shadow roots too, only when beforeText holds their text (not a copilot send's).
+export function isConfirmed(initialUrl = "", beforeText = "", root = null, shadows = false) {
+  const page = root ?? document;
   const norm = (u) => {
     try { const p = new URL(u); return `${p.origin}${p.pathname.replace(/\/$/, "")}${p.search}`; }
     catch { return u; }
   };
-  const href = String((root.defaultView ?? globalThis).location?.href ?? "");
+  const href = String((page.defaultView ?? globalThis).location?.href ?? "");
   if (initialUrl && href && norm(href) !== norm(initialUrl)) return true;
-  const CONFIRMED = /\b(merci|thank\s+you|candidature\s+(?:a\s+(?:bien\s+)?[ée]t[ée]\s+)?envoy[ée]e|application\s+(?:has\s+been\s+)?(?:submitted|received))\b/i;
+  // « Merci de renseigner ce champ » asks; « merci de votre candidature », « merci d'avoir postulé » thank.
+  const CONFIRMED = /\b(merci(?!\s+d(?:e\s+|['’])(?!(?:nous\s+|[ml]['’])?avoir\b|vo(?:tre|s)\b|t(?:on|a|es)\b|l['’]int[ée]r[êe]t\b))|thank\s+you|candidature\s+(?:a\s+(?:bien\s+)?[ée]t[ée]\s+)?envoy[ée]e|application\s+(?:has\s+been\s+)?(?:submitted|received))\b/i;
   // As shown: textContent glues a block's text to the next one's, and no phrase is found in it.
-  const afterText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
+  const shownText = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const range = document.createRange();
+      range.selectNode(node);
+      const holder = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      return range.getClientRects().length && getComputedStyle(holder).visibility === "visible" ? node.data : "";
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.assignedNodes?.().length) return ""; // slotted: read where it is
+    if (getComputedStyle(node).display === "contents") return [...node.childNodes].map(shownText).join(" ");
+    return node.checkVisibility() ? node.innerText ?? "" : "";
+  };
+  const shadowText = (node) => [...node.querySelectorAll("*")].flatMap(({ shadowRoot }) =>
+    shadowRoot ? [...[...shadowRoot.childNodes].map(shownText), shadowText(shadowRoot)] : []).join(" ");
+  const light = page.body?.innerText ?? page.body?.textContent ?? "";
+  const afterText = (shadows ? `${light} ${shadowText(page)}` : light).replace(/\s+/g, " ");
   return CONFIRMED.test(afterText) && !CONFIRMED.test(beforeText);
 }

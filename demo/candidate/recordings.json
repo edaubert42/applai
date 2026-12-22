@@ -138,7 +138,6 @@
           "missing": "Les faits ne disent pas ce que la candidate attend de son prochain poste."
         }
       },
-      "formal": false,
       "cover_letter": [
         [
           {
@@ -208,7 +207,8 @@
             "text": "Je souhaite vous rencontrer pour en parler lors d'un échange, à votre convenance."
           }
         ]
-      ]
+      ],
+      "formal": false
     },
     "usage": {
       "cost_usd": 0.175936,
@@ -221,7 +221,6 @@
   "drafting:4236b8ce5843d28436378e352f01fa89bbfad69cff041f05677624b2d00767ef": {
     "output": {
       "answers": {},
-      "formal": false,
       "cover_letter": [
         [
           {
@@ -274,7 +273,8 @@
             "text": "Je serais heureuse d'échanger avec vous sur la manière dont mes six années de data engineering peuvent servir votre passage aux traitements incrémentaux."
           }
         ]
-      ]
+      ],
+      "formal": false
     },
     "usage": {
       "cost_usd": 0.097756,
@@ -389,7 +389,6 @@
           }
         ]
       },
-      "formal": false,
       "cover_letter": [
         [
           {
@@ -441,7 +440,8 @@
             "text": "Je serais heureuse d'échanger avec vous sur la façon dont mes six ans de data engineering peuvent servir Sureau Mobilité."
           }
         ]
-      ]
+      ],
+      "formal": false
     },
     "usage": {
       "cost_usd": 0.119144,
@@ -502,7 +502,6 @@
   "drafting:fccef4314f6f32d765a17a988e8aff9d36abbb5308e104a9f1842e927b85a4e8": {
     "output": {
       "answers": {},
-      "formal": false,
       "cover_letter": [
         [
           {
@@ -572,7 +571,8 @@
             "text": "Je souhaite en parler avec vous lors d'un échange, à votre convenance, pour voir comment mon expérience des chargements incrémentaux peut servir votre migration."
           }
         ]
-      ]
+      ],
+      "formal": false
     },
     "usage": {
       "cost_usd": 0.16176,
@@ -873,37 +873,7 @@
       "output_tokens": 475
     }
   },
-  "review:0982c855480f0627557a853daa023ca71a483f242b0a1afb8fb5419867452d3b": {
-    "output": {
-      "problems": []
-    },
-    "usage": {
-      "cost_usd": 0.041001,
-      "duration_ms": 4229,
-      "input_tokens": 10576,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 273
-    }
-  },
-  "review:2ccb5c38bfb8ecde735c460abed4b0fe7ae8a8cf6895c0572707ba1fbd25e7e6": {
-    "output": {
-      "problems": [
-        {
-          "field": "0",
-          "message": "« first in logistics … then in energy » : les secteurs ne figurent pas dans les faits (F1 donne seulement les noms des entreprises). Déduit des noms ; à vérifier par la candidate.",
-          "severity": "warning"
-        }
-      ]
-    },
-    "usage": {
-      "cost_usd": 0.045049,
-      "duration_ms": 6076,
-      "input_tokens": 10898,
-      "model": "claude-sonnet-5-5",
-      "output_tokens": 549
-    }
-  },
-  "review:32b3d71600402c94d47b7919ec75f3e69a06911c07f1f4c2ddfe119c8924b5ab": {
+  "review:3d5c80729a5455d7cb537f19bdf8694b559d34b5099b83782357561824bd99ad": {
     "output": {
       "problems": [
         {
@@ -919,6 +889,36 @@
       "input_tokens": 8742,
       "model": "claude-sonnet-5-5",
       "output_tokens": 462
+    }
+  },
+  "review:46a97b79d096857fa8c620fd7353576557b9f9c9c5c2147bcd6f17eb5148756a": {
+    "output": {
+      "problems": []
+    },
+    "usage": {
+      "cost_usd": 0.041001,
+      "duration_ms": 4229,
+      "input_tokens": 10576,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 273
+    }
+  },
+  "review:814f711b5223f0d9e7a3538e1373c20134c20050c5ae7a4297a7b6f587991ab7": {
+    "output": {
+      "problems": [
+        {
+          "field": "0",
+          "message": "« first in logistics … then in energy » : les secteurs ne figurent pas dans les faits (F1 donne seulement les noms des entreprises). Déduit des noms ; à vérifier par la candidate.",
+          "severity": "warning"
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.045049,
+      "duration_ms": 6076,
+      "input_tokens": 10898,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 549
     }
   },
   "review:8e7015eb4cbfd4cec6e0757a555f5882ae44920d025907a08656c588299cb3e8": {
@@ -939,7 +939,7 @@
       "output_tokens": 476
     }
   },
-  "review:a45330922a2f73119ac933400c95bd95116b0728a620350025f3e780321f5e0d": {
+  "review:9b15b7db754954cf9e37e5e12dd93229b2475dc7dc0ee3ef95c784c31daf75c1": {
     "output": {
       "problems": [
         {

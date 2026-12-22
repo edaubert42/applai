@@ -264,21 +264,14 @@ def test_each_side_panel_screen_is_listed_and_writes_its_own_356px_png(tmp_path:
             "panel-cv",
             [
                 "adapté à l'offre",
-                "Titre",
+                "Titre · repris de l'offre",
                 "Intro · adaptée à l'offre",
                 "Python, Airflow, SQL",
                 "Pipeline de nuit ramené de 6 heures à 40 minutes.",
             ],
         ),
         ("panel-infos", ["Contact", "jeanne.dupont@example.org", "Candidature", "Prétentions"]),
-        (
-            "panel-answer",
-            [
-                "Surligne un passage au-dessus pour ne changer que lui.",
-                "Identique à la page",
-                "Retenir pour la suite",
-            ],
-        ),
+        ("panel-answer", ["Plus court", "Identique à la page", "Retenir pour la suite"]),
     ],
 )
 def test_the_side_panel_shows_the_fictional_application_and_reads_its_form(
@@ -314,7 +307,7 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
     ("screen", "file", "old"),
     [
         ("panel", "panel/overview.js", '"Pour toi"'),
-        ("panel-cv", "panel/cv.js", '"adapté à l\'offre"'),
+        ("panel-cv", "panel/cv.js", '"Ce qui a changé pour cette offre"'),
         ("panel-infos", "panel/infos.js", '"Contact"'),
         ("panel-answer", "panel/answers.js", '"Identique à la page"'),
     ],
@@ -497,7 +490,7 @@ def test_screenshots_workflow_and_real_demo_cli(tmp_path: Path):
     raw = WORKFLOW.read_text(encoding="utf-8")
     data = yaml.safe_load(raw)
     assert list(data[True].keys()) == ["pull_request"]
-    assert data[True]["pull_request"]["paths"] == ["frontend/**"]
+    assert data[True]["pull_request"]["paths"] == ["frontend/**", "extension/**"]
     assert data["permissions"] == {} and "secrets." not in raw
     perms = data["jobs"]["screenshots"]["permissions"]
     assert perms["contents"] == "write" and perms["pull-requests"] == "write"
