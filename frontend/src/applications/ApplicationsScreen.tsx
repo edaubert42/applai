@@ -118,6 +118,7 @@ function Board({
     <div className={`mx-auto flex items-start gap-6 ${viewing ? "max-w-350" : "max-w-215"}`}>
     <div className="min-w-0 flex-1 space-y-7">
       {failed && <p role="alert" className="text-minus">{t("applications.error")}</p>}
+      {!groups && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
       {groups && (
         <div className="flex justify-end">
           <ContractFilter items={GROUPS.flatMap((group) => groups[group])} choice={contract} onChoose={setContract} />
