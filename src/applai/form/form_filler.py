@@ -385,9 +385,11 @@ def _spec(
         "value": {"anyOf": [_TEXT, {"type": "array", "items": _TEXT}, {"type": "null"}]},
         "file": _FILES, "unfilled": _LABEL})  # fmt: skip
     filled["properties"]["reason"] = _LABEL  # optional: why a file field is not_found or refused
-    properties = {"fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
-                  "unread_fields": UNREAD_SCHEMA,
-                  "error": {"enum": [None, *AGENT_ERRORS]}}
+    properties = {
+        "fields": {"type": "array", "maxItems": MAX_FIELDS, "items": filled},
+        "unread_fields": UNREAD_SCHEMA,
+        "error": {"enum": [None, *AGENT_ERRORS]},
+    }
     if easy_apply(form_url, offer_url):
         properties["cv_date"] = CV_DATE
     if choosing:
