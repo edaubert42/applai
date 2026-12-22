@@ -95,7 +95,7 @@ def test_a_planned_form_read_in_chrome_is_filled_by_the_agent_in_a_new_tab_with_
     [hook] = backend.hooks
     sent, uploaded, cwd = json.loads(spec.input), hook["state"]["uploads"], hook["cwd"]
     assert (planned, served) == (202, [])  # never served to the extension
-    assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-5", "medium", form_url)
+    assert (spec.model, spec.effort, sent["form_url"]) == ("claude-sonnet-5-6", "medium", form_url)
     assert sent["offer_url"].startswith(offer_url)
     assert sent.keys() == {"form_url", "offer_url", "actions", "fields", "cv"}  # no choice
     assert sent["cv"] == uploaded[0]  # the same copy, for a CV field on a page not read

@@ -68,7 +68,7 @@ from applai.watch.scan import Clock
 log = logging.getLogger(__name__)
 
 AGENT = "form_reader"
-FORM_READER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
+FORM_READER_MODEL = "claude-sonnet-5-6"  # pinned, as the other agents
 FORM_READER_EFFORT: Effort = "medium"
 UNREADABLE = "unreadable_output"  # as applai.agents.FailureKind words it
 TYPED = ("text", "email", "phone", "textarea", "file")  # the fields an application form holds

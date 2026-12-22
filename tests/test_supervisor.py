@@ -402,7 +402,7 @@ def test_an_application_whose_offer_closed_is_dropped_by_the_supervisor_with_off
     _tick(engine, data_dir, _watch(backend), minutes=0)
 
     assert [(s.name, s.model, s.effort) for s in backend.specs] == [
-        ("supervisor", "claude-sonnet-5-5", "medium")
+        ("supervisor", "claude-sonnet-5-6", "medium")
     ]
     assert _get(engine, application_id).state == "dropped"
     assert _moves(engine, application_id) == [(state, "dropped", "supervisor")]

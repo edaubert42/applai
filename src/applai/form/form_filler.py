@@ -92,7 +92,7 @@ from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
 
 AGENT = FORM_FILLER
-FORM_FILLER_MODEL = "claude-sonnet-5-5"  # pinned, as the other agents
+FORM_FILLER_MODEL = "claude-sonnet-5-6"  # pinned, as the other agents
 FORM_FILLER_EFFORT: Effort = "medium"
 NO_SCREENSHOT, NOT_LOCKED = "no_screenshot", "not_locked"  # outcomes of a run code refuses
 MOVED_ON = "moved_on"  # the application no longer waited for the run's plan: no failure

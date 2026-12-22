@@ -52,7 +52,7 @@ from applai.texts.pdf.cv_source import (
 from applai.texts.pdf.printing import RenderedCv
 
 AGENT = "cv_tailoring"
-CV_TAILORING_MODEL = "claude-opus-5-5"  # pinned, like Drafting
+CV_TAILORING_MODEL = "claude-opus-5-6"  # pinned, like Drafting
 CV_TAILORING_EFFORT: Effort = "high"
 REFUSED = "refused"  # the outcome of a run code refused a part of, followed by the reasons
 TWO_LINES = "the title line would take two lines"  # a refused headline's reason

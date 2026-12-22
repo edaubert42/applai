@@ -23,7 +23,7 @@ from applai.texts.draft.base import INSTRUCTION_PROMPT, SHORT, question_of
 from applai.texts.draft.fields import is_message
 
 AGENT = "drafting"
-DRAFTING_MODEL = "claude-opus-5-5"  # pinned, as the bench measures one version
+DRAFTING_MODEL = "claude-opus-5-6"  # pinned, as the bench measures one version
 DRAFTING_EFFORT: Effort = "high"
 EDITS = 20  # the candidate's most recent edits Drafting receives, as examples
 
