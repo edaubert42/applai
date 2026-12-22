@@ -1,0 +1,152 @@
+"""A text adjusted on copilot past drafted (applai.texts.adjust) is handed to the page code fills
+(applai.apply.code_fill): the loop's next post sends it again.
+
+refill does it, in the transaction that replaces the text. PageRefill is what a rewrite and a
+picked variant take: a letter its field takes as a file is rendered again first, as the fill plan
+renders it (applai.form.filling.rendered_letter), with no session and no write lock held
+(Chromium takes seconds); its cover_letter.pdf is then replaced as the text is stored, and put
+back if that transaction fails, so the file is always the stored letter's. A letter over one
+page, a render or a write that fails is FileNotReady: the text and its PDF stay.
+"""
+
+import os
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+from starlette.datastructures import State
+
+from applai.database import hold_write_lock
+from applai.form.fill_files import LETTER_PDF
+from applai.form.fill_queue import NEW_FILE, page_keys
+from applai.form.filling import FillingError, rendered_letter
+from applai.models import Application, DraftAnswer, Offer
+from applai.orchestrator import ENDED_STATES, ApplicationState
+from applai.profile import Profile
+from applai.texts.adjust import FileNotReady
+from applai.texts.draft.answer import COVER_LETTER, AnswerStatus
+from applai.texts.draft.checks import DraftingError
+
+# Where the page is handed nothing: the plan to come reads the text.
+EARLY = (ApplicationState.CREATED, ApplicationState.FORM_CAPTURED, ApplicationState.DRAFTED)
+
+
+class PageRefill:
+    """refill for one request, the PDF of each letter attached as a file made ready before."""
+
+    def __init__(self, state: State, profile: Profile) -> None:
+        self.state, self.profile = state, profile
+        self.letters: dict[int, tuple[str, bytes]] = {}  # by answer: the text rendered, its PDF
+
+    def ready(self, answer_id: int, text: str) -> None:
+        """Render the answer's new text when the page takes it as a file. Raises FileNotReady."""
+        with Session(self.state.engine) as session:
+            answer = session.get_one(DraftAnswer, answer_id)
+            app = session.get_one(Application, answer.application_id)
+            field = (app.form_fields or [])[answer.field_index]
+            open_page = app.by_hand_at is None and app.state not in (*EARLY, *ENDED_STATES)
+            if not (open_page and app.code_read and _takes_file(answer, field)):
+                return
+            o, language = session.get_one(Offer, app.offer_id), app.copilot_language
+            offer = (o.company, o.title, o.description, language, o.address, o.url)
+        try:
+            pdf = rendered_letter(self.profile, offer, text, self.state.clock().date())
+        except Exception as error:  # a FillingError's message holds no candidate data
+            why = str(error) if isinstance(error, FillingError) else type(error).__name__
+            raise FileNotReady(f"The new letter could not be rendered: {why}") from error
+        self.letters[answer_id] = text, pdf
+
+    def __call__(self, session: Session, app: Application, answer: DraftAnswer) -> None:
+        text, pdf = self.letters.get(answer.id, (None, b""))
+        path = self.state.data_dir / "applications" / str(app.id) / LETTER_PDF
+        refill(session, app, answer, (path, pdf) if text == answer.text else None)
+
+
+def refill(
+    session: Session,
+    app: Application,
+    answer: DraftAnswer,
+    letter: tuple[Path, bytes] | None = None,
+) -> None:
+    """Hand the page an answer adjusted on a copilot application past drafted: accepted, as
+    copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
+    the next post sends it, and filled_fields says it, for the send's comparison. Takes the
+    database's write lock, then reads the application again: a report kept meanwhile stays.
+    letter: the file of a letter its field takes as one, and its new PDF, attached again.
+    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
+    keep the old text), and for a text no field takes (none, a letter's file with no new PDF):
+    the answer keeps its text."""
+    if app.by_hand_at is not None or app.state in EARLY:
+        return
+    hold_write_lock(session)
+    session.refresh(app)
+    if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
+        raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
+    if not app.code_read:  # read by the form_reader: the page never gets the text
+        raise DraftingError(f"Application {app.id}'s form was not read by code: adjust it by hand.")
+    text, fields = answer.edited_text or answer.text, app.fields_to_fill
+    at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
+    if app.fill_plan is None and app.fill_error is None:
+        raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
+    keys = page_keys(fields)  # a file of a turned page is never attached again
+    attached = at in keys and letter is not None and _takes_file(answer, fields[at])
+    typed = at is not None and fields[at]["type"] in ("text", "number", "textarea")
+    if at is None or not text or not (typed or attached):
+        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
+    answer.status = AnswerStatus.ACCEPTED
+    kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
+    action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
+    if app.fill_plan is not None:
+        app.fill_plan = _planned(app.fill_plan, action)
+    if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
+        app.code_fill_reports = _unreported(app.code_fill_reports, keys.get(at), attached)
+    if app.filled_fields is not None and not attached:  # a file keeps its name
+        app.filled_fields = [
+            e | {"value": text} if e["field"] == at else e for e in app.filled_fields
+        ]
+    if attached and letter is not None:
+        _replace(session, *letter)
+
+
+def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
+    """reports without the field's; a new file is marked, as a report of the old one may still
+    come (applai.apply.code_fill)."""
+    kept = {k: v for k, v in reports.items() if k != key}
+    return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
+
+
+def _planned(plan: list[dict[str, Any]], action: dict[str, Any]) -> list[dict[str, Any]]:
+    """The plan with the action in its field's place; a letter's file goes after the CV's, when
+    the field holds both."""
+    file = action["kind"] == "attach"
+    kept = [
+        a for a in plan if a["field"] != action["field"] or (file and a["value"] != action["value"])
+    ]
+    return sorted([*kept, action], key=lambda a: a["field"])
+
+
+def _takes_file(answer: DraftAnswer, field: dict[str, Any]) -> bool:
+    return answer.kind == COVER_LETTER and field["type"] == "file"
+
+
+def _replace(session: Session, path: Path, pdf: bytes) -> None:
+    """Replace the file whole, as the loop may be reading it; the old one is put back if the
+    session's transaction does not commit. Raises FileNotReady when it cannot be written."""
+    temporary = path.with_name(f"{path.name}.tmp")
+
+    def write(content: bytes) -> None:
+        temporary.write_bytes(content)
+        os.replace(temporary, path)
+
+    def put_back(_: Session) -> None:
+        path.unlink(missing_ok=True) if old is None else write(old)
+
+    try:
+        old = path.read_bytes() if path.is_file() else None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write(pdf)
+    except OSError as error:
+        why = type(error).__name__
+        raise FileNotReady(f"The new letter's PDF could not be written: {why}.") from error
+    event.listen(session, "after_rollback", put_back, once=True)
