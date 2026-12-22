@@ -1,0 +1,43 @@
+# Red main (ADR 0022): when CI or Frontend fails on main, code, not a model, opens one issue for the
+# owner to label `ready-for-agent` (tools/red_main.py). While it lasts, agent-merge.yml merges only
+# the PR that closes that issue.
+name: Red main
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's code only, on main's own push runs
+    workflows: [CI, Frontend]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  issue:
+    # A fork's branch may be named main, but its runs here are never a push. Red as in
+    # tools/auto_merge.py: neither green nor cancelled.
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    # CI and Frontend can fail on one push: the second run sees the first one's issue. On the job:
+    # on the workflow, a green run would cancel a red one that waits.
+    concurrency:
+      group: red-main
+      cancel-in-progress: false
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open one issue, unless one is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 tools/red_main.py

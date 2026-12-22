@@ -1,6 +1,7 @@
 """auto_merge.py: a PR whose latest verdict is ready on its head merges itself (ADR 0010, 0015).
 
-It runs each time a check of the PR completes (#835): the last one to finish merges it.
+It runs each time a check of the PR completes (#835): the last one to finish merges it; and when
+a run turns green on main, for the PRs a red main held back (ADR 0022).
 GitHub is faked through `gh` (the network); the workflows are read at the paths GitHub runs.
 """
 
@@ -46,7 +47,7 @@ class FakeGh:
     """Stands in for GitHub: serves PR 12, records what it writes and with which token."""
 
     def __init__(self, **changes: Any) -> None:
-        self.pr: dict[str, Any] = {"state": "OPEN", "headRefName": BRANCH}
+        self.pr: dict[str, Any] = {"state": "OPEN", "headRefName": BRANCH, "mergeable": "MERGEABLE"}
         self.pr |= {"headRefOid": HEAD, "isCrossRepository": False} | changes.pop("pr", {})
         self.comments = changes.pop("comments", [CHANGES, READY])
         self.runs = changes.pop("runs", [ON_HEAD, ON_OLD])
@@ -55,6 +56,11 @@ class FakeGh:
         self.fail: dict[str, str] = changes.pop("fail", {})
         self.listed: list[dict[str, Any]] = changes.pop("listed", [LISTED])  # by its branch
         self.race = changes.pop("race", False)  # another run merges it just before this one
+        self.conflict = changes.pop("conflict", False)  # known only once the merge is tried
+        # The completed runs of each workflow on main, newest first; the labels of what 12 closes.
+        self.main = {"ci.yml": ["success"], "frontend-ci.yml": ["success"]}
+        self.main |= changes.pop("main", {})
+        self.closes: list[str] = changes.pop("closes", ["ready-for-agent"])
         assert not changes, changes
         self.calls: list[list[str]] = []
         self.merge_tokens: list[str] = []
@@ -76,6 +82,19 @@ class FakeGh:
             case ["gh", "run", "list", "--workflow", "agent-reviewer.yml", "--branch", branch, *_]:
                 assert branch == self.pr["headRefName"]
                 return _ok(args, json.dumps(self.runs))
+            case ["gh", "run", "list", "--workflow", workflow, "--branch", "main", *rest]:
+                assert " ".join(rest[:4]) == "--event push --status completed"
+                url = f"https://github.example.org/runs/{workflow}"
+                return _ok(
+                    args, json.dumps([{"conclusion": c, "url": url} for c in self.main[workflow]])
+                )
+            case ["gh", "api", "graphql", *rest]:
+                assert "number=12" in rest
+                closed = [{"labels": {"nodes": [{"name": name} for name in self.closes]}}]
+                pr = {"closingIssuesReferences": {"nodes": closed}}
+                return _ok(args, json.dumps({"data": {"repository": {"pullRequest": pr}}}))
+            case ["gh", "pr", "list", "--state", "open", "--limit", "100", "--json", _]:
+                return _ok(args, json.dumps(self.listed))
             case ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", _]:
                 assert branch == BRANCH
                 return _ok(args, json.dumps(self.listed))
@@ -83,6 +102,9 @@ class FakeGh:
                 return _ok(args, code=self.checks)
             case ["gh", "pr", "merge", "12", "--squash", "--admin", "--match-head-commit", sha]:
                 self.merge_tokens.append(options["env"]["GH_TOKEN"])
+                if self.conflict:
+                    self.pr["mergeable"] = "CONFLICTING"
+                    return subprocess.CompletedProcess(args, 1, "", "merge conflicts")
                 if self.race:
                     self.pr["state"] = "MERGED"
                     return subprocess.CompletedProcess(
@@ -354,6 +376,92 @@ def test_of_two_runs_on_one_pr_queued_by_its_concurrency_group_one_merges_once(s
     assert "not open" in summary.read_text()
 
 
+# The latest completed run counts; a cancelled one says nothing of main.
+RED_MAIN = [
+    {"ci.yml": ["failure", "success"]},
+    {"frontend-ci.yml": ["timed_out"]},
+    {"ci.yml": ["cancelled", "failure"]},
+]
+
+
+@pytest.mark.parametrize("by", TRIGGERS)
+@pytest.mark.parametrize("red", RED_MAIN)
+def test_while_a_run_on_main_is_red_nothing_merges_and_the_summary_names_the_run(
+    summary: Path, red: dict[str, list[str]], by: list[str]
+):
+    gh = FakeGh(main=red)
+    assert _merge(gh, summary, by=by) == 0
+    assert gh.pr["state"] == "OPEN"
+    assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    [workflow] = red
+    assert f"main is red: https://github.example.org/runs/{workflow}" in summary.read_text()
+
+
+def test_the_pr_that_closes_the_red_main_issue_merges_while_main_is_red(summary: Path):
+    gh = FakeGh(main=RED_MAIN[0], closes=["red-main", "ready-for-agent"])
+    assert _merge(gh, summary) == 0
+    assert gh.pr["state"] == "MERGED"
+
+
+@pytest.mark.parametrize("green", [["success", "failure"], ["cancelled", "success"], []])
+def test_a_green_main_after_a_red_run_or_a_cancelled_one_holds_nothing(
+    summary: Path, green: list[str]
+):
+    assert _merge(gh := FakeGh(main={"ci.yml": green}), summary) == 0
+    assert gh.pr["state"] == "MERGED"
+
+
+@pytest.mark.parametrize("call", ["run list", "api graphql"])
+def test_a_failing_read_of_main_or_of_the_closed_issue_merges_nothing(summary: Path, call: str):
+    gh = FakeGh(main=RED_MAIN[0], fail={call: "HTTP 502"})
+    assert _merge(gh, summary) == 1
+    assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    assert "HTTP 502" in summary.read_text()
+
+
+def test_a_green_run_on_main_merges_the_pr_a_red_main_held_back(summary: Path):
+    """No check of the PR completes again: main's own green run starts the merge."""
+    gh = FakeGh(main=RED_MAIN[0])
+    assert _merge(gh, summary) == 0
+    assert gh.pr["state"] == "OPEN"
+    gh.main["ci.yml"] = ["success", "failure"]
+    assert _merge(gh, summary, by=["--branch", "main"]) == 0
+    assert gh.pr["state"] == "MERGED"
+
+
+def test_a_green_run_on_main_leaves_a_fork_s_pr_and_a_pr_in_conflict_without_a_comment(
+    summary: Path,
+):
+    fork = FakeGh(listed=[LISTED | {"isCrossRepository": True}])
+    conflict = FakeGh(pr={"mergeable": "CONFLICTING"})  # its merge would fail on every green main
+    for gh in (fork, conflict):
+        assert _merge(gh, summary, by=["--branch", "main"]) == 0
+        assert gh.written("pr", "merge") == gh.written("pr", "comment") == []
+    assert "in conflict with main" in summary.read_text()
+
+
+def test_a_conflict_github_had_not_computed_yet_posts_no_comment_and_fails_no_job(summary: Path):
+    gh = FakeGh(pr={"mergeable": "UNKNOWN"}, conflict=True)  # main has just moved
+    assert _merge(gh, summary, by=["--branch", "main"]) == 0
+    assert gh.pr["state"] == "OPEN"
+    assert gh.written("pr", "comment") == []
+    assert "Not merged #12: in conflict with main" in summary.read_text()
+
+
+def test_on_a_green_main_a_pr_that_cannot_be_read_does_not_stop_the_next_one(summary: Path):
+    gh = FakeGh(listed=[LISTED | {"number": 11}, LISTED])
+
+    def flaky(args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if args[:4] == ["gh", "pr", "view", "11"]:
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
+        return gh(args, **options)
+
+    env = {"GITHUB_STEP_SUMMARY": str(summary), "MERGE_TOKEN": TOKEN, "AUTO_MERGE": "on"}
+    assert main(["--branch", "main"], run=flaky, env=env) == 1
+    assert gh.pr["state"] == "MERGED"
+    assert "Not merged #11: gh failed" in summary.read_text()
+
+
 def test_each_completed_check_or_the_owner_runs_the_merge_tool_with_main_s_code_only():
     workflow = yaml.safe_load((WORKFLOWS / "agent-merge.yml").read_text())
     on = workflow[True]  # `on:` is read as True
@@ -367,6 +475,9 @@ def test_each_completed_check_or_the_owner_runs_the_merge_tool_with_main_s_code_
     job = workflow["jobs"]["merge"]
     assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
     assert "github.event.workflow_run.event == 'pull_request'" in job["if"]
+    # A fork's branch may be named main, but its runs here are never a push.
+    assert "github.event.workflow_run.event == 'push'" in job["if"]
+    assert "github.event.workflow_run.head_branch == 'main'" in job["if"]
     assert job["concurrency"]["cancel-in-progress"] is False
     assert "workflow_run.head_branch" in job["concurrency"]["group"]
     assert job["environment"] == "merge"
