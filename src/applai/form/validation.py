@@ -58,6 +58,7 @@ from applai.models import (
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
+from applai.texts.draft.fields import last_page
 from applai.watch import notion
 from applai.watch.page.logos import LOGOS_DIR, cached_logo
 
@@ -268,9 +269,26 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
     )  # fmt: skip
 
 
-def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None]]:
-    """The id, form URL and tab of each validated application with an active send authorization
-    and a form URL (ADR 0003). The tab is the last fill's, the form checked; none once it closed."""
+def _last_page_labels(app: Application) -> list[str]:
+    """The labels of the required fields of the form's last page, or of the whole form read at
+    once, checkboxes apart. The filler may have met later pages than those read (unread_fields)."""
+    met = [field for field in app.unread_fields or [] if "error" not in field]
+    fields = [*(app.form_fields or []), *met]
+    last = [field for field in fields if field.get("page") == last_page(fields)]
+    return [f["label"] for f in last if f["required"] and f["type"] != "checkbox"]
+
+
+class SendToDo(BaseModel):
+    """A form the extension is to send: its tab is the last fill's, the form checked."""
+
+    application_id: int
+    url: str
+    tab_id: int | None  # the only tab to send it in; none: that tab closed
+    labels: list[str]  # the tab shows them all, or is not sent, at another address than url
+
+
+def to_send(session: Session, user_id: int) -> list[SendToDo]:
+    """Each validated application with an active send authorization and a form URL (ADR 0003)."""
     rows = session.scalars(
         select(Application)
         .where(
@@ -281,7 +299,16 @@ def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None]]
         )
         .order_by(Application.id)
     )
-    return [(app.id, app.form_url, app.send_tab) for app in rows if app.form_url]
+    return [
+        SendToDo(
+            application_id=app.id,
+            url=app.form_url,
+            tab_id=app.send_tab,
+            labels=_last_page_labels(app),
+        )
+        for app in rows
+        if app.form_url
+    ]
 
 
 def _waiting_send(session: Session, user_id: int, application_id: int) -> Application:
