@@ -194,3 +194,154 @@ describe("the strip of the sends", () => {
     expect(figures(en).map(([, line]) => line)).toEqual(["since Dec 14", "1 response", "1 refusal", "0 interviews"]);
   });
 });
+
+/** Each column's accessible name, left to right. */
+const columns = (words = fr) =>
+  within(screen.getByRole("region", { name: words["applications.strip.label"] }))
+    .getAllByRole("img")
+    .map((column) => column.getAttribute("aria-label")!);
+/** The day, week or month of each column, with its number of sends. */
+const totals = () => columns().map((name) => name.split(", ")[0]!);
+const title = (unit: "day" | "week" | "month") => strip().queryByRole("heading", { name: fr[`applications.strip.per_${unit}`] });
+const older = () => strip().queryByText(/autres? refus reçus?/);
+
+describe("the columns of the sends", () => {
+  it("has a column for each of the last 7 days, whose totals add up to the sends", async () => {
+    await openBoard({
+      sent: [sent("2026-12-14T15:00:00Z"), sent("2026-12-14T16:00:00Z"), sent(TODAY), sent("2026-12-13T15:00:00Z")],
+      refused: [refused("2026-12-17T15:00:00Z")],
+    });
+
+    expect(title("day")).not.toBeNull();
+    expect(totals()).toEqual([
+      "lun. 14 : 2 envois",
+      "mar. 15 : 0 envoi",
+      "mer. 16 : 0 envoi",
+      "jeu. 17 : 1 envoi",
+      "ven. 18 : 0 envoi",
+      "sam. 19 : 0 envoi",
+      "dim. 20 : 1 envoi",
+    ]);
+    expect(figures()[0]![0]).toBe("4");
+  });
+
+  it("has a column for each week from Monday over 1 month, and counts only the period's sends", async () => {
+    await openBoard({
+      sent: [
+        sent("2026-11-20T15:00:00Z"), // Friday of the first week, 30 days ago: out
+        sent("2026-11-21T15:00:00Z"),
+        sent("2026-11-25T15:00:00Z"),
+        sent("2026-12-07T15:00:00Z"),
+        sent(TODAY),
+      ],
+    });
+    choose("month");
+
+    expect(title("week")).not.toBeNull();
+    expect(totals()).toEqual(["16 nov. : 1 envoi", "23 nov. : 1 envoi", "30 nov. : 0 envoi", "7 déc. : 1 envoi", "14 déc. : 1 envoi"]);
+    expect(figures()[0]![0]).toBe("4");
+  });
+
+  it("shows weeks since the start up to 12 of them, and months beyond", async () => {
+    await openBoard({ sent: [sent("2026-09-28T15:00:00Z"), sent(TODAY)] });
+    choose("all");
+
+    expect(title("week")).not.toBeNull();
+    expect(totals()).toHaveLength(12);
+    expect(totals()[0]).toBe("28 sept. : 1 envoi");
+    cleanup();
+
+    await openBoard({ sent: [sent("2026-09-27T15:00:00Z"), sent(TODAY)] });
+
+    expect(title("month")).not.toBeNull();
+    expect(totals()).toEqual(["sept. : 1 envoi", "oct. : 0 envoi", "nov. : 0 envoi", "déc. : 1 envoi"]);
+  });
+
+  it("keeps each send in its own column across the change of year", async () => {
+    vi.setSystemTime(new Date("2027-01-02T17:00:00Z"));
+    await openBoard({ sent: [sent("2027-01-01T04:30:00Z"), sent("2027-01-01T05:30:00Z"), sent("2026-12-27T15:00:00Z")] });
+
+    expect(totals().slice(4)).toEqual(["jeu. 31 : 1 envoi", "ven. 1 : 1 envoi", "sam. 2 : 0 envoi"]);
+    choose("month");
+    expect(totals().slice(-2)).toEqual(["21 déc. : 1 envoi", "28 déc. : 2 envois"]);
+  });
+
+  it("keeps each send in its own column across the change to summer time", async () => {
+    vi.setSystemTime(new Date("2027-03-18T16:00:00Z")); // New York moved its clocks on 14 March
+    await openBoard({
+      sent: [
+        sent("2027-03-15T03:30:00Z"), // Sunday 14, 23:30 local
+        sent("2027-03-15T04:30:00Z"), // Monday 15, 00:30 local
+      ],
+    });
+
+    expect(totals().slice(0, 4)).toEqual(["ven. 12 : 0 envoi", "sam. 13 : 0 envoi", "dim. 14 : 1 envoi", "lun. 15 : 1 envoi"]);
+    choose("month");
+    expect(totals().slice(-2)).toEqual(["8 mars : 1 envoi", "15 mars : 1 envoi"]);
+  });
+
+  it("gives in the legend the counts of the figures, an interview refused since as an interview", async () => {
+    await openBoard({
+      sent: [sent(TODAY)],
+      refused: [refused(TODAY), refused(TODAY, { interview_at: INTERVIEW })],
+      interviews: [sent(TODAY, { interview_at: INTERVIEW })],
+    });
+
+    expect(strip().getByText("Entretien 2")).toBeTruthy();
+    expect(strip().getByText("Refus 1")).toBeTruthy();
+    expect(strip().getByText("Sans réponse 1")).toBeTruthy();
+    expect(figures().map(([, line]) => line).slice(2)).toEqual(["1 refus", "2 entretiens"]);
+  });
+
+  it("says in a line the refusals received in the period for older sends, which no column holds", async () => {
+    const before = "2026-11-10T15:00:00Z";
+    const mail = refused(before, { refusal_received_at: TODAY });
+    const byHand = refused(before, { changed_at: TODAY });
+    const others = [
+      refused(before, { refusal_received_at: before, changed_at: TODAY }), // its mail is older than the period
+      refused(before, { changed_at: TODAY, interview_at: INTERVIEW }),
+    ];
+
+    await openBoard({ refused: [mail, ...others] });
+    expect(older()!.textContent).toBe("1 autre refus reçu sur la période, pour un envoi plus ancien.");
+    cleanup();
+
+    await openBoard({ refused: [mail, byHand, ...others] });
+    expect(older()!.textContent).toBe("2 autres refus reçus sur la période, pour des envois plus anciens.");
+    expect(totals().every((total) => total.endsWith(" : 0 envoi"))).toBe(true);
+    expect(figures()[2]).toEqual(["–", "0 refus"]);
+    choose("all");
+    expect(older()).toBeNull();
+  });
+
+  it("says the older refusals in English, and nothing when there is none", async () => {
+    localStorage.setItem("applai.language", "en");
+    const before = "2026-11-10T15:00:00Z";
+    const line = () => screen.queryByText(/more refusals? received/)?.textContent;
+
+    await openBoard({ sent: [sent(TODAY)] }, {}, en);
+    expect(line()).toBeUndefined();
+    cleanup();
+
+    await openBoard({ refused: [refused(before, { changed_at: TODAY })] }, {}, en);
+    expect(line()).toBe("1 more refusal received in this period, for an older send.");
+    cleanup();
+
+    await openBoard({ refused: [refused(before, { changed_at: TODAY }), refused(before, { changed_at: TODAY })] }, {}, en);
+    expect(line()).toBe("2 more refusals received in this period, for older sends.");
+  });
+
+  it("names each column with all it holds", async () => {
+    const groups = {
+      sent: [sent("2026-12-14T15:00:00Z"), sent("2026-12-14T15:00:00Z")],
+      refused: [refused("2026-12-14T15:00:00Z")],
+    };
+    await openBoard(groups);
+    expect(columns()[0]).toBe("lun. 14 : 3 envois, 0 entretien, 1 refus, 2 sans réponse");
+    cleanup();
+
+    localStorage.setItem("applai.language", "en");
+    await openBoard(groups, {}, en);
+    expect(columns(en)[0]).toBe("Mon 14: 3 sends, 0 interviews, 1 refusal, 2 without a response");
+  });
+});
