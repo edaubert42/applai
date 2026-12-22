@@ -8,7 +8,36 @@
 // whose whole label is « Envoyer », « Submit » or names the application (#1335).
 // Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
 // is never clicked.
-export function submitForm(root = document) {
+// At another address than formUrl, the page may be another offer's form of the same site: it clicks
+// only when the page shows each of formLabels, one at least, checked in the same run as the click (#1334).
+// url is the page's at the click: the confirmation is judged from it (isConfirmed).
+export function submitForm(formUrl = "", formLabels = [], root = document) {
+  const win = root.defaultView ?? globalThis;
+  const url = win.location.href;
+  const page = (href) => {
+    const { origin, pathname, search } = new URL(href);
+    return `${origin}${pathname.replace(/\/$/, "")}${search}`;
+  };
+  // The text as shown, through slots and open shadow roots; a slot has no box of its own.
+  const pageText = (node, visible = true) => {
+    if (node.nodeType === Node.TEXT_NODE) return visible ? node.data : "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const style = win.getComputedStyle(node);
+    if (style.display === "none") return "";
+    const slotted = node.localName === "slot" ? node.assignedNodes() : [];
+    const inside = slotted.length ? slotted : (node.shadowRoot ?? node).childNodes;
+    return [...inside].map((child) => pageText(child, style.visibility === "visible")).join(" ");
+  };
+  // Whole words, in any alphabet: « Nom » is not in « Prénom ».
+  const spaced = (text) =>
+    ` ${text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const showsLabels = () => {
+    const shownText = spaced(pageText(root.body));
+    return formLabels.length > 0 && formLabels.map(spaced).every((label) => label.trim() && shownText.includes(label));
+  };
+  if (formUrl && page(url) !== page(formUrl) && (new URL(url).origin !== new URL(formUrl).origin || !showsLabels())) {
+    return { ok: false, reason: "no_tab" };
+  }
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   // Every element inside the page's open shadow roots, nested ones too.
   const inShadow = (node) => [...node.querySelectorAll("*")].flatMap(({ shadowRoot }) =>
@@ -93,7 +122,7 @@ export function submitForm(root = document) {
   const light = root.body?.innerText ?? root.body?.textContent ?? "";
   const beforeText = (shadows ? `${light} ${shadowText(root)}` : light).replace(/\s+/g, " ");
   shownButtons[0].click();
-  return { ok: true, beforeText, shadows };
+  return { ok: true, beforeText, shadows, url };
 }
 
 // shadows: read the shadow roots too, only when beforeText holds their text (not a copilot send's).
