@@ -45,7 +45,7 @@ export function submitForm(root = document) {
   const several = form && own.length > 1;
   const shownButtons = (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
-  const beforeText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
+  const beforeText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
   return { ok: true, beforeText };
 }
@@ -58,6 +58,7 @@ export function isConfirmed(initialUrl = "", beforeText = "", root = document) {
   const href = String((root.defaultView ?? globalThis).location?.href ?? "");
   if (initialUrl && href && norm(href) !== norm(initialUrl)) return true;
   const CONFIRMED = /\b(merci|thank\s+you|candidature\s+(?:a\s+(?:bien\s+)?[ée]t[ée]\s+)?envoy[ée]e|application\s+(?:has\s+been\s+)?(?:submitted|received))\b/i;
-  const afterText = (root.body?.textContent ?? root.textContent ?? "").replace(/\s+/g, " ");
+  // As shown: textContent glues a block's text to the next one's, and no phrase is found in it.
+  const afterText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
   return CONFIRMED.test(afterText) && !CONFIRMED.test(beforeText);
 }

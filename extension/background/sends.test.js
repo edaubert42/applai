@@ -27,7 +27,7 @@ test("isConfirmed ignores pre-existing text, and detects new confirmation text o
 
 async function sendFormsWith(
   sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, shown = null } = {},
+  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = new Set(), shown = null } = {},
 ) {
   // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
   const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
@@ -70,7 +70,7 @@ async function sendFormsWith(
     },
     chrome,
     async (ms) => { calls.push(["wait", ms]); await new Promise((done) => setImmediate(done)); }, // after any read
-    pending,
+    pending, sending,
   );
   return plain(calls);
 }
@@ -100,7 +100,7 @@ const clicks = (log) => log.filter(([k, , fn]) => k === "run" && fn === submitFo
 
 test("sendForms waits for a slow site's confirmation, a CV still uploading, before it calls a send not confirmed (#1306)", async () => {
   let checks = 0;
-  const slow = await sendFormsWith([{ application_id: 38, url: LEVER }], { confirmedAfter: () => ++checks === 20 });
+  const slow = await sendFormsWith([{ application_id: 38, url: LEVER }], { confirmedAfter: () => ++checks === 31 }); // at once, then 30 s
   assert.deepEqual([clicks(slow), slow.at(-1)], [1, [`${APPLAI}/api/browser/sends/38`, { ...SENT, body: "{}" }]]);
 });
 
@@ -110,6 +110,19 @@ test("a send whose worker stops while it waits is reported not confirmed by the 
   const next = await sendFormsWith(send, { stored });
   const notConfirmed = [`${APPLAI}/api/browser/sends/39/failure`, { ...SENT, body: JSON.stringify({ reason: "not_confirmed" }) }];
   assert.deepEqual([clicks(next), next.at(-1), stored], [0, notConfirmed, {}]);
+});
+
+test("a second round while a send waits for its confirmation leaves it alone: one click, one report, sent (#1306)", async () => {
+  const shared = { stored: {}, sending: new Set(), pending: new Map() }, send = [{ application_id: 41, url: LEVER }];
+  let confirm, first;
+  await new Promise((waiting) => {
+    first = sendFormsWith(send, { ...shared, confirmedAfter: () => new Promise((done) => { confirm = done; waiting(); }) });
+  });
+  const second = await sendFormsWith(send, shared);
+  confirm(true);
+  const done = await first;
+  assert.deepEqual([clicks(second), second.at(-1)[0]], [0, `${APPLAI}/api/browser/sends`]); // asked, nothing posted
+  assert.deepEqual([clicks(done), done.at(-1), shared.stored], [1, [`${APPLAI}/api/browser/sends/41`, { ...SENT, body: "{}" }], {}]);
 });
 
 test("a send that cannot be noted before its click is not clicked (#1306)", async () => {

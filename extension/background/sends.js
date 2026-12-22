@@ -12,6 +12,7 @@ const CONFIRM_TRIES = 30; // a second apart: the site may still be uploading the
 // Kept in chrome.storage.local, as Chrome stops an idle service worker and may itself close; this
 // in-memory copy covers a storage write that failed.
 const pendingSendReports = new Map();
+const sendingNow = new Set(); // a round may start while an earlier one still waits for a confirmation
 const sendReportKey = (applicationId) => `send-report:${applicationId}`;
 
 // Submit forms explicitly authorized by the candidate, using only already-open tabs (ADR 0003).
@@ -22,6 +23,7 @@ export async function sendForms(
   browser = globalThis.chrome,
   wait = sleep,
   pending = pendingSendReports,
+  sending = sendingNow,
 ) {
   let sends;
   try {
@@ -29,42 +31,48 @@ export async function sendForms(
     if (!asked.ok) return;
     sends = await asked.json();
   } catch { return; }
-  for (const { application_id, url, tab_id } of sends) {
-    const key = sendReportKey(application_id);
-    let report = pending.get(application_id) ?? (await browser.storage.local.get(key))[key];
-    if (!report) {
-      let path = "", body = {};
-      try {
-        // Another tab may show the same form: an earlier fill's, with answers changed since.
-        const tab = ((await browser.tabs.query({})) ?? []).find((t) => t.id === tab_id && sameFormUrl(t.url, url));
-        if (!tab) [path, body] = ["/failure", { reason: "no_tab" }];
-        else {
-          await groupTab(tab, browser); // the candidate may have moved it out of the group
-          [path, body] = await framed(tab, browser, async () => {
-            const fields = await shownFields(tab, browser, wait);
-            // Noted before the click: Chrome stopping this worker while it waits never leads to a second one.
-            await browser.storage.local.set({ [key]: { path: "/failure", body: { reason: "not_confirmed" } } });
-            const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm });
-            const res = ran?.result;
-            if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
-            if (!(await confirmedIn(tab.id, url, res.beforeText ?? "", browser, wait))) {
-              return ["/failure", { reason: "not_confirmed" }];
-            }
-            return ["", fields ? { fields } : {}];
-          });
-        }
-      } catch {
-        [path, body] = ["/failure", { reason: "not_sent" }];
+  for (const toSend of sends) {
+    if (sending.has(toSend.application_id)) continue;
+    sending.add(toSend.application_id);
+    try { await sendForm(toSend, fetch, browser, wait, pending); } finally { sending.delete(toSend.application_id); }
+  }
+}
+
+async function sendForm({ application_id, url, tab_id }, fetch, browser, wait, pending) {
+  const key = sendReportKey(application_id);
+  let report = pending.get(application_id) ?? (await browser.storage.local.get(key))[key];
+  if (!report) {
+    let path = "", body = {};
+    try {
+      // Another tab may show the same form: an earlier fill's, with answers changed since.
+      const tab = ((await browser.tabs.query({})) ?? []).find((t) => t.id === tab_id && sameFormUrl(t.url, url));
+      if (!tab) [path, body] = ["/failure", { reason: "no_tab" }];
+      else {
+        await groupTab(tab, browser); // the candidate may have moved it out of the group
+        [path, body] = await framed(tab, browser, async () => {
+          const fields = await shownFields(tab, browser, wait);
+          // Noted before the click: Chrome stopping this worker while it waits never leads to a second one.
+          await browser.storage.local.set({ [key]: { path: "/failure", body: { reason: "not_confirmed" } } });
+          const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm });
+          const res = ran?.result;
+          if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
+          if (!(await confirmedIn(tab.id, url, res.beforeText ?? "", browser, wait))) {
+            return ["/failure", { reason: "not_confirmed" }];
+          }
+          return ["", fields ? { fields } : {}];
+        });
       }
-      report = { path, body };
-      pending.set(application_id, report);
-      await browser.storage.local.set({ [key]: report }).catch(() => {}); // kept in memory meanwhile
+    } catch {
+      [path, body] = ["/failure", { reason: "not_sent" }];
     }
-    const posted = await send(fetch, browser, `/api/browser/sends/${application_id}${report.path}`, report.body);
-    if (posted && (posted.ok || posted.status === 404 || posted.status === 409)) {
-      pending.delete(application_id);
-      await browser.storage.local.remove(key).catch(() => {}); // posted again next pass, then removed
-    }
+    report = { path, body };
+    pending.set(application_id, report);
+    await browser.storage.local.set({ [key]: report }).catch(() => {}); // kept in memory meanwhile
+  }
+  const posted = await send(fetch, browser, `/api/browser/sends/${application_id}${report.path}`, report.body);
+  if (posted && (posted.ok || posted.status === 404 || posted.status === 409)) {
+    pending.delete(application_id);
+    await browser.storage.local.remove(key).catch(() => {}); // posted again next pass, then removed
   }
 }
 
