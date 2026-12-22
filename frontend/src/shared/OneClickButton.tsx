@@ -19,6 +19,12 @@ export default function OneClickButton({
   const { t } = useSettings();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A new label means the application changed elsewhere: the failure no longer holds.
+  const [shownLabel, setShownLabel] = useState(label);
+  if (shownLabel !== label) {
+    setShownLabel(label);
+    setFailed(false);
+  }
 
   function click() {
     if (busy) return; // clicked again while the call is on its way

@@ -120,6 +120,27 @@ describe("an interview", () => {
     expect(methods(calls)).toEqual([method]);
   });
 
+  it.each([
+    ["POST", null, "applications.interview", "applications.interview_undo"],
+    ["DELETE", AT, "applications.interview_undo", "applications.interview"],
+  ] as const)("drops the panel's failed %s once the board row makes the change", async (method, interview_at, name, next) => {
+    const routes = server();
+    const route = `${method} /api/applications/4/interview` as const;
+    if (interview_at) routes["POST /api/applications/4/interview"]();
+    let tries = 0;
+    await openBoard({ ...routes, [route]: () => (tries++ === 0 ? new Response("boom", { status: 500 }) : routes[route]()) });
+    const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
+    fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
+    const side = within(await screen.findByRole("complementary"));
+    fireEvent.click(side.getByRole("button", { name: fr[name] }));
+    expect(await side.findByText(fr["applications.interview_failed"])).toBeTruthy();
+
+    fireEvent.click(card().getByRole("button", { name: fr[name] }));
+
+    expect(await side.findByRole("button", { name: fr[next] })).toBeTruthy();
+    expect(side.queryByText(fr["applications.interview_failed"])).toBeNull();
+  });
+
   it("loads the board again on a 409, with no failure shown", async () => {
     let loads = 0;
     await openBoard({
