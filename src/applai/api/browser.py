@@ -346,6 +346,7 @@ def signed_in(application_id: int, request: Request) -> None:
         ):  # as the candidate's ask does (applai.api.form.fill_again)
             application.fill_again_at = utc(request.app.state.clock())
             application.fill_error = application.send_authorized_at = None
+            application.send_error = None
             models.stop(application, models.FILL_AGAIN)
         session.commit()
 
