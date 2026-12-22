@@ -46,7 +46,15 @@ from applai.form.review.problems import (
     holds,
     merged_fields,
 )
-from applai.models import Application, Label, Offer, SendCorrection, StateChange
+from applai.models import (
+    BLOCKED,
+    Application,
+    Label,
+    Offer,
+    SendCorrection,
+    StateChange,
+    Supervision,
+)
 from applai.offers.review import Reason
 from applai.orchestrator import Actor, ApplicationState, TransitionError, move
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
@@ -295,12 +303,18 @@ def record_extension_send(session: Session, user_id: int, application_id: int, p
 
 
 def record_send_failure(
-    session: Session, user_id: int, application_id: int, reason: SendReason
+    session: Session, user_id: int, application_id: int, reason: SendReason, now: datetime
 ) -> None:
     """Record why the extension could not send, keeping the state, and clear its send
-    authorization so it is never retried blindly. Raises as record_extension_send."""
+    authorization so it is never retried blindly. The supervisor's mark is written here: a
+    later ask forgets the error, maybe before its tick. Raises as record_extension_send."""
     app = _waiting_send(session, user_id, application_id)
-    app.send_authorized_at, app.send_error = None, f"send_{reason}"
+    error = f"send_{reason}"
+    app.send_authorized_at, app.send_error = None, error
+    mark = Supervision(user_id=user_id, application_id=application_id, stage="send")
+    mark.action, mark.error, mark.step = BLOCKED, error, "send_by_hand"
+    mark.at = now
+    session.add(mark)
 
 
 def write_sent_in_background(

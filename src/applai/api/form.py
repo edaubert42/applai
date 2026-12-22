@@ -87,8 +87,9 @@ def plan_again(
 @router.post("/applications/{application_id}/fill-again", status_code=204)
 def fill_again(application_id: int, session: _Session, request: Request) -> None:
     """Ask the form_filler agent to fill a form filled once again, in a new tab, with the same
-    plan (applai.form.form_filler); the state stays, and a send authorization is cleared (ADR 0003),
-    and fast apply ends: the candidate may have edited the tab (ADR 0012)."""
+    plan (applai.form.form_filler); the state stays, a send authorization is cleared (ADR 0003)
+    with the last send's error, and fast apply ends: the candidate may have edited the tab (ADR
+    0012)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
@@ -102,7 +103,7 @@ def fill_again(application_id: int, session: _Session, request: Request) -> None
     if copilot.tab_closed(application):
         raise HTTPException(409, copilot.TAB_CLOSED)
     application.fill_again_at = utc(request.app.state.clock())
-    application.fill_error, application.send_authorized_at = None, None
+    application.fill_error = application.send_error = application.send_authorized_at = None
     stop(application, FILL_AGAIN)
     session.commit()
 
@@ -166,10 +167,10 @@ def read_draft(
     return DraftRead(**dict(view), cv_tailoring=tailoring)
 
 
-# What a reopen forgets: the fill, its review, the send authorization and fast apply.
+# What a reopen forgets: the fill, its review, the send authorization, its error and fast apply.
 _REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
                    "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
-                   "review_error", "send_authorized_at", "fast_apply_at",
+                   "review_error", "send_authorized_at", "send_error", "fast_apply_at",
                    "fast_apply_stopped", "code_fill_reports")  # fmt: skip
 
 
