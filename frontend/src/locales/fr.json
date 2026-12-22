@@ -662,6 +662,7 @@
   "message.validation_blocking": "La relecture a trouvé un problème bloquant : reprenez la candidature pour le corriger.",
   "message.cv_untailored": "le CV adapté a échoué aux contrôles ou ne correspond plus à sa source, il n’est donc pas adapté. {reason}",
   "message.cv_checks_failed": "le CV {detail} échoue à ses contrôles. {reason}",
+  "message.cv_change_left_out": "un changement accepté ne correspond plus à votre CV, modifié depuis : il est laissé de côté, les autres sont gardés.",
   "message.cv_changes_stale": "Ses changements ne s’appliquent plus.",
   "message.cv_pages": "Nombre de pages : {detail} au lieu d’une.",
   "message.cv_title_lines": "La ligne de titre prend {detail} lignes au lieu d’une.",

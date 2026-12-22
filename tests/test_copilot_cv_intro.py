@@ -3,9 +3,9 @@ intro change's edited text and cv.pdf rendered again past drafted; a CV it takes
 a failed render, keeps the old intro and PDF (#1236). Real SQLite, migrations, app and renders.
 
 Paths covered: a first edit, the same edit again, a refused edit, a failed render then a retry,
-two overlapping edits, Drafting's or CV tailoring's lock held by another run, an edit while
-« Rouvrir » tailors the CV again, the title line edited before and after, a sent
-application, one taken outside copilot, a CV with no source."""
+two overlapping edits, a CV source changed since, Drafting's or CV tailoring's lock held by
+another run, an edit while « Rouvrir » tailors the CV again, the title line edited before and
+after, a sent application, one taken outside copilot, a CV with no source."""
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -128,6 +128,21 @@ def test_an_empty_intro_or_one_taking_the_cv_over_one_page_is_a_409_and_nothing_
         assert _status(client, engine, aid)["cv_intro"] == INTRO
 
     assert refused.status_code == 409 and said in refused.json()["detail"]
+    assert _intro(engine, aid) == ([("accepted", None)], [])
+    assert _pdf(data_dir, aid) == OLD_PDF
+
+
+def test_an_intro_whose_cv_source_changed_since_is_refused_never_left_out(
+    engine: Engine, data_dir: Path
+):
+    aid = _copilot(engine, data_dir, AGENTS_INTRO)
+    source = data_dir / "cv" / "cv_fr.yaml"
+    source.write_text(source.read_text().replace("data depuis six ans", "data depuis sept ans"))
+
+    with filling_client(data_dir) as client:
+        refused = _edit(client, aid, MINE)
+
+    assert refused.status_code == 409 and "no longer apply" in refused.json()["detail"]
     assert _intro(engine, aid) == ([("accepted", None)], [])
     assert _pdf(data_dir, aid) == OLD_PDF
 

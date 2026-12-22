@@ -43,6 +43,7 @@ from applai.texts.cv import (
 from applai.texts.pdf.cv_source import (
     Change,
     CvError,
+    applies,
     bullet,
     contract_intro,
     listed,
@@ -58,6 +59,7 @@ REFUSED = "refused"  # the outcome of a run code refused a part of, followed by 
 TWO_LINES = "the title line would take two lines"  # a refused headline's reason
 # Codes the page words (frontend/src/locales, "message.<code>"), with a detail after ":".
 UNTAILORED = "cv_untailored"
+CHANGE_LEFT_OUT = "cv_change_left_out"  # the CV source changed under it since the tailoring
 OVER_ONE_PAGE = "cv_over_one_page"
 INTRO_OVER_ONE_PAGE = "cv_intro_over_one_page"
 NO_PHOTO = "cv_no_photo"
@@ -412,17 +414,19 @@ def _stored(database: Engine, application_id: int) -> Tailored | None:
                         application.cv_photo_reason or "", list(changes))  # fmt: skip
 
 
+def _change(kept: CvChange) -> Change:
+    new = kept.edited_text if kept.status == "edited" else kept.new_text
+    return Change(op=kept.op, path=kept.path, old=kept.old_text, new=new)  # type: ignore[arg-type]
+
+
 def _render(data_dir: Path, chosen: Chosen, tailored: Tailored) -> tuple[RenderedCv | None, str]:
     """The tailored CV, None if its changes no longer apply, and its warning."""
     lang, source, contract = chosen
     photo = tailored.photo == "with" and (data_dir / CV_DIR / PHOTO_FILE).is_file()
     warning = {"unknown": NO_PHOTO, "with": "" if photo else NO_PHOTO_FILE}.get(tailored.photo, "")
-    changes = [Change(op=c.op, path=c.path, old=c.old_text,  # type: ignore[arg-type]
-                      new=c.edited_text if c.status == "edited" else c.new_text)
-               for c in tailored.changes]  # fmt: skip
     try:
         return render_cv(data_dir, lang, contract, photo, source, tailored.headline,
-                         changes), warning  # fmt: skip
+                         [_change(kept) for kept in tailored.changes]), warning  # fmt: skip
     except CvError:
         return None, warning
 
@@ -451,15 +455,21 @@ def tailored_pdf(
 ) -> bytes | None:
     """The tailored CV's PDF, or None for the untailored CV; its warning on the application.
 
-    The CV has the changes the candidate accepted or edited. Over one page with them, it has the
-    contract's intro instead of the adapted one, and the application warns of it; still over
-    one page, it is a failure (CvError) the candidate reads. Failing another check, the
-    tailoring is dropped and the application warns of it. strict, for the intro the candidate
-    just typed (applai.form.cv_headline), falls back to neither: CvError says why, nothing stored.
+    The CV has the changes the candidate accepted or edited; one whose text its source no longer
+    has is deleted, and the application warns of it until the CV is tailored again, unless the
+    next warning takes its place. Over one page with them, it has the contract's intro instead of
+    the adapted one, and the application warns of it; still over, it is a failure (CvError) the
+    candidate reads. Failing another check, the tailoring is dropped and the application warns of
+    it. strict, for the intro the candidate just typed (applai.form.cv_headline), falls back to
+    nothing: CvError says why, nothing stored.
     """
     stored = _stored(database, application_id)
     if stored is None:
         return None
+    file, contract = data_dir / chosen[1], chosen[2]
+    stale = [c.id for c in stored.changes if not applies(file, contract, _change(c))]
+    left_out = [] if strict else stale
+    stored.changes = [change for change in stored.changes if change.id not in left_out]
     rendered, warning = _render(data_dir, chosen, stored)
     over = rendered is not None and rendered.checks.pages > 1
     if over and any(change.op == "intro" for change in stored.changes):
@@ -481,5 +491,10 @@ def tailored_pdf(
         application = session.get_one(Application, application_id)
         if rendered is None:  # what is kept is what the CV shows
             store(session, application, None)
+        elif warning != INTRO_OVER_ONE_PAGE and (
+            left_out or application.cv_warning == CHANGE_LEFT_OUT
+        ):
+            warning = CHANGE_LEFT_OUT
+        session.execute(delete(CvChange).where(CvChange.id.in_(left_out)))
         application.cv_warning = warning or None
     return rendered.pdf if rendered else None

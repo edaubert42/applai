@@ -27,7 +27,14 @@ from applai.models import AgentRun, Offer, OfferOrigin, OfferState, Scan, StateC
 from applai.offers.closed import failed_in_browser, read_in_browser
 from applai.offers.triage import TRIAGE_MODEL
 from applai.texts.correct import NOT_JUDGED
-from applai.texts.cv_tailoring import NO_PHOTO, NO_PHOTO_FILE, OVER_ONE_PAGE, REFUSED, UNTAILORED
+from applai.texts.cv_tailoring import (
+    CHANGE_LEFT_OUT,
+    NO_PHOTO,
+    NO_PHOTO_FILE,
+    OVER_ONE_PAGE,
+    REFUSED,
+    UNTAILORED,
+)
 from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.draft.judge import ANSWER_ISSUES
 from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
@@ -439,7 +446,7 @@ def test_every_code_the_server_records_has_a_sentence_in_the_page(language: str)
     codes += [LETTER_MISSING, CV_MISSING, UNFILLED, CV_OTHER_DAY]
     codes += ["linkedin_waiting", "linkedin_no_link", "jobteaser_waiting", "jobteaser_no_link"]
     codes += ["google_waiting", "wttj_waiting"]
-    codes += [UNTAILORED, OVER_ONE_PAGE, NO_PHOTO, NO_PHOTO_FILE.split(":")[0]]
+    codes += [CHANGE_LEFT_OUT, UNTAILORED, OVER_ONE_PAGE, NO_PHOTO, NO_PHOTO_FILE.split(":")[0]]
     codes += [NOT_JUDGED, "judge_sentence", "judge_unsupported"]
     codes += [f"judge_answer.{reason}" for reason in ANSWER_ISSUES]
     codes += [f"interrupted_{stage}" for stage in ("drafting", "filling", "review")]

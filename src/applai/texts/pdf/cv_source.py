@@ -141,6 +141,15 @@ def cv_source(path: Path, contract: str, changes: Sequence[Change] = ()) -> CvSo
     return CvSource.model_validate(data)
 
 
+def applies(path: Path, contract: str, change: Change) -> bool:
+    """Whether the source at path still has the text the change replaces."""
+    try:
+        cv_source(path, contract, [change])
+    except CvError:
+        return False
+    return True
+
+
 def source_headlines(data_dir: Path | str, source: Path | str) -> list[str]:
     """The contracts the CV source (a path inside data_dir) has a headline for."""
     return list(_load_source(Path(data_dir) / source).headlines)
