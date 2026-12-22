@@ -15,6 +15,8 @@ import Steps from "./Steps";
 import { button } from "../shared/lib/styles";
 
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
+// The states whose form can be read again (applai.orchestrator.READ_AGAIN_STATES).
+const READ_AGAIN = ["drafted", "answers_checked", "filled", "reviewed"];
 
 export default function ApplicationRow({
   row,
@@ -131,6 +133,18 @@ export default function ApplicationRow({
   // « Repêcher »: asked first; the application goes back to its stage before the drop.
   const canRescue = id !== null && row.state === "dropped";
   const [confirmRescue, setConfirmRescue] = useState(false);
+  // « Relire le formulaire »: asked first, never on copilot, by hand, or while an agent works on it.
+  const readable = id !== null && row.state !== null && READ_AGAIN.includes(row.state);
+  const canReadAgain = readable && row.copilot_at === null && row.by_hand_at === null && row.running === null;
+  const [confirmRead, setConfirmRead] = useState(false);
+  const reading = readable && row.running === "form_reader"; // a read again: a cause does not hide it
+  // A read that failed blocks nothing, so it is no cause: the card says why, in its own line.
+  const readError = readable && !reading ? row.form_agent_error : null;
+  const readErrorLine =
+    readError &&
+    (row.form_agent_reason ??
+      (readError === "form_agent_failed" ? null : lookup(`message.${readError}`)) ??
+      t("applications.read_again.read_failed"));
   // Fast apply is turned off while no send is queued (ADR 0012): the API answers 409 once one is.
   const canCancelFastApply = canDrop && row.fast_apply_at !== null && !(row.state === "validated" && row.send_authorized);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -196,7 +210,7 @@ export default function ApplicationRow({
         <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
       {state && <span className={pill}>{state}</span>}
-      {!hasError && row.running && row.agent_state !== "running" && (
+      {(!hasError || reading) && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
           <Mark className="size-5 motion-safe:animate-spin" />
@@ -246,6 +260,16 @@ export default function ApplicationRow({
       {causeLine && (
         <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
           {causeLine}
+        </p>
+      )}
+      {readErrorLine && (
+        <p role="alert" className="basis-full text-sm text-minus">
+          {readErrorLine}
+        </p>
+      )}
+      {canReadAgain && row.lists_without_choices > 0 && (
+        <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
+          {t(`applications.read_again.lists.${row.lists_without_choices === 1 ? "one" : "other"}`, { n: row.lists_without_choices })}
         </p>
       )}
       {/* One row of buttons on every card: the current step's actions, then « ⋯ » at its right end. */}
@@ -322,6 +346,11 @@ export default function ApplicationRow({
               {t("trace.open")}
             </button>
           )}
+          {canReadAgain && !confirmRead && (
+            <button type="button" onClick={() => setConfirmRead(true)} className={button}>
+              {t("applications.read_again.open")}
+            </button>
+          )}
           {canDrop && !confirmSent && !byHand && (
             <button type="button" onClick={() => setConfirmSent(true)} className={button}>
               {t("applications.sent_outside.open")}
@@ -345,6 +374,17 @@ export default function ApplicationRow({
       )}
       {canRescue && confirmRescue && (
         <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />
+      )}
+      {canReadAgain && confirmRead && (
+        <ConfirmPanel
+          kind="read_again"
+          call={() => api.readAgain(id)}
+          onDone={() => {
+            setConfirmRead(false); // the state stays: the question would show again after the read
+            onStale();
+          }}
+          onCancel={() => setConfirmRead(false)}
+        />
       )}
       {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">

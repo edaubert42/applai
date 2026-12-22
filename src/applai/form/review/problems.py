@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from applai.form.code_fields import unlisted_choices
 from applai.form.cv_headline import source_line
 from applai.form.fill_files import CV, LETTER_PREFIX, PHOTO, Slot
 from applai.models import Application
@@ -81,6 +82,14 @@ def merged_fields(
         )
         for i, s in enumerate(form_fields or [])
     ]  # fmt: skip
+
+
+def lists_without_choices(app: Application) -> int:
+    """How many required lists the form's read holds no choice of (unlisted_choices) and the page
+    of the last fill, when there is one, does not show with a value."""
+    shown = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+    held = {read for index, read in app.read_at.items() if not _empty(shown[index])}
+    return len(unlisted_choices(app.form_fields or []) - held)
 
 
 def _names(file: str | list[str] | None) -> list[str]:
