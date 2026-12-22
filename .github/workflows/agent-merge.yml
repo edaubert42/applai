@@ -1,7 +1,8 @@
 # Auto-merge (ADR 0010, 0015): code, not a model, merges a PR whose latest reviewer verdict is
 # ready to merge on its head, once every check is green (tools/auto_merge.py). Each check of a PR
-# that completes starts it once, so the last one to finish merges the PR (#835); the owner can
-# start it on a PR too. The owner opens it with AUTO_MERGE=on. MERGE_TOKEN lives in the `merge`
+# that completes starts it once, so the last one to finish merges the PR (#835); a green run on main
+# starts it for every open PR, for those a red main held back (ADR 0022); the owner can start it on
+# a PR too. The owner opens it with AUTO_MERGE=on. MERGE_TOKEN lives in the `merge`
 # environment, which only main's code reaches.
 name: Agent merge
 
@@ -24,7 +25,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.conclusion == 'success'
-          && github.event.workflow_run.event == 'pull_request')
+          && (github.event.workflow_run.event == 'pull_request'
+              || (github.event.workflow_run.event == 'push'
+                  && github.event.workflow_run.head_branch == 'main')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: merge

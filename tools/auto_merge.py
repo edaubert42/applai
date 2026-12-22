@@ -9,7 +9,9 @@ merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner re
 merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
 Blocked, it says why in the job summary only; a failing merge posts one PR comment.
 A PR merged by another run is `not open`. A PR that changes the gates or the rules waits for the
-owner, unless it only lowers tools/structure_baseline.txt (ADR 0021).
+owner, unless it only lowers tools/structure_baseline.txt (ADR 0021). While the latest run of CI or
+Frontend on main is red, only the PR that closes the red-main issue merges (ADR 0022); `--branch
+main`, run when one turns green there, tries every open PR, as no check of theirs completes again.
 
 Usage: python3 tools/auto_merge.py PR | --branch BRANCH
 """
@@ -19,15 +21,21 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from lesson import REVIEWER, Run, by_login, gh_json, gh_list
+from red_main import LABEL as RED_MAIN
 from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
+MAIN_CHECKS = ("ci.yml", "frontend-ci.yml")
+CLOSED_LABELS = """query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+    closingIssuesReferences(first: 20) { nodes { labels(first: 20) { nodes { name } } } } } }
+}"""
 
 
 def lowers_baseline(file: dict[str, Any]) -> bool:
@@ -54,6 +62,8 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         return "not open"
     if pr["isCrossRepository"]:
         return "from a fork"
+    if pr["mergeable"] == "CONFLICTING":
+        return "in conflict with main"
     for file in gh_list(run, f"pulls/{number}/files"):
         if lowers_baseline(file):
             continue
@@ -65,6 +75,27 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
 
 def _gh(run: Run, *args: str, **options: Any) -> subprocess.CompletedProcess[str]:
     return run(["gh", *args], capture_output=True, text=True, **options)
+
+
+def red_run(run: Run) -> str | None:
+    """The URL of the latest completed run of CI or Frontend on main when it is red, else None.
+    A cancelled run says nothing of main."""
+    for workflow in MAIN_CHECKS:
+        on_main = ("--branch", "main", "--event", "push", "--status", "completed")
+        fields = ("--limit", "10", "--json", "conclusion,url")
+        runs = gh_json(run, "run", "list", "--workflow", workflow, *on_main, *fields)
+        latest = next((r for r in runs if r["conclusion"] != "cancelled"), None)
+        if latest and latest["conclusion"] != "success":
+            return str(latest["url"])
+    return None
+
+
+def repairs_main(run: Run, number: int) -> bool:
+    """Whether the PR closes the issue tools/red_main.py opened."""
+    names = ("-F", "owner={owner}", "-F", "repo={repo}", "-F", f"number={number}")
+    found = gh_json(run, "api", "graphql", *names, "-f", f"query={CLOSED_LABELS}")
+    issues = found["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+    return any(label["name"] == RED_MAIN for i in issues for label in i["labels"]["nodes"])
 
 
 def blocked(run: Run, number: int, pr: dict[str, Any]) -> str | None:
@@ -100,7 +131,41 @@ def blocked(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         for r in runs
     ):
         return "the latest verdict was not posted on the head"
+    if (red := red_run(run)) and not repairs_main(run, number):
+        return f"main is red: {red}"
     return None
+
+
+def merge(run: Run, number: int, env: Mapping[str, str], report: Callable[[str], None]) -> int:
+    """Merge one PR when every rule holds; else report why. 1 when gh failed."""
+    name = f"#{number}"
+    fields = "state,headRefName,headRefOid,isCrossRepository,mergeable"
+    view = ("pr", "view", str(number), "--json", fields)
+    try:
+        pr = gh_json(run, *view)
+        if reason := refusal(run, number, pr):
+            report(f"Not merged {name}: {reason}.")
+            return 0
+        if reason := blocked(run, number, pr):
+            report(f"Not merged {name} yet: {reason}.")
+            return 0
+        command = ("pr", "merge", str(number), "--squash", "--admin", "--match-head-commit")
+        merged = _gh(run, *command, pr["headRefOid"], env={**env, "GH_TOKEN": env["MERGE_TOKEN"]})
+        if merged.returncode == 0:
+            report(f"Merged {name} at {pr['headRefOid']}.")
+            return 0
+        # Merged by another run meanwhile, or a conflict GitHub had not computed yet.
+        if reason := refusal(run, number, gh_json(run, *view)):
+            report(f"Not merged {name}: {reason}.")
+            return 0
+    except subprocess.CalledProcessError as error:
+        report(f"Not merged {name}: gh failed ({' '.join(error.cmd)}): {error.stderr}".strip())
+        return 1
+    body = f"Auto-merge failed: {merged.stderr.strip()}. The next completed check tries again."
+    report(body)
+    if _gh(run, "pr", "comment", str(number), "--body", body).returncode != 0:
+        report(f"The comment on {name} failed too.")
+    return 1
 
 
 def main(
@@ -124,43 +189,23 @@ def main(
     if env.get("AUTO_MERGE") != "on":
         report(f"Not merged {name}: AUTO_MERGE is not on.")
         return 0
-    if not (token := env.get("MERGE_TOKEN")):
+    if not env.get("MERGE_TOKEN"):
         report(f"Not merged {name}: MERGE_TOKEN is not set in the `merge` environment.")
         return 0
-    view = ("pr", "view", "--json", "state,headRefName,headRefOid,isCrossRepository")
+    if args.pr:
+        return merge(run, args.pr, env, report)
+    head = () if args.branch == "main" else ("--head", args.branch)
+    limit = ("--limit", "100") if args.branch == "main" else ()
     try:
-        if args.branch:
-            fields = ("--state", "open", "--json", "number,isCrossRepository")
-            listed = gh_json(run, "pr", "list", "--head", args.branch, *fields)
-            ours = [p["number"] for p in listed if not p["isCrossRepository"]]
-            if not ours:
-                report(f"Nothing to merge: no open PR of this repository on {args.branch}.")
-                return 0
-            args.pr, name = ours[0], f"#{ours[0]}"
-        number = str(args.pr)
-        pr = gh_json(run, *view[:2], number, *view[2:])
-        if reason := refusal(run, args.pr, pr):
-            report(f"Not merged {name}: {reason}.")
-            return 0
-        if reason := blocked(run, args.pr, pr):
-            report(f"Not merged {name} yet: {reason}.")
-            return 0
-        merge = ("pr", "merge", number, "--squash", "--admin", "--match-head-commit")
-        merged = _gh(run, *merge, pr["headRefOid"], env={**env, "GH_TOKEN": token})
-        if merged.returncode == 0:
-            report(f"Merged {name} at {pr['headRefOid']}.")
-            return 0
-        if gh_json(run, *view[:2], number, *view[2:])["state"] != "OPEN":
-            report(f"Not merged {name}: not open (another run merged or closed it).")
-            return 0
+        fields = ("--state", "open", *limit, "--json", "number,isCrossRepository")
+        listed = gh_json(run, "pr", "list", *head, *fields)
     except subprocess.CalledProcessError as error:
         report(f"Not merged {name}: gh failed ({' '.join(error.cmd)}): {error.stderr}".strip())
         return 1
-    body = f"Auto-merge failed: {merged.stderr.strip()}. The next completed check tries again."
-    report(body)
-    if _gh(run, "pr", "comment", number, "--body", body).returncode != 0:
-        report(f"The comment on {name} failed too.")
-    return 1
+    ours = [p["number"] for p in listed if not p["isCrossRepository"]]
+    if not ours:
+        report(f"Nothing to merge: no open PR of this repository on {args.branch}.")
+    return max((merge(run, number, env, report) for number in ours), default=0)
 
 
 if __name__ == "__main__":
