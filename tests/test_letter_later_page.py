@@ -14,7 +14,9 @@ from chrome_reading import NAME, WHY, Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
 from combined_file import COMBINED_NAME
 from combined_file import profile as profile  # fixture
-from fastapi.testclient import TestClient
+from later_pages import WHY_TEXT
+from later_pages import check_answers as _check_answers
+from later_pages import step_1_checked as _checked
 from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -25,7 +27,6 @@ from applai.pipeline.review import review_in_background
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
-WHY_TEXT = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
 LETTER_NAME = "Lettre_de_motivation_Jeanne_Dupont.pdf"
 # Workday's step 2, « Mon expérience »: one file field, for the CV and the letter together.
 BOTH: dict[str, Any] = {"label": "Merci de joindre votre CV ET Lettre de motivation",
@@ -34,18 +35,6 @@ FILES: dict[str, Any] = {"label": "Déposer des fichiers", "type": "file", "requ
                          "options": [], "multiple": True, "page": 2}  # fmt: skip
 SLOTS = {"one file": (BOTH, [COMBINED_NAME]), "several files": (FILES, [CV_NAME, LETTER_NAME])}
 LETTER_MISSING = [{"severity": "blocking", "field": BOTH["label"], "message": "letter_missing"}]
-
-
-def _checked(engine: Engine) -> int:
-    """Jeanne Dupont's application, step 1 read in Chrome alone, its answer checked."""
-    read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, WHY],
-                                  read_in_chrome_at=read_at)  # fmt: skip
-    with Session(engine) as session, session.begin():
-        session.add(DraftAnswer(user_id=1, application_id=application_id, agent_run_id=None,
-                                kind="question", field_index=1, label=WHY["label"],
-                                sentences=[], text=WHY_TEXT, status="accepted"))  # fmt: skip
-    return application_id
 
 
 def _filled(unread: list[dict[str, Any]], files: list[str] | None = None) -> AgentResult:
@@ -70,16 +59,6 @@ def _drafted() -> list[AgentResult]:
     return [AgentResult(output={"answers": {}, "cover_letter": letter, "formal": False},
                         usage=Usage(model="claude-opus-5-5")),
             AgentResult(output=judged, usage=Usage(model="claude-haiku-5-5"))]  # fmt: skip
-
-
-def _check_answers(client: TestClient, application_id: int) -> list[tuple[int, str]]:
-    """The candidate accepts every answer of the gate and closes it: those answers."""
-    path = f"/api/applications/{application_id}"
-    answers = client.get(f"{path}/draft").json()["answers"]
-    for answer in answers:
-        assert client.post(f"{path}/draft/{answer['id']}", json={"decision": "accept"}).is_success
-    assert client.post(f"{path}/answers-checked").status_code == 204
-    return [(answer["field_index"], answer["kind"]) for answer in answers]
 
 
 def _letters(engine: Engine) -> int:

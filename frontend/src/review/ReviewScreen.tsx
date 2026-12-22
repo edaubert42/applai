@@ -249,8 +249,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         aria-labelledby={`offer-${card.id}-title`}
         className={
           panel
-            ? "sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface"
-            : "scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
+            ? "lift sticky top-4 flex max-h-[calc(100vh-2rem)] min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface"
+            : "lift scroll-mt-4 space-y-5.5 rounded-card border border-border bg-surface p-7"
         }
       >
         {panel ? (
@@ -290,7 +290,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                   select(null);
                 }}
                 className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
-                  name === view ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+                  name === view ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"
                 }`}
               >
                 {t(`review.tab.${name}`, { n: lists[name].length })}

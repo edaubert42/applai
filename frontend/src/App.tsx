@@ -52,7 +52,7 @@ function Shell() {
               type="button"
               aria-current={name === page ? "page" : undefined}
               onClick={() => setChosen(name)}
-              className={`${pill} ${name === page ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"}`}
+              className={`${pill} ${name === page ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"}`}
             >
               {t(`nav.${name}`)}
             </button>

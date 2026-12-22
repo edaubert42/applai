@@ -285,6 +285,8 @@ def interrupt_runs(database: Engine) -> None:
     An application left form_captured, answers_checked or filled gets its stage's error, a
     code the page words, for the candidate's retry; its state does not move. Filling's plan
     is dropped, as after a failed plan. Any other run cut short is marked in the trace only.
+    Outside copilot, a fill counted whose Review left neither problems nor error was cut too,
+    whatever its run says: no Review runs at startup.
     """
     with Session(database) as session, session.begin():
         for row in session.scalars(select(AgentRun).where(AgentRun.outcome == RUNNING)).all():
@@ -307,6 +309,14 @@ def interrupt_runs(database: Engine) -> None:
             setattr(application, *stage)
             if application.state == ApplicationState.ANSWERS_CHECKED:
                 application.fill_plan = None
+        filled = select(Application).where(
+            Application.state.in_((ApplicationState.FILLED, ApplicationState.REVIEWED)),
+            Application.fill_count > 0,
+            Application.copilot_at.is_(None),
+        )
+        for application in session.scalars(filled):
+            if application.review_problems is None and application.review_error is None:
+                application.review_error = "interrupted_review"
 
 
 def trace(database: Engine, offer_id: int) -> Trace:

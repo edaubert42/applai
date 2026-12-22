@@ -1,5 +1,5 @@
 """Review, then what follows it: fast apply's form gate, in the transaction that moves the
-application to reviewed (ADR 0012), and Drafting, for a letter left to a later page."""
+application to reviewed (ADR 0012), and Drafting, for a later page that joined the form."""
 
 from contextlib import suppress
 from datetime import datetime
@@ -27,7 +27,7 @@ def review_form(
     clock: Clock,
 ) -> list[ReviewProblem]:
     """applai.form.review_form.review_form handed fast apply's form gate, and Drafting for a
-    letter left to a later page."""
+    later page that joined the form."""
 
     def gate(session: Session, application: Application, now: datetime) -> None:
         fast_apply.pass_form_gate(session, application, profile, now)

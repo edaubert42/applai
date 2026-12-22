@@ -68,7 +68,8 @@ def test_unread_fields_are_stored_and_the_review_blocks_each_required_one_and_wa
     tmp_path: Path, engine: Engine
 ):
     application_id = checked_application(engine)
-    unread = [REFERRAL, YEARS, VISA]
+    visa = {**VISA, "page": 4}
+    unread = [REFERRAL, YEARS, visa]  # page 3 joins the form, the first with a required field
     backend = Chrome(_with_unread(*unread), REVIEWED, during=opens_its_tab(engine))
 
     with fill_client(tmp_path, backend) as client:
@@ -77,12 +78,12 @@ def test_unread_fields_are_stored_and_the_review_blocks_each_required_one_and_wa
         review = client.get(f"/api/applications/{application_id}/review").json()
 
     application = get_application(engine, application_id)
-    assert (application.state, application.unread_fields) == ("reviewed", unread)
+    assert (application.state, application.unread_fields) == ("drafted", [REFERRAL, visa])
     assert review["problems"] == [
+        {"severity": "blocking", "field": "Années d'expérience", "message": "required_empty"},
         {"severity": "warning", "field": "Parrainage", "message": "unread_field:2"},
-        {"severity": "blocking", "field": "Années d'expérience", "message": "unread_field:3"},
         {"severity": "blocking", "field": "Avez-vous besoin d'un visa ?",
-         "message": "unread_field:3"}]  # fmt: skip
+         "message": "unread_field:4"}]  # fmt: skip
     worded = json.loads((LOCALES / "fr.json").read_text())["message.unread_field"]
     shown = "page 3 : champ non lu, à remplir dans l\N{RIGHT SINGLE QUOTATION MARK}onglet"
     assert worded.replace("{detail}", "3") == shown
@@ -130,10 +131,13 @@ def test_fast_apply_never_sends_an_application_with_a_required_unread_field(
     tmp_path: Path, engine: Engine
 ):
     application_id = _fast_applying(engine)
-    backend = Chrome(_with_unread(YEARS), REVIEWED, during=opens_its_tab(engine))
+    blank = _with_unread()  # the page joined the form: no fact settles its choice
+    blank.output["choices"] = {"2": {"options": None, "rests_on": None}}
+    backend = Chrome(_with_unread(YEARS), REVIEWED, blank, REVIEWED, during=opens_its_tab(engine))
 
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
+        ask_for_fills(client)
         ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
@@ -222,7 +226,7 @@ def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_a
 ):
     application_id = filled_in_chrome(engine, tmp_path, "reviewed")
     relocking = Relocking(application_id)
-    backend = Chrome(UNREADABLE[result], _with_unread(YEARS), REVIEWED, during=relocking)
+    backend = Chrome(UNREADABLE[result], _with_unread(REFERRAL), REVIEWED, during=relocking)
 
     with fill_client(tmp_path, backend) as client:
         relocking.client = client
@@ -240,7 +244,7 @@ def test_unread_fields_that_cannot_be_read_fail_the_fill_move_nothing_and_fill_a
     assert (failed.fill_error, review["fill_error"]) == ("fill_agent_unreadable",) * 2
     assert (ran, retried) == (1, 204)
     application = get_application(engine, application_id)
-    assert (application.state, application.unread_fields) == ("reviewed", [YEARS])
+    assert (application.state, application.unread_fields) == ("reviewed", [REFERRAL])
     runs = trace(engine, application.offer_id).runs
     mismatch = result in ("not a field", "an empty error")
     expected = "schema_mismatch" if mismatch else "unreadable_output"
