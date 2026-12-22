@@ -27,6 +27,11 @@ call on the tab other than navigate waits up to lock_within_s for the extension 
 lock set, then is refused (« wait »); a lock that failed stops the agent ({"continue": false});
 past final validation, every call is refused.
 
+On copilot the agent's tab is the candidate's, which the extension moves into the agent's group
+as it asks for the locks, once a minute at the latest. Until a tabs_context_mcp lists it there,
+every other call is refused; tabs_context_mcp waits, up to group_within_s after applAI was told
+the group, until the extension asked.
+
 A refusal exits 2 with its reason on stderr, which Claude Code shows to the agent instead of
 running the call. Anything unreadable (the call, the state file, applAI's answer) refuses too,
 and a refused call changes nothing but the record that applAI has the tab, and the last refusal
@@ -50,6 +55,8 @@ PREFIX = "mcp__claude-in-chrome__"
 BLANK_URLS = {"about:blank", "chrome://newtab/"}  # as Claude Code itself tells a blank tab
 REFUSED = 2
 LOCK_WITHIN_S = 30  # the extension asks for locks as the tab loads, and once a minute
+GROUP_WITHIN_S = 75  # a minute at most until the extension asks, and its move
+GROUP_SETTLES_S = 2  # from the extension's ask to the tab's move into the group
 APPLAI_WITHIN_S = 5  # one request to applAI
 _UNLOCKED_CALLS = ("navigate", "tabs_context_mcp", "tabs_close_mcp")  # nothing clicked or typed
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # applAI is local
@@ -81,11 +88,11 @@ def new_state(
         "before": [],  # the tabs listed before the agent opened its own
         "blank": [],  # those of them that were blank
         "tab": copilot_tab_id,
-        "copilot": copilot, "tab_listed": False, "group_tab": None, "group_posted": False,
+        "copilot": copilot, "tab_listed": False, "group_tab": None, "group_posted_at": None,
         "application_id": application_id,
         "applai": applai,  # applAI's address
         "posted": False,  # applAI has the agent's tab
-        "lock_within_s": LOCK_WITHIN_S,
+        "lock_within_s": LOCK_WITHIN_S, "group_within_s": GROUP_WITHIN_S,
     }  # fmt: skip
 
 
@@ -136,12 +143,12 @@ def _post_tab(state: dict[str, Any]) -> None:
 
 def _post_group(state: dict[str, Any]) -> bool:
     """Post a copilot run's blank tab if still unposted; whether posting failed."""
-    skip = not state.get("copilot") or state.get("tab_listed") or state.get("group_posted")
+    skip = not state.get("copilot") or state.get("tab_listed") or state.get("group_posted_at")
     if skip or state.get("group_tab") is None:
         return False
     try:
         _applai(state, "/group", body={"tab_id": state["group_tab"]})
-        state["group_posted"] = True
+        state["group_posted_at"] = time.time()
     except Exception:
         return True
     return False
@@ -162,7 +169,8 @@ def _ensure_posted(state: dict[str, Any]) -> None:
 
 def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> None:
     """Let a call through once applAI reports the tab locked (or for non-clicking calls) and
-    below final validation; runs outside the state lock so parallel calls do not queue."""
+    below final validation; runs outside the state lock so parallel calls do not queue. Copilot's
+    tab not listed in the group yet: only tabs_context_mcp, once the extension took the group."""
     tab = state["tab"]
     deadline = time.monotonic() + float(state["lock_within_s"])
     while True:
@@ -176,13 +184,21 @@ def _wait_lock(state: dict[str, Any], name: str, group_failed: bool = False) -> 
         if status == "lifted":
             raise Refused("This application passed final validation: act no more in its form.")
         if state.get("copilot") and not state.get("tab_listed"):
-            if name == "tabs_context_mcp":
-                if group_failed:
-                    raise Refused("applAI could not be told your tab group yet: try again.")
+            if name != "tabs_context_mcp":
+                raise Refused(
+                    f"Your tab {tab} is not in the group yet: "
+                    "call tabs_context_mcp, which waits for it."
+                )
+            if group_failed:
+                raise Refused("applAI could not be told your tab group yet: try again.")
+            posted_at = state.get("group_posted_at")
+            if posted_at is None or time.time() >= posted_at + float(state["group_within_s"]):
                 return
-            raise Refused(
-                f"Your tab {tab} is not in the group yet: wait, then call tabs_context_mcp."
-            )
+            if lock.get("group_taken"):
+                time.sleep(GROUP_SETTLES_S)
+                return
+            time.sleep(0.5)
+            continue
         if name in _UNLOCKED_CALLS or (status == "set" and locked):
             return
         if time.monotonic() >= deadline:

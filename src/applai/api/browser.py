@@ -435,7 +435,7 @@ def locks(request: Request, later: BackgroundTasks) -> list[send_lock.Lock]:
     """The filling agents' tabs the extension locks against sending, below final validation.
     This ask, each minute and before each send, then starts the form_filler agent: after the
     answer, which a start that fails never changes (applai.pipeline.filling)."""
-    group_tabs: dict[int, int] = request.app.state.copilot_group_tabs
+    group_tabs: send_lock.GroupTabs = request.app.state.copilot_group_tabs
     working = _agents_working(request)
     with Session(request.app.state.engine) as session:
         listed = send_lock.locks(session, group_tabs, working, request.app.state.reader_tabs)
@@ -450,7 +450,10 @@ def lock_status(application_id: int, request: Request) -> send_lock.LockStatus:
     the extension: once sent or dropped, the application ended, with the hosts its agents
     were held to (none when its URL is not a web page's)."""
     with _refused(), Session(request.app.state.engine) as session:
-        return send_lock.status(session, application_id, request.app.state.reader_tabs)
+        state = request.app.state
+        return send_lock.status(
+            session, application_id, state.reader_tabs, state.copilot_group_tabs
+        )
 
 
 @router.post("/locks/{application_id}", status_code=204)
@@ -468,7 +471,7 @@ def lock_group(application_id: int, body: LockedTab, request: Request) -> None:
     the candidate's tab into it."""
     with _refused(), Session(request.app.state.engine) as session:
         send_lock.lock_group(session, application_id)
-    request.app.state.copilot_group_tabs[application_id] = body.tab_id
+    request.app.state.copilot_group_tabs[application_id] = send_lock.GroupTab(body.tab_id)
 
 
 @router.post("/locks/{application_id}/set", status_code=204)

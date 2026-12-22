@@ -117,7 +117,7 @@ def test_copilot_group_post_retry_validation_and_stop_or_lift_before_listed(
     assert applai.locks() == [lock_agent(app_id)] and not ch.allowed(
         agent.call("tabs_context_mcp", {})
     )
-    agent.edit_state(applai=applai.url)
+    agent.edit_state(applai=applai.url, group_within_s=0)  # no extension asks here
     assert ch.allowed(agent.call("tabs_context_mcp", {}, [(blank, "")]))
     assert applai.locks() == [lock_agent(app_id, group=blank)]
     plain_id = add_application(applai.engine, state="answers_checked")

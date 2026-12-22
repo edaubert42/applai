@@ -155,7 +155,7 @@ def create_app(
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
-        app.state.copilot_group_tabs = {}  # application_id -> blank tab id in its group
+        app.state.copilot_group_tabs = {}  # application_id -> its agent's group (GroupTab)
         app.state.reader_tabs = {}  # application_id -> its form_reader's tab, reading it again
         app.state.wttj_answered = None  # the scan the extension last answered WTTJ's matches in
         if watch is not None and not demo:

@@ -87,6 +87,7 @@ def test_the_hook_lets_the_blank_tab_close_at_the_end_of_a_run_and_never_the_age
     copilot = ct.working_agent(tmp_path / "copilot", applai, copilot_id)
     blank = [(ch.BLANK_TAB, "")]
     assert ch.allowed(copilot.call("tabs_context_mcp", {"createIfEmpty": True}, blank))
+    applai.locks()  # the extension takes the group
     assert ch.allowed(copilot.call("tabs_context_mcp", {}, [*blank, (ct.TAB, ch.FORM)]))
     assert json.loads(copilot.state_path.read_text())["tab_listed"] is True
     set_at = f"{applai.url}/api/browser/locks/{copilot_id}/set"
