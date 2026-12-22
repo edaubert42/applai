@@ -1,5 +1,5 @@
-"""CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher or to a reader of
-page text must cover."""
+"""CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher, to a reader of
+page text or to code that finds an item again must cover."""
 
 from pathlib import Path
 
@@ -23,6 +23,24 @@ def _page_text_rule() -> str:
 
 def _matcher_rule() -> str:
     return _rule("click or tick on a form page")
+
+
+def _found_again_rule() -> str:
+    return _rule("finds again an item read earlier")
+
+
+def test_an_item_read_earlier_is_found_again_by_a_key_no_other_item_shares():
+    rule = _found_again_rule()
+    assert "a key that no other item shares" in rule
+    assert "still holds after a redraw or a new draft" in rule
+    assert "never by its label, its position or part of its name alone" in rule
+
+
+def test_its_test_uses_look_alike_items_or_a_list_that_changes():
+    rule = _found_again_rule()
+    assert "two items that look alike" in rule
+    assert "a list that changes between the read and the write" in rule
+    assert "asserts that only the intended item is read or written" in rule
 
 
 def test_a_change_to_what_is_clicked_or_ticked_tests_each_near_miss():
