@@ -171,9 +171,10 @@ def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
     answer: str, posted: list[str]
 ):
     done = _in_chromium(
-        answer, "click #send span; click #send button; enter #send button; click #back span",
+        answer,
+        "click #send span; click #send button; enter #send button; click #back span",
         html={"/apply": SLOTTED},
-    )  # fmt: skip
+    )
     assert (done["posted"], done["title"]) == (posted, "Page 1")
 
 
