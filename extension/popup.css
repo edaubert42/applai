@@ -175,7 +175,7 @@ button.ghost {
   }
 }
 .block { padding: 12px; border: 1px solid var(--minus-border); border-radius: 20px; background: var(--minus-bg); }
-.block.warn { border-color: #d99a1c;background: var(--background); }
+.block.warn { border-color: #d99a1c; background: var(--background); }
 .block strong { display: block; color: var(--minus); font-size: 14px; }
 .block.warn strong { color: var(--unknown); }
 .block p { margin: 4px 0 0; }
