@@ -1,4 +1,5 @@
-"""Capture desktop PNG screenshots of `applai demo` or local HTML, and publish PR diffs.
+"""Capture PNG screenshots of `applai demo`, the extension's side panel (tools/panel_screen.py) or
+local HTML, and publish PR diffs.
 
 Usage: python3 tools/screenshot.py SCREEN [OUT] | --html FILE [OUT] | --screen
        | --target ISSUE PNG [--repo OWNER/REPO] [--attach]
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -16,10 +18,12 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
+import panel_screen
 from demo_gif import ROOT, running_demo, ui_labels
 from playwright.sync_api import Browser, Page, ViewportSize
 from playwright.sync_api import Error as PlaywrightError
@@ -30,16 +34,18 @@ from applai.texts.pdf.printing import run_in_chromium
 Run = Callable[..., subprocess.CompletedProcess[str]]
 SCREENS = (
     "review", "applications", "validation", "correct", "trace", "settings", "insights", "sent",
-    "generate",
+    "generate", *panel_screen.SCREENS,
 )  # fmt: skip
 DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-screenshots -->"
-# The screen of a changed file, in the order that settles a PR changing several.
+# The screen of a changed file (its path's end), in the order that settles a PR changing several.
 _FILE_SCREENS = (
     ("SettingsScreen.tsx", "settings"), ("InsightsScreen.tsx", "insights"),
     ("TraceScreen.tsx", "trace"), ("ReviewScreen.tsx", "review"),
     ("CorrectScreen.tsx", "correct"), ("CvBlock.tsx", "correct"),
     ("FinalValidationScreen.tsx", "validation"), ("SentPanel.tsx", "sent"),
     ("GenerateScreen.tsx", "generate"),
+    ("extension/panel/cv.js", "panel-cv"), ("extension/panel/infos.js", "panel-infos"),
+    ("extension/panel/answers.js", "panel-answer"), ("extension/panel*", "panel"),
 )  # fmt: skip
 VIEWPORT, TIMEOUT_MS = ViewportSize(width=1280, height=900), 15_000
 _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
@@ -140,6 +146,9 @@ def capture_screen(
     if screen not in SCREENS:
         raise ScreenshotError(f"unknown screen '{screen}'; expected {', '.join(SCREENS)}")
     try:
+        if screen in panel_screen.SCREENS:  # no demo: it refuses the extension's routes
+            opened = partial(panel_screen.open_panel, root=root, screen=screen)
+            return _render(out, f"screen '{screen}'", opened, timeout_ms)
         with nullcontext(base) if base is not None else running_demo(root=root) as url:
             _render(out, f"screen '{screen}'", lambda p: _open_screen(p, url, screen), timeout_ms)
     except RuntimeError as error:
@@ -171,8 +180,9 @@ def screen_from_issue(body: str) -> str | None:
 
 
 def screen_from_files(files: Sequence[str]) -> str:
-    names = {file.rsplit("/", 1)[-1] for file in files}
-    return next((screen for name, screen in _FILE_SCREENS if name in names), DEFAULT_SCREEN)
+    paths = [f"/{file}" for file in files]
+    found = (screen for end, screen in _FILE_SCREENS if fnmatch.filter(paths, f"*/{end}"))
+    return next(found, DEFAULT_SCREEN)
 
 
 def resolve_screen(run: Run, pr_body: str, pr: int | str) -> str:

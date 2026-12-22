@@ -10,13 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, locked_subject
-from applai.api.deps import _for_agents, _Profile, _Session
-from applai.apply import code_fill, copilot
+from applai.api.deps import _for_agents, _Profile, _Session, _watch
+from applai.apply import copilot
+from applai.apply.code_refill import PageRefill
 from applai.form import cv_headline
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.texts import correct, form_reader, variants
+from applai.texts.adjust import FileNotReady
 from applai.texts.capture import landed
 from applai.texts.cv import Lang
 from applai.texts.cv_generate import Contract, TitleRefused, generate_cv
@@ -292,11 +294,12 @@ def rewrite_answers(
     request: Request,
 ) -> correct.Draft:
     """Draft again the texts that got remarks (or every text with an instruction alone), or a
-    remark's passage alone; on copilot past drafted, the page gets it (code_fill.refill)."""
-    watch, engine = _watch(request), request.app.state.engine
+    remark's passage alone; on copilot past drafted, the page gets it (code_refill)."""
+    watch, state = _watch(request), request.app.state
+    refill = PageRefill(state, profile)
     try:
         return gate_rewrite.rewrite(
-            watch.runner, engine, LOCAL_USER_ID, application_id, body, profile, code_fill.refill
+            watch.runner, state.engine, LOCAL_USER_ID, application_id, body, profile, refill
         )
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
@@ -339,22 +342,16 @@ def pick_variant(
     request: Request,
 ) -> correct.Draft:
     """Make an answer's variant n, from 0, its text; on copilot past drafted, the page gets it."""
-    runner, on = _watch(request).runner, variants.On(LOCAL_USER_ID, application_id, answer_id, n)
+    runner, state = _watch(request).runner, request.app.state
+    on = variants.On(LOCAL_USER_ID, application_id, answer_id, n)
     try:
-        variants.pick(runner, request.app.state.engine, on, code_fill.refill, profile)
+        variants.pick(runner, state.engine, on, PageRefill(state, profile), profile)
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning, DraftingError) as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(502 if isinstance(error, FileNotReady) else 409, str(error)) from None
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-
-
-def _watch(request: Request) -> Watch:
-    watch: Watch | None = request.app.state.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    return watch
 
 
 @router.post("/applications/{application_id}/cv/changes/{change_id}")

@@ -15,8 +15,7 @@ length limits are applai.texts.draft.answer's: a run that misses a limit is refu
 letter follows the candidate's base letter in its language, when the profile has one. Opus also
 says whether the company is very formal (a draft without that answer is refused as malformed).
 The language the candidate chose in the extension (copilot), Drafting receives as an input, and
-writes in. Then the judge checks
-each sentence against its facts (applai.texts.draft.judge); its warnings are kept, never
+writes in. The judge checks each sentence by its facts (draft.judge): its warnings are kept, never
 blocking. CV tailoring runs last (applai.texts.cv_tailoring). An answer the candidate rejects is
 drafted again alone, with their reason (redraft_answer). A page of a form read page by page
 that asks open questions after an answers gate is drafted alone (gate_page): the judge reads
@@ -322,6 +321,7 @@ def redraft_answer(
     remarks: list[dict[str, str]] | None = None,
     instruction: str | None = None,
     require_rejected: bool = True,
+    before_replace: Callable[[int, str], None] = lambda _id, _text: None,
     on_replace: Callable[[Session, Application, DraftAnswer, str], None] | None = None,
 ) -> DraftAnswer:
     """Draft one answer again with the candidate's reason, remarks or instruction, pending, or
@@ -331,7 +331,8 @@ def redraft_answer(
     whose texts are drafted one at a time (prompt_written). Citations are checked as in a
     full Drafting (ADR 0008), then the judge reads the new text; on failure the answer keeps
     its previous version. No session is held open while the agents run: the answer is replaced
-    only if it was not changed meanwhile. on_replace runs in the same transaction as the update.
+    only if it was not changed meanwhile. on_replace runs in the same transaction as the update;
+    before_replace is given the new text, checked, before it is judged.
     """
     with Session(database) as session:
         answer = session.get_one(DraftAnswer, answer_id)
@@ -368,6 +369,7 @@ def redraft_answer(
     text = answer_text(kind, fields[index], sentences, sent, profile, language, formal)
     # a missing answer's text is empty
     run_id = check(database, result.run_id, profile, [(kind, fields[index], sentences, text)])
+    before_replace(answer_id, text)
     # judged anew: the old text's warnings go
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, offer_id, application_id, [judged], profile, fields,
