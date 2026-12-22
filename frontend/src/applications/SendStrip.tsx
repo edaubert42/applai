@@ -2,14 +2,15 @@ import type { Applications, Row } from "../api";
 import { matches, type ContractChoice } from "../shared/ContractFilter";
 import { useDemo } from "../shared/lib/demo";
 import { useSettings, useStored } from "../shared/lib/settings";
+import SendColumns, { outcome } from "./SendColumns";
 
 type Period = "week" | "month" | "all";
 const PERIODS: readonly Period[] = ["week", "month", "all"];
 const DAYS = { week: 7, month: 30 };
 
 /**
- * How the search goes: the sends of a period and the share of each answer, from the board loaded.
- * A send counts once, at the furthest point it reached: an interview, else a refusal, else none.
+ * How the search goes: the sends of a period, the share of each answer and the columns, from the board
+ * loaded. A send counts once, at the furthest point it reached: an interview, else a refusal, else none.
  */
 export default function SendStrip({ groups, contract }: { groups: Applications; contract: ContractChoice }) {
   const { t, language } = useSettings();
@@ -28,15 +29,23 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
     period === "all"
       ? new Date(sends.map((row) => row.sent_at).sort()[0]!)
       : new Date(today.getFullYear(), today.getMonth(), today.getDate() - DAYS[period] + 1);
-  const counted = sends.filter((row) => matches(contract, row) && new Date(row.sent_at) >= from);
-  const interviews = counted.filter((row) => row.interview_at !== null).length;
-  const refusals = counted.filter((row) => row.interview_at === null && row.state === "refused").length;
+  const matching = sends.filter((row) => matches(contract, row));
+  const counted = matching.filter((row) => new Date(row.sent_at) >= from);
+  const interviews = counted.filter((row) => outcome(row) === "interview").length;
+  const refusals = counted.filter((row) => outcome(row) === "refusal").length;
+  // A refusal's date is its mail's, else the move's. Its send is in no figure when older than the period.
+  const older = matching.filter(
+    (row) =>
+      new Date(row.sent_at) < from &&
+      outcome(row) === "refusal" &&
+      new Date(row.refusal_received_at ?? row.changed_at) >= from,
+  ).length;
 
   const rate = (n: number, decimals = 0) =>
     counted.length === 0
       ? "–"
       : new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: decimals }).format(n / counted.length);
-  const count = (key: "responses" | "refusals" | "interviews", n: number) =>
+  const count = (key: "sends" | "responses" | "refusals" | "interviews" | "older", n: number) =>
     t(`applications.strip.${key}.${new Intl.PluralRules(language).select(n) === "one" ? "one" : "other"}`, { n });
   const figures = [
     ["sent", counted.length, t("applications.strip.since", { day: from.toLocaleDateString(language, { day: "numeric", month: "short" }) })],
@@ -71,6 +80,7 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
           </div>
         ))}
       </dl>
+      <SendColumns sends={counted} period={period} from={from} older={older} count={count} />
     </section>
   );
 }
