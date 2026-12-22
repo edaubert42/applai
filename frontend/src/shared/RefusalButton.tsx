@@ -2,7 +2,8 @@ import { api } from "../api";
 import OneClickButton from "./OneClickButton";
 import { type MessageKey } from "./lib/settings";
 
-/** « Refus » on a sent application, « Annuler le refus » on a refused one: the undo is the safety.
+/** « Refus » on a sent application, « Annuler le refus » on a refused one: one click and no confirmation,
+ * as the undo is the safety. onDone runs once the server answered, a 409 too (it had moved meanwhile).
  * label replaces « Refus » (« Confirmer » of a probable refusal). */
 export default function RefusalButton({
   id,

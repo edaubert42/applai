@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { Row } from "../api";
@@ -138,6 +138,31 @@ describe("an interview", () => {
     fireEvent.click(card().getByRole("button", { name: fr[name] }));
 
     expect(await side.findByRole("button", { name: fr[next] })).toBeTruthy();
+    expect(side.queryByText(fr["applications.interview_failed"])).toBeNull();
+  });
+
+  it.each([
+    ["POST", null, "applications.interview", "applications.interview_undo"],
+    ["DELETE", AT, "applications.interview_undo", "applications.interview"],
+  ] as const)("shows no failure when the panel's %s fails after the board row made the change", async (method, interview_at, name, next) => {
+    const routes = server();
+    const route = `${method} /api/applications/4/interview` as const;
+    if (interview_at) routes["POST /api/applications/4/interview"]();
+    let fail = () => {};
+    const pending = new Promise<Response>((resolve) => (fail = () => resolve(new Response("boom", { status: 500 }))));
+    let tries = 0;
+    await openBoard({ ...routes, [route]: () => (tries++ === 0 ? pending : routes[route]()) });
+    const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
+    fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
+    const side = within(await screen.findByRole("complementary"));
+    fireEvent.click(side.getByRole("button", { name: fr[name] }));
+    fireEvent.click(card().getByRole("button", { name: fr[name] }));
+    const button = await side.findByRole<HTMLButtonElement>("button", { name: fr[next] });
+    expect(button.disabled).toBe(true); // the panel's call is still on its way
+
+    fail();
+
+    await waitFor(() => expect(button.disabled).toBe(false));
     expect(side.queryByText(fr["applications.interview_failed"])).toBeNull();
   });
 
