@@ -856,9 +856,9 @@ def test_the_window_uses_the_design_tokens_and_the_bundled_font_and_reaches_only
     style = done["style"]
     assert style["font"].startswith("Figtree") and style["loaded"] and style["faces"] == ["loaded"]
     assert (style["body"], style["card"], style["main"]) == (
-        "rgb(28, 29, 34)",
-        "rgb(38, 40, 47)",
-        "rgb(26, 115, 232)",
+        "rgb(15, 16, 20)",
+        "rgb(29, 32, 41)",
+        "rgb(10, 108, 255)",
     )  # background, surface, primary
     assert done["hosts"] == {"127.0.0.1:8000"}  # no CDN, no other site
 

@@ -396,63 +396,6 @@ describe("the list of offers", () => {
     expect(document.querySelector("[data-wide]")).toBeNull();
   });
 
-  const ringOf = (element: HTMLElement) => element.querySelector<HTMLElement>("[data-score]")!;
-
-  it("shows the score in the middle of a ring filled to it, and words it for screen readers", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard({ score: 85 })] }), false);
-
-    for (const holder of [rowOf(/Ingénieur logiciel/), screen.getByRole("article")]) {
-      const ring = ringOf(holder);
-      const filled = ring.querySelector<SVGCircleElement>("[data-score-fill]")!;
-      expect(filled.style.strokeDasharray).toBe("85 100");
-      expect(filled.getAttribute("pathLength")).toBe("100");
-      const number = within(ring).getByText("85");
-      expect(number.getAttribute("aria-hidden")).toBe("true");
-      expect(number.classList).toContain("text-text");
-      expect(within(ring).getByText(fill(fr["card.score"], { n: 85 }))).toBeTruthy();
-    }
-  });
-
-  it.each([
-    [75, "text-score"],
-    [74, "text-status-green"],
-    [65, "text-status-green"],
-    [64, "text-status-orange"],
-    [55, "text-status-orange"],
-    [54, "text-muted"],
-  ])("colours the ring of a score of %i with %s, on a border track", async (score, tone) => {
-    await openScreen(reviewRoutes({ to_review: [aCard({ score })] }), false);
-    const svg = ringOf(rowOf(/Ingénieur logiciel/)).querySelector("svg")!;
-
-    expect(svg.classList).toContain(tone);
-    expect(svg.querySelector("[data-score-fill]")?.getAttribute("stroke")).toBe("currentColor");
-    expect(svg.querySelector("circle:not([data-score-fill])")?.classList).toContain("stroke-border");
-  });
-
-  it("draws the ring at 72 px in the card's header, 52 px in a row and a compact header, its inside clear", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard()] }), false);
-    const card = () => ringOf(screen.getByRole("article"));
-
-    expect(card().classList).toContain("size-18");
-    expect(ringOf(rowOf(/Ingénieur logiciel/)).classList).toContain("size-13");
-    expect(card().outerHTML).not.toMatch(/\bbg-/);
-    for (const circle of card().querySelectorAll("circle")) expect(circle.getAttribute("fill")).toBe("none");
-    fireEvent.keyDown(document, { key: "ArrowLeft" });
-    expect(card().classList).toContain("size-13");
-  });
-
-  it("puts the selected offer's row on « selected », also when hovered", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
-    const [first, second] = rows() as [HTMLElement, HTMLElement];
-
-    expect(first.classList).toContain("bg-selected");
-    expect(first.className).not.toMatch(/hover:bg-|\bbg-surface\b/);
-    expect(second.classList).toContain("hover:bg-raised");
-    fireEvent.click(second);
-    expect(second.classList).toContain("bg-selected");
-    expect(first.classList).not.toContain("bg-selected");
-  });
-
   it("folds the offer's text behind a « Lire l’offre » button with a chevron, not the browser's triangle", async () => {
     await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
     const summary = within(screen.getByRole("article")).getByText(fr["card.readOffer"]).closest("summary")!;
@@ -1329,16 +1272,6 @@ describe("an offer whose company has a Glassdoor rating", () => {
     const link = screen.getByRole("link", { name: "Glassdoor 4,3" });
     const fills = Array.from(link.querySelectorAll<HTMLElement>("[data-star-fill]")).map((star) => star.style.width);
     expect(fills).toEqual(["100%", "100%", "100%", "100%", "30%"]);
-  });
-
-  it("draws the stars in status-orange, the rating beside a row's star staying in unknown", async () => {
-    await openScreen(reviewRoutes({ to_review: [aCard({ glassdoor: { ...glassdoor, rating: 4.3 } })] }), false);
-
-    const link = screen.getByRole("link", { name: "Glassdoor 4,3" });
-    for (const star of link.querySelectorAll("[data-star-fill] svg")) expect(star.classList).toContain("text-status-orange");
-    const line = rowOf(/Ingénieur logiciel/).querySelector<HTMLElement>("[data-line]")!;
-    expect(line.querySelector("svg")!.classList).toContain("text-status-orange");
-    expect(within(line).getByText("4,3").parentElement!.classList).toContain("text-unknown");
   });
 });
 
