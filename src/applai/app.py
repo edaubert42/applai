@@ -4,7 +4,8 @@ The app opens the candidate's database when it starts, and closes it when it sto
 a watch, it also runs the scan's schedule meanwhile.
 There is no authentication: applai serve listens on 127.0.0.1 only, for one local
 candidate, whose rows carry LOCAL_USER_ID. A web page the candidate visits can still reach
-it, so the app answers only requests for its own host, and writes only from its own origin.
+it, so the app answers only requests for its own host, and writes only from its own origin, or
+the applAI extension's on the routes it uses.
 """
 
 import re
@@ -54,10 +55,18 @@ _EXTENSION_PATHS = re.compile(
     r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search)(/.*)?"
 )
 
+# What the side panel writes outside them (extension/panel/*.js), and applAI's own page too: never
+# a route that sends, authorizes, validates or drops (ADR 0003).
+_PANEL_PATHS = re.compile(
+    r"/api/applications/\d+/"
+    r"(rewrite|questions|answers/\d+/variants(/\d+)?|cv/(headline(/keep)?|intro))"
+)
+
 
 class SameOriginWrites:
     """Refuses with a 403 any write whose Origin is present and is not http:// + its Host, or
-    https:// + it for public_host, the name a hosted demo is reached by behind https.
+    https:// + it for public_host, the name a hosted demo is reached by behind https. The side
+    panel's writes (_PANEL_PATHS) take the extension's Origin as well.
 
     A browser sends Origin on a cross-site POST, even from a plain form with no script, so
     another site, or another local server on another port, cannot start a scan or decide on
@@ -77,9 +86,11 @@ class SameOriginWrites:
             origin, host = headers.get("origin"), headers.get("host", "").lower()
             scheme = "https" if host == self.public_host else "http"
             foreign = origin is not None and origin.lower() != f"{scheme}://{host}"
-            if _EXTENSION_PATHS.fullmatch(scope["path"]):
+            foreign_write = foreign and scope["method"] not in _READ_METHODS
+            panel_write = foreign_write and _PANEL_PATHS.fullmatch(scope["path"])
+            if panel_write or _EXTENSION_PATHS.fullmatch(scope["path"]):
                 refusal = self._extension_refusal(origin)
-            elif foreign and scope["method"] not in _READ_METHODS:
+            elif foreign_write:
                 refusal = JSONResponse({"detail": "Refused: sent by another site."}, 403)
         if refusal is not None:
             await refusal(scope, receive, send)
@@ -96,7 +107,8 @@ class SameOriginWrites:
         # Chrome sends no Origin on the extension's GET; a web page always sends one on a
         # POST and cannot read the answer to a cross-site GET.
         if origin is not None and origin != f"chrome-extension://{extension}":
-            return JSONResponse({"detail": "Refused: not sent by the applAI extension."}, 403)
+            detail = "Refused: extension_id in settings.yaml is not the id of what sent this."
+            return JSONResponse({"detail": detail}, 403)
         return None
 
 
