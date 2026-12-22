@@ -6,7 +6,7 @@ import { applaiFetch, send } from "./connection.js";
 import { lastLocks, readingEntry } from "./send_lock.js";
 import { framed, groupTab, sleep } from "./tabs.js";
 
-const TRIES = 3; // a page may draw its form after it loads: read it again 2 s later
+const CONFIRM_TRIES = 30; // a second apart: the site may still be uploading the CV
 
 // A click's result until applAI has taken it: submit is never clicked twice for one application.
 // Kept in chrome.storage.local, as Chrome stops an idle service worker and may itself close; this
@@ -15,7 +15,8 @@ const pendingSendReports = new Map();
 const sendReportKey = (applicationId) => `send-report:${applicationId}`;
 
 // Submit forms explicitly authorized by the candidate, using only already-open tabs (ADR 0003).
-// A stored result is posted again and nothing is clicked; a storage read that fails clicks nothing.
+// A stored result is posted again and nothing is clicked; a storage read, or the note of the click
+// to come, that fails clicks nothing.
 export async function sendForms(
   fetch = globalThis.fetch,
   browser = globalThis.chrome,
@@ -41,6 +42,8 @@ export async function sendForms(
           await groupTab(tab, browser); // the candidate may have moved it out of the group
           [path, body] = await framed(tab, browser, async () => {
             const fields = await shownFields(tab, browser, wait);
+            // Noted before the click: Chrome stopping this worker while it waits never leads to a second one.
+            await browser.storage.local.set({ [key]: { path: "/failure", body: { reason: "not_confirmed" } } });
             const [ran] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: submitForm });
             const res = ran?.result;
             if (!res?.ok) return ["/failure", { reason: res?.reason ?? "not_sent" }];
@@ -133,7 +136,7 @@ export async function flushCopilotSends(
 }
 
 async function confirmedIn(tabId, url, beforeText, browser, wait) {
-  for (let tries = 0; tries <= TRIES; tries++) {
+  for (let tries = 0; tries <= CONFIRM_TRIES; tries++) {
     if (tries) await wait(1000);
     try {
       const tab = await browser.tabs.get(tabId);
