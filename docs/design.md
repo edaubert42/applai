@@ -75,4 +75,6 @@ From top to bottom, in a `max-width` column on `background`:
 
 One column in a `max-width` of 860 px, also at 390 px. Four groups, stacked: "En cours", "En attente de vous" (an application at a gate), "Envoyées", "Abandonnées". Each has a heading with its count ("En attente de vous · 2") and one row per application, the latest change first; an empty group says so in `muted`.
 
+"Entretiens", open, sits between "En cours" and "Envoyées": the sent applications with an interview recorded. Their rows show the pill "Entretien", the line "Entretien noté le 16 déc." in the style of the acknowledgment's, and the buttons "Annuler l'entretien" and "Refus". A sent row, and the panel of a sent application, have "Entretien" beside "Refus". One click, no confirmation: the undo is the safety. A refused row keeps the line and has neither button.
+
 A row is the **Écartées** row: a `surface` block (`rounded-block`) holding the company's initials (40 px), the job title and under it the company in `muted`, the state as a `raised` pill, the date of the last change in `muted`, and an outlined "Voir l'offre" link in `link`. An offer the old workflow handles has one row too, in "En cours", with a `muted` "Ancien workflow" pill and its Notion status as written in the state pill. The row wraps on a phone.

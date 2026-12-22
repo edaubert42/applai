@@ -1,4 +1,4 @@
-"""The routes of the Applications dashboard: the board, a trace, a refusal."""
+"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -26,7 +26,8 @@ router = APIRouter(prefix="/api")
 
 @router.get("/applications")
 def applications(session: _Session, request: Request) -> Board:
-    """The candidate's applications: in progress, waiting, sent, refused, dropped, archived."""
+    """The candidate's applications: in progress, waiting, interviews, sent, refused, dropped,
+    archived."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
@@ -35,7 +36,7 @@ def applications(session: _Session, request: Request) -> Board:
     tabs = open_tabs(request)
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
-    rows += found.archived
+    rows += [*found.interviews, *found.archived]
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
     for row in rows:
         row.glassdoor = rated.get(row.company)
@@ -56,6 +57,15 @@ def application_trace(application_id: int, request: Request) -> trace.Applicatio
         raise HTTPException(404, "no such application") from None
 
 
+def _locked(session: Session, application_id: int) -> Application:
+    """The candidate's application, read under the write lock; 404 when unknown."""
+    hold_write_lock(session)
+    application = session.get(Application, application_id)
+    if application is None or application.user_id != LOCAL_USER_ID:
+        raise HTTPException(404, "no such application")
+    return application
+
+
 def _answered(
     session: Session, request: Request, later: BackgroundTasks, application_id: int, undo: bool
 ) -> None:
@@ -65,10 +75,7 @@ def _answered(
     sent, refused = ApplicationState.SENT, ApplicationState.REFUSED
     start, to = (refused, sent) if undo else (sent, refused)
     with session.begin():
-        hold_write_lock(session)
-        application = session.get(Application, application_id)
-        if application is None or application.user_id != LOCAL_USER_ID:
-            raise HTTPException(404, "no such application")
+        application = _locked(session, application_id)
         if application.state != start:  # refused -> sent only: any state -> sent is a send
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
         if not undo and application.refusal_quote is not None:  # confirmed: no notice left
@@ -94,3 +101,27 @@ def undo_refusal(
 ) -> None:
     """Undo a refusal: refused -> sent, and Notion follows."""
     _answered(session, request, later, application_id, undo=True)
+
+
+def _interview(session: Session, request: Request, application_id: int, undo: bool) -> None:
+    """Date the interview of a sent application, or clear it (undo): a fact, no state moves."""
+    with session.begin():
+        application = _locked(session, application_id)
+        if application.state != ApplicationState.SENT:
+            raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        if (application.interview_at is None) == undo:
+            found = "no interview" if undo else "an interview already"
+            raise HTTPException(409, f"Application {application_id} has {found} recorded.")
+        application.interview_at = None if undo else utc(request.app.state.clock())
+
+
+@router.post("/applications/{application_id}/interview", status_code=204)
+def record_interview(application_id: int, session: _Session, request: Request) -> None:
+    """Record that the company invited the candidate to an interview."""
+    _interview(session, request, application_id, undo=False)
+
+
+@router.delete("/applications/{application_id}/interview", status_code=204)
+def undo_interview(application_id: int, session: _Session, request: Request) -> None:
+    """Undo a recorded interview."""
+    _interview(session, request, application_id, undo=True)

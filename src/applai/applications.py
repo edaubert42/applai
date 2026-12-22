@@ -1,7 +1,8 @@
 """The Applications dashboard: every application, grouped by where it stands.
 
 An application is in progress while its next move is an agent's, waiting while its next
-move is the candidate's (a gate), then sent, refused (the company said no) or dropped. An
+move is the candidate's (a gate), then sent, refused (the company said no) or dropped. A
+sent application with an interview recorded is in interviews instead of sent. An
 offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
 It is a row of its own, in progress, with its Notion status as written; no status is guessed
 to mean sent or dropped.
@@ -139,10 +140,12 @@ class Row(BaseModel):
     refusal_received_at: datetime | None = None
     # When the company acknowledged receipt, read in a mail (applai.watch.replies), in UTC.
     acknowledged_at: datetime | None = None
+    # When the candidate recorded an interview, in UTC.
+    interview_at: datetime | None = None
 
     @field_serializer(
         "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
-        "acknowledged_at",
+        "acknowledged_at", "interview_at",
     )  # fmt: skip
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -151,6 +154,7 @@ class Row(BaseModel):
 class Board(BaseModel):
     in_progress: list[Row]
     waiting: list[Row]
+    interviews: list[Row]  # sent, and the candidate recorded an interview
     sent: list[Row]
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
@@ -237,7 +241,7 @@ def board(
     waiting_on: Mapping[int, FillWait] | None = None,
     sent_statuses: Sequence[str] = (),
 ) -> Board:
-    """The candidate's applications in six groups, the latest change first in each.
+    """The candidate's applications in seven groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
@@ -287,7 +291,9 @@ def board(
         answers.setdefault(answer.application_id, []).append(answer)
     rows = [
         (
-            str(application.state),
+            "interviews"
+            if application.state == _S.SENT and application.interview_at is not None
+            else str(application.state),
             Row(
                 id=application.id,
                 offer_id=offer.id,
@@ -334,6 +340,7 @@ def board(
                 refusal_quote=application.refusal_quote,
                 refusal_received_at=application.refusal_received_at,
                 acknowledged_at=application.acknowledged_at,
+                interview_at=application.interview_at,
             ),
         )
         for application, offer, changed_at in applications
@@ -373,6 +380,7 @@ def board(
     return Board(
         in_progress=group(*_IN_PROGRESS),
         waiting=group(*_WAITING),
+        interviews=group("interviews"),
         sent=group(_S.SENT),
         refused=group(_S.REFUSED),
         dropped=group(_S.DROPPED),

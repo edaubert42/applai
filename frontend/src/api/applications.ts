@@ -11,7 +11,7 @@ export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 /** What blocks a row, as the server names it (applai.applications.Cause). */
 export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "tab_left" | "tab_unusable" | "step_failed";
 
-export const GROUPS = ["in_progress", "waiting", "sent", "refused", "dropped", "archived"] as const;
+export const GROUPS = ["in_progress", "waiting", "interviews", "sent", "refused", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */
@@ -78,6 +78,8 @@ export interface Row {
   refusal_received_at: string | null;
   /** When the company acknowledged receipt, read in a mail: a fact, never a stage. */
   acknowledged_at: string | null;
+  /** When the candidate recorded an interview; a refusal keeps it. */
+  interview_at: string | null;
 }
 
 export type Applications = Record<Group, Row[]>;
@@ -123,6 +125,9 @@ export const applicationsApi = {
   /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
   refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),
   undoRefusal: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/refusal`),
+  /** The company invited the candidate, or the candidate undoes it (409 outside sent, or twice). */
+  recordInterview: (id: number) => requestEmpty("POST", `/api/applications/${id}/interview`),
+  undoInterview: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/interview`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
   /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
