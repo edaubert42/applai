@@ -1,5 +1,5 @@
-"""Send clicks the submit of the form Filling filled, never another button on the page (ADR 0003):
-send.js's submitForm, run in Chromium on fictional pages."""
+"""Send clicks the submit of the form Filling filled, never another button on the page (ADR 0003),
+then reads the site's confirmation: send.js's functions, run in Chromium on fictional pages."""
 
 from pathlib import Path
 from typing import Any
@@ -204,3 +204,31 @@ def test_a_page_with_a_captcha_gets_no_click():
 
     assert result == {"ok": False, "reason": "captcha"}
     assert clicked == []
+
+
+@pytest.mark.parametrize(
+    ("shown", "confirmed"),
+    [
+        ("<h1>Data engineer</h1><h2>Candidature envoyée</h2><p>On croise les doigts !</p>", True),
+        ("<h1>Data engineer</h1><p>Application submitted</p><p>See you soon</p>", True),
+        ("<h1>Data engineer</h1><p hidden>Candidature envoyée</p><p>Champ requis</p>", False),
+    ],
+    ids=["french", "english", "hidden"],
+)
+def test_a_confirmation_is_read_as_the_page_shows_it_block_by_block(shown: str, confirmed: bool):
+    """#1306: the blocks' texts, glued together, held no « Candidature envoyée » of its own."""
+    script = SEND_JS.read_text(encoding="utf-8").replace("export ", "")  # globals
+
+    def _run(browser: Browser) -> bool:
+        page = browser.new_page()
+        try:
+            page.set_content(f"<body>{_apply('<button>Postuler</button>')}</body>")
+            page.evaluate("() => addEventListener('submit', (e) => e.preventDefault())")
+            page.add_script_tag(content=script)
+            before = page.evaluate("() => submitForm().beforeText")
+            page.evaluate("(html) => { document.body.innerHTML = html; }", shown)
+            return page.evaluate("(before) => isConfirmed('', before)", before)
+        finally:
+            page.close()
+
+    assert run_in_chromium(_run) is confirmed
