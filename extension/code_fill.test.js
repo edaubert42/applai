@@ -77,6 +77,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     if (tabOf) return Response.json({}, { status: state.tabStatus });
     if (/^\/api\/browser\/code-fills\/\d+$/.test(path)) return Response.json(await answers.shift());
     if (path === "/api/applications/42/files/cv") {
+      if (state.unserved) return new Response(null, { status: 404 });
       return new Response(PDF, { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="Camille_Martin_CV.pdf"' } });
     }
     if (path === "/api/applications/42/files/cover_letter") return new Response(null, { status: 404 }); // applAI cannot serve it
@@ -249,6 +250,21 @@ test("fill, wait, fill, done: two fills run in the tab, each reported to /filled
     { tab_id: 7, actions: [{ field: 2, label: "CV", outcome: "held" }] },
   ]);
   assert.deepEqual(fake.of("wait"), [["wait", 2000]]);
+});
+
+test("a file applAI cannot serve: nothing is typed nor posted as filled; the next start fills the form with it", async () => {
+  const fake = env({ answers: [FILL(FIRST, CV), FILL(FIRST, CV), DONE] });
+  fake.state.unserved = true;
+  await fake.run();
+  assert.deepEqual([fake.typed, fake.of("fill"), fake.filled()], [[], [], []]);
+
+  fake.state.unserved = false;
+  await fake.run();
+  assert.deepEqual(fake.typed, [0, 2]);
+  assert.deepEqual(fake.of("fill").map(([, , files]) => Object.keys(files)), [[CV.value]]);
+  assert.deepEqual(fake.filled(), [
+    { tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }, { field: 2, label: "CV", outcome: "held" }] },
+  ]);
 });
 
 test("agent stops the loop: nothing is typed, nothing is posted as filled", async () => {

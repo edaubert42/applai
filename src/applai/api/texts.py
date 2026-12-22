@@ -118,7 +118,7 @@ def _read_form_again(
     error = application.form_agent_error
     if error is None or not form_reader.to_read(application):
         raise HTTPException(409, f"Application {application_id} has no failed form reading.")
-    if copilot.tab_closed(application):
+    if application.copilot_tab_closed:
         raise HTTPException(409, copilot.TAB_CLOSED)
     if in_kept_tab and error not in form_reader.KEPT_ERRORS:
         raise HTTPException(409, f"Application {application_id} has no sign-in or captcha stop.")

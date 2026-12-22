@@ -528,10 +528,54 @@ describe("FinalValidationScreen", () => {
     ]);
   }, 10000);
 
-  it.each(["fr", "en"] as const)("says in a sentence of its own that filling stopped as its tab could not be locked, in %s", async (language) => {
-    const { words } = await openValidation({}, language, aFormReview({ state: "reviewed", fill_error: "fill_lock_failed" }));
+  it.each(["fr", "en"] as const)("says that applAI no longer has the tab of a filled form, and names the button that fills it again, in %s", async (language) => {
+    for (const state of ["filled", "reviewed", "form_checked", "validated"] as const) {
+      // A filled form has no button on the board: its screen opens on it once reviewed.
+      const review = aFormReview({ state: "reviewed", fill_error: "fill_lock_failed" });
+      const { words } = await openValidation({ "GET /api/applications/1/review": { ...review, state } }, language, review);
 
-    expect(screen.getByRole("alert").textContent).toBe(words["message.fill_lock_failed"]);
+      const alert = screen.getByRole("alert").textContent;
+      expect(alert).toBe(words["validation.tab_lost"]);
+      expect(alert).toContain(words["validation.resume"]);
+      expect(screen.getByRole("button", { name: words["validation.resume"] })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it.each(["fr", "en"] as const)("sends the candidate back to the offer's page for a copilot application, whose tab applAI cannot open, in %s", async (language) => {
+    const { words } = await openValidation({}, language, aFormReview({ copilot_tab_closed: true, fill_error: "fill_lock_failed" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(words["validation.tab_lost_copilot"]);
+    expect(screen.queryByRole("button", { name: words["validation.resume"] })).toBeNull(); // always refused (409)
+  });
+
+  it.each([["sent", false], ["dropped", false], ["sent", true]] as const)("says nothing of the lost tab of a %s application (copilot tab closed: %s)", async (state, copilot_tab_closed) => {
+    const review = aFormReview({ state: "reviewed", copilot_tab_closed, fill_error: "fill_lock_failed" });
+    await openValidation({ "GET /api/applications/1/review": { ...review, state } }, "fr", review);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  describe("a question that opens under the buttons", () => {
+    const scrolled: Element[] = [];
+    beforeEach(() => {
+      scrolled.length = 0;
+      Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    });
+    afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
+
+    it.each([
+      ["validation.reopen", "validation.reopen_confirm"],
+      ["validation.drop", "decline.cancel"],
+    ] as const)("%s scrolls it into view, once", async (opens, shown) => {
+      await openValidation({}, "fr", aFormReview({ state: "reviewed" }));
+      expect(scrolled).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole("button", { name: fr[opens] }));
+
+      expect(scrolled).toHaveLength(1);
+      expect(within(scrolled[0] as HTMLElement).getByRole("button", { name: fr[shown] })).toBeTruthy();
+    });
   });
 
   it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s",async (language) => {

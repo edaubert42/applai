@@ -10,6 +10,9 @@ import { button } from "../shared/lib/styles";
 
 const FILL_AGAIN_POLL_MS = 3000;
 
+/** Ref of a question that opens under the buttons, at the bottom of a long screen: shown whole as it opens. */
+const intoView = (question: HTMLElement | null) => question?.scrollIntoView?.({ block: "nearest" });
+
 function EyeIcon() {
   return (
     <svg
@@ -179,7 +182,9 @@ export default function FinalValidationScreen({
   // A form filled once, whose tab the candidate may have closed (applai.browser).
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
-  const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const isFilled = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const tabLost = review?.fill_error === LOCK_FAILED; // closed since the fill: no news once sent or dropped
+  const canFillAgain = isFilled && !review.copilot_tab_closed; // applAI cannot open the candidate's tab (409)
   // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
   // The answers reopen before the form is validated, never after (POST /reopen-answers).
   const canReopen = !demo && review !== null && ["reviewed", "form_checked"].includes(review.state);
@@ -227,10 +232,10 @@ export default function FinalValidationScreen({
           {review.send_error && (
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
           )}
-          {review.fill_error && (
+          {review.fill_error && (isFilled || !tabLost) && (
             <p role="alert" className="text-sm text-minus">
-              {review.fill_error === LOCK_FAILED
-                ? serverMessage(review.fill_error, lookup)
+              {tabLost
+                ? t(review.copilot_tab_closed ? "validation.tab_lost_copilot" : "validation.tab_lost")
                 : t("validation.fill_error", { error: serverMessage(review.fill_error, lookup) })}
             </p>
           )}
@@ -418,7 +423,7 @@ export default function FinalValidationScreen({
           </div>
 
           {canReopen && confirmReopen && (
-            <div className="flex flex-wrap items-center gap-3">
+            <div ref={intoView} className="flex flex-wrap items-center gap-3">
               <p className="basis-full">{t("validation.reopen_question")}</p>
               <button type="button" disabled={busy} onClick={() => run(() => api.reopenAnswers(id), onReopen)} className={button}>
                 {t("validation.reopen_confirm")}
@@ -428,7 +433,7 @@ export default function FinalValidationScreen({
           )}
 
           {canDrop && confirmDrop && (
-            <div className="rounded-block border border-outline p-4">
+            <div ref={intoView} className="rounded-block border border-outline p-4">
               <DeclinePanel
                 kind="drop"
                 reasons={DROP_REASONS}

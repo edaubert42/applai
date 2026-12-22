@@ -577,6 +577,8 @@
   "validation.resume": "Reprendre la candidature",
   "validation.resume_asked": "Remplissage en cours dans un nouvel onglet…",
   "validation.fill_error": "Le remplissage a échoué : {error}",
+  "validation.tab_lost": "applAI n’a plus l’onglet du formulaire : « Reprendre la candidature » le remplit de nouveau.",
+  "validation.tab_lost_copilot": "L’onglet de l’offre est fermé : rouvrez l’offre et cliquez sur « Remplir avec applAI ».",
   "validation.cv_warning": "Vérifiez le CV : {warning}",
   "validation.mark_sent": "Marquer comme envoyée",
   "validation.drop": "Abandonner",

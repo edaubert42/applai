@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Label, Offer, SendCorrection
+from applai.orchestrator import Actor, ApplicationState, move
 
 pytestmark = pytest.mark.usefixtures("profile_with_cv")
 
@@ -262,6 +263,31 @@ def test_a_click_on_a_filled_form_whose_tab_is_closed_fills_it_again_in_the_new_
         assert (filled.state, filled.fill_count, filled.fill_error) == ("filled", 2, None)
         assert filled.copilot_send_unconfirmed_at is not None
         assert _filling(engine, client, app_id) == (False, None)
+
+
+def test_the_review_screen_reads_a_copilot_tab_as_closed_as_long_as_fill_again_is_refused(
+    tmp_path: Path, engine: Engine
+) -> None:
+    with fill_client(tmp_path, Chrome()) as client:
+        app_id = _closed(tmp_path, engine, client)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, app_id)
+            move(session, application, ApplicationState.REVIEWED, Actor.REVIEW)
+
+        def read() -> tuple[bool, str | None]:
+            review = client.get(f"/api/applications/{app_id}/review").json()
+            return review["copilot_tab_closed"], review["fill_error"]
+
+        assert read() == (True, "fill_lock_failed")
+        assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 409
+
+        assert _click(engine, client, app_id) == 202  # reviewed: it takes the tab, fills nothing
+        assert read() == (False, "fill_lock_failed")
+        assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
+
+        own = add_application(engine, state="filled")  # applAI's own tab, which it opens again
+        review = client.get(f"/api/applications/{own}/review").json()
+        assert review["copilot_tab_closed"] is False
 
 
 def test_a_click_while_the_form_filler_holds_the_form_is_refused_and_changes_nothing(
