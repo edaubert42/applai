@@ -1,7 +1,7 @@
-"""Code fill waits for Workday to draw its fields (#1124): on copilot, a read of a Workday apply
-page with no field and no sign-in control is answered wait for up to 20 s after the click, or after
-the URL step was followed, and only then goes to the form_reader. In the real app on a real
-database, a clock the test moves; the models are mocked."""
+"""Code fill waits for a page to draw its fields (#1124, Workday; #1370, any site): on copilot, a
+read of a page with no field and no sign-in control is answered wait for up to 20 s after the
+click, or after the URL step was followed, and only then goes to the form_reader. In the real app
+on a real database, a clock the test moves; the models are mocked."""
 
 import threading
 from datetime import datetime, timedelta
@@ -84,7 +84,46 @@ def test_a_form_drawn_after_the_wait_is_read_by_code_and_the_form_reader_never_r
     assert "form_reader" not in agent_names(backend)
 
 
-def test_a_read_with_no_field_off_workday_is_followed_then_answered_agent_with_no_wait(
+def test_a_form_drawn_seconds_after_the_step_off_workday_is_read_by_code(
+    tmp_path: Path, engine: Engine
+):
+    backend, clock = Chrome(), Clock()
+    step = f"{LEVER}/apply"
+
+    with _client(tmp_path, backend, clock) as client:
+        aid = start_workday(client)
+        _set(engine, aid, form_url=step)
+        followed = _read_at(client, aid, NO_FORM, url=LEVER)
+        clock.after(3)
+        waited = _read_at(client, aid, [], url=step)  # loaded, its fields not drawn yet
+        clock.after(5)
+        drawn = _read_at(client, aid, FORM, url=step)
+
+    assert followed.json()["answer"] == "follow"
+    assert waited.json() == WAIT
+    assert fill_actions(drawn) == IDENTITY
+    assert get_application(engine, aid).state == "form_captured"
+    assert "form_reader" not in agent_names(backend)
+
+
+def test_a_page_off_workday_that_never_draws_a_field_goes_to_the_form_reader_after_20_s(
+    tmp_path: Path, engine: Engine
+):
+    backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
+
+    with _client(tmp_path, backend, clock) as client:
+        aid = start_workday(client)
+        _set(engine, aid, form_url=LEVER)
+        answers: list[dict[str, Any]] = []
+        for seconds in (0, 19, 21):  # opened on the form itself: no step to follow
+            clock.after(seconds)
+            answers.append(_read_at(client, aid, [], url=LEVER).json())
+
+    assert answers == [WAIT, WAIT, AGENT]
+    assert agent_names(backend) == ["form_reader"]
+
+
+def test_a_page_with_fields_but_no_form_is_followed_then_answered_agent_with_no_wait(
     tmp_path: Path, engine: Engine
 ):
     backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
@@ -97,7 +136,7 @@ def test_a_read_with_no_field_off_workday_is_followed_then_answered_agent_with_n
         again = _read_at(client, aid, NO_FORM, url=step)
 
     assert followed.json() == {"answer": "follow", "actions": [], "url": step}
-    assert again.json() == AGENT  # off Workday, its apply page is no one to wait for
+    assert again.json() == AGENT  # drawn, and it holds no form: nothing to wait for
     assert agent_names(backend) == ["form_reader"]
 
 
