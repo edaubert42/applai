@@ -55,6 +55,7 @@ class Status(BaseModel):
     cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
+    by_code: bool  # code fills the page: an answer adjusted later reaches it by itself
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
     review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
     problems: list[ReviewProblem] = []  # Review's, blocking ones first
@@ -84,6 +85,7 @@ def status(
                   filling_again=application.fill_again_at is not None,
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
+                  by_code=application.code_read,
                   failed=_failed(application), review=review_state(application),
                   problems=sorted((ReviewProblem.model_validate(p)
                                    for p in application.review_problems or []),

@@ -6,7 +6,8 @@ answers_checked, form_checked, validated or sent; fast apply, authorized in adva
 answers and form gates, never the send (ADR 0012); copilot passes the answers gate of an
 application it took, whose answers the candidate checks in their tab (ADR 0014). Past the
 answers gate and below validated, the candidate alone moves an application back to drafted, and
-from drafted to reviewed back to form_captured, its form read again at their ask. The
+from drafted to reviewed back to form_captured, its form read again at their ask, and from
+reviewed or form_checked back to filled, taken over in its tab (ADR 0023). The
 supervisor's only move drops an application below validated whose offer the site closed
 (control.supervisor). dropped moves only back to a stage, the candidate's rescue to the one it
 left (applai.form.validation.rescue_application), and sent only to refused, the company's no the
@@ -105,6 +106,9 @@ _APPLICATION_STAGES: dict[tuple[str, str], Actor] = {
     # A form filled again (applai.api.browser) is reviewed, then checked by the candidate, again.
     (_A.FORM_CHECKED, _A.REVIEWED): Actor.FILLING,
     (_A.VALIDATED, _A.REVIEWED): Actor.FILLING,
+    # The candidate takes the filled form over in its tab (ADR 0023): filled, as copilot's stays.
+    (_A.REVIEWED, _A.FILLED): Actor.CANDIDATE,
+    (_A.FORM_CHECKED, _A.FILLED): Actor.CANDIDATE,
     # The company's no to a sent application, and its undo: the only moves of either state.
     (_A.SENT, _A.REFUSED): Actor.CANDIDATE,
     (_A.REFUSED, _A.SENT): Actor.CANDIDATE,

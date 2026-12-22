@@ -24,7 +24,7 @@ from applai import trace
 from applai.api import applications, apply, browser, control, form, offers, texts
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
-from applai.apply import code_fill, copilot_tab
+from applai.apply import code_fill, copilot_tab, copilot_take_over
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
@@ -104,7 +104,7 @@ class SameOriginWrites:
 _SEND_PATHS = re.compile(
     r"/api/applications/[^/]+/(authorize-send|validate-and-authorize|sent|sent-outside)"
     r"|/api/browser/sends(/.*)?"
-    r"|/api/browser/copilot/[^/]+/(fields|saved|sent|unconfirmed|sent-by-hand|by-hand)"
+    r"|/api/browser/copilot/[^/]+/(fields|saved|sent|unconfirmed|sent-by-hand|by-hand|take-over)"
 )
 
 
@@ -201,6 +201,7 @@ def create_app(
     app.include_router(browser.router)
     app.include_router(code_fill.router)
     app.include_router(copilot_tab.router)
+    app.include_router(copilot_take_over.router)
     if demo:
         app.include_router(demo_api.router)
     # Mounted last: the API's routes come first.

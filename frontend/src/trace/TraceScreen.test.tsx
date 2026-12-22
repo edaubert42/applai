@@ -57,6 +57,12 @@ describe("the trace of an application", () => {
     expect(text(steps[4])).toContain(w["trace.corrections"].replace("{n}", "2"));
   });
 
+  it.each(["fr", "en"] as const)("words a move back to filled, a takeover or a rescue, in %s", async (language) => {
+    const { w } = await openTrace({ ...TRACE, steps: [{ ...answers, to_state: "filled" }] }, language);
+
+    expect(text((await screen.findAllByRole("listitem"))[0])).toContain(w["trace.gate.filled"]);
+  });
+
   it("shows the outcome of a failed run, then the run of the same stage that follows it", async () => {
     await openTrace(TRACE);
 

@@ -1,0 +1,19 @@
+# The candidate takes over, in its own tab, a form an agent filled
+
+The lock (ADR 0011) cannot tell the candidate's click from the agent's, so in a tab an agent filled it cancels both, with no message, until final validation in applAI. On 22 December 2026 the owner, sending by hand in such a tab, took it for the site's bot blocker. This amends ADR 0011 and ADR 0014: the lock goes off at final validation, or when the candidate takes the tab over from the extension, which an agent cannot click.
+
+- **It becomes a copilot application** on the tab its lock is on: the lock lets the candidate's click through, what they send is read and recorded, and the side panel serves it (ADR 0014, 0016). A reviewed or checked form goes back to `filled`, a move of the candidate's.
+- **It sends nothing and authorizes nothing** (ADR 0003). A takeover and a final validation at the same moment exclude each other: no application is both copilot's and authorized to send. Fast apply ends, with the code `taken_over` (ADR 0012).
+- **A problem never holds it back** (owner, 22 Dec 2026). The review is kept and shown, a required field found empty included, and so is a review that failed: the candidate sees the page and decides. A blocking problem goes in the send's label (`review_blocking`).
+- **It waits for the agents.** It is refused while an agent works on the form or its review runs, and for any tab but the one the lock is on. A `validated` application is not taken over: its lock is off already, and applAI may be about to send it.
+- **No agent starts on it by itself afterwards**: the supervisor leaves it alone, until its answers are reopened. The candidate may still ask for a review or a new fill.
+
+## Considered options
+
+- **Hold the takeover back on a blocking problem.** Rejected by the owner: a held send is a stop on the way (ADR 0016).
+- **Tell the candidate's click from the agent's in the page.** Rejected: both are trusted clicks there.
+
+## Consequences
+
+- Code did not read the form: an answer adjusted after the takeover does not reach the page by itself (`by_code` is false).
+- `applications.copilot_taken_over_at` tells a taken over application from one copilot filled, whose failed review the supervisor still retries.

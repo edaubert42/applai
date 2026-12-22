@@ -109,6 +109,9 @@ class Application(Base):
     copilot_sign_in_at: Mapped[datetime | None]
     # When code followed the form's URL step in the copilot tab, once (applai.apply.code_fill).
     copilot_step_at: Mapped[datetime | None]
+    # When the candidate took over, in its tab, the form an agent filled (applai.apply.
+    # copilot_take_over): no agent starts on it by itself, until its answers are reopened.
+    copilot_taken_over_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a
@@ -278,9 +281,10 @@ class WritingRule(Base):
 # A supervision's actions that mark an application the candidate's: below every stage, as fast
 # apply (applai.apply.fast_apply) reads them and the supervisor writes them.
 BLOCKED, HANDED_OVER = "blocked", "handed_over"
-# Why fast apply ended on a form filled again: below every stage, as the form's routes end it
+# Why fast apply ended on a form filled again, or taken over by the candidate in its tab
+# (applai.apply.copilot_take_over): below every stage, as the form's routes end it
 # (applai.api.browser) and fast apply names its other codes (applai.apply.fast_apply).
-FILL_AGAIN = "fill_again"
+FILL_AGAIN, TAKEN_OVER = "fill_again", "taken_over"
 
 
 def stop(application: Application, code: str) -> None:
@@ -289,11 +293,13 @@ def stop(application: Application, code: str) -> None:
         application.fast_apply_stopped = code
 
 
-# What a reopen forgets: the fill, its review, the send authorization, its error and fast apply.
+# What a reopen forgets: the fill, its takeover, its review, the send authorization, its error and
+# fast apply.
 _REOPEN_FORGETS = ("fill_plan", "fill_fields", "filled_fields", "fill_choices", "unread_fields",
                    "fill_error", "fill_failed_at", "fill_again_at", "review_problems",
                    "review_error", "send_authorized_at", "send_error", "fast_apply_at",
-                   "fast_apply_stopped", "code_fill_reports")  # fmt: skip
+                   "fast_apply_stopped", "code_fill_reports",
+                   "copilot_taken_over_at")  # fmt: skip
 
 
 def forget_fill(application: Application) -> None:

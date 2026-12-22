@@ -59,6 +59,9 @@ for _reopened in ("answers_checked", "filled", "reviewed", "form_checked"):
 # The candidate has the form read again (#1321).
 APPLICATION_MOVES[("drafted", "form_captured")] = "candidate"
 APPLICATION_MOVES[("filled", "form_captured")] = "candidate"
+# The candidate takes over, in its own tab, a form an agent filled (#1380).
+APPLICATION_MOVES[("reviewed", "filled")] = "candidate"
+APPLICATION_MOVES[("form_checked", "filled")] = "candidate"
 # The candidate alone rescues a dropped application, back to a stage it can be dropped from,
 # and only as a rescue: no gate's move takes a dropped application (#824).
 RESCUES = [("dropped", origin) for origin, _, _ in APPLICATION_CHAIN]

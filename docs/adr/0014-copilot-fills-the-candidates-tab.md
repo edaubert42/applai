@@ -10,6 +10,7 @@ To send about 15 applications a day, the candidate wants a path with no stop bet
 - **Autonomy.** A copilot application counts at the answers and full-application levels (ADR 0004): its corrections are the fields changed between the fill and the send. One whose fields were not read before the send counts at no level. This amends ADR 0004.
 - **No agent sends.** The agents have no tool that sends; a copilot application has no send authorization; fast apply and autosend are unchanged (ADR 0003, 0004, 0012).
 - Amended by [ADR 0019](0019-code-fills-what-it-read.md): the extension reads the candidate's tab and fills what it read by code, the known fields first, the answers and files once drafted; the agents fill only what code leaves.
+- Amended by [ADR 0023](0023-the-candidate-takes-over-a-form-an-agent-filled.md): a form an agent filled in its own tab becomes copilot's when the candidate takes that tab over.
 
 ## Considered options
 

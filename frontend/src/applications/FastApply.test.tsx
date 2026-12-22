@@ -16,7 +16,7 @@ const fill = (template: string, values: Record<string, string | number>) =>
 
 const STOP_CODES = [
   "judge_warning", "answer_missing", "cv_photo", "cv_warning", "review_problem",
-  "required_empty", "stage_error", "handed_over", "fill_again",
+  "required_empty", "stage_error", "handed_over", "fill_again", "taken_over",
 ] as const;
 
 const second = aCard({ id: 2, title: "Développeuse web", company: "Globex Studio", logo: null, score: 74 });
@@ -216,5 +216,21 @@ describe("a sent fast-apply application", () => {
     await open(1);
     await screen.findByRole("heading", { name: "Agent de transit", level: 2 });
     expect(screen.queryByText(fr["validation.sent_by_fast_apply"])).toBeNull();
+  });
+
+  it("is not said sent by fast apply once the candidate took its form over", async () => {
+    const taken = { fast_apply_at: "2026-12-03T09:30:00Z", fast_apply_stopped: "taken_over" };
+    fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes({ sent: [aRow({ state: "sent", ...taken })] }),
+      "GET /api/applications/1/review": aFormReview({ application_id: 1, state: "sent", send_read_error: "send_not_read", ...taken }),
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    fireEvent.click(await screen.findByRole("button", { name: fr["validation.open_sent"] }));
+
+    const panel = within(await screen.findByRole("complementary"));
+    await panel.findByText(fr["message.send_not_read"]); // the review is read
+    expect(panel.queryByText(fr["validation.sent_by_fast_apply"])).toBeNull();
   });
 });
