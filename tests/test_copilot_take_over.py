@@ -211,7 +211,7 @@ def test_unknown_foreign_invalid_other_origin_and_demo_posts_are_refused(env: En
     elsewhere = {"Origin": "https://example.org"}
     assert copilot_post(client, app_id, "take-over", {"tab_id": TAB}, headers=elsewhere) == 403
     demo = create_app(tmp_path, frontend_dir=tmp_path / "none", demo=True)
-    with TestClient(demo, base_url="http://127.0.0.1", headers=client.headers) as demo_client:
+    with TestClient(demo, base_url="http://127.0.0.1", headers=dict(client.headers)) as demo_client:
         assert _take(demo_client, app_id)[0] == 403
     assert _row(engine, app_id) == before
 
