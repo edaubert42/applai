@@ -1,6 +1,7 @@
 """Filling: the backend plans each field and attaches the CV or a cover letter PDF; the
 form_filler agent fills the form, never sent (ADR 0003, test_form_filler)."""
 
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -411,15 +412,25 @@ def test_the_profile_refuses_a_cv_outside_the_data_directory(tmp_path: Path, cv:
     assert cv not in str(refused.value)
 
 
-def test_planning_keeps_the_lock_failure_the_extension_reported_while_it_ran(
-    data_dir: Path, engine: Engine
+@pytest.mark.parametrize(
+    ("copilot", "kept"),
+    [
+        ({"copilot_at": datetime(2026, 11, 20, 12, 0)}, "fill_lock_failed"),  # its tab is to fill
+        ({}, None),  # the tab of a read or fill before: the form_filler opens its own
+    ],
+    ids=["copilot", "agent"],
+)
+def test_planning_keeps_the_lock_failure_of_the_copilot_tab_alone(
+    data_dir: Path, engine: Engine, copilot: dict[str, datetime], kept: str | None
 ):
-    application_id = answered_application(engine, IDENTITY, fill_error="fill_lock_failed")
+    application_id = answered_application(
+        engine, IDENTITY, fill_error="fill_lock_failed", **copilot
+    )
 
     plan_fill(
         AgentRunner(FakeBackend([])), engine, data_dir, application_id, load_profile(data_dir)
     )
 
     application = stored_application(engine, application_id)
-    assert (application.fill_error, application.state) == ("fill_lock_failed", "answers_checked")
+    assert (application.fill_error, application.state) == (kept, "answers_checked")
     assert application.fill_plan is not None

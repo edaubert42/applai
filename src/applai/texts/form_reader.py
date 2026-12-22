@@ -265,6 +265,8 @@ def _read(
         application.read_in_chrome_at = (
             clock().astimezone(UTC).replace(tzinfo=None)
         )  # as the scans'
+        if application.copilot_at is None:  # its tab has served: the form_filler opens its own
+            application.lock_tab = application.lock_set_at = None
         move(session, application, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
     return True
 
