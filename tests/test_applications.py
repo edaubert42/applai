@@ -6,6 +6,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from reply_mails import SENT_AT, sent_application
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -114,6 +115,28 @@ def test_applications_come_in_four_groups_by_state_newest_change_first(
     assert _titles(board, "dropped") == ["Assistant douane"]
 
 
+def test_sent_at_is_the_date_of_the_send_which_a_refusal_and_its_undo_keep(
+    engine: Engine, client: TestClient
+):
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    sent_on = SENT_AT.strftime("%Y-%m-%dT%H:%M:%SZ")
+    _application(engine, "chef-de-quai", "validated")
+    _old_workflow_offer(engine, "agent-de-transit", "Candidature envoyée", datetime(2026, 11, 9, 8))
+
+    def dates() -> dict[str, str | None]:
+        board = _board(client)
+        return {row["title"]: row["sent_at"] for group in GROUPS for row in board[group]}
+
+    expected = {"Data Engineer": sent_on, "Chef de quai": None, "Agent de transit": None}
+    assert dates() == expected
+    assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
+    assert _titles(_board(client), "refused") == ["Data Engineer"]
+    assert dates() == expected
+    assert client.delete(f"/api/applications/{app_id}/refusal").status_code == 204
+    assert sorted(_titles(_board(client), "sent")) == ["Agent de transit", "Data Engineer"]
+    assert dates() == expected
+
+
 def test_each_application_state_has_its_group(engine: Engine, client: TestClient):
     for state in ApplicationState:
         _application(engine, "offre-" + state.value.replace("_", "-"), state.value)
@@ -184,6 +207,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "refusal_received_at": None,
         "acknowledged_at": None,
         "interview_at": None,
+        "sent_at": None,
     }
 
 
@@ -388,6 +412,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "refusal_received_at": None,
             "acknowledged_at": None,
             "interview_at": None,
+            "sent_at": None,
         }
     ]
     assert board["sent"] == []

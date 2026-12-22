@@ -16,6 +16,10 @@ _Avoid_: Job, listing, posting, opportunity
 Everything applAI prepares for one candidate on one offer, from the moment the offer is accepted until it is sent or dropped.
 _Avoid_: Submission, dossier, file
 
+**Response rate** (« Taux de retour »):
+The share of the applications sent over a period that got a response, a refusal or an interview. Each send counts once, at the furthest point it reached: an interview (even refused later), else a refusal, else no response. An acknowledgment of receipt is not a response.
+_Avoid_: Reply rate, conversion rate, success rate
+
 **ATS**:
 The hiring platform that hosts an offer's application form (Ashby, Lever, Workday…).
 _Avoid_: Job board, portal

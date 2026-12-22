@@ -80,6 +80,8 @@ export interface Row {
   acknowledged_at: string | null;
   /** When the candidate recorded an interview; a refusal keeps it. */
   interview_at: string | null;
+  /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
+  sent_at: string | null;
 }
 
 export type Applications = Record<Group, Row[]>;

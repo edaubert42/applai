@@ -20,7 +20,7 @@ from typing import Annotated
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import Subquery, func, select
 from sqlalchemy.orm import Session
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
@@ -163,11 +163,9 @@ def check_company(
         raise QuotaFull(quota)
 
 
-def _application_dates(
-    session: Session, user_id: int, applied_statuses: Collection[str]
-) -> list[tuple[str, datetime]]:
-    """(company, when) of every application that takes a place, by offer."""
-    became_sent = (
+def became_sent() -> Subquery:
+    """By application_id, at: when each application last became sent, a refusal's undo aside."""
+    return (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
         .where(
             StateChange.to_state == ApplicationState.SENT,
@@ -177,15 +175,22 @@ def _application_dates(
         .group_by(StateChange.application_id)
         .subquery()
     )
+
+
+def _application_dates(
+    session: Session, user_id: int, applied_statuses: Collection[str]
+) -> list[tuple[str, datetime]]:
+    """(company, when) of every application that takes a place, by offer."""
+    sent = became_sent()
     rows = session.execute(
         select(
             Offer.company,
             Application.state,
             Application.created_at,
-            became_sent.c.at,
+            sent.c.at,
         )
         .join(Application, Application.offer_id == Offer.id)
-        .outerjoin(became_sent, became_sent.c.application_id == Application.id)
+        .outerjoin(sent, sent.c.application_id == Application.id)
         .where(Application.user_id == user_id, Application.state != ApplicationState.DROPPED)
     )
     dates = [
