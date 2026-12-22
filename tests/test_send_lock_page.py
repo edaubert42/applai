@@ -261,9 +261,10 @@ def test_reinjecting_lock_switches_between_locked_and_reads_modes():
     assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
 
 
-def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hidden_text():
+def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_the_page_as_shown():
     page = (
-        "<!doctype html><title>Brindille Logistique</title><p hidden>Merci</p>"
+        "<!doctype html><title>Brindille Logistique</title><h1>Chef de quai</h1>"
+        "<p>Merci de postuler</p><p hidden>Candidature envoyée</p>"
         "<form onsubmit='return false'><input name='nom' value='Jeanne Exemple'>"
         "<button type='submit'>Enregistrer</button></form>"
         "<form action='/apply/send' method='post'><button id='go'>Envoyer</button></form>"
@@ -272,7 +273,8 @@ def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hi
         "{locked: true, reads: true}", "click form button; click #go", html={"/apply": page}
     )
     assert [m["type"] for m in done["messages"]] == ["applai-copilot-send", "applai-copilot-saved"]
-    assert "Merci" in done["messages"][0]["beforeText"]  # the send's page was saved as it went
+    before = done["messages"][0]["beforeText"]  # read as isConfirmed reads the page after (send.js)
+    assert "Chef de quai Merci de postuler" in before and "envoyée" not in before
     assert done["posted"] == ["/apply/send"]
 
 
