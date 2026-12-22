@@ -141,7 +141,12 @@ class Chrome:
             route.fulfill(status=answer.status_code, body=answer.content)
 
 
-def _authorized(engine: Engine, client: TestClient, fields: Iterable[Any] = FIELDS) -> int:
+def _authorized(
+    engine: Engine,
+    client: TestClient,
+    fields: Iterable[Any] = FIELDS,
+    unread: list[Any] | None = None,
+) -> int:
     """An application after final validation, filled in TAB, its send authorized."""
     offer_id = add_offer(engine, FORM, "Brindille Logistique")
     with Session(engine) as session, session.begin():
@@ -151,6 +156,7 @@ def _authorized(engine: Engine, client: TestClient, fields: Iterable[Any] = FIEL
             state="validated",
             form_url=FORM,
             form_fields=list(fields),
+            unread_fields=unread,
             send_tab=TAB,
         )
         session.add(app)
@@ -344,6 +350,25 @@ def test_labels_are_found_in_nested_open_shadow_roots_and_through_a_slot(
     clicks = _sent_from(client, {SCREENING: _form(IN_SHADOW_ROOTS)}, _send_at(SCREENING))
 
     assert (clicks, _outcome(client, app_id)) == ([SCREENING], SENT)
+
+
+@pytest.mark.parametrize(
+    ("shown", "expected"),
+    [
+        (LABELS, ((SCREENING,), SENT)),
+        ("<label>Nom complet <input></label>", ((), NO_TAB)),  # page 1, its button « Suivant »
+    ],
+    ids=["last-page", "first-page"],
+)
+def test_a_form_read_up_to_page_one_is_known_by_the_last_page_the_filler_met(
+    engine: Engine, client: TestClient, shown: str, expected: tuple[Any, Any]
+):
+    error = _field("Ancien employeur", page=3) | {"error": "Ce champ est requis"}
+    app_id = _authorized(engine, client, FIELDS[:1], [*FIELDS[1:], error])
+
+    clicks = _sent_from(client, {SCREENING: _form(shown)}, _send_at(SCREENING))
+
+    assert (tuple(clicks), _outcome(client, app_id)) == expected
 
 
 @pytest.mark.parametrize(

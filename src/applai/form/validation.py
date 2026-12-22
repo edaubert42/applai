@@ -271,8 +271,9 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
 
 def _last_page_labels(app: Application) -> list[str]:
     """The labels of the required fields of the form's last page, or of the whole form read at
-    once, checkboxes apart."""
-    fields = app.form_fields or []
+    once, checkboxes apart. The filler may have met later pages than those read (unread_fields)."""
+    met = [field for field in app.unread_fields or [] if "error" not in field]
+    fields = [*(app.form_fields or []), *met]
     last = [field for field in fields if field.get("page") == last_page(fields)]
     return [f["label"] for f in last if f["required"] and f["type"] != "checkbox"]
 
