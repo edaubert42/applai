@@ -263,15 +263,15 @@ def test_each_side_panel_screen_is_listed_and_writes_its_own_356px_png(tmp_path:
         (
             "panel-cv",
             [
-                "CV adapté à l'offre",
-                "Titre du CV",
-                "Intro du CV",
+                "adapté à l'offre",
+                "Titre · repris de l'offre",
+                "Intro · adaptée à l'offre",
                 "Python, Airflow, SQL",
                 "Pipeline de nuit ramené de 6 heures à 40 minutes.",
             ],
         ),
         ("panel-infos", ["Contact", "jeanne.dupont@example.org", "Candidature", "Prétentions"]),
-        ("panel-answer", ["Paragraphes", "Identique à la page", "Retenir pour la suite"]),
+        ("panel-answer", ["Plus court", "Identique à la page", "Retenir pour la suite"]),
     ],
 )
 def test_the_side_panel_shows_the_fictional_application_and_reads_its_form(
@@ -307,7 +307,7 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
     ("screen", "file", "old"),
     [
         ("panel", "panel/overview.js", '"Pour toi"'),
-        ("panel-cv", "panel/cv.js", '"CV adapté à l\'offre"'),
+        ("panel-cv", "panel/cv.js", '"Ce qui a changé pour cette offre"'),
         ("panel-infos", "panel/infos.js", '"Contact"'),
         ("panel-answer", "panel/answers.js", '"Identique à la page"'),
     ],

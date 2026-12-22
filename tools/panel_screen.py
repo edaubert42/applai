@@ -77,6 +77,7 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each, no failure
         "title": _TITLE,
         "company": "Brightlake",
         "answers": _ANSWERS,
+        "cv_headline": _TITLE,
         "cv_warning": None,
         "cv_changes": _CV_CHANGES,
     },
@@ -127,7 +128,7 @@ if (window === top) {
 # Each screen: the overview's button that opens it (none: the overview), a text it shows once drawn.
 SCREENS = {
     "panel": (None, "Pour toi"),
-    "panel-cv": (_CV, "CV adapté à l'offre"),
+    "panel-cv": (_CV, "Ce qui a changé pour cette offre"),
     "panel-infos": ("Mes infos", "Contact"),
     "panel-answer": (_ANSWERS[0]["label"], "Identique à la page"),
 }
