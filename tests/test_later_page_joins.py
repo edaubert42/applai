@@ -50,6 +50,7 @@ TEAM_TEXT = "L'équipe data, pour ses prévisions."
 FLUENT = {"options": ["Courant"], "rests_on": "base_answers"}
 YES = {"options": ["Oui"], "rests_on": "base_answers"}
 SENT_BACK = ["reviewed", "form_captured", "drafted"]
+REVIEWS = {"failed": "timeout", "ended before pages joined": "ok", "cut by a restart": "running"}
 
 
 def _filled(*unread: Field, values: tuple[Any, ...] = (), **picks: Any) -> AgentResult:
@@ -208,8 +209,7 @@ def test_neither_an_entry_in_error_nor_a_copilot_applications_page_joins(
     assert [a.form_fields for a in kept] == [[NAME, WHY]] * 2
     assert [a.unread_fields for a in kept] == [[LEVEL], [entry]]
     assert _reviewed(engine, copilot) == ("filled", [(LEVEL["label"], "unread_field:2")])
-    problems = [(LEVEL["label"], "site_entry_error")]
-    assert _reviewed(engine, application_id) == ("reviewed", problems)
+    assert _reviewed(engine, application_id) == ("reviewed", [(LEVEL["label"], "site_entry_error")])
 
 
 def test_each_step_that_fails_is_shown_and_its_retry_joins_and_drafts_the_page_once(
@@ -248,14 +248,13 @@ def test_a_fill_again_while_the_form_is_reviewed_joins_one_page_with_both_fills_
     tmp_path: Path, engine: Engine, application_id: int, fails: bool
 ):
     second = _down("form_filler") if fails else _filled(TEAM, LICENCE)
-    # Filled again, the second Review drafts the page before the first ends.
     results = [second, NO_PROBLEM, *_drafted(), *([] if fails else [NO_PROBLEM])]
     backend = _models(engine, _filled(LEVEL, TEAM), *results)
     errors: list[str | None] = []
 
     def again() -> None:
         fill_again(client, application_id)
-        ask_for_fills(client)
+        ask_for_fills(client)  # once filled, reviewed too, before the first Review ends
         errors.append(get_application(engine, application_id).fill_error)
 
     with fill_client(tmp_path, backend) as client:
@@ -269,9 +268,6 @@ def test_a_fill_again_while_the_form_is_reviewed_joins_one_page_with_both_fills_
     assert application.unread_fields == ([] if fails else [LICENCE])
     assert states(engine, application_id) == ["filled", *SENT_BACK]
     assert [s.name for s in backend.specs].count("drafting") == 1
-
-
-REVIEWS = {"failed": "timeout", "ended before pages joined": "ok", "cut by a restart": "running"}
 
 
 @pytest.mark.parametrize("failed", [0, 1], ids=["at once", "after a failed fill"])
@@ -296,10 +292,9 @@ def test_a_fill_again_once_review_ended_keeps_no_field_of_the_fill_before(
             fill_again(client, application_id)
             ask_for_fills(client)
 
-    application = get_application(engine, application_id)
-    assert application.form_fields == [*STEP_1, TEAM]
-    assert (application.state, application.unread_fields) == ("drafted", [])
-    assert application.review_error is None  # the last Review's
+    app = get_application(engine, application_id)
+    assert app.form_fields == [*STEP_1, TEAM]
+    assert (app.state, app.unread_fields, app.review_error) == ("drafted", [], None)
 
 
 @pytest.mark.parametrize("stale", [_filled(LEVEL), _down("form_filler")], ids=["filled", "failed"])
