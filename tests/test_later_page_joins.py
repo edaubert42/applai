@@ -299,6 +299,25 @@ def test_a_fill_again_that_failed_while_the_form_is_reviewed_leaves_no_error_on_
     assert (application.fill_error, application.fill_again_at) == (None, None)
 
 
+@pytest.mark.parametrize("failed", [0, 1], ids=["at once", "after a failed fill"])
+def test_a_fill_again_after_a_failed_review_keeps_no_field_of_the_fill_before(
+    tmp_path: Path, engine: Engine, application_id: int, failed: int
+):
+    refills = [_down("form_filler")] * failed + [_filled(TEAM), NO_PROBLEM, *_drafted(2)]
+    backend = _models(engine, _filled(LEVEL), _down("review"), *refills)
+
+    with fill_client(tmp_path, backend) as client:
+        _fill(client, application_id)
+        for _ in range(failed + 1):
+            fill_again(client, application_id)
+            ask_for_fills(client)
+
+    application = get_application(engine, application_id)
+    assert application.form_fields == [*STEP_1, TEAM]
+    assert (application.state, application.unread_fields) == ("drafted", [])
+    assert application.review_error is None
+
+
 @pytest.mark.parametrize("stale", [_filled(LEVEL), _down("form_filler")], ids=["filled", "failed"])
 def test_a_fill_begun_before_the_page_joined_is_not_kept_as_the_fill_with_it(
     tmp_path: Path, engine: Engine, application_id: int, stale: AgentResult | Exception

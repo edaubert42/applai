@@ -67,8 +67,9 @@ def _paged(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def merged(application: Application, unread: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What a fill met (unread), to store. A form filled again before Review ended keeps the
-    joining page of the fill before: its fields this one did not list, by page and label."""
-    if application.fill_again_at is None:
+    joining page of the fill before: its fields this one did not list, by page and label. A
+    failed Review has ended."""
+    if application.fill_again_at is None or application.review_error is not None:
         return unread
     listed = {(field["page"], fold(field["label"])) for field in unread}
     missed = [f for f in joining(application) if (f["page"], fold(f["label"])) not in listed]
