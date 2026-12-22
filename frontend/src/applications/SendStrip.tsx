@@ -62,9 +62,9 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
           </button>
         ))}
       </div>
-      <dl className="grid grid-cols-2 gap-y-4 divide-border sm:grid-cols-4 sm:divide-x">
+      <dl className="grid grid-cols-2 gap-4 divide-border sm:grid-cols-4 sm:gap-0 sm:divide-x">
         {figures.map(([key, value, line]) => (
-          <div key={key} className="px-4 first:pl-0">
+          <div key={key} className="sm:px-4 sm:first:pl-0">
             <dt className="text-sm text-muted">{t(`applications.strip.${key}`)}</dt>
             <dd className="text-3xl font-semibold">{value}</dd>
             <dd className="text-sm text-muted">{line}</dd>
