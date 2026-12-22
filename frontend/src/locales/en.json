@@ -570,6 +570,7 @@
   "validation.resume": "Resume the application",
   "validation.resume_asked": "Filling in a new tab…",
   "validation.fill_error": "Filling failed: {error}",
+  "validation.tab_lost": "applAI no longer has the form’s tab: “Resume the application” fills the form in again.",
   "validation.cv_warning": "Check the CV: {warning}",
   "validation.mark_sent": "Mark as sent",
   "validation.drop": "Drop application",

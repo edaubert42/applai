@@ -10,6 +10,9 @@ import { button } from "../shared/lib/styles";
 
 const FILL_AGAIN_POLL_MS = 3000;
 
+/** Ref of a question that opens under the buttons, at the bottom of a long screen: shown whole as it opens. */
+const intoView = (question: HTMLElement | null) => question?.scrollIntoView?.({ block: "nearest" });
+
 function EyeIcon() {
   return (
     <svg
@@ -227,10 +230,11 @@ export default function FinalValidationScreen({
           {review.send_error && (
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
           )}
-          {review.fill_error && (
+          {/* The form is filled: its lock failed as its tab was closed, no news once sent or dropped. */}
+          {review.fill_error && (review.fill_error !== LOCK_FAILED || canFillAgain) && (
             <p role="alert" className="text-sm text-minus">
               {review.fill_error === LOCK_FAILED
-                ? serverMessage(review.fill_error, lookup)
+                ? t("validation.tab_lost")
                 : t("validation.fill_error", { error: serverMessage(review.fill_error, lookup) })}
             </p>
           )}
@@ -418,7 +422,7 @@ export default function FinalValidationScreen({
           </div>
 
           {canReopen && confirmReopen && (
-            <div className="flex flex-wrap items-center gap-3">
+            <div ref={intoView} className="flex flex-wrap items-center gap-3">
               <p className="basis-full">{t("validation.reopen_question")}</p>
               <button type="button" disabled={busy} onClick={() => run(() => api.reopenAnswers(id), onReopen)} className={button}>
                 {t("validation.reopen_confirm")}
@@ -428,7 +432,7 @@ export default function FinalValidationScreen({
           )}
 
           {canDrop && confirmDrop && (
-            <div className="rounded-block border border-outline p-4">
+            <div ref={intoView} className="rounded-block border border-outline p-4">
               <DeclinePanel
                 kind="drop"
                 reasons={DROP_REASONS}
