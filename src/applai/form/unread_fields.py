@@ -7,11 +7,16 @@ own answers gate. Review flags each of the others (applai.form.review_form).
 
 from typing import Any
 
-from applai.models import Application
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from applai.form.review.agent import AGENT
+from applai.models import AgentRun, Application
 from applai.text import fold
 from applai.texts.capture import MAX_LABEL
 from applai.texts.draft.fields import drafted_fields
 from applai.texts.form_reader import SCHEMA as READ_SCHEMA
+from applai.trace import RUNNING
 
 # As the reader's fields; the field of an entry the site left in error has the page's error.
 _READ = READ_SCHEMA["properties"]["fields"]
@@ -65,11 +70,17 @@ def _paged(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"page": 1, **field} for field in fields]
 
 
-def merged(application: Application, unread: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What a fill met (unread), to store. A form filled again before Review ended keeps the
-    joining page of the fill before: its fields this one did not list, by page and label. A
-    failed Review has ended."""
+def merged(
+    session: Session, application: Application, unread: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """What a fill met (unread), to store. A form filled again while Review reads the fill before
+    keeps its joining page: its fields this one did not list, by page and label. Not once that
+    Review ended, failed or was cut by a restart (applai.trace.interrupt_runs)."""
     if application.fill_again_at is None or application.review_error is not None:
+        return unread
+    reviews = select(AgentRun.id).where(AgentRun.application_id == application.id)
+    running = reviews.where(AgentRun.agent == AGENT, AgentRun.outcome == RUNNING)
+    if session.scalar(running.limit(1)) is None:
         return unread
     listed = {(field["page"], fold(field["label"])) for field in unread}
     missed = [f for f in joining(application) if (f["page"], fold(f["label"])) not in listed]
