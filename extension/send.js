@@ -4,12 +4,17 @@
 // from the fill. Fields in several forms, the form with the
 // file input when only one has it; fields in no form, the page's only submit. A form with no submit,
 // its only plain button named as sending the application; a form with several, disabled or hidden
-// ones too, the one so named.
+// ones too, the one so named. Every field in a shadow root and in no form, the one button there
+// whose whole label is « Envoyer », « Submit » or names the application (#1335).
 // Anything else, or a form with not exactly one of them, clicks nothing; a bookmark or alert control
 // is never clicked.
 export function submitForm(root = document) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
-  if (root.querySelector(CAPTCHA)) return { ok: false, reason: "captcha" };
+  // Every element inside the page's open shadow roots, nested ones too.
+  const inShadow = (node) => [...node.querySelectorAll("*")].flatMap(({ shadowRoot }) =>
+    shadowRoot ? [...shadowRoot.querySelectorAll("*"), ...inShadow(shadowRoot)] : []);
+  const shadowed = inShadow(root);
+  if (root.querySelector(CAPTCHA) || shadowed.some((el) => el.matches(CAPTCHA))) return { ok: false, reason: "captcha" };
   const SUBMIT = 'button[type="submit"], input[type="submit"], form button:not([type="button"]):not([type="reset"])';
   const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
   const BOOKMARK = /\b(favoris?|bookmarks?|save jobs?|alertes?|alerts?)\b/;
@@ -21,8 +26,9 @@ export function submitForm(root = document) {
   const marks = (el) => labels(el).some((l) => BOOKMARK.test(fold(l)));
   const visible = (el) => !el.disabled && shown(el) && !marks(el);
   const formOf = (c) => c.form ?? c.closest("form");
-  const fields = [...root.querySelectorAll("input, select, textarea")].filter((c) =>
-    !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown)));
+  const isField = (c) => c.matches("input, select, textarea") &&
+    !c.disabled && !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown));
+  const fields = [...root.querySelectorAll("input, select, textarea")].filter(isField);
   const forms = new Set(fields.map(formOf).filter(Boolean));
   const withFile = [...forms].filter((f) => fields.some((c) => formOf(c) === f && c.type === "file"));
   const filled = forms.size > 1 && withFile.length === 1 ? fields.filter((c) => formOf(c) === withFile[0]) : fields;
@@ -43,7 +49,30 @@ export function submitForm(root = document) {
   // though none but the other can be clicked yet.
   const own = buttons.filter((b) => !marks(b));
   const several = form && own.length > 1;
-  const shownButtons = (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
+  // Every field in a shadow root and in no form (SmartRecruiters): the only button there seen as
+  // « Envoyer », « Submit » or naming the application; a second one, though disabled: none.
+  const around = (el, selector) => { // el or what holds it on screen, through slots and shadow roots
+    for (let at = el; at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) if (at.matches(selector)) return true;
+    return false;
+  };
+  const inForm = (el) => Boolean(el.form) || around(el, "form");
+  const textOf = (node) => { // the label as shown, slotted from outside the shadow root: as lock.js's
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (["style", "script"].includes(node.localName)) return "";
+    const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
+    return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
+  };
+  const seen = (el) => !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const sendsAlone = (el) => {
+    const [text, ...others] = [el.tagName === "INPUT" ? el.value : textOf(el), ...labels(el).slice(1)].map(fold);
+    const says = (l) => /^(envoyer|submit)$/.test(l) || SENDS.test(l);
+    return says(text) && others.filter(Boolean).every(says);
+  };
+  const shadowFields = fields.length ? [] : shadowed.filter(isField);
+  const alone = !shadowFields.length || shadowFields.some(inForm) ? []
+    : shadowed.filter((el) => el.matches('button, input[type="submit"], input[type="button"]') && !inForm(el) && seen(el) && sendsAlone(el));
+  const shownButtons = shadowFields.length ? (alone.some((el) => around(el, ':disabled, [aria-disabled="true"]')) ? [] : alone)
+    : (several || plain.length ? [...own, ...plain].filter(sends) : own).filter(visible);
   if (shownButtons.length !== 1) return { ok: false, reason: "no_button" };
   const beforeText = (root.body?.innerText ?? root.body?.textContent ?? "").replace(/\s+/g, " ");
   shownButtons[0].click();
