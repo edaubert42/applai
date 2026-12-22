@@ -88,8 +88,9 @@ def test_a_dropdown_the_filler_meets_later_is_stored_with_its_choices_or_none(
 
     application, _ = _fill(tmp_path, engine, diploma)
 
-    assert (application.state, application.fill_error) == ("reviewed", None)
-    assert application.unread_fields == [diploma]
+    # Required, so its page joins the form and is drafted.
+    assert (application.state, application.fill_error) == ("drafted", None)
+    assert (application.form_fields[-1], application.unread_fields) == (diploma, [])
 
 
 def test_both_agents_are_told_once_to_open_a_dropdown_and_to_choose_nothing(
