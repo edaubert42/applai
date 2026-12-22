@@ -186,17 +186,22 @@ def _sent_from(
     return run_in_chromium(run)
 
 
-def _send_at(url: str, tab_id: int = TAB) -> Callable[[Chrome], None]:
+def _outcome(client: TestClient, app_id: int) -> tuple[str, str | None, bool]:
+    review = client.get(f"/api/applications/{app_id}/review").json()
+    return review["state"], review["send_error"], review["send_authorized"]
+
+
+def _sent_at(
+    url: str, page: str, engine: Engine, client: TestClient, tab_id: int = TAB, **filled: Any
+) -> tuple[list[str], Any]:
+    """One round with this page in the tab: where the form was submitted, and the outcome."""
+    app_id = _authorized(engine, client, **filled)
+
     def act(chrome: Chrome) -> None:
         chrome.open(tab_id, url)
         chrome.send()
 
-    return act
-
-
-def _outcome(client: TestClient, app_id: int) -> tuple[str, str | None, bool]:
-    review = client.get(f"/api/applications/{app_id}/review").json()
-    return review["state"], review["send_error"], review["send_authorized"]
+    return _sent_from(client, {url: page}, act), _outcome(client, app_id)
 
 
 SENT = ("sent", None, False)
@@ -212,11 +217,7 @@ def data_dir(candidate_dir: Path) -> Path:
 def test_the_last_page_at_another_path_showing_its_labels_is_submitted_and_the_application_sent(
     engine: Engine, client: TestClient
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {SCREENING: _form(LABELS)}, _send_at(SCREENING))
-
-    assert (clicks, _outcome(client, app_id)) == ([SCREENING], SENT)
+    assert _sent_at(SCREENING, _form(LABELS), engine, client) == ([SCREENING], SENT)
 
 
 @pytest.mark.parametrize(
@@ -232,11 +233,7 @@ def test_the_last_page_at_another_path_showing_its_labels_is_submitted_and_the_a
 def test_another_form_of_the_site_without_one_of_the_labels_is_never_clicked(
     engine: Engine, client: TestClient, shown: str
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {SCREENING: _form(shown)}, _send_at(SCREENING))
-
-    assert (clicks, _outcome(client, app_id)) == ([], NO_TAB)
+    assert _sent_at(SCREENING, _form(shown), engine, client) == ([], NO_TAB)
 
 
 @pytest.mark.parametrize(
@@ -247,11 +244,7 @@ def test_another_form_of_the_site_without_one_of_the_labels_is_never_clicked(
 def test_a_form_with_no_label_to_look_for_is_never_clicked_at_another_path(
     engine: Engine, client: TestClient, fields: list[Any]
 ):
-    app_id = _authorized(engine, client, fields)
-
-    clicks = _sent_from(client, {SCREENING: _form(LABELS)}, _send_at(SCREENING))
-
-    assert (clicks, _outcome(client, app_id)) == ([], NO_TAB)
+    assert _sent_at(SCREENING, _form(LABELS), engine, client, fields=fields) == ([], NO_TAB)
 
 
 @pytest.mark.parametrize(
@@ -267,21 +260,14 @@ def test_a_form_with_no_label_to_look_for_is_never_clicked_at_another_path(
 def test_a_tab_on_another_site_or_not_the_last_fills_is_never_clicked(
     engine: Engine, client: TestClient, tab_id: int, url: str
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {url: _form(LABELS)}, _send_at(url, tab_id))
-
-    assert (clicks, _outcome(client, app_id)) == ([], NO_TAB)
+    assert _sent_at(url, _form(LABELS), engine, client, tab_id) == ([], NO_TAB)
 
 
 def test_a_tab_at_the_forms_url_is_sent_without_looking_for_labels(
     engine: Engine, client: TestClient
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {f"{FORM}/": _form("<h1>Postuler</h1>")}, _send_at(f"{FORM}/"))
-
-    assert (clicks, _outcome(client, app_id)) == ([f"{FORM}/"], SENT)
+    page = _form("<h1>Postuler</h1>")
+    assert _sent_at(f"{FORM}/", page, engine, client) == ([f"{FORM}/"], SENT)
 
 
 def test_a_tab_that_left_the_forms_url_for_another_form_before_the_click_is_not_clicked(
@@ -302,11 +288,8 @@ def test_a_tab_that_left_the_forms_url_for_another_form_before_the_click_is_not_
 def test_a_page_that_stays_where_it_was_clicked_with_an_error_is_not_confirmed(
     engine: Engine, client: TestClient
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {SCREENING: _form(LABELS, ERROR)}, _send_at(SCREENING))
-
-    assert (clicks, _outcome(client, app_id)) == ([SCREENING], NOT_CONFIRMED)
+    page = _form(LABELS, ERROR)
+    assert _sent_at(SCREENING, page, engine, client) == ([SCREENING], NOT_CONFIRMED)
 
 
 def test_a_form_sent_but_not_confirmed_is_not_clicked_again_by_a_second_authorization(
@@ -345,30 +328,26 @@ define("x-slotted", () => "<x-label><slot></slot></x-label>");
 def test_labels_are_found_in_nested_open_shadow_roots_and_through_a_slot(
     engine: Engine, client: TestClient
 ):
-    app_id = _authorized(engine, client)
-
-    clicks = _sent_from(client, {SCREENING: _form(IN_SHADOW_ROOTS)}, _send_at(SCREENING))
-
-    assert (clicks, _outcome(client, app_id)) == ([SCREENING], SENT)
+    assert _sent_at(SCREENING, _form(IN_SHADOW_ROOTS), engine, client) == ([SCREENING], SENT)
 
 
 @pytest.mark.parametrize(
-    ("shown", "expected"),
+    ("shown", "clicks", "outcome"),
     [
-        (LABELS, ((SCREENING,), SENT)),
-        ("<label>Nom complet <input></label>", ((), NO_TAB)),  # page 1, its button « Suivant »
+        (LABELS, 1, SENT),
+        ("<label>Nom complet <input></label>", 0, NO_TAB),  # page 1, its button « Suivant »
     ],
     ids=["last-page", "first-page"],
 )
 def test_a_form_read_up_to_page_one_is_known_by_the_last_page_the_filler_met(
-    engine: Engine, client: TestClient, shown: str, expected: tuple[Any, Any]
+    engine: Engine, client: TestClient, shown: str, clicks: int, outcome: Any
 ):
     error = _field("Ancien employeur", page=3) | {"error": "Ce champ est requis"}
-    app_id = _authorized(engine, client, FIELDS[:1], [*FIELDS[1:], error])
+    unread = [*FIELDS[1:], error]
 
-    clicks = _sent_from(client, {SCREENING: _form(shown)}, _send_at(SCREENING))
+    sent = _sent_at(SCREENING, _form(shown), engine, client, fields=FIELDS[:1], unread=unread)
 
-    assert (tuple(clicks), _outcome(client, app_id)) == expected
+    assert sent == ([SCREENING] * clicks, outcome)
 
 
 @pytest.mark.parametrize(
