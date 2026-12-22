@@ -542,8 +542,21 @@ describe("FinalValidationScreen", () => {
     }
   });
 
-  it.each(["sent", "dropped"] as const)("says nothing of the lost tab of a %s application", async (state) => {
-    const review = aFormReview({ state: "reviewed", fill_error: "fill_lock_failed" });
+  it.each(["fr", "en"] as const)("sends the candidate back to the offer's page for a copilot application, whose tab applAI cannot open, in %s", async (language) => {
+    const { words } = await openValidation({}, language, aFormReview({ copilot: true, fill_error: "fill_lock_failed" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(words["validation.tab_lost_copilot"]);
+    expect(screen.queryByRole("button", { name: words["validation.resume"] })).toBeNull(); // always refused (409)
+  });
+
+  it("keeps « Reprendre la candidature » on a copilot application whose tab is open", async () => {
+    await openValidation({}, "fr", aFormReview({ copilot: true }));
+
+    expect(screen.getByRole("button", { name: fr["validation.resume"] })).toBeTruthy();
+  });
+
+  it.each([["sent", false], ["dropped", false], ["sent", true]] as const)("says nothing of the lost tab of a %s application (copilot: %s)", async (state, copilot) => {
+    const review = aFormReview({ state: "reviewed", copilot, fill_error: "fill_lock_failed" });
     await openValidation({ "GET /api/applications/1/review": { ...review, state } }, "fr", review);
 
     expect(screen.queryByRole("alert")).toBeNull();

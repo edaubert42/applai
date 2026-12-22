@@ -50,6 +50,8 @@ export interface FormReview {
    * the tab was not read. */
   send_corrections: { label: string; filled: string; sent: string | null }[]; send_read_error: string | null;
   fill_error: string | null; fill_again: boolean; filled_in_chrome: boolean; offer_closed: boolean;
+  /** In the candidate's own tab: closed, applAI cannot open it again (ADR 0014). */
+  copilot: boolean;
   /** What was kept of an application sent outside applAI (applai.sent). */
   sent_files: ("cv" | "cover_letter")[]; answers: SentAnswers | null;
   /** When fast apply was turned on (ADR 0012), and the code of what stopped it. */

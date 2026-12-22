@@ -182,7 +182,9 @@ export default function FinalValidationScreen({
   // A form filled once, whose tab the candidate may have closed (applai.browser).
   // A form filled again whose review failed: reviewed, no problems, an error (POST /review).
   const canRetryReview = review?.state === "reviewed" && review.problems === null && review.review_error !== null;
-  const canFillAgain = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const isFilled = review !== null && ["filled", "reviewed", "form_checked", "validated"].includes(review.state);
+  const tabLost = review?.fill_error === LOCK_FAILED; // closed since the fill: no news once sent or dropped
+  const canFillAgain = isFilled && !(tabLost && review.copilot); // applAI cannot open the candidate's tab (409)
   // « Tout est bon, envoyer » records the steps still missing before the send (POST /validate-and-authorize).
   // The answers reopen before the form is validated, never after (POST /reopen-answers).
   const canReopen = !demo && review !== null && ["reviewed", "form_checked"].includes(review.state);
@@ -230,11 +232,10 @@ export default function FinalValidationScreen({
           {review.send_error && (
             <p role="alert" className="text-sm text-minus">{t("validation.send_error", { error: serverMessage(review.send_error, lookup) })}</p>
           )}
-          {/* The form is filled: its lock failed as its tab was closed, no news once sent or dropped. */}
-          {review.fill_error && (review.fill_error !== LOCK_FAILED || canFillAgain) && (
+          {review.fill_error && (isFilled || !tabLost) && (
             <p role="alert" className="text-sm text-minus">
-              {review.fill_error === LOCK_FAILED
-                ? t("validation.tab_lost")
+              {tabLost
+                ? t(review.copilot ? "validation.tab_lost_copilot" : "validation.tab_lost")
                 : t("validation.fill_error", { error: serverMessage(review.fill_error, lookup) })}
             </p>
           )}

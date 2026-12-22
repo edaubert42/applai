@@ -264,6 +264,19 @@ def test_a_click_on_a_filled_form_whose_tab_is_closed_fills_it_again_in_the_new_
         assert _filling(engine, client, app_id) == (False, None)
 
 
+def test_the_review_screen_reads_that_the_tab_closed_is_copilot_s_and_fill_again_is_refused(
+    tmp_path: Path, engine: Engine
+) -> None:
+    with fill_client(tmp_path, Chrome()) as client:
+        app_id = _closed(tmp_path, engine, client)
+        review = client.get(f"/api/applications/{app_id}/review").json()
+        assert (review["copilot"], review["fill_error"]) == (True, "fill_lock_failed")
+        assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 409
+
+        own = add_application(engine, state="filled")  # applAI's own tab, which it opens again
+        assert client.get(f"/api/applications/{own}/review").json()["copilot"] is False
+
+
 def test_a_click_while_the_form_filler_holds_the_form_is_refused_and_changes_nothing(
     tmp_path: Path, engine: Engine
 ) -> None:

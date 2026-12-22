@@ -329,7 +329,7 @@ export function aFormReview(overrides: Partial<FormReview> = {}): FormReview {
       aReviewedField({ field: 2, label: "CV", type: "file", value: null, file: ["cv-camille.pdf"], slots: ["cv"] }),
     ],
     choices: null, problems: [], review_error: null, has_screenshot: true,
-    send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, filled_in_chrome: false, offer_closed: false,
+    send_authorized: false, send_error: null, cv_warning: null, fill_error: null, fill_again: false, filled_in_chrome: false, copilot: false, offer_closed: false,
     send_corrections: [], send_read_error: null, sent_files: [], answers: null, fast_apply_at: null, fast_apply_stopped: null, ...overrides,
   };
 }
