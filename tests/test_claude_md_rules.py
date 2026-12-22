@@ -1,4 +1,5 @@
-"""CLAUDE.md's rules on tests: what a change to a state or to a form-page matcher must cover."""
+"""CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher or to a reader of
+page text must cover."""
 
 from pathlib import Path
 
@@ -14,6 +15,10 @@ def _rule(marker: str) -> str:
 
 def _state_rule() -> str:
     return _rule("enters or restarts")
+
+
+def _page_text_rule() -> str:
+    return _rule("form page's text")
 
 
 def _matcher_rule() -> str:
@@ -52,3 +57,19 @@ def test_the_rule_asks_the_pr_to_list_the_paths_it_covers():
 
 def test_a_path_the_change_cannot_reach_is_named_in_the_pr_not_tested():
     assert "gets no new test: the PR names it in one line with why" in _state_rule()
+
+
+def test_page_text_is_read_with_shadow_roots_and_slotted_text():
+    assert "shadow roots and slotted text included" in _page_text_rule()
+
+
+def test_style_and_script_text_is_never_page_text():
+    assert "`<style>` and `<script>` text (SVG ones too) never" in _page_text_rule()
+
+
+def test_two_compared_page_texts_are_read_the_same_way():
+    assert "two compared texts read the same way" in _page_text_rule()
+
+
+def test_the_test_of_a_page_text_reader_has_a_shadow_root_a_slot_and_a_style():
+    assert "its test uses a page with a shadow root, a slot and a `<style>`" in _page_text_rule()
