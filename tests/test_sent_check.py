@@ -5,8 +5,10 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 from demo_profile import profile_without_cv_sources
 from review_results import review_ok
 from sqlalchemy import Engine, select
@@ -17,13 +19,21 @@ from applai.agents import AgentError, AgentRunner, FailureKind, FakeBackend
 from applai.cli import main
 from applai.database import open_database
 from applai.form.review.agent import REVIEW_MODEL
-from applai.models import AgentRun, Application, Offer
+from applai.models import AgentRun, Application, Offer, StreetAnswer
 
 OFFER_URL = "https://jobs.example.org/pivoine/data-engineer-stage"
 CV, TITLE = "CV_Jeanne_Dupont.pdf", "Data engineer · Stage 6 mois"
 LETTER = ("Objet : Candidature au poste de Data engineer", "Je rejoins Pivoine Analytics.")
 ANSWERS = {"questions": [{"label": "Pourquoi nous ?", "answer": "J'ai prévu 120 entrepôts."}],
            "notes": ["Salaire non demandé."]}  # fmt: skip
+GIVEN = {"availability": "Disponible immédiatement.", "work_authorization": "Nationalité française"}
+# The base answers Review reads only when a pasted answer shows them.
+WITHHELD = {
+    "salary_expectation": "Autour de 55 k€",
+    "street": "12 rue de l'Exemple",
+    "postal_code": "69003",
+    "disability": "Aucun handicap à déclarer",
+}
 
 
 @pytest.fixture
@@ -80,6 +90,51 @@ def test_the_review_agent_gets_the_files_against_the_offer_and_a_blocking_proble
     assert "La lettre parle d'un CDI." in capsys.readouterr().out
     with Session(engine) as session:
         assert len(session.scalars(select(AgentRun.application_id)).all()) == 2
+
+
+def _profile_sent(
+    tmp_path: Path, files: dict[str, Path], base_answers: dict[str, str], answers: dict[str, Any]
+) -> dict[str, Any]:
+    """The profile the Review agent gets from applai check, for these base answers and answers."""
+    profile = yaml.safe_load(profile_without_cv_sources())
+    profile["base_answers"] = {name: {"fr": v, "en": v} for name, v in base_answers.items()}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
+    files["answers"].write_text(json.dumps(answers))
+    backend = FakeBackend([review_ok()])
+    _run("check", files, backend)
+    return json.loads(backend.specs[0].input)["profile"]
+
+
+@pytest.mark.parametrize("shown", [None, *WITHHELD])
+def test_check_gives_the_base_answers_and_a_withheld_one_only_when_a_pasted_answer_shows_it(
+    tmp_path: Path, engine: Engine, files: dict[str, Path], shown: str | None
+):
+    pasted = WITHHELD[shown].upper() if shown else "Autre"
+    as_field = {"fields": [{"group": "situation", "label": "Champ", "value": pasted}]}
+    as_answer = {"questions": [{"label": "Question", "answer": pasted}]}
+
+    for answers in (as_field, as_answer):
+        sent = _profile_sent(tmp_path, files, GIVEN | WITHHELD, answers)["base_answers"]
+        assert set(sent) == {*GIVEN, *([shown] if shown else [])}
+        assert sent["availability"]["fr"] == GIVEN["availability"]
+
+
+def test_check_gives_the_street_kept_in_review_only_when_a_pasted_answer_shows_it(
+    tmp_path: Path, engine: Engine, files: dict[str, Path]
+):
+    with Session(engine) as session, session.begin():
+        session.add(StreetAnswer(user_id=1, value="3 place du Test"))
+    field = {"group": "identity", "label": "Rue", "value": "3 place du Test"}
+
+    assert "street_answer" not in _profile_sent(tmp_path, files, GIVEN, {})
+    shown = _profile_sent(tmp_path, files, GIVEN, {"fields": [field]})
+    assert shown["street_answer"] == "3 place du Test"
+
+
+def test_check_with_no_base_answers_gives_review_none(
+    tmp_path: Path, engine: Engine, files: dict[str, Path]
+):
+    assert list(_profile_sent(tmp_path, files, {}, ANSWERS)) == ["identity", "targets", "facts"]
 
 
 @pytest.mark.parametrize(

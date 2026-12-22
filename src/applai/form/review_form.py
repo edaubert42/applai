@@ -2,11 +2,12 @@
 a copilot application's before the candidate's send, which it never holds back (ADR 0016).
 
 review_form() compares what is sent against the offer, validated facts (ADR 0008), checked and
-held base answers: the filled fields, and the CV and cover letter attached. What code flags in
-them is applai.form.review.problems'. No tools, never sends (ADR 0003). A form
-filled again is reviewed again, from reviewed (applai.api.browser). A reviewed form whose
-letter's slot holds no letter drafted, on a page the form_filler met past those read, moves back
-to form_captured: Drafting writes the letter, the page's own answers gate plans the fill again.
+base answers (applai.form.choice_answers.held): the filled fields, and the CV and cover letter
+attached. What code flags in them is applai.form.review.problems'. No tools, never sends
+(ADR 0003). A form filled again is reviewed again, from reviewed (applai.api.browser). A reviewed
+form whose letter's slot holds no letter drafted, on a page the form_filler met past those read,
+moves back to form_captured: Drafting writes the letter, the page's own answers gate plans the
+fill again.
 """
 
 from collections.abc import Callable
