@@ -32,6 +32,8 @@ export interface Row {
   form_agent_error: string | null;
   /** What that agent saw on the page, in its own French sentence: shown instead of the error. */
   form_agent_reason: string | null;
+  /** How many required lists were read without their choices, still empty on the page. */
+  lists_without_choices: number;
   fill_error: string | null;
   draft_error: string | null;
   review_error: string | null;
@@ -121,7 +123,9 @@ export const applicationsApi = {
   /** The company said no to a sent application, or the candidate undoes it (409 from any other state). */
   refuse: (id: number) => requestEmpty("POST", `/api/applications/${id}/refusal`),
   undoRefusal: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/refusal`),
-  /** Start a failed stage again: Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
+  /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
+  readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
+  /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
   retryStage: (id: number, stage: RetryStage) =>
     stage === "capture"
       ? requestEmpty("POST", `/api/applications/${id}/retry-capture`)
